@@ -579,6 +579,7 @@ int main(int argc, char **argv)
     msg(true, 0, "Hilltop Base", "Did the new repeater come up?", 200, 0);
     msg(false, 0, "José Müller", "Ça va? Zażółć gęślą jaźń, Ærø, Straße — 5 € „ok“", 150, 1);
     msg(false, 0, "Олена Київ", "Привіт! Як справи? Сәлем, Қазақстан", 120, 2);
+    msg(false, 1, "Hilltop Base", (std::string("@[") + model.nodeName() + "] can you hear the ridge repeater?").c_str(), 940, 1); // a mention: amber edge
     msg(false, 1, "Relay Bot \xE2\x88\x86", "Path \xE2\x86\x92 3 hops \xE2\x86\x92 SNR \xE2\x89\x88 6 dB \xE2\x9C\x93 \xCE\xA9 \xC2\xB5W \xE2\x98\x85", 950, 1);
     msg(false, 1, "Trail Tracker", "Summit! \xF0\x9F\x8F\x94\xEF\xB8\x8F Signal is great up here \xF0\x9F\x93\xA1\xF0\x9F\x91\x8D\xF0\x9F\x98\x84 \xE2\x9D\xA4\xEF\xB8\x8F\xF0\x9F\x94\xA5", 900, 2);
     pump(4000); // let the message toast go

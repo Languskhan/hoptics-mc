@@ -6,12 +6,23 @@ const fs = require("fs"), path = require("path"), vm = require("vm"), crypto = r
 // core.js is a browser script: give it the few globals it touches at load time
 const ctx = { window: { addEventListener() {} }, document: {}, getComputedStyle: () => ({ getPropertyValue: () => "" }), TextDecoder, TextEncoder, Uint8Array, Uint32Array, DataView, Math };
 vm.createContext(ctx);
-vm.runInContext(fs.readFileSync(path.join(__dirname, "../../hoptics/web/core.js"), "utf8") + "\n;this.T = { SHA, AES, decodePacket, decryptGroup, channelKeys, hex, unhex, cardPath, fmtSize };", ctx);
-const { SHA, AES, decodePacket, decryptGroup, channelKeys, hex, unhex, cardPath, fmtSize } = ctx.T;
+vm.runInContext(fs.readFileSync(path.join(__dirname, "../../hoptics/web/core.js"), "utf8") + "\n;this.T = { SHA, AES, decodePacket, decryptGroup, channelKeys, hex, unhex, cardPath, fmtSize, mentions, withMention };", ctx);
+const { SHA, AES, decodePacket, decryptGroup, channelKeys, hex, unhex, cardPath, fmtSize, mentions, withMention } = ctx.T;
 const u8 = (b) => new Uint8Array(b);
 const sha = (b) => u8(crypto.createHash("sha256").update(b).digest());
 let n = 0;
 const ok = (cond, what) => { assert.ok(cond, what); n++; };
+
+// mentions and replies: "@[Name]" as the MeshCore apps write it
+ok(mentions("hey @[Bluffs T-Deck] you there?", "Bluffs T-Deck"), "a mention is seen");
+ok(!mentions("hey @Bluffs T-Deck", "Bluffs T-Deck") && !mentions("@[Bluffs] hi", "Bluffs T-Deck"), "only the exact @[Name]");
+ok(!mentions("@[] hi", "") && !mentions(null, "x") && !mentions("@[x]", undefined), "no name, no text: no mention");
+ok(withMention("", "Ann") === "@[Ann] ", "reply to an empty box");
+ok(withMention("ok", "Ann") === "@[Ann] ok", "reply keeps what was typed");
+ok(withMention("@[Ann] ok", "Ann") === "@[Ann] ok", "a second Reply to the same person adds nothing");
+ok(withMention("@[Bob] ok", "Ann") === "@[Ann] ok", "replying to someone else swaps the mention");
+ok(withMention(undefined, "Ann") === "@[Ann] ", "nothing typed");
+ok(withMention("x", "a]b") === "@[a]b] x", "a name with ] is used as it is");
 
 // SHA-256 and HMAC, every length across the padding edges
 for (let len = 0; len < 300; len++) {

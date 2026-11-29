@@ -1709,6 +1709,17 @@ void App::msgAction(int a)
     }
 }
 
+// MeshCore's mention, as its apps write it: "@[Name]" with the name exactly as this node calls itself
+static bool mentions(const std::string &text, const char *name)
+{
+    if (!name || !*name)
+        return false;
+    std::string k = "@[";
+    k += name;
+    k += ']';
+    return text.find(k) != std::string::npos;
+}
+
 // a bubble's last line: when, and the route it came by or what became of it
 void App::bubbleMeta(const Line &l, char *out, size_t n, lv_color_t &col)
 {
@@ -1753,6 +1764,10 @@ void App::appendBubble(const Line &l)
     lv_obj_set_style_bg_color(b, l.mine ? C_ME : C_CARD2, 0);
     lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
     lv_obj_set_style_radius(b, 12, 0);
+    if (!l.mine && mentions(l.text, m.nodeName())) { // someone wrote @[this node]: an amber edge
+        lv_obj_set_style_border_width(b, 2, 0);
+        lv_obj_set_style_border_color(b, C_AMBER, 0);
+    }
     lv_obj_set_style_pad_hor(b, 9, 0);
     lv_obj_set_style_pad_ver(b, 5, 0);
     column(b, 1);
@@ -1987,7 +2002,8 @@ void App::onMessage(const Message &msg)
         addLine(c.lines.back());
     } else {
         c.unread++;
-        std::string b = msg.viaNet ? LV_SYMBOL_WIFI " " : LV_SYMBOL_ENVELOPE " ";
+        std::string b = mentions(l.text, m.nodeName()) ? "@ " : ""; // a mention of this node says so first
+        b += msg.viaNet ? LV_SYMBOL_WIFI " " : LV_SYMBOL_ENVELOPE " ";
         if (!msg.conv.dm)
             b += c.title + " ";
         b += msg.from;

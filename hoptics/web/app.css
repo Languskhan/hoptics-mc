@@ -152,6 +152,10 @@ border:1px solid var(--line2);box-shadow:0 10px 30px rgba(0,0,0,.35);font-size:1
 .m .meta b{font-weight:650}
 .m .meta span{color:var(--dim)}
 .m .txt{white-space:pre-wrap;word-wrap:break-word;overflow-wrap:anywhere}
+.m .meta .rep{margin-left:auto;background:none;border:1px solid var(--line);border-radius:8px;color:var(--dim);font:inherit;font-size:11px;padding:1px 8px;cursor:pointer}
+.m .meta .rep:hover,.m .meta .rep:focus-visible{color:var(--cyan);border-color:var(--cyan)}
+.m.mention .bub{border-color:var(--amber);box-shadow:0 0 0 1px color-mix(in srgb,var(--amber) 35%,transparent)}
+.m .meta .tag.at{color:var(--amber);border-color:var(--amber)}
 .m.mine{margin-left:auto;flex-direction:row-reverse}
 .m.mine .bub{border-radius:14px 4px 14px 14px;background:color-mix(in srgb,var(--cyan) 14%,var(--card2));border-color:color-mix(in srgb,var(--cyan) 30%,var(--line))}
 .daysep{align-self:center;font-size:11px;color:var(--dim);padding:2px 10px;border-radius:9px;background:var(--card2)}

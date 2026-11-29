@@ -686,6 +686,11 @@ V.messages = {
     };
     form.append(this.input, go);
     this.box.style.flex = "1"; right.append(this.box, form);
+    // Reply on a message: the box starts with their @[Name] (one listener, so a re-drawn list can't lose the click)
+    this.box.addEventListener("click", (e) => {
+      const b = e.target.closest(".rep"); if (!b || !b.dataset.name) return;
+      const v = withMention(this.input.value, b.dataset.name); this.input.value = v; this.input.focus(); this.input.setSelectionRange(v.length, v.length);
+    });
     // joining a #hashtag channel (anyone who knows its name can read it, as in the MeshCore apps)
     const jf = el("form"); jf.style.cssText = "display:flex;gap:6px;padding:8px 0 0";
     const jn = el("input"); jn.placeholder = "#channel"; jn.maxLength = 30; jn.autocomplete = "off";
@@ -718,6 +723,10 @@ V.messages = {
     const cur = chans.find((x) => x.i === UI.chan);
     this.input.placeholder = cur ? "Message " + cur.n : "Message";
     const ms = S.msgs.filter((m) => m.c === UI.chan).sort((a, b) => a.t - b.t);
+    // the list is only re-drawn when what's in it changes: a button under the pointer stays put
+    const sig = UI.chan + ":" + ms.length + ":" + (ms.length ? ms[ms.length - 1].s + "/" + ms[ms.length - 1].t : "") + ":" + (me().name || "");
+    if (sig === this.sig && this.box.childElementCount) return;
+    this.sig = sig;
     const atEnd = this.box.scrollHeight - this.box.scrollTop - this.box.clientHeight < 60;
     this.box.replaceChildren();
     if (!ms.length) this.box.append(el("div", "empty", "No messages on this channel yet."));
@@ -730,6 +739,11 @@ V.messages = {
       meta.append(nm, el("span", "", clock(m.t)));
       if (m.net) meta.append(el("span", "tag net", "via internet"));
       else if (m.h !== undefined && m.h !== null && m.h >= 0) meta.append(el("span", "tag", m.h === 0 ? "direct" : m.h + " hop" + (m.h > 1 ? "s" : "")));
+      if (!m.me && m.f) { // reply: the box starts with their @[Name], as in the MeshCore apps
+        const rb = el("button", "rep", "Reply"); rb.type = "button"; rb.title = "Reply to " + m.f; rb.dataset.name = m.f;
+        meta.append(rb);
+      }
+      if (!m.me && mentions(m.x, me().name)) { r.classList.add("mention"); meta.append(el("span", "tag at", "@ you")); }
       bub.append(meta, el("div", "txt", m.x));
       r.append(avatar(m.f, m.me ? me().name : m.f), bub); this.box.append(r);
     }
