@@ -4,6 +4,8 @@
 #include <Arduino.h>
 #include <Packet.h>
 
+namespace mesh { class Mesh; }
+
 namespace hx {
 
 struct Sample {         // one 5-minute sample; counters are totals since boot (the page takes differences)
@@ -37,12 +39,83 @@ void writeNodes(Print& out);
 void writeSelf(Print& out);
 void writeRaw(Print& out, uint32_t seq);   // one packet's bytes, for the detail view
 
-// Region nodes from SacMesh CoreScope (HopticsRegion.cpp fills them; a refresh builds a new list, then swaps it in)
+// Region nodes from a CoreScope analyzer the owner sets (HopticsRegion.cpp fills them; a refresh builds a new list,
+// then swaps it in). Off until an address is set.
+bool regionConfigure(const char* url, char* err, size_t err_len);
+void regionSource(char* out, size_t n);
+void writeAreas(Print& out);   // the analyzer's area codes with names and coordinates
+// Regional feed: the analyzer's newest 50 packets, fetched every 20 s while the page asks for it
+void writeFeed(Print& out);
+void regionClear();
 void startRegion();
 void regionBegin();
 void addRegionNode(const uint8_t* pub, uint8_t type, const char* name, bool has_loc, int32_t lat, int32_t lon,
                    uint32_t seen, uint32_t relays_24h);
 void regionDone(bool ok, int total, const char* err);
 void writeRegion(Print& out, uint32_t from_i);
+
+// Channel chat from the dashboard: the page queues one message, the mesh loop sends it (one at a time,
+// at least 5 s apart). Channel packets heard or sent are served with their bytes so the page can decrypt them.
+constexpr int kChatMax = 140;
+bool queueChannelMsg(const uint8_t key[16], const char* text);
+bool takeChannelMsg(uint8_t key[16], char* text, size_t n);
+void writeGroup(Print& out, uint32_t since);
+
+// Rollback and stats feed (HopticsSafety.cpp)
+void markUpdateInstalled();
+void ledTick(uint8_t state);
+// Scheduled weekly restart: day 0-6 (Sunday = 0) and hour in UTC, day -1 = off
+bool schedSet(int day, int hour);
+void writeSched(Print& out);
+bool schedDue(uint32_t rtc, uint32_t uptime_s);   // 0 offline, 1 online, 2 setup hotspot, 3 button held
+void bootCheck();
+void bootGood();
+void statsBegin();
+bool statsOn();
+bool statsTokenOk(const char* t);
+const char* statsNewToken(bool off);
+void writeMetrics(Print& out);
+
+// Discord alerts (HopticsAlerts.cpp)
+enum : uint8_t { ALERT_SILENT = 1, ALERT_DAILY = 2, ALERT_NEW = 4, ALERT_SPOT = 8, ALERT_HOT = 16 };
+void spotCheck();
+void alertsBegin();
+bool alertsWanted(uint8_t kind);
+void alert(uint8_t kind, const char* text);
+void alertName(char* dst, size_t n, const char* name);  // a node name made safe for Discord
+bool alertsConfigure(const char* url, uint8_t flags, char* err, size_t err_len);
+void alertsTest();
+void writeAlerts(Print& out);
+
+// Direct messages from the dashboard (HopticsDm.cpp): a second, chat identity beside the repeater. Off until the
+// owner turns it on. The mesh loop sends; the web server only queues and reads.
+constexpr int kDmMax = 150;
+const uint8_t* selfPub();
+void dmBegin();
+void dmTick(mesh::Mesh& m);
+void dmOnRx(const mesh::Packet* p);
+void dmOnAdvert(const uint8_t* pub, uint8_t type, const char* name, uint32_t now);
+bool dmQueue(const uint8_t pub[32], const char* text);
+bool dmAdvert();
+bool dmEnable(bool enable, const char* name);
+bool dmSaveContact(const uint8_t pub[32], const char* name, bool keep, uint8_t type);  // type ADV_TYPE_*
+void writeDm(Print& out, uint32_t since);
+// Remote admin of another repeater or room, using the chat identity as the client (needs DMs on).
+// The password is only held until the login packet is built, then wiped; it is never stored or shown.
+int adminLogin(const uint8_t pub[32], const char* pw);
+bool adminCmd(const char* text);
+void adminLogout();
+void writeAdmin(Print& out);
+// Trace route: out along the given repeater IDs and back (the last ID is usually the first one, reversed path)
+constexpr int kTraceMax = 16;
+bool traceStart(const uint8_t* path, int n);
+void writeTrace(Print& out);
+// Room posts (room roles): mirrored by the mesh loop; the page can post as the room
+constexpr int kRoomPosts = 32, kRoomMax = 140;
+struct RoomPost { uint8_t author[4]; uint32_t t; bool mine; char text[152]; };
+void roomSetPosts(const RoomPost* p, int n);
+bool roomQueuePost(const char* text);
+bool roomTakePost(char* out, size_t n);
+void writeRoom(Print& out);
 
 }  // namespace hx
