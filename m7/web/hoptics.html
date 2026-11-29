@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="color-scheme" content="dark">
 <title>Hoptics M7</title>
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://unpkg.com; style-src 'self' 'unsafe-inline' https://unpkg.com; img-src 'self' data: blob: https://*.basemaps.cartocdn.com https://unpkg.com; connect-src 'self'; form-action 'self'; base-uri 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://unpkg.com; style-src 'self' 'unsafe-inline' https://unpkg.com; img-src 'self' data: blob: https://*.basemaps.cartocdn.com https://server.arcgisonline.com https://services.arcgisonline.com https://tile.openstreetmap.org https://*.tile.opentopomap.org https://unpkg.com; connect-src 'self' https://raw.githubusercontent.com; form-action 'self'; base-uri 'none'; object-src 'none'">
 <meta name="referrer" content="no-referrer">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="anonymous">
 <style>
@@ -28,7 +28,7 @@ main{padding:0 12px 30px;max-width:1400px;margin:0 auto}section{display:none;ani
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px;margin-bottom:12px}
 .tile{padding:14px 16px;cursor:default}.tile .k{color:var(--dim);font-size:12px;font-weight:550;text-transform:uppercase;letter-spacing:.5px}
 .tile .v{font-size:28px;font-weight:600;font-variant-numeric:tabular-nums;margin-top:4px}.tile .s{color:var(--dim);font-size:12px}
-.card{padding:16px 18px;margin-bottom:12px}.card h3{margin:0 0 10px;font-size:15px;font-weight:620}
+[hidden]{display:none!important}body.viewer .admin-only,body:not(.viewer) .viewer-only{display:none!important}.card{padding:16px 18px;margin-bottom:12px}.card h3{margin:0 0 10px;font-size:15px;font-weight:620}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:12px}@media(max-width:900px){.two{grid-template-columns:1fr}}
 table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}th,td{text-align:left;padding:7px 10px;border-bottom:1px solid var(--faint);white-space:nowrap}
 th{color:var(--dim);font-weight:550;font-size:12px;position:sticky;top:0;background:rgba(14,21,30,.9);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
@@ -37,8 +37,8 @@ tbody tr.click{cursor:pointer}tbody tr.click:hover{background:rgba(255,255,255,.
 .msg{border-radius:12px;padding:10px 14px;margin:8px 0;background:rgba(244,183,64,.12);border:1px solid rgba(244,183,64,.3)}
 .msg.bad{background:rgba(255,107,107,.12);border-color:rgba(255,107,107,.35)}.msg.info{background:rgba(91,157,255,.12);border-color:rgba(91,157,255,.3)}
 .msg.ok{background:rgba(70,224,138,.1);border-color:rgba(70,224,138,.3)}.msg b{display:block}.msg .why{color:#c9d3dc;font-size:13px;margin-top:3px}
-button.b,select,input{background:rgba(255,255,255,.08);color:var(--text);border:1px solid var(--edge);border-radius:10px;padding:7px 12px;font:inherit}
-button.b{cursor:pointer;font-weight:550}button.b:hover{background:rgba(255,255,255,.14)}button.p{background:linear-gradient(180deg,#4fe0ea,#25b6c4);color:#02161a;border:0}
+button.b,a.b,select,input{background:rgba(255,255,255,.08);color:var(--text);border:1px solid var(--edge);border-radius:10px;padding:7px 12px;font:inherit}
+button.b{cursor:pointer;font-weight:550}a.b{display:inline-block;text-decoration:none;font-weight:550}a.b:hover{background:rgba(255,255,255,.14)}button.b:hover{background:rgba(255,255,255,.14)}button.p{background:linear-gradient(180deg,#4fe0ea,#25b6c4);color:#02161a;border:0}
 select option{background:#0e1620}
 .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
 .chart{position:relative}.chart canvas{width:100%;height:240px;display:block;cursor:crosshair}
@@ -70,9 +70,10 @@ details{margin-top:6px}summary{cursor:pointer;color:var(--cyan);font-size:13px}
 <div id="login" class="glass" hidden>
   <svg class="logo" viewBox="0 0 32 32" style="width:46px;height:46px"><use href="#mark"/></svg>
   <h2 style="margin:8px 0 2px">Hoptics M7</h2>
-  <p class="dim">Enter this node's admin password.</p>
+  <p class="dim">Enter this node's admin password, or the viewer password to watch.</p>
   <input id="pw" type="password" autocomplete="current-password">
   <button class="b p" id="go" style="width:100%">Sign in</button>
+  <button class="b" id="vgo" style="width:100%;margin-top:8px" hidden>View only</button>
   <p id="lmsg" class="dim"></p>
 </div>
 <svg width="0" height="0" style="position:absolute"><defs>
@@ -85,7 +86,7 @@ details{margin-top:6px}summary{cursor:pointer;color:var(--cyan);font-size:13px}
 <header class="glass">
   <svg class="logo"><use href="#mark"/></svg>
   <div><h1 id="name">Hoptics M7</h1><div class="sub" id="hsub"></div></div>
-  <span class="sp"></span><span class="sub" id="hnet"></span><a class="b" href="/" style="padding:6px 12px;border-radius:10px;background:rgba(255,255,255,.08);color:var(--text)">Settings</a>
+  <span class="sp"></span><span class="sub" id="hnet"></span><span class="pill viewer-only" id="vbadge">View only</span><button class="b viewer-only" id="vout">Sign out</button><a class="b admin-only" href="/" style="padding:6px 12px;border-radius:10px;background:rgba(255,255,255,.08);color:var(--text)">Settings</a>
 </header>
 <nav id="tabs" class="glass"></nav>
 <main>
@@ -99,11 +100,12 @@ details{margin-top:6px}summary{cursor:pointer;color:var(--cyan);font-size:13px}
   </div>
   <div class="grid" id="tiles"></div>
   <div class="card glass"><h3>Mesh check for this spot</h3><div id="warns"><span class="dim">Collecting data...</span></div></div>
+  <div class="card glass"><h3>This node elsewhere</h3><div class="row" id="nlinks"><span class="dim">Loading…</span></div></div>
 </section>
 <section id="t-graphs">
   <div class="row glass" style="padding:10px 14px;border-radius:14px"><span class="dim">Range</span>
     <select id="range"><option value="3600">1 hour</option><option value="21600">6 hours</option><option value="86400" selected>24 hours</option><option value="604800">7 days</option><option value="2592000">30 days</option></select>
-    <span class="dim" id="gnote"></span><span class="sp"></span><span class="dim">Click any point for the full picture of that 5 minutes.</span></div>
+    <span class="dim" id="gnote"></span><span class="sp"></span><span class="dim">Click any point for the full picture of that 5 minutes.</span><button class="b" id="hcsv">Download history (CSV)</button></div>
   <div class="card glass"><h3>Repeater health (0-100)</h3><div class="chart"><canvas id="g-health2"></canvas><div class="tip"></div></div></div>
   <div class="two">
     <div class="card glass"><h3>Noise floor (dBm)</h3><div class="chart"><canvas id="g-noise"></canvas><div class="tip"></div></div></div>
@@ -115,12 +117,26 @@ details{margin-top:6px}summary{cursor:pointer;color:var(--cyan);font-size:13px}
   </div>
 </section>
 <section id="t-map">
-  <div class="row glass" style="padding:10px 14px;border-radius:14px"><label><input type="checkbox" id="showreg" checked> Region nodes (SacMesh)</label><span class="dim" id="mapnote"></span></div>
+  <div class="row glass" style="padding:10px 14px;border-radius:14px"><select id="mapsel" title="Map style"></select><label><input type="checkbox" id="showreg" checked> Region nodes</label><span id="areas" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center"></span><span class="dim" id="mapnote"></span></div>
   <div id="map" class="glass"></div>
 </section>
 <section id="t-nbrs">
-  <div class="row"><button class="b" id="scan">Scan now</button><span class="dim" id="scanmsg">Repeaters this node hears directly (zero hop).</span></div>
-  <div class="card glass"><h3>Neighbours</h3><div class="scroll"><table><thead><tr><th>Name</th><th>ID</th><th>SNR (dB)</th><th>Signal</th><th>Distance</th><th>Last heard</th></tr></thead><tbody id="nbody"></tbody></table></div></div>
+  <div class="row admin-only"><button class="b" id="scan">Scan now</button><span class="dim" id="scanmsg">Repeaters this node hears directly (zero hop).</span></div>
+  <div class="card glass admin-only"><h3>Remote admin</h3>
+    <div id="admoff" class="dim" hidden>Remote admin signs in with this node's chat identity, so turn on <b>Direct messages</b> on the Chat tab first.</div>
+    <div id="admon">
+      <div class="row"><select id="admsel" style="flex:1;min-width:200px"></select><input id="admpw" type="password" maxlength="15" autocomplete="off" placeholder="Its admin password" style="width:180px"><button class="b p" id="admgo">Sign in</button><button class="b" id="admout">Sign out</button></div>
+      <div id="admstat" class="dim" style="margin:8px 0;font-size:13px">Pick a repeater or room this node has heard. The password goes out in one sign-in packet and is not kept anywhere.</div>
+      <div class="row" style="flex-wrap:wrap;gap:6px" id="admquick"></div>
+      <div id="admlog" class="scroll mono" style="height:260px;margin-top:8px;padding:6px;font-size:12.5px;white-space:pre-wrap"></div>
+      <div class="row" style="margin-top:8px"><input id="admcmd" maxlength="150" placeholder="Command, e.g. get radio" style="flex:1" class="mono" disabled><button class="b p" id="admsend" disabled>Run</button></div>
+      <details style="margin-top:8px"><summary class="dim">Add a repeater or room by public key</summary>
+        <div class="row" style="margin-top:8px"><input id="admapub" maxlength="64" placeholder="64-character public key" style="flex:2" class="mono"><input id="admanm" maxlength="23" placeholder="Name" style="flex:1"><select id="admaty"><option value="repeater">Repeater</option><option value="room">Room</option></select><button class="b" id="admadd">Save</button></div></details>
+    </div></div>
+  <div class="card glass admin-only"><h3>Trace route</h3>
+    <div class="row"><input id="trpath" maxlength="64" placeholder="Repeater IDs, e.g. a1 or a1,b2" style="flex:1" class="mono"><label><input type="checkbox" id="trback" checked> and back</label><button class="b p" id="trgo">Trace</button></div>
+    <div id="trout" style="margin-top:8px"><span class="dim" style="font-size:12px">Sends a trace out through the repeaters you list; each one adds the signal it heard. "And back" returns it the same way so you see both directions. Or press Trace on a neighbour below.</span></div></div>
+  <div class="card glass"><h3>Neighbours</h3><div class="scroll"><table><thead><tr><th>Name</th><th>ID</th><th>SNR (dB)</th><th>Signal</th><th>Distance</th><th>Last heard</th><th></th></tr></thead><tbody id="nbody"></tbody></table></div></div>
   <div class="card glass"><h3>All nodes heard (adverts)</h3><div class="scroll"><table><thead><tr><th>Name</th><th>Type</th><th>ID</th><th>Hops</th><th>SNR (dB)</th><th>Distance</th><th>Seen</th></tr></thead><tbody id="allbody"></tbody></table></div></div>
 </section>
 <section id="t-packets">
@@ -132,10 +148,38 @@ details{margin-top:6px}summary{cursor:pointer;color:var(--cyan);font-size:13px}
   </div>
   <div class="card glass"><div class="scroll"><table><thead><tr><th>Time</th><th>Dir</th><th>Type</th><th>Route</th><th>Hops</th><th>Path</th><th>From / channel</th><th>SNR</th><th>RSSI</th><th>Len</th><th>Copies</th></tr></thead><tbody id="pbody"></tbody></table></div></div>
 </section>
+<section id="t-chat">
+  <div class="card glass"><div class="row"><select id="chsel"></select><span class="dim">Channels you can read: Public, plus hashtags added in Insights.</span></div>
+    <div id="chatlog" class="scroll" style="height:460px;display:flex;flex-direction:column;gap:6px;padding:4px"></div>
+    <div id="chatat" class="glass" hidden style="margin-top:8px;padding:6px;border-radius:12px;display:flex;flex-wrap:wrap;gap:6px"></div>
+    <div class="row admin-only" style="margin-top:10px"><input id="chatin" maxlength="140" placeholder="Message as this node. Type @ to mention someone" style="flex:1"><button class="b p" id="chatsend">Send</button></div>
+    <p class="dim admin-only" style="font-size:12px" id="chatnote">Messages go out under this node's name. Each one is a flood that every repeater resends, so keep it to what's needed.</p></div>
+  <div class="card glass admin-only"><h3>Direct messages</h3>
+    <div id="dmoff"><p class="dim" style="margin-top:0">Gives this node a second identity, a chat contact like a phone running MeshCore. People add it from its advert and message it; you read and reply here. The repeater keeps working exactly as before. Off by default.</p>
+      <div class="row"><input id="dmnm" maxlength="31" placeholder="Chat name, e.g. Bluffs M7 chat" style="flex:1"><button class="b p" id="dmon1">Turn on</button></div></div>
+    <div id="dmon" hidden>
+      <div class="row"><span>Chat contact <b id="dmname"></b></span><code id="dmpub" class="dim" style="font-size:12px"></code><span class="sp"></span>
+        <button class="b" id="dmcopy">Copy key</button><button class="b" id="dmadv">Send advert</button><button class="b" id="dmoff1">Turn off</button></div>
+      <div class="row" style="align-items:stretch;margin-top:10px;flex-wrap:nowrap">
+        <div id="dmlist" class="scroll" style="width:240px;min-width:200px;height:420px;display:flex;flex-direction:column;gap:4px;padding:4px"></div>
+        <div style="flex:1;min-width:0;display:flex;flex-direction:column">
+          <div class="row" id="dmhead" style="min-height:34px"></div>
+          <div id="dmlog" class="scroll" style="flex:1;height:330px;display:flex;flex-direction:column;gap:6px;padding:4px"></div>
+          <div class="row" style="margin-top:8px"><input id="dmin" maxlength="150" placeholder="Pick a contact" style="flex:1" disabled><button class="b p" id="dmsend" disabled>Send</button></div></div></div>
+      <details style="margin-top:10px"><summary class="dim">Add a contact by public key</summary>
+        <div class="row" style="margin-top:8px"><input id="dmapub" maxlength="64" placeholder="64-character public key" style="flex:2"><input id="dmanm" maxlength="31" placeholder="Name" style="flex:1"><button class="b" id="dmadd">Save</button></div></details>
+    </div>
+    <p class="dim" style="font-size:12px" id="dmnote">Contacts appear when their adverts are heard. A message goes direct once a path is known, otherwise by flood, and is retried twice. Saved contacts (16 at most) stay after a restart.</p></div>
+  <div class="card glass admin-only" id="roomcard" hidden><h3>Room posts</h3>
+    <div id="roomlog" class="scroll" style="height:360px;display:flex;flex-direction:column;gap:6px;padding:4px"></div>
+    <div class="row" style="margin-top:8px"><input id="roomin" maxlength="140" placeholder="Post to the room as the room" style="flex:1"><button class="b p" id="roomsend">Post</button></div>
+    <p class="dim" style="font-size:12px" id="roomnote">The last 32 posts in this room. Your posts go out under the room's own name to everyone logged in.</p></div>
+</section>
 <section id="t-insights">
   <div class="two">
     <div class="card glass"><h3>Packet types</h3><div id="i-types"></div></div>
     <div class="card glass"><h3>Repeaters that hand packets to this node</h3><div id="i-relay"></div></div>
+    <div class="card glass"><h3>Who carries this node</h3><div id="i-carry"></div><p class="dim" style="font-size:12px;margin-bottom:0" id="i-carrynote"></p></div>
     <div class="card glass"><h3>How far packets travelled (hops)</h3><div id="i-hops"></div></div>
     <div class="card glass"><h3>Signal of packets heard (SNR, dB)</h3><div id="i-snr"></div></div>
     <div class="card glass"><h3>Busiest channels</h3><div id="i-ch"></div></div>
@@ -149,6 +193,9 @@ details{margin-top:6px}summary{cursor:pointer;color:var(--cyan);font-size:13px}
 <section id="t-mqtt">
   <div class="card glass"><h3>Servers this node uploads to</h3><table><thead><tr><th>Slot</th><th>Server</th><th>State</th><th>Uploads</th><th>Errors</th><th>Success</th></tr></thead><tbody id="mbody"></tbody></table>
   <p class="dim">Add or change servers on the <a href="/">Settings</a> page (up to 6).</p></div>
+  <div class="card glass"><h3>Regional feed</h3>
+    <div class="row"><span class="dim" id="fdnote">What every observer in your area uploaded, from your regional analyzer.</span><span class="sp"></span><label><input type="checkbox" id="fdmine"> Only packets this node also heard</label></div>
+    <div class="scroll" style="max-height:480px;margin-top:8px"><table><thead><tr><th>Time</th><th>Heard by</th><th>Area</th><th>Type</th><th>Route</th><th>SNR</th><th>RSSI</th><th>Observers</th><th>Hops</th><th>Here</th></tr></thead><tbody id="fdbody"></tbody></table></div></div>
   <div class="card glass"><h3>See your data</h3><div id="links"></div></div>
 </section>
 <section id="t-advisor">
@@ -156,6 +203,30 @@ details{margin-top:6px}summary{cursor:pointer;color:var(--cyan);font-size:13px}
 </section>
 <section id="t-system">
   <div class="two">
+    <div class="card glass"><h3>Home Assistant</h3>
+      <p class="dim" style="margin-top:0">Announces this node to Home Assistant over MQTT, so it appears as a device with its sensors, no YAML needed. Pick one of your own servers (a Custom slot on the Settings page): a shared public analyzer can't be used.</p>
+      <div class="row"><select id="hasel"></select><button class="b" id="haset">Turn on</button><button class="b" id="haoff">Turn off</button><button class="b" id="hare">Announce again</button></div>
+      <div id="hamsg" class="dim" style="margin-top:8px;font-size:13px">Loading…</div></div>
+    <div class="card glass"><h3>Scheduled restart</h3>
+      <p class="dim" style="margin-top:0">Restart once a week at a quiet time, to clear out any slow memory build-up. Never within 2 hours of starting up. Times are your browser's local time; after a daylight-saving change, save it again.</p>
+      <div class="row"><select id="sday"><option value="-1">Off</option></select><select id="shour"></select><button class="b" id="ssave">Save</button></div>
+      <div id="smsg" class="dim" style="margin-top:8px;font-size:13px"></div></div>
+    <div class="card glass"><h3>Viewer access</h3>
+      <p class="dim" style="margin-top:0">A second, read-only password so others can watch this dashboard: stats, graphs, map, packets, neighbours and public channels. Viewers never see DMs, room posts, alerts, settings, the console, updates, or this node's address and broker names.</p>
+      <div class="row"><input id="vpw" type="password" maxlength="64" autocomplete="new-password" placeholder="Viewer password (8+ characters)" style="flex:1"><button class="b" id="vset">Set</button><button class="b" id="vclr">Turn off</button></div>
+      <div id="vmsg" class="dim" style="margin-top:8px;font-size:13px"></div></div>
+    <div class="card glass"><h3>Path ID size</h3>
+      <p class="dim" style="margin-top:0">How many bytes of this node's key it puts in packet paths when it adverts. Bigger IDs stop two repeaters being mistaken for each other, at the cost of fewer hops a flood can carry. Every size is still forwarded on MeshCore 1.14 and newer; nodes older than that may drop multi-byte paths, so match what your mesh uses.</p>
+      <div class="row"><select id="phm"><option value="0">1 byte: 256 IDs, floods up to 64 hops</option><option value="1">2 bytes: 65,536 IDs, up to 32 hops</option><option value="2">3 bytes: 16.7 million IDs, up to 21 hops</option></select><button class="b" id="phmset">Apply</button></div>
+      <div id="phmmsg" class="dim" style="margin-top:8px;font-size:13px">Reading…</div></div>
+    <div class="card glass"><h3>Regional map</h3>
+      <p class="dim" style="margin-top:0">The CoreScope analyzer for your area. It names repeaters on the map and in packet paths, and tells the new-node alert who is already known. Leave blank to turn it off.</p>
+      <div class="row"><input id="regurl" maxlength="95" placeholder="https://your-area-corescope.example" style="flex:1"><button class="b" id="regsave">Save</button></div>
+      <div id="regmsg" class="dim" style="margin-top:8px;font-size:13px"></div></div>
+    <div class="card glass"><h3>Settings backup</h3>
+      <p class="dim" style="margin-top:0">Saves name, location, radio, timing, repeat, adverts, Wi-Fi name, MQTT brokers and observer settings to a file. Passwords, MQTT tokens and keys are never put in it, so after restoring onto a new node you type those again.</p>
+      <div class="row"><button class="b" id="bkdl">Download backup</button><label class="b" style="cursor:pointer">Restore from file<input type="file" id="bkfile" accept=".json,application/json" hidden></label></div>
+      <div id="bkmsg" class="dim" style="margin-top:8px;font-size:13px"></div></div>
     <div class="card glass"><h3>Firmware</h3><div id="sysinfo"></div></div>
     <div class="card glass"><h3>Update</h3>
       <p class="dim">Choose a Hoptics M7 <b>.update.bin</b> file. Settings, keys and MQTT servers are kept. The node restarts when it's done.</p>
@@ -163,6 +234,10 @@ details{margin-top:6px}summary{cursor:pointer;color:var(--cyan);font-size:13px}
       <div class="bar" style="margin:8px 0"><i id="upbar" style="width:0"></i></div><div id="upmsg" class="dim"></div>
       <p class="dim">New builds: <a href="https://github.com/Languskhan/hoptics-mc/tree/m7-builds/Hoptics_M7_repeater_observer" target="_blank" rel="noopener">Hoptics M7 downloads ↗</a></p></div>
   </div>
+  <div class="card glass"><h3>Role</h3><div id="rolecard"><span class="dim">Loading...</span></div></div>
+  <div class="card glass"><h3>Updates</h3><div class="row"><select id="chan"><option value="stable">Stable</option><option value="beta">Beta</option></select><button class="b" id="chk">Check for updates</button><span class="dim" id="chkmsg"></span></div></div>
+  <div class="card glass"><h3>Alerts (Discord or ntfy)</h3><div id="alertcard"><span class="dim">Loading...</span></div></div>
+  <div class="card glass"><h3>Stats feed (Home Assistant, Grafana)</h3><div id="statscard"><span class="dim">Loading...</span></div></div>
   <div class="card glass"><h3>Restart</h3><div class="row"><button class="b" id="reboot">Restart node</button><span class="dim">History in memory is cleared by a restart.</span></div></div>
 </section>
 <section id="t-console">
@@ -295,13 +370,13 @@ const TCOL=["#a78bfa","#a78bfa","#5b9dff","#7d8a97","#46e08a","#3fd6e0","#3fd6e0
 const ADV=["Node","Companion","Repeater","Room","Sensor"];
 const ROUTE=["Flood (scoped)","Flood","Direct","Direct (scoped)"];
 const S={stats:null,self:null,nodes:[],nbrs:[],hist:[],pk:[],seq:0,upAt:0,paused:false,repeat:null,region:[],regionInfo:null};
-const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const nowEpoch=()=>Math.floor(Date.now()/1000);
 function ago(sec){if(sec==null||sec<0||!isFinite(sec))return"-";if(sec<60)return Math.round(sec)+" s";if(sec<3600)return Math.round(sec/60)+" min";if(sec<86400)return(sec/3600).toFixed(1)+" h";return(sec/86400).toFixed(1)+" d"}
 function dur(s){const d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);return(d?d+"d ":"")+h+"h "+m+"m"}
 const fmtT=t=>new Date(t*1000).toLocaleString([],{month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"});
-async function api(path,opt){const r=await fetch(path,opt);if(r.status===401){showLogin();throw new Error("auth")}if(!r.ok)throw new Error(path+" "+r.status);return r.json()}
+async function api(path,opt){const r=await fetch(path,opt);if(r.status===401){if(!S.viewer)showLogin();throw new Error("auth")}if(!r.ok)throw new Error(path+" "+r.status);return r.json()}
 
 // ================================================================ background: the Hoptics constellation, drawn at screen resolution
 (()=>{const cv=$("sky"),c=cv.getContext("2d");let W,H,dpr,pts=[],last=0;
@@ -328,6 +403,14 @@ async function login(){
   if(r.ok){$("pw").value="";$("login").hidden=true;$("app").hidden=false;$("lmsg").textContent="";start()}
   else{const j=await r.json().catch(()=>({}));$("lmsg").textContent=j.error||("Sign in failed ("+r.status+")")}
 }
+async function vlogin(){$("lmsg").textContent="Signing in...";
+  const r=await fetch("/api/hx/view-login",{method:"POST",body:new URLSearchParams({password:$("pw").value})});$("pw").value="";
+  if(r.ok){$("login").hidden=true;viewerMode();$("app").hidden=false;$("lmsg").textContent="";start()}
+  else{const j=await r.json().catch(()=>({}));$("lmsg").textContent=j.error||("Sign in failed ("+r.status+")")}}
+$("vgo").onclick=vlogin;
+const VIEW_TABS=["overview","graphs","map","nbrs","packets","chat","insights"];
+function viewerMode(){S.viewer=true;document.body.classList.add("viewer");TABS.forEach(([t])=>{if(!VIEW_TABS.includes(t))$("b-"+t).hidden=true})}
+$("vout").onclick=async()=>{await fetch("/api/hx/view-logout",{method:"POST"}).catch(()=>{});location.reload()};
 $("go").onclick=login;$("pw").onkeydown=e=>{if(e.key==="Enter")login()};
 
 // ================================================================ CLI, one batch at a time
@@ -344,11 +427,84 @@ function cli(cmds){
   const p=cliChain.then(run,run);cliChain=p.catch(()=>{});return p}
 const val=r=>String(r||"").replace(/^\s*-?>\s*/,"").replace(/^>\s*/,"").trim();
 
+// path ID size (path.hash.mode, through the CLI: it isn't in the base settings page)
+let phmRead=false;async function readPhm(){if(phmRead)return;phmRead=true;try{const r=await cli(["get path.hash.mode"]);const v=val(r[0]);
+  if(/^[0-2]$/.test(v)){$("phm").value=v;$("phmmsg").textContent="Now: "+(+v+1)+" byte"+(v==="0"?"":"s")+"."}else $("phmmsg").textContent="This firmware doesn't report it ("+v+")."}catch(e){phmRead=false;$("phmmsg").textContent="Couldn't read it."}}
+$("phmset").onclick=async()=>{const v=$("phm").value;if(!/^[0-2]$/.test(v))return;
+  if(!confirm("Use "+(+v+1)+"-byte path IDs for this node's adverts? Check the rest of your mesh runs MeshCore 1.14 or newer first."))return;
+  try{const r=await cli(["set path.hash.mode "+v]);const t=val(r[0]);$("phmmsg").textContent=/ok/i.test(t)?"Set to "+(+v+1)+" byte"+(v==="0"?"":"s")+".":"Not set: "+t}catch(e){$("phmmsg").textContent="Not set: "+e.message}};
+// Home Assistant discovery
+async function renderHa(){let h,cfg;try{h=await api("/api/hx?k=ha");cfg=await api("/api/config")}catch(e){return}
+  const presets=((cfg.mqtt&&cfg.mqtt.slots)||[]).map(x=>x.preset||"");
+  const cust=presets.map((p,i)=>({n:i+1,preset:p})).filter(x=>x.preset==="custom");
+  const sel=$("hasel"),opts=cust.map(c=>`<option value="${c.n}">Server ${c.n}</option>`).join("");
+  if(sel.dataset.o!==opts){sel.innerHTML=opts||'<option value="">No Custom server set up</option>';sel.dataset.o=opts}
+  if(h.slot)sel.value=String(h.slot);$("haset").disabled=!cust.length;
+  $("hamsg").textContent=h.err?"Problem: "+h.err:h.slot?(h.sent?`On: ${h.sensors} sensors announced to server ${h.slot}. Look for a "Hoptics M7" device in Home Assistant.`:`On for server ${h.slot}; announcing when that server next connects.`):cust.length?"Off.":"Off. Add your Home Assistant broker as a Custom server on the Settings page first.";}
+async function haPost(body){const r=await fetch("/api/hx/ha",{method:"POST",body:new URLSearchParams(body)});if(r.status===401){showLogin();return"sign in again"}
+  const j=await r.json().catch(()=>({}));return r.ok?null:(j.error||String(r.status))}
+$("haset").onclick=async()=>{const v=$("hasel").value;if(!v){$("hamsg").textContent="Add your broker as a Custom server first.";return}
+  const e=await haPost({slot:v});$("hamsg").textContent=e?"Not turned on: "+e:"Turning on…";if(!e)setTimeout(renderHa,2500)};
+$("haoff").onclick=async()=>{if(!confirm("Turn off Home Assistant discovery? The device is removed from Home Assistant."))return;
+  const e=await haPost({slot:0});$("hamsg").textContent=e?"Not turned off: "+e:"Turning off…";if(!e)setTimeout(renderHa,2500)};
+$("hare").onclick=async()=>{const e=await haPost({resend:1});$("hamsg").textContent=e?"Not sent: "+e:"Announcing again…";if(!e)setTimeout(renderHa,2500)};
+// scheduled restart: the node keeps UTC, the page shows local time
+{const D=["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];D.forEach((d,i)=>$("sday").insertAdjacentHTML("beforeend",`<option value="${i}">${d}</option>`));
+  for(let h=0;h<24;h++)$("shour").insertAdjacentHTML("beforeend",`<option value="${h}">${new Date(2026,0,4,h).toLocaleTimeString([],{hour:"numeric"})}</option>`)}
+function localAt(day,hour){const d=new Date();d.setHours(hour,0,0,0);d.setDate(d.getDate()+((day-d.getDay()+7)%7));return d}
+let schedRead=false;async function readSched(){if(schedRead)return;schedRead=true;try{const j=await api("/api/hx?k=sched");
+  if(j.day<0){$("sday").value="-1";$("smsg").textContent="Off.";return}
+  const u=new Date();u.setUTCHours(j.hour,0,0,0);u.setUTCDate(u.getUTCDate()+((j.day-u.getUTCDay()+7)%7));
+  $("sday").value=String(u.getDay());$("shour").value=String(u.getHours());$("smsg").textContent="Restarts every "+u.toLocaleDateString([],{weekday:"long"})+" at "+u.toLocaleTimeString([],{hour:"numeric"})+"."}catch(e){schedRead=false}}
+$("ssave").onclick=async()=>{const day=+$("sday").value,hour=+$("shour").value;let body={day:-1,hour:0};
+  if(day>=0){const t=localAt(day,hour);body={day:t.getUTCDay(),hour:t.getUTCHours()}}
+  const r=await fetch("/api/hx/sched",{method:"POST",body:new URLSearchParams(body)});if(r.status===401){showLogin();return}const j=await r.json().catch(()=>({}));
+  $("smsg").textContent=r.ok?(day<0?"Off.":"Saved: every "+$("sday").selectedOptions[0].text+" at "+$("shour").selectedOptions[0].text+"."):"Not saved: "+(j.error||r.status)};
+// viewer password (admin)
+async function setViewPass(pw){const r=await fetch("/api/hx/view-pass",{method:"POST",body:new URLSearchParams({password:pw})});if(r.status===401){showLogin();return}
+  const j=await r.json().catch(()=>({}));$("vmsg").textContent=r.ok?(j.on?"Viewer sign-in is on. Share the password only with people you want watching.":"Viewer sign-in is off."):"Not set: "+(j.error||r.status)}
+$("vset").onclick=()=>{const p=$("vpw").value;$("vpw").value="";if(p.length<8){$("vmsg").textContent="Use 8 or more characters.";return}setViewPass(p)};
+$("vclr").onclick=()=>{if(confirm("Turn off viewer sign-in? Anyone watching is signed out."))setViewPass("")};
+// regional map source
+let regShown=null;function renderRegSrc(){const v=regSrc();if(regShown!==v&&document.activeElement!==$("regurl")){$("regurl").value=v;regShown=v}
+  const ri=S.regionInfo;$("regmsg").textContent=!v?"Off.":ri&&ri.count?ri.count+" nodes, updated "+ago(ri.age)+" ago.":ri&&ri.err?"Not loaded: "+ri.err:"Loading (takes a minute)…"}
+$("regsave").onclick=async()=>{const u=$("regurl").value.trim().replace(/\/+$/,"");const r=await fetch("/api/hx/region-src",{method:"POST",body:new URLSearchParams({url:u})});
+  if(r.status===401){showLogin();return}const j=await r.json().catch(()=>({}));$("regmsg").textContent=r.ok?(u?"Saved. Loading the list…":"Turned off."):"Not saved: "+(j.error||r.status);
+  if(r.ok){regShown=null;S.regionInfo={count:0,age:-1,err:"",src:u};setTimeout(pollRegion,40000)}};
+// ================================================================ settings backup (allowlisted keys only, no secrets)
+const BK_KEYS=["name","lat","lon","radio","tx","af","rxdelay","txdelay","cad","radio.rxgain","repeat","advert.interval","flood.advert.interval",
+  "flood.max","flood.max.advert","flood.max.unscoped","loop.detect","wifi.ssid","wifi.powersave","wifi.txpower","mqtt.origin","mqtt.iata","mqtt.status",
+  "mqtt.packets","mqtt.raw","mqtt.tx","mqtt.rx","mqtt.advert.verify","mqtt.interval","mqtt.neighbors","mqtt.neighbors.interval","mqtt.ntp","mqtt.owner",
+  "mqtt.email","timezone","timezone.offset","snmp","path.hash.mode"];
+const BK_CLI=["path.hash.mode"];   // not in the base settings API: restored with the CLI
+for(let i=1;i<=6;i++)for(const f of["preset","server","port","username","topic","audience","filter","iata","neighbors"])BK_KEYS.push("mqtt"+i+"."+f);
+const bkValOk=v=>typeof v==="string"&&v.length<=120&&!/[\r\n]/.test(v);
+$("bkdl").onclick=async()=>{const m=$("bkmsg");m.textContent="Reading settings…";const out={};
+  try{for(let i=0;i<BK_KEYS.length;i+=24){const ks=BK_KEYS.slice(i,i+24),r=await cli(ks.map(k=>"get "+k));
+      ks.forEach((k,j)=>{const v=val(r[j]);if(r[j]!=null&&v&&!/^(err|unknown|\?)/i.test(v)&&bkValOk(v))out[k]=v})}
+    const blob=new Blob([JSON.stringify({hoptics_backup:1,from:S.self?S.self.name:"",at:new Date().toISOString(),settings:out},null,1)],{type:"application/json"});
+    const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="hoptics-m7-settings-"+new Date().toISOString().slice(0,10)+".json";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);
+    m.textContent="Saved "+Object.keys(out).length+" settings. The file has no passwords or keys."}catch(e){m.textContent="Backup failed: "+e.message}};
+$("bkfile").onchange=async e=>{const f=e.target.files[0];e.target.value="";if(!f)return;const m=$("bkmsg");
+  let j;try{if(f.size>65536)throw 0;j=JSON.parse(await f.text())}catch(x){m.textContent="That isn't a Hoptics settings backup.";return}
+  if(!j||j.hoptics_backup!==1||typeof j.settings!=="object"){m.textContent="That isn't a Hoptics settings backup.";return}
+  const set={};for(const [k,v] of Object.entries(j.settings))if(BK_KEYS.includes(k)&&bkValOk(v))set[k]=v;
+  const keys=Object.keys(set);if(!keys.length){m.textContent="Nothing in that file this node can restore.";return}
+  if(!confirm("Restore "+keys.length+" settings from "+(j.from||"a backup")+"? This changes the radio and network settings on this node, then you restart it."))return;
+  m.textContent="Restoring…";let bad=[];
+  try{for(const k of keys.filter(k=>BK_CLI.includes(k))){if(!/^[0-2]$/.test(set[k])){bad.push(k);continue}const r=await cli(["set "+k+" "+set[k]]);if(!/ok/i.test(val(r[0])))bad.push(k)}
+    const keys2=keys.filter(k=>!BK_CLI.includes(k));
+    for(let i=0;i<keys2.length;i+=24){const part={};keys2.slice(i,i+24).forEach(k=>part[k]=set[k]);const reqid=hex(crypto.getRandomValues(new Uint8Array(8)));
+      const r=await fetch("/api/config",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({reqid,set:part,reboot:false})});
+      if(r.status===401){showLogin();return}if(!r.ok){const x=await r.json().catch(()=>({}));throw new Error(x.error||r.status)}
+      for(let t=0;t<120;t++){await sleep(400);const d=await api("/api/config/result?reqid="+reqid);if(d.state==="done"){(d.results||[]).forEach(x=>{if(/^\s*-?>?\s*err/i.test(x.reply||""))bad.push(x.key)});break}}}
+    m.textContent=bad.length?"Restored, except: "+bad.join(", ")+". Restart to use the new settings.":"Restored "+keys.length+" settings. Restart the node (button below) to use them."}catch(x){m.textContent="Restore stopped: "+x.message}};
+
 // ================================================================ tabs
-const TABS=[["overview","Overview"],["graphs","Graphs"],["map","Live map"],["nbrs","Neighbours"],["packets","Packets"],["insights","Insights"],["mqtt","MQTT"],["advisor","Advisor"],["console","Console"],["system","System"]];
+const TABS=[["overview","Overview"],["graphs","Graphs"],["map","Live map"],["nbrs","Neighbours"],["packets","Packets"],["chat","Chat"],["insights","Insights"],["mqtt","MQTT"],["advisor","Advisor"],["console","Console"],["system","System"]];
 let tab="overview";
 TABS.forEach(([id,label])=>{const b=document.createElement("button");b.textContent=label;b.onclick=()=>setTab(id);b.id="b-"+id;$("tabs").appendChild(b)});
-function setTab(id){if(!TABS.some(t=>t[0]===id))id="overview";tab=id;TABS.forEach(([t])=>{$("t-"+t).classList.toggle("on",t===id);$("b-"+t).classList.toggle("on",t===id)});
+function setTab(id){if(!TABS.some(t=>t[0]===id)||(S.viewer&&!VIEW_TABS.includes(id)))id="overview";tab=id;TABS.forEach(([t])=>{$("t-"+t).classList.toggle("on",t===id);$("b-"+t).classList.toggle("on",t===id)});
   if(id==="map"){initMap();if(mapReady)setTimeout(()=>{map.invalidateSize();renderMapNodes(!S.mapFit);S.mapFit=1},60)}if(id==="advisor")loadAdvisor();history.replaceState(null,"","#"+id);render()}
 TYPES.forEach((t,i)=>{if(t){const o=document.createElement("option");o.value=i;o.textContent=t;$("pf").appendChild(o)}});
 
@@ -360,9 +516,21 @@ const pfx=b=>b.toString(16).padStart(2,"0");
 async function pollStats(){try{const j=await api("/api/stats");if(j.uptime_s!==undefined)S.stats=j}catch(e){}}
 async function pollSelf(){try{S.self=await api("/api/hx?k=self")}catch(e){}}
 async function pollNodes(){try{const j=await api("/api/hx?k=nodes");S.nodes=j.nodes;S.nbrs=j.nbrs}catch(e){}}
-async function pollRegion(){try{let all=[],from=0,info=null;for(let n=0;n<15;n++){const j=await api("/api/hx?k=region&from="+from);info=j;
+// Areas from the regional analyzer: each region node goes to the nearest area centre (within 150 km), and the map
+// shows only the areas ticked. Remembered in this browser.
+S.areas=[];let areaOff=new Set();try{areaOff=new Set(JSON.parse(localStorage.getItem("hx.areaoff")||"[]").filter(x=>typeof x==="string"&&/^[A-Z0-9?]{1,4}$/.test(x)))}catch(e){}
+function kmBetween(a,b,c,d){const R=6371,r=Math.PI/180,x=(d-b)*r*Math.cos((a+c)*r/2),y=(c-a)*r;return R*Math.sqrt(x*x+y*y)}
+function setAreas(list,nodes){const A=list.filter(a=>a[2]||a[3]);const count={};
+  nodes.forEach(n=>{n.area="?";if(n.lat==null)return;let best=150;A.forEach(a=>{const d=kmBetween(n.lat,n.lon,a[2],a[3]);if(d<best){best=d;n.area=a[0]}});count[n.area]=(count[n.area]||0)+1});
+  S.areas=A.filter(a=>count[a[0]]).map(a=>({code:a[0],name:a[1],n:count[a[0]]})).sort((x,y)=>y.n-x.n);if(count["?"])S.areas.push({code:"?",name:"Elsewhere",n:count["?"]});
+  const el=$("areas");el.innerHTML=S.areas.length>1?S.areas.map(a=>`<label class="pill" style="cursor:pointer" title="${esc(a.name)}"><input type="checkbox" data-area="${esc(a.code)}" ${areaOff.has(a.code)?"":"checked"}> ${esc(a.code==="?"?"Elsewhere":a.code)} <span class="dim">${a.n}</span></label>`).join("")+'<button class="b" id="areaonly" style="padding:3px 9px">Only nearest</button>':"";
+  const ao=$("areaonly");if(ao)ao.onclick=()=>{let me=null;if(hasLoc()){let best=1e9;list.forEach(a=>{if(!(a[2]||a[3]))return;const d=kmBetween(S.self.lat,S.self.lon,a[2],a[3]);if(d<best){best=d;me=a[0]}})}
+    if(!me)me=S.areas[0].code;areaOff=new Set(S.areas.map(a=>a.code).filter(c=>c!==me));saveAreas();setAreas(list,S.region);renderMapNodes(true)}}
+function saveAreas(){try{localStorage.setItem("hx.areaoff",JSON.stringify([...areaOff]))}catch(e){}}
+$("areas").onchange=e=>{const c=e.target.dataset&&e.target.dataset.area;if(!c)return;if(e.target.checked)areaOff.delete(c);else areaOff.add(c);saveAreas();renderMapNodes(false)};
+async function pollRegion(){try{let all=[],from=0,info=null,areas=null;for(let n=0;n<15;n++){const j=await api("/api/hx?k=region&from="+from);info=j;if(!from)areas=j.areas||[];
     all.push(...j.nodes.map(r=>({id:r[0],type:r[1],lat:r[2],lon:r[3],seen:r[4],relays:r[5],name:r[6],region:1})));from+=j.nodes.length;if(!j.nodes.length||from>=j.count)break}
-  S.region=all;S.regionInfo=info&&{count:info.count,age:info.age,err:info.err};if(mapReady)renderMapNodes(false)}catch(e){}}
+  setAreas(areas||[],all);S.region=all;S.regionInfo=info&&{count:info.count,age:info.age,err:info.err,src:info.src||""};if(mapReady)renderMapNodes(false)}catch(e){}}
 async function pollHist(){try{let all=[],from=0;for(let n=0;n<40;n++){const j=await api("/api/hx?k=history&from="+from);all.push(...j.s);from+=j.s.length;if(!j.s.length||from>=j.count)break}S.hist=all;S.rows=deltas(all)}catch(e){}}
 async function pollPk(){if(S.paused)return;
   try{for(let n=0;n<8;n++){const j=await api("/api/hx?k=packets&since="+S.seq);if(j.seq<S.seq){S.pk=[];S.seq=0;continue}
@@ -371,6 +539,12 @@ async function pollPk(){if(S.paused)return;
 
 // ================================================================ numbers per 5-minute interval, and health
 // history row: t,up,noise,tx_ms,rx_ms,recv,sent,rf,rd,sf,sd,rxerr,uniq,dup,nbr_strong,nbr_snr4,mqtt_ok,mqtt_err,heap,temp
+$("hcsv").onclick=()=>{const rows=S.rows||[];if(!rows.length)return;
+  const cols=[["time",r=>new Date(r.t*1000).toISOString()],["health",r=>r.h],["noise_dbm",r=>r.noise],["tx_airtime_pct",r=>r.tx.toFixed(2)],["rx_airtime_pct",r=>r.rx.toFixed(2)],
+    ["packets_heard",r=>r.recv],["packets_sent",r=>r.sent],["flood_in",r=>r.rf],["direct_in",r=>r.rd],["flood_out",r=>r.sf],["direct_out",r=>r.sd],["rx_errors",r=>r.err],
+    ["copies_per_flood",r=>r.copies==null?"":r.copies.toFixed(2)],["strong_neighbours",r=>r.nb],["neighbour_snr",r=>r.nbsnr],["mqtt_ok",r=>r.mok],["mqtt_failed",r=>r.merr],["free_heap",r=>r.heap],["temp_c",r=>r.temp]];
+  const csv=[cols.map(c=>c[0]).join(",")].concat(rows.map(r=>cols.map(c=>{const v=c[1](r);return v==null||Number.isNaN(v)?"":v}).join(","))).join("\n");
+  const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([csv],{type:"text/csv"}));a.download="hoptics-m7-history-"+new Date().toISOString().slice(0,10)+".csv";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)};
 function deltas(h){const out=[];
   for(let i=1;i<h.length;i++){const a=h[i-1],b=h[i],dt=b[1]-a[1];if(dt<=0||dt>3600)continue;
     const uniq=b[12]-a[12],dup=b[13]-a[13],recv=b[5]-a[5],err=b[11]-a[11],ok=b[16]-a[16],me=b[17]-a[17];
@@ -407,7 +581,7 @@ function km(a,b,c,d){const R=6371,r=x=>x*Math.PI/180;const h=Math.sin(r(c-a)/2)*
 const hasLoc=()=>S.self&&(S.self.lat||S.self.lon);
 function distTo(n){return hasLoc()&&n&&n.lat!=null?km(S.self.lat,S.self.lon,n.lat,n.lon):null}
 const fmtKm=d=>d==null?"-":d<1?Math.round(d*1000)+" m":d.toFixed(d<10?1:0)+" km";
-function histHours(){return S.hist.length<2?0:(S.hist[S.hist.length-1][1]-S.hist[0][1])/3600}
+function histHours(){return S.hist.length<2?0:(S.hist[S.hist.length-1][0]-S.hist[0][0])/3600}
 function recTiming(n){if(n<=3)return{tx:1.1,dtx:0.5,rx:n>=2?3:0,tier:"1 to 3"};if(n<=8)return{tx:1.4,dtx:0.6,rx:3,tier:"4 to 8"};
   if(n<=12)return{tx:2.0,dtx:0.75,rx:3,tier:"9 to 12"};return{tx:2.2,dtx:0.75,rx:3,tier:"13 or more"}}
 const scoreCol=s=>s==null?"#7d8a97":s>=80?"#46e08a":s>=60?"#f4b740":"#ff6b6b";
@@ -544,7 +718,13 @@ function tile(k,v,s,col){return`<div class="tile glass"><div class="k">${k}</div
 function ring(cv,v){const dpr=Math.min(devicePixelRatio||1,3),w=cv.clientWidth,h=cv.clientHeight;if(w<20||h<20)return;cv.width=w*dpr;cv.height=h*dpr;const c=cv.getContext("2d");c.setTransform(dpr,0,0,dpr,0,0);
   const r=Math.min(w,h)/2-8;c.lineWidth=10;c.lineCap="round";c.strokeStyle="rgba(255,255,255,.08)";c.beginPath();c.arc(w/2,h/2,r,0,6.283);c.stroke();
   if(v!=null){const g=c.createLinearGradient(0,0,w,h);g.addColorStop(0,scoreCol(v));g.addColorStop(1,"#3fd6e0");c.strokeStyle=g;c.beginPath();c.arc(w/2,h/2,r,-1.571,-1.571+6.283*v/100);c.stroke()}}
-function renderOverview(){
+function regSrc(){const u=S.regionInfo&&S.regionInfo.src;return/^https:\/\/[a-z0-9.\-\/_]+$/i.test(u||"")?u:""}
+function regName(){const u=regSrc();return u?u.replace(/^https:\/\//,"").split("/")[0]:""}
+function renderLinks(){const el=$("nlinks"),id=S.self&&S.self.id,src=regSrc();if(!/^[0-9a-f]{64}$/.test(id||"")||el.dataset.k===id+src)return;el.dataset.k=id+src;
+  const L=[];if(src){L.push(["CoreScope ("+regName()+")",src+"/#/nodes/"+id],["CoreScope analytics",src+"/#/nodes/"+id+"/analytics"])}
+  L.push(["MeshCore map","https://map.meshcore.io/?public_key="+id],["LetsMesh analyzer","https://analyzer.letsmesh.net/"],["MeshMapper","https://meshmapper.net/"]);
+  el.innerHTML=L.map(x=>`<a class="b" href="${esc(x[1])}" target="_blank" rel="noopener noreferrer">${esc(x[0])} ↗</a>`).join("")+'<span class="dim" style="font-size:12px">'+(src?"":"Set your area's CoreScope on the System tab for a direct link. ")+'LetsMesh and MeshMapper open their main page; search for this node there.</span>'}
+function renderOverview(){safe(renderLinks);
   const st=S.stats,sf=S.self;if(!st)return;
   $("name").textContent=sf&&sf.name?sf.name:"Hoptics M7";
   $("hsub").textContent=(sf?"Hoptics M7 v"+sf.version+" · ":"")+"up "+dur(st.uptime_s);
@@ -573,6 +753,8 @@ function renderWarnings(){
   if(air!=null&&air>25)W.push(["bad","Busy channel",`The radio was busy ${air.toFixed(1)} % of the last hour. Above about 25 % packets start to collide. The Advisor's timing changes help; if other repeaters cover this spot, repeat off helps most.`]);
   if(cp&&cp.per>=4)W.push(["warn","Many copies of each flood",`Each flood packet reaches this node ${cp.per.toFixed(1)} times. Several repeaters around you resend the same packets.`]);
   if(S.self){const me=S.self.id.slice(0,2);const same=S.nbrs.filter(n=>n.id.slice(0,2)===me);
+    const nb=new Set(same.map(n=>n.id.slice(0,2))),rclash=(S.region||[]).filter(n=>(n.type===2||n.type===3)&&n.id.slice(0,2)===me&&!S.self.id.startsWith(n.id)&&nowEpoch()-n.seen<30*86400);
+    if(rclash.length&&!same.length)W.push(["info","Short ID shared in the region",`${rclash.slice(0,4).map(n=>esc(n.name||n.id)).join(", ")}${rclash.length>4?" and "+(rclash.length-4)+" more":""} also start${rclash.length===1?"s":""} with ${me.toUpperCase()} on the regional map. Not a problem unless you're in range of each other; 2-byte path IDs (System tab) avoid it.`]);
     if(same.length)W.push(["warn","Same short ID as a neighbour",`${esc((nodeById(same[0].id)||{}).name||same[0].id)} also starts with ${me.toUpperCase()}, so paths and traces can't tell you apart. Change the key only before the node is in use.`])}
   if(S.hist.length&&S.hist[S.hist.length-1][0]<1700000000)W.push(["warn","Clock not set","The node has no network time yet, so times are wrong."]);
   if(hrs<24)W.push(["info","Still learning this spot",`${hrs.toFixed(1)} of 24 hours collected. Suggestions get more reliable after a full day.`]);
@@ -580,21 +762,35 @@ function renderWarnings(){
   $("warns").innerHTML=W.map(([c,t,w])=>`<div class="msg ${c==="warn"?"":c}"><b>${t}</b><div class="why">${w}</div></div>`).join("")}
 
 // ================================================================ map (high-resolution dark tiles)
-let map,mapReady=false,nodeLayer,lineLayer;
+let map,mapReady=false,nodeLayer,lineLayer,baseLayer;
+// Map styles, none needing an API key. The page sends no referrer to outside sites; OpenStreetMap, OpenTopoMap and
+// CARTO require one, so only their tile requests carry this page's origin (nothing else about the node).
+const ESRI="https://server.arcgisonline.com/ArcGIS/rest/services/",EA="Tiles © Esri";
+const MAPS=[
+ {id:"dark",name:"Dark",url:ESRI+"Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}",o:{maxNativeZoom:16,attribution:EA}},
+ {id:"streets",name:"Streets",url:ESRI+"World_Street_Map/MapServer/tile/{z}/{y}/{x}",o:{maxNativeZoom:19,attribution:EA}},
+ {id:"sat",name:"Satellite",url:ESRI+"World_Imagery/MapServer/tile/{z}/{y}/{x}",o:{maxNativeZoom:19,attribution:EA}},
+ {id:"topo",name:"Topographic",url:ESRI+"World_Topo_Map/MapServer/tile/{z}/{y}/{x}",o:{maxNativeZoom:19,attribution:EA}},
+ {id:"osm",name:"OpenStreetMap",url:"https://tile.openstreetmap.org/{z}/{x}/{y}.png",o:{maxNativeZoom:19,attribution:"© OpenStreetMap contributors",referrerPolicy:"origin"}},
+ {id:"otm",name:"OpenTopoMap",url:"https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png",o:{maxNativeZoom:17,subdomains:"abc",attribution:"© OpenStreetMap contributors, SRTM | © OpenTopoMap (CC-BY-SA)",referrerPolicy:"origin"}},
+ {id:"carto",name:"CARTO dark",url:"https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png",o:{maxNativeZoom:19,subdomains:"abcd",attribution:"© OpenStreetMap © CARTO",referrerPolicy:"origin"}}];
+function setBase(id){const m=MAPS.find(x=>x.id===id)||MAPS[0];if(baseLayer)map.removeLayer(baseLayer);
+  baseLayer=L.tileLayer(m.url,Object.assign({maxZoom:19},m.o)).addTo(map);baseLayer.bringToBack();$("mapsel").value=m.id}
 function initMap(){
   if(mapReady)return;if(!window.L){$("mapnote").textContent="The map needs an internet connection on this computer.";return}
   map=L.map("map",{zoomControl:true});
-  L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png",{maxZoom:19,subdomains:"abcd",attribution:"© OpenStreetMap © CARTO"}).addTo(map);
+  $("mapsel").innerHTML=MAPS.map(m=>`<option value="${m.id}">${esc(m.name)}</option>`).join("");let pick="dark";try{pick=localStorage.getItem("hx.map")||"dark"}catch(e){}
+  setBase(pick);$("mapsel").onchange=()=>{setBase($("mapsel").value);try{localStorage.setItem("hx.map",$("mapsel").value)}catch(e){}};
   nodeLayer=L.layerGroup().addTo(map);lineLayer=L.layerGroup().addTo(map);mapReady=true}
 function renderMapNodes(fit){if(!mapReady)return;nodeLayer.clearLayers();const pts=[];
   if($("showreg").checked){const heardIds=new Set(S.nodes.map(n=>n.id));const now=nowEpoch();
-    S.region.filter(n=>n.lat!=null&&!heardIds.has(n.id)&&(now-n.seen)<14*86400).forEach(n=>{const col=n.type===2?"#46e08a":"#a78bfa";
-      L.circleMarker([n.lat,n.lon],{radius:4,color:col,weight:1,fillColor:col,fillOpacity:.25,opacity:.5}).bindTooltip(`<b>${esc(n.name||n.id)}</b><br>${ADV[n.type]||""} · from SacMesh${n.relays?" · "+n.relays+" relays in 24 h":""}${distTo(n)!=null?" · "+fmtKm(distTo(n)):""}<br><span class="dim">last seen ${ago(now-n.seen)} ago</span>`).addTo(nodeLayer)})}
+    S.region.filter(n=>n.lat!=null&&!heardIds.has(n.id)&&(now-n.seen)<14*86400&&!areaOff.has(n.area||"?")).forEach(n=>{const col=n.type===2?"#46e08a":"#a78bfa";
+      L.circleMarker([n.lat,n.lon],{radius:4,color:col,weight:1,fillColor:col,fillOpacity:.25,opacity:.5}).bindTooltip(`<b>${esc(n.name||n.id)}</b><br>${ADV[n.type]||""} · from ${esc(regName()||"the regional map")}${n.relays?" · "+n.relays+" relays in 24 h":""}${distTo(n)!=null?" · "+fmtKm(distTo(n)):""}<br><span class="dim">last seen ${ago(now-n.seen)} ago</span>`).addTo(nodeLayer)})}
   S.nodes.filter(n=>n.lat!=null).forEach(n=>{const col=n.type===2?"#46e08a":n.type===3?"#a78bfa":n.type===1?"#5b9dff":"#f4b740";
     L.circleMarker([n.lat,n.lon],{radius:n.type===2?7:5,color:col,weight:2,fillColor:col,fillOpacity:.55}).bindTooltip(`<b>${esc(n.name||n.id)}</b><br>${ADV[n.type]||""} · ${n.hops} hops · ${n.snr} dB${distTo(n)!=null?" · "+fmtKm(distTo(n)):""}`).addTo(nodeLayer);pts.push([n.lat,n.lon])});
   if(hasLoc()){L.circleMarker([S.self.lat,S.self.lon],{radius:10,color:"#3fd6e0",weight:3,fillColor:"#3fd6e0",fillOpacity:.9}).bindTooltip("<b>This node</b>").addTo(nodeLayer);pts.push([S.self.lat,S.self.lon])}
   const ri=S.regionInfo;$("mapnote").textContent=(hasLoc()?"":"Set this node's location to draw packet lines. ")+pts.length+" heard nodes with a location (bright)"+
-    (ri?(ri.count?`, ${ri.count} region nodes from SacMesh (faint, updated ${ago(ri.age)} ago)`:ri.err?`; region list unavailable (${ri.err})`:"; region list loading"):"")+". Lines show packets arriving.";
+    (ri?(ri.count?`, ${ri.count} region nodes from ${esc(regName())} (faint, updated ${ago(ri.age)} ago)`:ri.err?`; region list unavailable (${esc(ri.err)})`:regSrc()?"; region list loading":"; set your area's CoreScope on the System tab to add region nodes"):"")+". Lines show packets arriving.";
   if(fit&&pts.length)map.fitBounds(pts,{padding:[40,40],maxZoom:12});else if(fit)map.setView([20,0],2)}
 function fade(ln,o){const t=setInterval(()=>{o-=.04;if(o<=0){clearInterval(t);lineLayer.removeLayer(ln)}else ln.setStyle({opacity:o})},2000)}
 function addMapLines(list){if(!hasLoc())return;const me=[S.self.lat,S.self.lon];
@@ -609,9 +805,51 @@ function drawPath(path){if(!mapReady)return;const pts=path.map(h=>nodeByPrefix(h
 // ================================================================ neighbours
 function sigPill(snr){return snr>=5?'<span class="pill ok">strong</span>':snr>=0?'<span class="pill mid">good</span>':'<span class="pill bad">weak</span>'}
 function renderNbrs(){const now=nowEpoch();
-  $("nbody").innerHTML=S.nbrs.slice().sort((a,b)=>b.snr-a.snr).map(n=>{const nd=nodeById(n.id)||{};
-    return`<tr><td>${esc(nd.name||"(unknown)")}</td><td class="mono">${n.id.slice(0,2).toUpperCase()}</td><td>${n.snr.toFixed(1)}</td><td>${sigPill(n.snr)}</td><td>${fmtKm(distTo(nd))}</td><td>${ago(now-n.heard)} ago</td></tr>`}).join("")||'<tr><td colspan="6" class="dim">No neighbours heard yet. Press Scan now, or wait for adverts.</td></tr>';
+  $("nbody").innerHTML=S.nbrs.slice().sort((a,b)=>b.snr-a.snr).map(n=>{const nd=nodeById(n.id)||nodeByPrefix(n.id.slice(0,2))||{};
+    return`<tr><td>${esc(nd.name||"(unknown)")}</td><td class="mono">${n.id.slice(0,2).toUpperCase()}</td><td>${n.snr.toFixed(1)}</td><td>${sigPill(n.snr)}</td><td>${fmtKm(distTo(nd))}</td><td>${ago(now-n.heard)} ago</td><td><button class="b" data-tr="${esc(n.id.slice(0,2))}">Trace</button></td></tr>`}).join("")||'<tr><td colspan="7" class="dim">No neighbours heard yet. Press Scan now, or wait for adverts.</td></tr>';
   $("allbody").innerHTML=S.nodes.slice().sort((a,b)=>b.seen-a.seen).map(n=>`<tr><td>${esc(n.name||"-")}</td><td>${ADV[n.type]||n.type}</td><td class="mono">${n.id.slice(0,2).toUpperCase()}</td><td>${n.hops}</td><td>${n.snr}</td><td>${fmtKm(distTo(n))}</td><td>${ago(now-n.seen)} ago</td></tr>`).join("")||'<tr><td colspan="7" class="dim">No adverts heard yet.</td></tr>'}
+// remote admin (chat identity signs in to another repeater or room)
+S.adm={state:0,lines:[]};const ADMQ=["ver","clock","neighbors","stats-core","stats-radio","stats-packets","get radio","get repeat","get txdelay","get af"];
+const ADM_RISKY=/^\s*(erase|reboot|clkreboot|poweroff|shutdown|password|set |clock sync|advert)/i;
+async function pollAdm(){try{S.adm=await api("/api/hx?k=admin")}catch(e){}}
+function renderAdm(){const D=S.dm,A=S.adm;$("admoff").hidden=!!D.on;$("admon").hidden=!D.on;if(!D.on)return;
+  const now=Date.now()/1000,list=D.contacts.filter(c=>c[5]===2||c[5]===3).sort((a,b)=>b[2]-a[2]),sel=$("admsel"),cur=sel.value||A.pub;
+  const opts=list.map(c=>`<option value="${esc(c[0])}">${esc(c[1]||c[0].slice(0,8))} (${esc(c[0].slice(0,2).toUpperCase())}) · ${c[5]===3?"room":"repeater"} · ${c[2]?ago(now-c[2])+" ago":"saved"}${c[3]>=0?" · "+c[3]+" hops":""}</option>`).join("");
+  if(sel.dataset.o!==opts){sel.innerHTML=opts||'<option value="">No repeaters heard yet</option>';sel.dataset.o=opts;if(cur&&list.some(c=>c[0]===cur))sel.value=cur}
+  const on=A.state===2&&A.admin;$("admcmd").disabled=$("admsend").disabled=!on;$("admquick").innerHTML=on?ADMQ.map(q=>`<button class="b" data-q="${esc(q)}">${esc(q)}</button>`).join(""):"";
+  $("admstat").textContent=A.state===1?"Signing in to "+(A.name||"the node")+"…":A.state===2?(A.admin?"Signed in to "+(A.name||"the node")+" as admin.":"Signed in as guest; commands need the admin password."):A.state===3?"Not signed in. See the log below.":"Pick a repeater or room this node has heard. The password goes out in one sign-in packet and is not kept anywhere.";
+  const log=$("admlog"),atEnd=log.scrollTop+log.clientHeight>=log.scrollHeight-20;
+  log.innerHTML=(A.lines||[]).map(l=>`<div style="color:${l[1]?"#4fe0ea":"var(--text)"}">${l[1]?"&gt; ":""}${esc(l[2])}</div>`).join("")||'<span class="dim">Replies show here.</span>';if(atEnd)log.scrollTop=1e9}
+async function admPost(o){const r=await fetch("/api/hx/admin",{method:"POST",body:new URLSearchParams(o)});if(r.status===401){showLogin();return"sign in again"}const j=await r.json().catch(()=>({}));return r.ok?null:(j.error||String(r.status))}
+async function admRefresh(){await pollAdm();renderAdm()}
+$("admgo").onclick=async()=>{const pub=$("admsel").value,pw=$("admpw").value;$("admpw").value="";if(!pub||!pw){$("admstat").textContent="Pick a node and type its password.";return}
+  const e=await admPost({op:"login",pub,password:pw});if(e){$("admstat").textContent="Not sent: "+e;return}$("admstat").textContent="Signing in…";
+  for(let i=0;i<14;i++){await new Promise(r=>setTimeout(r,2000));await admRefresh();if(S.adm.state!==1)break}};
+$("admout").onclick=async()=>{await admPost({op:"logout"});admRefresh()};
+async function admRun(t){t=(t||"").trim();if(!t)return;if(ADM_RISKY.test(t)&&!confirm("Run \""+t+"\" on "+(S.adm.name||"the remote node")+"? This changes or restarts that node."))return;
+  const e=await admPost({op:"cmd",text:t});if(e){$("admstat").textContent=e;return}$("admcmd").value="";
+  for(let i=0;i<8;i++){await new Promise(r=>setTimeout(r,1500));await admRefresh()}}
+$("admsend").onclick=()=>admRun($("admcmd").value);$("admcmd").onkeydown=e=>{if(e.key==="Enter")admRun($("admcmd").value)};
+$("admquick").onclick=e=>{const b=e.target.closest("[data-q]");if(b)admRun(b.dataset.q)};
+$("admadd").onclick=async()=>{const p=$("admapub").value.trim().toLowerCase();if(!/^[0-9a-f]{64}$/.test(p)){$("admstat").textContent="A public key is 64 characters, 0-9 and a-f.";return}
+  const e=await dmPost({op:"save",pub:p,name:$("admanm").value.trim(),type:$("admaty").value});if(!e){$("admapub").value=$("admanm").value="";await pollDm();$("admsel").dataset.o="";renderAdm();$("admsel").value=p}
+  $("admstat").textContent=e?"Not saved: "+e:"Saved. Pick it above to sign in."};
+// trace route
+function trPath(){const ids=$("trpath").value.toLowerCase().split(/[^0-9a-f]+/).filter(Boolean);if(!ids.length||ids.some(x=>!/^[0-9a-f]{2}$/.test(x)))return null;
+  const p=$("trback").checked&&ids.length>1?ids.concat(ids.slice(0,-1).reverse()):ids;return p.length>16?null:p}
+async function trace(){const p=trPath();if(!p){$("trout").textContent="List 1 to 8 repeater IDs, 2 characters each (16 hops in all).";return}
+  $("trgo").disabled=true;const r=await fetch("/api/hx/trace",{method:"POST",body:new URLSearchParams({path:p.join("")})});const j=await r.json().catch(()=>({}));
+  if(!r.ok){$("trout").textContent="Not sent: "+(j.error||r.status);$("trgo").disabled=false;return}
+  $("trout").textContent="Tracing "+p.join(" → ").toUpperCase()+"…";const t0=Date.now();
+  const poll=async()=>{let t;try{t=await api("/api/hx?k=trace")}catch(e){$("trgo").disabled=false;return}
+    if(t.done){const name=h=>{const n=nodeByPrefix(h);return n&&n.name?n.name:h.toUpperCase()};
+      const hop=(a,b,snr)=>`<tr><td>${esc(a)}</td><td>→</td><td>${esc(b)}</td><td>${snr.toFixed(2)} dB</td><td>${sigPill(snr)}</td></tr>`;
+      let rows="",prev="This node";t.path.forEach((h,i)=>{rows+=hop(prev,name(h),t.snr[i]);prev=name(h)});rows+=hop(prev,"This node",t.back);
+      $("trout").innerHTML=`<table><thead><tr><th>From</th><th></th><th>To</th><th>Heard at</th><th>Signal</th></tr></thead><tbody>${rows}</tbody></table>`;$("trgo").disabled=false}
+    else if(!t.busy||Date.now()-t0>32000){$("trout").textContent="No answer. A repeater on the path may be out of range, or an ID is wrong.";$("trgo").disabled=false}
+    else setTimeout(poll,1500)};setTimeout(poll,1500)}
+$("trgo").onclick=trace;$("trpath").onkeydown=e=>{if(e.key==="Enter")trace()};
+$("nbody").onclick=e=>{const b=e.target.closest("[data-tr]");if(!b)return;$("trpath").value=b.dataset.tr;trace()};
 $("scan").onclick=async()=>{$("scanmsg").textContent="Scanning, about 30 seconds...";
   try{const r=await cli(["discover.neighbors"]);$("scanmsg").textContent=val(r[0])||"Scan sent.";setTimeout(pollNodes,30000)}catch(e){$("scanmsg").textContent="Scan failed: "+e.message}};
 
@@ -628,6 +866,98 @@ $("pcsv").onclick=()=>{const head="time,dir,type,route,hops,path,from,snr,rssi,l
   const body=pkRows().map(p=>[new Date((S.upAt+p[1])*1000).toISOString(),p[2]?"TX":"RX",TYPES[p[3]]||p[3],ROUTE[p[4]],p[5],p[11],p[7]?pfx(p[7]):"",p[2]?"":p[8]/4,p[2]?"":p[9],p[6],p[10]].join(",")).join("\n");
   const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([head+body],{type:"text/csv"}));a.download="hoptics-m7-packets.csv";a.click()};
 
+// ================================================================ chat (channels this page has keys for)
+S.chat=new Map();S.gseq=0;
+async function pollChat(){try{for(let n=0;n<6;n++){const j=await api("/api/hx?k=grp&since="+S.gseq);if(j.seq<S.gseq){S.gseq=0;continue}
+    const up=Date.now()/1000-j.now;
+    for(const g of j.g){const d=decode(unhex(g[5]));if(!d.msg)continue;const key=d.msg.ch+"|"+d.msg.t+"|"+d.msg.from+"|"+d.msg.text;
+      const m=S.chat.get(key);if(m){if(!g[2]){m.copies++;m.snr=Math.max(m.snr,g[3]/4)}}
+      else S.chat.set(key,{ch:d.msg.ch,t:d.msg.t||Math.floor(up+g[1]),from:d.msg.from,text:d.msg.text,tx:!!g[2],snr:g[2]?null:g[3]/4,hops:g[4],copies:g[2]?0:1})}
+    S.gseq=j.next;if(j.next>=j.seq)break}
+  if(S.chat.size>800){const k=[...S.chat.keys()].slice(0,S.chat.size-800);k.forEach(x=>S.chat.delete(x))}}catch(e){}}
+function renderChat(){const sel=$("chsel"),names=chanKeys().map(c=>c.name);
+  if(sel.options.length!==names.length){const cur=sel.value;sel.innerHTML=names.map(n=>`<option>${esc(n)}</option>`).join("");if(names.includes(cur))sel.value=cur}
+  const ch=sel.value,me=S.self?S.self.name:"",msgs=[...S.chat.values()].filter(m=>m.ch===ch).sort((a,b)=>a.t-b.t).slice(-300);
+  const log=$("chatlog"),atEnd=log.scrollTop+log.clientHeight>=log.scrollHeight-20;
+  log.innerHTML=msgs.map(m=>{const mine=m.tx||m.from===me;return`<div style="align-self:${mine?"flex-end":"flex-start"};max-width:75%;padding:8px 12px;border-radius:14px;background:${mine?"rgba(63,214,224,.18)":"rgba(255,255,255,.07)"};border:1px solid ${!mine&&me&&m.text.includes("@["+me+"]")?"#f4b740":"var(--faint)"}">
+    <div style="font-size:12px;color:var(--dim)"><b data-at="${esc(m.from||"")}" title="Reply to ${esc(m.from||"")}" style="color:var(--text);cursor:pointer">${esc(m.from||"?")}</b> · ${new Date(m.t*1000).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})}${m.tx?" · sent":` · ${m.hops} hop${m.hops===1?"":"s"}, ${m.snr!=null?m.snr.toFixed(1)+" dB":""}${m.copies>1?`, heard ${m.copies}×`:""}`}</div>
+    <div style="white-space:pre-wrap;word-break:break-word">${esc(m.text)}</div></div>`}).join("")||'<p class="dim">No messages heard on this channel yet.</p>';
+  if(atEnd)log.scrollTop=1e9}
+$("chsel").onchange=()=>{renderChat();$("chatlog").scrollTop=1e9};
+async function sendChat(){const t=$("chatin").value.trim();if(!t)return;const c=chanKeys().find(x=>x.name===$("chsel").value);if(!c)return;
+  if(new TextEncoder().encode(t).length>140){$("chatnote").textContent="Too long: 140 bytes at most.";return}
+  $("chatsend").disabled=true;try{const r=await fetch("/api/hx/chat",{method:"POST",body:new URLSearchParams({key:hex(c.key),text:t})});const j=await r.json().catch(()=>({}));
+    if(r.ok){$("chatin").value="";$("chatnote").textContent="Sent to "+c.name+".";setTimeout(async()=>{await pollChat();renderChat()},1500)}else $("chatnote").textContent="Not sent: "+(j.error||r.status)}
+  finally{setTimeout(()=>$("chatsend").disabled=false,5000)}}
+$("chatsend").onclick=sendChat;$("chatin").onkeydown=e=>{if(e.key==="Enter"){$("chatat").hidden=true;sendChat()}else if(e.key==="Escape")$("chatat").hidden=true};
+// @mentions, written the way the MeshCore apps do: @[Name]
+function chatPeople(){const ch=$("chsel").value,me=S.self?S.self.name:"",cut=Date.now()/1000-86400,seen=new Map();
+  for(const m of S.chat.values())if(m.ch===ch&&m.from&&m.from!==me&&!m.tx&&m.t>cut)seen.set(m.from,Math.max(seen.get(m.from)||0,m.t));
+  return[...seen.entries()].sort((a,b)=>b[1]-a[1]).map(x=>x[0])}
+function insertAt(name,replaceTail){const i=$("chatin");let v=i.value;if(replaceTail)v=v.replace(/@[^\s@\[]*$/,"");
+  i.value=(v&&!/\s$/.test(v)?v+" ":v)+"@["+name+"] ";$("chatat").hidden=true;i.focus()}
+$("chatin").oninput=()=>{const m=$("chatin").value.match(/@([^\s@\[]*)$/),box=$("chatat");
+  if(!m){box.hidden=true;return}const q=m[1].toLowerCase(),ppl=chatPeople().filter(n=>n.toLowerCase().includes(q)).slice(0,12);
+  box.innerHTML=ppl.map(n=>`<button class="b" data-at="${esc(n)}">@${esc(n)}</button>`).join("")||'<span class="dim" style="padding:4px 6px">No one has posted on this channel in the last day.</span>';box.hidden=false};
+$("chatat").onclick=e=>{const b=e.target.closest("[data-at]");if(b)insertAt(b.dataset.at,true)};
+$("chatlog").onclick=e=>{const b=e.target.closest("[data-at]");if(b&&b.dataset.at)insertAt(b.dataset.at,false)};
+// ================================================================ direct messages (the chat identity on this node)
+S.dm={on:false,contacts:[],msgs:new Map(),seq:0,sel:null,read:{}};
+async function pollDm(){try{const j=await api("/api/hx?k=dm&since="+Math.max(0,S.dm.seq-24));
+  if(j.seq<S.dm.seq)S.dm.msgs.clear();
+  Object.assign(S.dm,{on:j.on,name:j.name,pub:j.pub,busy:j.busy,contacts:j.contacts,seq:j.seq});
+  for(const m of j.msgs)S.dm.msgs.set(m[0],{seq:m[0],t:m[1],pub:m[2],out:!!m[3],st:m[4],hops:m[5],text:m[6]})}catch(e){}}
+function dmName(pub){const c=S.dm.contacts.find(x=>x[0]===pub);return c&&c[1]?c[1]:pub.slice(0,8)}
+function renderDm(){const D=S.dm;$("dmoff").hidden=D.on;$("dmon").hidden=!D.on;if(!D.on)return;
+  $("dmname").textContent=D.name;$("dmpub").textContent=D.pub.slice(0,16)+"…";
+  const last={};for(const m of D.msgs.values())last[m.pub]=Math.max(last[m.pub]||0,m.seq);
+  const now=Date.now()/1000,list=D.contacts.filter(c=>!c[5]||c[5]===1).sort((a,b)=>(last[b[0]]||0)-(last[a[0]]||0)||b[4]-a[4]||b[2]-a[2]);
+  for(const p in last)if(!list.find(c=>c[0]===p))list.push([p,"",0,-1,0]);
+  $("dmlist").innerHTML=list.map(c=>{const unread=(last[c[0]]||0)>(D.read[c[0]]||0)&&[...D.msgs.values()].some(m=>m.pub===c[0]&&!m.out&&m.seq>(D.read[c[0]]||0));
+    return`<div data-k="${esc(c[0])}" style="cursor:pointer;padding:7px 10px;border-radius:10px;border:1px solid ${c[0]===D.sel?"var(--accent,#3fd6e0)":"var(--faint)"};background:${c[0]===D.sel?"rgba(63,214,224,.12)":"rgba(255,255,255,.04)"}">
+      <div><b>${esc(c[1]||c[0].slice(0,8))}</b>${c[4]?" ★":""}${unread?' <span style="color:#46e08a">●</span>':""}</div>
+      <div class="dim" style="font-size:12px">${esc(c[0].slice(0,4))} · ${c[2]?"heard "+ago(now-c[2])+" ago":"not heard yet"} · ${c[3]<0?"flood":c[3]+" hop"+(c[3]===1?"":"s")}</div></div>`}).join("")||'<p class="dim">No chat contacts heard yet. They show up when phones on the mesh advertise.</p>';
+  const sel=D.sel,c=list.find(x=>x[0]===sel);$("dmin").disabled=$("dmsend").disabled=!c;$("dmin").placeholder=c?"Message "+(c[1]||sel.slice(0,8)):"Pick a contact";
+  $("dmhead").innerHTML=c?`<b>${esc(c[1]||sel.slice(0,8))}</b><code class="dim" style="font-size:12px">${esc(sel.slice(0,16))}…</code><span class="sp"></span><button class="b" id="dmstar">${c[4]?"Forget":"Save contact"}</button>`:"";
+  const log=$("dmlog"),atEnd=log.scrollTop+log.clientHeight>=log.scrollHeight-20;
+  const msgs=sel?[...D.msgs.values()].filter(m=>m.pub===sel).sort((a,b)=>a.seq-b.seq):[];
+  const ST=["","sending…","✓ delivered","not confirmed"];
+  log.innerHTML=msgs.map(m=>`<div style="align-self:${m.out?"flex-end":"flex-start"};max-width:75%;padding:8px 12px;border-radius:14px;background:${m.out?"rgba(63,214,224,.18)":"rgba(255,255,255,.07)"};border:1px solid var(--faint)">
+    <div style="font-size:12px;color:var(--dim)">${m.t?new Date(m.t*1000).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"}):""}${m.out?" · "+ST[m.st]:m.hops===255?" · direct":` · ${m.hops} hop${m.hops===1?"":"s"}`}</div>
+    <div style="white-space:pre-wrap;word-break:break-word">${esc(m.text)}</div></div>`).join("")||(sel?'<p class="dim">No messages yet.</p>':"");
+  if(sel&&msgs.length)D.read[sel]=msgs[msgs.length-1].seq;
+  if(atEnd)log.scrollTop=1e9;
+  const st=$("dmstar");if(st)st.onclick=async()=>{const e=await dmPost({op:c[4]?"forget":"save",pub:sel,name:c[1]||""});dmDone(e,c[4]?"Forgotten.":"Saved.")}}
+async function dmPost(o){const r=await fetch("/api/hx/dm",{method:"POST",body:new URLSearchParams(o)});if(r.status===401){showLogin();return"sign in again"}
+  const j=await r.json().catch(()=>({}));return r.ok?null:(j.error||String(r.status))}
+async function dmDone(err,ok){$("dmnote").textContent=err?"Not done: "+err:ok;await pollDm();renderDm()}
+$("dmlist").onclick=e=>{const d=e.target.closest("[data-k]");if(!d)return;S.dm.sel=d.dataset.k;renderDm();$("dmlog").scrollTop=1e9;$("dmin").focus()};
+$("dmon1").onclick=async()=>dmDone(await dmPost({op:"on",name:$("dmnm").value.trim()}),"Turned on. An advert went out so people can add it.");
+$("dmoff1").onclick=async()=>{if(confirm("Turn off direct messages? Contacts can't reach the chat identity while it's off."))dmDone(await dmPost({op:"off"}),"Turned off.")};
+$("dmadv").onclick=async()=>dmDone(await dmPost({op:"advert"}),"Advert sent (a flood; once in a while is enough).");
+$("dmcopy").onclick=async()=>{try{await navigator.clipboard.writeText(S.dm.pub);$("dmnote").textContent="Public key copied."}catch(e){$("dmnote").textContent=S.dm.pub}};
+$("dmadd").onclick=async()=>{const p=$("dmapub").value.trim().toLowerCase();if(!/^[0-9a-f]{64}$/.test(p)){$("dmnote").textContent="A public key is 64 characters, 0-9 and a-f.";return}
+  const e=await dmPost({op:"save",pub:p,name:$("dmanm").value.trim()});if(!e){$("dmapub").value=$("dmanm").value="";S.dm.sel=p}dmDone(e,"Contact saved.")};
+async function sendDm(){const t=$("dmin").value.trim(),to=S.dm.sel;if(!t||!to)return;
+  if(new TextEncoder().encode(t).length>150){$("dmnote").textContent="Too long: 150 bytes at most.";return}
+  $("dmsend").disabled=true;const e=await dmPost({op:"send",to,text:t});if(!e)$("dmin").value="";
+  await dmDone(e,"Sending… it says delivered when their phone confirms.");setTimeout(async()=>{await pollDm();if(tab==="chat")renderDm()},1500)}
+// room posts (room roles)
+S.room={on:false,posts:[]};
+async function pollRoom(){try{const j=await api("/api/hx?k=room");S.room={on:j.on,posts:j.posts}}catch(e){}}
+function renderRoom(){$("roomcard").hidden=!S.room.on;if(!S.room.on)return;const log=$("roomlog"),atEnd=log.scrollTop+log.clientHeight>=log.scrollHeight-20;
+  const posts=S.room.posts.slice().sort((a,b)=>a[1]-b[1]);
+  log.innerHTML=posts.map(p=>{const n=nodeByPrefix(p[0].slice(0,2)),who=p[2]?(S.self?S.self.name:"This room"):(n&&n.id.startsWith(p[0])&&n.name?n.name:p[0].toUpperCase());
+    return`<div style="align-self:${p[2]?"flex-end":"flex-start"};max-width:75%;padding:8px 12px;border-radius:14px;background:${p[2]?"rgba(63,214,224,.18)":"rgba(255,255,255,.07)"};border:1px solid var(--faint)">
+    <div style="font-size:12px;color:var(--dim)"><b style="color:var(--text)">${esc(who)}</b> · ${new Date(p[1]*1000).toLocaleString([],{month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"})}</div>
+    <div style="white-space:pre-wrap;word-break:break-word">${esc(p[3])}</div></div>`}).join("")||'<p class="dim">No posts yet.</p>';if(atEnd)log.scrollTop=1e9}
+async function sendRoom(){const t=$("roomin").value.trim();if(!t)return;if(new TextEncoder().encode(t).length>140){$("roomnote").textContent="Too long: 140 bytes at most.";return}
+  $("roomsend").disabled=true;try{const r=await fetch("/api/hx/room",{method:"POST",body:new URLSearchParams({text:t})});if(r.status===401){showLogin();return}const j=await r.json().catch(()=>({}));
+    if(r.ok){$("roomin").value="";$("roomnote").textContent="Posted.";setTimeout(async()=>{await pollRoom();renderRoom()},6000)}else $("roomnote").textContent="Not posted: "+(j.error||r.status)}
+  finally{setTimeout(()=>$("roomsend").disabled=false,5000)}}
+$("roomsend").onclick=sendRoom;$("roomin").onkeydown=e=>{if(e.key==="Enter")sendRoom()};
+$("dmsend").onclick=sendDm;$("dmin").onkeydown=e=>{if(e.key==="Enter")sendDm()};
+
 // ================================================================ insights
 function hbars(id,items,col){const max=Math.max(1,...items.map(x=>x[1]));
   $(id).innerHTML=items.length?items.map(([k,v,c])=>`<div class="hb"><div class="t" title="${esc(String(k).replace(/<[^>]+>/g,""))}">${k}</div><div class="bar"><i style="width:${v/max*100}%;background:${c||col}"></i></div><div class="n">${v}</div></div>`).join(""):'<span class="dim">Not enough packets yet.</span>'}
@@ -635,6 +965,12 @@ function renderInsights(){
   const rx=S.pk.filter(p=>!p[2]),count=f=>{const m=new Map();rx.forEach(p=>{const k=f(p);if(k!=null)m.set(k,(m.get(k)||0)+1)});return[...m].sort((a,b)=>b[1]-a[1])};
   hbars("i-types",count(p=>p[3]).map(([k,v])=>[TYPES[k]||k,v,TCOL[k]]),"#3fd6e0");
   hbars("i-relay",count(p=>p[5]>0?p[11].slice(-2):null).slice(0,10).map(([k,v])=>{const n=nodeByPrefix(k);return[(n&&n.name?esc(n.name)+" ":"")+`<span class="mono dim">${k.toUpperCase()}</span>`,v]}),"#46e08a");
+  {  // this node's own flood packets heard coming back: who picked them up first, and how far they got
+    const mine=new Set(S.pk.filter(p=>p[2]&&p[4]<2).map(p=>p[10])),echo=rx.filter(p=>mine.has(p[10])&&p[5]>0);
+    const first=new Map();echo.forEach(p=>{if(p[5]<=8){const k=p[11].slice(0,2);first.set(k,(first.get(k)||0)+1)}});
+    hbars("i-carry",[...first].sort((a,b)=>b[1]-a[1]).slice(0,10).map(([k,v])=>{const n=nodeByPrefix(k);return[(n&&n.name?esc(n.name)+" ":"")+`<span class="mono dim">${k.toUpperCase()}</span>`,v]}),"#f4b740");
+    const far=echo.length?Math.max(...echo.map(p=>p[5])):0;
+    $("i-carrynote").textContent=mine.size?`${mine.size} flood packets sent; ${new Set(echo.map(p=>p[10])).size} heard coming back, from up to ${far} hop${far===1?"":"s"} out. The first repeater on each echoed path is the one that heard this node.`:"Shows up after this node sends floods (adverts, channel messages)."}
   hbars("i-hops",count(p=>p[4]<2?Math.min(p[5],10):null).sort((a,b)=>a[0]-b[0]).map(([k,v])=>[k===10?"10+ hops":k+" hop"+(k===1?"":"s"),v]),"#a78bfa");
   hbars("i-snr",count(p=>Math.max(-20,Math.min(15,Math.floor(p[8]/4/5)*5))).sort((a,b)=>b[0]-a[0]).map(([k,v])=>[k+" to "+(k+5)+" dB",v,k>=5?"#46e08a":k>=0?"#f4b740":"#ff6b6b"]),"#5b9dff");
   hbars("i-ch",count(p=>p[3]===5||p[3]===6?p[7]:null).slice(0,10).map(([k,v])=>[esc(chanName(k)),v]),"#3fd6e0");
@@ -649,10 +985,22 @@ $("chadd").onclick=()=>{let n=$("chin").value.trim().toLowerCase();if(!n)return;
   try{localStorage.setItem("hx.ch",JSON.stringify(l))}catch(e){}$("chin").value="";renderInsights()};
 
 // ================================================================ MQTT
+// regional feed (the node fetches it from the analyzer while this tab is open)
+S.feed=null;async function pollFeed(){try{S.feed=await api("/api/hx?k=feed")}catch(e){}}
+function renderFeed(){const F=S.feed;if(!F)return;
+  if(!F.on){$("fdnote").textContent="Set your area's CoreScope on the System tab to see regional traffic here.";$("fdbody").innerHTML="";return}
+  $("fdnote").textContent=F.err?"Couldn't load: "+F.err:F.age<0?"Loading… (takes up to 20 s)":`Newest ${F.p.length} packets from ${regName()}, updated ${ago(F.age)} ago. A packet heard by more observers reached further.`;
+  // the node keeps the first 4 hash bytes as a little-endian number; the analyzer prints all 8 bytes in order
+  const le=h=>h.slice(6,8)+h.slice(4,6)+h.slice(2,4)+h.slice(0,2);
+  const mine=new Set(S.pk.map(p=>p[10])),only=$("fdmine").checked,RT=["Transport flood","Flood","Direct","Transport direct"];
+  $("fdbody").innerHTML=F.p.filter(p=>!only||mine.has(le(p[0]))).map(p=>{const here=mine.has(le(p[0]));
+    return`<tr${here?' style="background:rgba(63,214,224,.08)"':""}><td>${p[1]?new Date(p[1]*1000).toLocaleTimeString():""}</td><td>${esc(p[2])}</td><td>${esc(p[3])}</td><td>${esc(TYPES[p[4]]||"?")}</td><td>${esc(RT[p[5]]||"?")}</td>
+      <td>${p[6]}</td><td>${p[7]||""}</td><td>${p[8]}</td><td>${p[9]}</td><td>${here?"✓":""}</td></tr>`}).join("")||'<tr><td colspan="10" class="dim">Nothing yet.</td></tr>'}
+$("fdmine").onchange=renderFeed;
 function renderMqtt(){const st=S.stats;if(!st)return;
   $("mbody").innerHTML=(st.slots||[]).map(s=>{const tot=s.ok+s.err;return`<tr><td>${s.n}</td><td>${esc(s.name)}</td><td><span class="pill ${/ok/i.test(s.state)?"ok":"bad"}">${esc(s.state)}</span></td><td>${s.ok.toLocaleString()}</td><td>${s.err}</td><td>${tot?(s.ok/tot*100).toFixed(1)+" %":"-"}</td></tr>`}).join("")||'<tr><td colspan="6" class="dim">No servers set up.</td></tr>';
   const id=S.self?S.self.id:"";
-  $("links").innerHTML=[["SacMesh CoreScope","https://scope.sacmesh.org/"],["LetsMesh analyzer","https://analyzer.letsmesh.net/"],["MeshMapper","https://meshmapper.net/"]].map(([n,u])=>`<a class="pill" href="${u}" target="_blank" rel="noopener" style="margin:3px">${n} ↗</a>`).join("")+(id?`<p class="dim">This node's public key (search for it on those sites):<br><code>${id}</code></p>`:"")}
+  $("links").innerHTML=[...(regSrc()?[["CoreScope ("+regName()+")",regSrc()+"/"]]:[]),["LetsMesh analyzer","https://analyzer.letsmesh.net/"],["MeshMapper","https://meshmapper.net/"]].map(([n,u])=>`<a class="pill" href="${esc(u)}" target="_blank" rel="noopener noreferrer" style="margin:3px">${esc(n)} ↗</a>`).join("")+(id?`<p class="dim">This node's public key (search for it on those sites):<br><code>${id}</code></p>`:"")}
 
 // ================================================================ advisor
 const EXPLAIN={
@@ -694,7 +1042,9 @@ function renderSystem(){const st=S.stats,sf=S.self;if(!st||!sf)return;
 $("upgo").onclick=()=>{const f=$("upfile").files[0];if(!f){$("upmsg").textContent="Choose a file first.";return}
   if(!/\.bin$/i.test(f.name)||f.size<500000||f.size>3300000){$("upmsg").textContent="That doesn't look like a firmware .update.bin file.";return}
   if(/factory/i.test(f.name)){$("upmsg").textContent="Use the .update.bin file, not the factory one.";return}
-  const fd=new FormData();fd.append("firmware",f,f.name);const x=new XMLHttpRequest();x.open("POST","/api/hx/update");x.setRequestHeader("X-Hoptics","1");
+  sendFirmware(f,f.name)};
+function sendFirmware(blob,name){
+  const fd=new FormData();fd.append("firmware",blob,name);const x=new XMLHttpRequest();x.open("POST","/api/hx/update");x.setRequestHeader("X-Hoptics","1");
   $("upgo").disabled=true;$("upmsg").textContent="Uploading...";
   let waiting=false;
   const comeBack=()=>{if(waiting)return;waiting=true;$("upmsg").textContent="Checking and installing, then restarting...";const t0=Date.now();
@@ -704,7 +1054,99 @@ $("upgo").onclick=()=>{const f=$("upfile").files[0];if(!f){$("upmsg").textConten
   x.onload=()=>{let j={};try{j=JSON.parse(x.responseText)}catch(e){}
     if(x.status===200)comeBack();
     else{$("upmsg").textContent="Update failed: "+(j.error||x.status);$("upgo").disabled=false}};
-  x.onerror=()=>{$("upmsg").textContent="Upload interrupted. Check the connection and try again.";$("upgo").disabled=false};x.send(fd)};
+  x.onerror=()=>{$("upmsg").textContent="Upload interrupted. Check the connection and try again.";$("upgo").disabled=false};x.send(fd)}
+
+// ---- builds on GitHub: the browser downloads them over HTTPS, checks the SHA-256 against the published list,
+// then hands them to the node, which checks the image again before switching to it.
+let CHAN="stable";try{CHAN=localStorage.getItem("hx.chan")==="beta"?"beta":"stable"}catch(e){}
+const buildsUrl=()=>"https://raw.githubusercontent.com/Languskhan/hoptics-mc/"+(CHAN==="beta"?"m7-beta":"m7-builds")+"/";
+const ROLES=[
+ {id:"observer",env:"Hoptics_M7_repeater_observer",name:"Observer only",dash:1,repeat:false,desc:"Listens and uploads to MQTT; doesn't resend anything. The safest choice where repeaters already cover the area."},
+ {id:"repeater",env:"Hoptics_M7_repeater_observer",name:"Observer + repeater",dash:1,repeat:true,desc:"Uploads to MQTT and resends packets for others. Helps where coverage is thin."},
+ {id:"room",env:"Hoptics_M7_room_observer",name:"Observer + room server",dash:1,desc:"Uploads to MQTT and hosts a message board people can log in to."},
+ {id:"comp_eth",env:"ThinkNode_M7_companion_radio_ethernet",name:"Companion (Ethernet)",desc:"Your own radio for the MeshCore app, over the network (port 5000)."},
+ {id:"comp_ble",env:"ThinkNode_M7_companion_radio_ble",name:"Companion (Bluetooth)",desc:"Your own radio for the MeshCore app, over Bluetooth."},
+ {id:"comp_usb",env:"ThinkNode_M7_companion_radio_usb",name:"Companion (USB)",desc:"Your own radio for the MeshCore app or a computer, over USB."},
+ {id:"kiss",env:"ThinkNode_M7_kiss_modem",name:"KISS modem",desc:"A plain radio modem for other software (no mesh logic)."}];
+async function fetchBuild(env,msg){
+  msg("Downloading the "+env+" build...");
+  const sums=await (await fetch(buildsUrl()+env+"/SHA256SUMS.txt",{cache:"no-store"})).text();
+  const m=sums.match(new RegExp("^([0-9a-f]{64})\\s+\\*?"+env+"\\.update\\.bin$","m"));if(!m)throw new Error("no checksum published for this build");
+  const r=await fetch(buildsUrl()+env+"/"+env+".update.bin",{cache:"no-store"});if(!r.ok)throw new Error("download failed ("+r.status+")");
+  const b=new Uint8Array(await r.arrayBuffer());if(b.length<500000||b.length>3300000)throw new Error("unexpected size");
+  msg("Checking the download...");await sleep(30);
+  if(hex(SHA.sha256(b))!==m[1])throw new Error("checksum doesn't match: not installing");
+  return new Blob([b])}
+function roleNow(){const r=S.self&&S.self.role;if(r==="room")return"room";return S.repeat===false?"observer":"repeater"}
+function roleImpact(t){const nb=strongNbrs().length,air=airLastHour(),W=[];
+  if(t.repeat===true){if(nb>=3)W.push(["warn",`This spot already hears ${nb} repeaters with strong signal; another one here mostly adds airtime and collisions.`]);
+    if(air!=null&&air>25)W.push(["bad",`The channel is busy (${air.toFixed(0)} % airtime). Repeating adds to it.`]);
+    if(!W.length)W.push(["ok","Nothing here suggests repeating would crowd the channel."])}
+  if(t.repeat===false){if(S.nbrs.length<=1)W.push(["warn",`This node hears ${S.nbrs.length} other repeater${S.nbrs.length===1?"":"s"} directly. If nothing else covers this area, people nearby lose a link.`]);
+    else W.push(["ok","Other repeaters are heard here, so turning repeat off shouldn't leave anyone stranded."])}
+  if(t.id==="room")W.push(["info","MeshCore advises running a room server and a busy repeater on separate devices. This build keeps the observer; check repeat stays off in a crowded spot."]);
+  if(!t.dash)W.push(["bad","This build has no Hoptics dashboard and no web update. It stops uploading to MQTT. Coming back to Hoptics needs a USB cable and the install page."]);
+  W.push(["info","Keeps: the node's key (same ID on the mesh), name, radio settings and passwords. Builds are downloaded from GitHub and checked before installing."]);
+  return W.map(([c,t])=>`<div class="msg ${c==="warn"?"":c}"><div class="why" style="margin:0">${t}</div></div>`).join("")}
+function renderRole(){const now=roleNow();
+  $("rolecard").innerHTML=`<p>Now: <b>${esc((ROLES.find(r=>r.id===now)||{}).name||now)}</b></p><div class="row"><select id="rolesel">${ROLES.map(r=>`<option value="${r.id}" ${r.id===now?"selected":""}>${esc(r.name)}${r.dash?"":" (no dashboard)"}</option>`).join("")}</select><button class="b p" id="rolego">Switch</button></div><div id="roledesc"></div><div id="rolemsg" class="dim"></div>`;
+  const show=()=>{const t=ROLES.find(r=>r.id===$("rolesel").value);$("roledesc").innerHTML=`<p class="dim">${esc(t.desc)}</p>`+(t.id===now?"":roleImpact(t))};
+  $("rolesel").onchange=show;show();
+  $("rolego").onclick=async()=>{const t=ROLES.find(r=>r.id===$("rolesel").value);if(t.id===now)return;const msg=x=>$("rolemsg").textContent=x;
+    if(!t.dash&&!confirm(t.name+" has no dashboard. You'll need USB to come back to Hoptics. Continue?"))return;
+    if(!confirm("Switch this node to "+t.name+"?"))return;
+    try{const sameImage=(S.self.role!=="room")===(t.env==="Hoptics_M7_repeater_observer");
+      if(sameImage&&t.repeat!=null){msg("Applying...");const r=await cli(["set repeat "+(t.repeat?"on":"off")]);S.repeat=t.repeat;msg(val(r[0])||"Done");setTimeout(renderRole,800);return}
+      const blob=await fetchBuild(t.env,msg);if(t.repeat!=null)await cli(["set repeat "+(t.repeat?"on":"off")]).catch(()=>{});
+      setTab("system");sendFirmware(blob,t.env+".update.bin");msg("Installing; the node restarts in its new role.")}
+    catch(e){msg("Didn't switch: "+e.message)}}}
+// ---- alerts to Discord or ntfy (the link is a secret: the node only ever shows its last 4 characters)
+async function renderAlerts(){let a;try{a=await api("/api/hx?k=alerts")}catch(e){return}
+  const f=a.flags||0,cb=(bit,label)=>`<label style="display:block;margin:4px 0"><input type="checkbox" data-bit="${bit}" ${f&bit?"checked":""}> ${label}</label>`;
+  $("alertcard").innerHTML=`<p class="dim">${a.set?`On: sending to the link ending in <code>…${esc(a.hint)}</code>. Sent today: ${a.today}${a.queued?`, ${a.queued} waiting`:""}.`:"Off. Add a link to turn alerts on: a Discord webhook (channel settings, Integrations, Webhooks, New Webhook, Copy Webhook URL), or an ntfy topic such as https://ntfy.sh/a-long-random-name, then subscribe to that topic in the ntfy app. Anyone who knows an ntfy topic can read it, so make the name long and hard to guess."}${a.err?` <span style="color:var(--red)">Last error: ${esc(a.err)}</span>`:""}</p>
+  ${cb(1,"A repeater this node hears directly goes quiet for 6 hours, and when it comes back")}${cb(2,"Daily summary: packets, airtime, noise, nodes heard, MQTT")}${cb(4,"A new node shows up that isn't on your regional map yet (any new node, if no regional map is set)")}${cb(16,"The chip runs hot (80 °C or more), and when it cools down again")}${cb(8,"This spot changes: more repeaters heard well, a busier channel, or a louder noise floor than yesterday")}
+  <div class="row" style="margin-top:8px"><input id="aurl" type="password" autocomplete="off" placeholder="${a.set?"New link (leave empty to keep)":"Discord webhook or https://ntfy.sh/your-topic"}" style="flex:1;min-width:240px">
+  <button class="b p" id="asave">Save</button>${a.set?'<button class="b" id="atest">Send test</button><button class="b" id="aoff">Remove link</button>':""}</div>
+  <p class="dim" style="font-size:12px">At most one message a minute and 40 a day. Node names are sent as plain text and can't ping anyone on Discord.</p><div id="amsg" class="dim"></div>`;
+  const send=async body=>{const r=await fetch("/api/hx/alerts",{method:"POST",body:new URLSearchParams(body)});const j=await r.json().catch(()=>({}));$("amsg").textContent=r.ok?"Saved.":"Not saved: "+(j.error||r.status);if(r.ok)setTimeout(renderAlerts,600)};
+  const flags=()=>[...$("alertcard").querySelectorAll("[data-bit]")].reduce((s,c)=>s|(c.checked?+c.dataset.bit:0),0);
+  $("asave").onclick=()=>{const u=$("aurl").value.trim();if(u&&!/^https:\/\/(discord|discordapp)\.com\/api\/webhooks\/\d+\/[\w-]+$/.test(u)&&!/^https:\/\/[a-z0-9.-]+\.[a-z0-9-]+\/[\w-]{1,64}$/i.test(u)){$("amsg").textContent="Use a Discord webhook link or an ntfy topic link (https://ntfy.sh/your-topic).";return}
+    if(u&&/ntfy/i.test(u)&&u.split("/").pop().length<12&&!confirm("That ntfy topic name is short, so others could guess it and read your alerts. Use it anyway?"))return;send({url:u,flags:flags()})};
+  if(a.set){$("atest").onclick=async()=>{await fetch("/api/hx/alerts",{method:"POST",body:new URLSearchParams({test:1})});$("amsg").textContent="Test queued; it arrives within a minute."};
+    $("aoff").onclick=()=>{if(confirm("Remove the alert link and stop alerts?"))send({url:"-",flags:flags()})}}}
+// ---- read-only stats token
+async function renderStats(token){let on=false;try{on=(await api("/api/hx?k=statson")).on}catch(e){}
+  const url=location.origin+"/metrics";
+  $("statscard").innerHTML=`<p class="dim">${on?"On.":"Off."} The feed gives read-only numbers (noise, airtime, packets, neighbours, MQTT, memory, temperature) in Prometheus format at <code>${esc(url)}</code>, using a token instead of your password. The token can't change anything.</p>
+  ${token?`<div class="msg ok"><b>Your token (shown once, copy it now)</b><div class="why"><code style="word-break:break-all">${esc(token)}</code></div>
+  <details open><summary>Home Assistant (configuration.yaml)</summary><pre>rest:
+  - resource: ${esc(url)}
+    headers:
+      Authorization: "Bearer ${esc(token)}"
+    scan_interval: 300
+    sensor:
+      - name: "M7 noise floor"
+        unit_of_measurement: "dBm"
+        value_template: "{{ value | regex_findall_index('hoptics_noise_floor_dbm ([-0-9.]+)') }}"</pre></details>
+  <details><summary>Prometheus (scrape config)</summary><pre>- job_name: hoptics_m7
+  scrape_interval: 300s
+  authorization:
+    credentials: ${esc(token)}
+  static_configs:
+    - targets: ["${esc(location.host)}"]</pre></details></div>`:""}
+  <div class="row"><button class="b ${on?"":"p"}" id="stnew">${on?"Make a new token":"Turn on"}</button>${on?'<button class="b" id="stoff">Turn off</button>':""}</div>`;
+  const call=async body=>{const r=await fetch("/api/hx/stats-token",{method:"POST",body:new URLSearchParams(body)});const j=await r.json().catch(()=>({}));if(r.ok)renderStats(j.token||"")};
+  $("stnew").onclick=()=>{if(on&&!confirm("Make a new token? The old one stops working."))return;call({})};
+  if(on)$("stoff").onclick=()=>call({off:1})}
+{const c=$("chan");if(c){c.value=CHAN;c.onchange=()=>{CHAN=c.value==="beta"?"beta":"stable";try{localStorage.setItem("hx.chan",CHAN)}catch(e){}$("chkmsg").textContent=CHAN==="beta"?"Beta: newest changes first, may have rough edges. Rollback still protects you.":"Stable: tested releases."}}}
+$("chk").onclick=async()=>{const env=S.self&&S.self.role==="room"?"Hoptics_M7_room_observer":"Hoptics_M7_repeater_observer";const msg=x=>$("chkmsg").innerHTML=x;
+  msg("Checking...");try{const v=(await (await fetch(buildsUrl()+env+"/version.txt",{cache:"no-store"})).text()).trim();
+    if(!/^[0-9.]+$/.test(v))throw new Error("no version published");
+    const newer=v.split(".").map(Number).some((n,i,a)=>{const c=(S.self.version||"0").split(".").map(Number);for(let k=0;k<a.length;k++){if((a[k]||0)!==(c[k]||0))return(a[k]||0)>(c[k]||0)}return false});
+    if(!newer&&v===S.self.version){msg("Up to date (v"+esc(S.self.version)+", "+CHAN+").");return}
+    msg(newer?`Version ${esc(v)} (${CHAN}) is available. <button class="b p" id="instnew">Install</button>`:`${CHAN==="beta"?"Beta":"Stable"} is v${esc(v)}; this node runs v${esc(S.self.version)}. <button class="b" id="instnew">Install v${esc(v)}</button>`);
+    $("instnew").onclick=async()=>{try{const blob=await fetchBuild(env,x=>msg(esc(x)));sendFirmware(blob,env+".update.bin");msg("Installing...")}catch(e){msg("Didn't install: "+esc(e.message))}}}
+  catch(e){msg("Couldn't check: "+esc(e.message))}};
 $("reboot").onclick=async()=>{if(!confirm("Restart the node now?"))return;try{await api("/api/reboot",{method:"POST"});$("upmsg").textContent="Restarting...";setTimeout(()=>location.reload(),25000)}catch(e){}};
 
 // ================================================================ console
@@ -714,17 +1156,18 @@ $("run").onclick=runCmd;$("cmd").onkeydown=e=>{if(e.key==="Enter")runCmd()};
 
 // ================================================================ loop
 function safe(f){try{f()}catch(e){console.error("Hoptics:",e)}}
-function render(){safe(renderOverview);if(tab==="graphs")safe(drawGraphs);if(tab==="nbrs")safe(renderNbrs);if(tab==="packets")safe(renderPk);if(tab==="insights")safe(renderInsights);if(tab==="mqtt")safe(renderMqtt);if(tab==="system")safe(renderSystem)}
+function render(){safe(renderOverview);if(tab==="system"){safe(renderRegSrc);readPhm();readSched();renderHa()}if(tab==="graphs")safe(drawGraphs);if(tab==="nbrs"){safe(renderNbrs);safe(renderAdm)}if(tab==="packets")safe(renderPk);if(tab==="chat"){safe(renderChat);safe(renderDm);safe(renderRoom)}if(tab==="insights")safe(renderInsights);if(tab==="mqtt"){safe(renderMqtt);safe(renderFeed)};if(tab==="system"){safe(renderSystem);if(!S.roleDrawn){safe(renderRole);renderAlerts();renderStats();S.roleDrawn=1}}}
 let started=false;
 async function start(){if(started)return;started=true;
   await Promise.all([pollStats(),pollSelf(),pollNodes(),pollHist(),pollPk()]);
-  cli(["get repeat"]).then(r=>{S.repeat=/on/i.test(val(r[0]));render()}).catch(()=>{});
+  if(!S.viewer)cli(["get repeat"]).then(r=>{S.repeat=/on/i.test(val(r[0]));render()}).catch(()=>{});
   setTab((location.hash||"#overview").slice(1).replace(/[^a-z]/g,""));
   setInterval(async()=>{await pollStats();if(!$("modal").classList.contains("on"))render()},3000);
-  setInterval(pollPk,2000);
+  setInterval(pollPk,2000);pollChat();if(!S.viewer){pollDm();pollRoom();pollAdm()}setInterval(async()=>{await pollChat();if(!S.viewer){await pollDm();await pollRoom();if(tab==="nbrs"&&S.adm.state)await pollAdm()}if(tab==="chat"){safe(renderChat);safe(renderDm);safe(renderRoom)}if(tab==="nbrs")safe(renderAdm);if(tab==="mqtt"&&!S.viewer){await pollFeed();safe(renderFeed)}},4000);
   setInterval(async()=>{await pollNodes();await pollSelf();if(mapReady)renderMapNodes(false)},15000);
-  setInterval(pollHist,60000);pollRegion();setInterval(pollRegion,1800000);$("showreg").onchange=()=>renderMapNodes(false)}
-(async()=>{try{await api("/api/hx?k=self");$("app").hidden=false;start()}catch(e){if(e.message!=="auth"){$("app").hidden=false;start()}}})();
+  setInterval(pollHist,60000);pollRegion();setInterval(()=>{if(!S.regionInfo||!S.regionInfo.src||S.regionInfo.count)return;pollRegion()},60000);setInterval(pollRegion,1800000);$("showreg").onchange=()=>renderMapNodes(false)}
+(async()=>{try{const w=await fetch("/api/hx?k=whoami").then(r=>r.json());$("vgo").hidden=!w.viewers;
+  if(w.admin){$("app").hidden=false;start()}else if(w.viewer){viewerMode();$("app").hidden=false;start()}else showLogin()}catch(e){$("app").hidden=false;start()}})();
 </script>
 </body>
 </html>

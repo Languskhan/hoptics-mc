@@ -2,6 +2,8 @@
 #include <esp_heap_caps.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
+#include <SPIFFS.h>
+#include <time.h>
 
 namespace hx {
 namespace {
@@ -79,10 +81,62 @@ void jsonStr(Print& out, const char* s) {
   out.print('"');
 }
 
+// ---- history on flash: two files of up to 15 days each (h0 older, h1 newer). Each starts with a small header;
+// records are whole Sample structs. Writes are skipped if the filesystem is getting full, so the node's keys
+// and settings (same filesystem) always have room.
+constexpr const char* kH0 = "/hx/h0.bin";
+constexpr const char* kH1 = "/hx/h1.bin";
+constexpr uint32_t kMagic = 0x31535848;  // "HXS1"
+constexpr size_t kPerFile = kSamples / 2;
+constexpr size_t kKeepFree = 96 * 1024;
+
+struct FileHead { uint32_t magic; uint16_t rec_size; uint16_t reserved; };
+
+void loadFile(const char* path) {
+  File f = SPIFFS.open(path, "r");
+  if (!f) return;
+  FileHead h{};
+  if (f.read((uint8_t*)&h, sizeof(h)) != sizeof(h) || h.magic != kMagic || h.rec_size != sizeof(Sample)) { f.close(); return; }
+  Sample s;
+  size_t n = 0;
+  while (n < kPerFile && f.read((uint8_t*)&s, sizeof(s)) == sizeof(s)) {  // a half-written last record is ignored
+    samples[sample_head] = s;
+    sample_head = (sample_head + 1) % kSamples;
+    if (sample_count < kSamples) sample_count++;
+    n++;
+  }
+  f.close();
+}
+
+void saveSample(const Sample& s) {
+  if (SPIFFS.totalBytes() - SPIFFS.usedBytes() < kKeepFree) return;
+  size_t size = 0;
+  {
+    File f = SPIFFS.open(kH1, "r");
+    if (f) { size = f.size(); f.close(); }
+  }
+  if (size >= sizeof(FileHead) + kPerFile * sizeof(Sample)) {  // h1 full: it becomes h0, start a new h1
+    SPIFFS.remove(kH0);
+    SPIFFS.rename(kH1, kH0);
+    size = 0;
+  }
+  File f = SPIFFS.open(kH1, size ? "a" : "w");
+  if (!f) return;
+  if (!size) {
+    FileHead h{kMagic, (uint16_t)sizeof(Sample), 0};
+    f.write((const uint8_t*)&h, sizeof(h));
+  }
+  f.write((const uint8_t*)&s, sizeof(s));
+  f.close();
+}
+
 }  // namespace
+
+const uint8_t* selfPub() { return self_pub; }
 
 void begin() {
   if (mu) return;
+  dmBegin();
   mu = xSemaphoreCreateMutex();
   pkts = (Pkt*)ps(sizeof(Pkt) * kPkts);
   raws = (uint8_t*)ps(kPkts * kRaw);
@@ -90,7 +144,14 @@ void begin() {
   nodes = (Node*)ps(sizeof(Node) * kNodes);
   region[0] = (RNode*)ps(sizeof(RNode) * kRegion);
   region[1] = (RNode*)ps(sizeof(RNode) * kRegion);
+  if (samples) {  // history from before the restart
+    Lock l;
+    loadFile(kH0);
+    loadFile(kH1);
+  }
   startRegion();
+  alertsBegin();
+  statsBegin();
 }
 
 void regionBegin() {
@@ -115,6 +176,14 @@ void addRegionNode(const uint8_t* pub, uint8_t type, const char* name, bool has_
   strlcpy(n.name, name ? name : "", sizeof(n.name));
 }
 
+void regionClear() {   // the source changed: drop the old area's list
+  if (!mu) return;
+  Lock l;
+  region_n[0] = region_n[1] = 0;
+  region_at = 0;
+  region_err[0] = 0;
+}
+
 void regionDone(bool ok, int total, const char* err) {
   if (!mu) return;
   Lock l;
@@ -134,6 +203,12 @@ void writeRegion(Print& out, uint32_t from_i) {
   out.printf("{\"count\":%d,\"age\":%ld,\"err\":", count,
              region_at ? (long)(millis() / 1000 - region_at) : -1L);
   jsonStr(out, region_err);
+  char src[96];
+  regionSource(src, sizeof(src));
+  out.print(",\"src\":");
+  jsonStr(out, src);
+  out.print(",\"areas\":");
+  if (from_i == 0) writeAreas(out); else out.print("[]");
   out.print(",\"nodes\":[");
   const int start = from_i < (uint32_t)count ? (int)from_i : count;
   const int end = start + 250 < count ? start + 250 : count;
@@ -159,6 +234,7 @@ void setSelf(const uint8_t* pub, const char* name, double lat, double lon) {
 }
 
 void onPacket(bool tx, const mesh::Packet* p, int len, float snr, float rssi, float score, uint32_t air_ms) {
+  if (!tx) dmOnRx(p);   // a DM for the chat identity (one compare for anything else)
   if (!mu || !pkts || !raws) return;
   uint8_t h[MAX_HASH_SIZE];
   p->calculatePacketHash(h);
@@ -200,6 +276,7 @@ void onPacket(bool tx, const mesh::Packet* p, int len, float snr, float rssi, fl
 
 void onAdvert(const uint8_t* pub, uint8_t type, const char* name, bool has_loc, int32_t lat, int32_t lon,
               float snr, uint8_t hops, uint32_t now) {
+  dmOnAdvert(pub, type, name, now);
   if (!mu || !nodes) return;
   Lock l;
   int slot = -1, oldest = 0;
@@ -208,6 +285,7 @@ void onAdvert(const uint8_t* pub, uint8_t type, const char* name, bool has_loc, 
     if (!nodes[i].seen) { if (slot < 0) slot = i; }
     else if (nodes[i].seen < nodes[oldest].seen) oldest = i;
   }
+  const bool is_new = slot < 0 || !nodes[slot].seen;
   if (slot < 0) slot = oldest;
   Node& n = nodes[slot];
   memcpy(n.pub, pub, 4);
@@ -217,23 +295,146 @@ void onAdvert(const uint8_t* pub, uint8_t type, const char* name, bool has_loc, 
   if (has_loc && (lat || lon)) { n.loc = true; n.lat = lat; n.lon = lon; }
   n.seen = now ? now : 1;
   strlcpy(n.name, name ? name : "", sizeof(n.name));
+  if (is_new && millis() > 30UL * 60UL * 1000UL && alertsWanted(ALERT_NEW)) {
+    bool known = false;
+    for (int i = 0; region[0] && i < region_n[0]; i++) if (!memcmp(region[0][i].pub, pub, 4)) { known = true; break; }
+    if (!known) {
+      static const char* const kinds[] = {"node", "companion", "repeater", "room server", "sensor"};
+      char nm[28], msg[160];
+      alertName(nm, sizeof(nm), name);
+      snprintf(msg, sizeof(msg), "New %s heard: %s, %u hop%s away, SNR %.1f dB", type < 5 ? kinds[type] : "node", nm,
+               hops, hops == 1 ? "" : "s", snr);
+      alert(ALERT_NEW, msg);
+    }
+  }
 }
 
 void addSample(const Sample& s) {
   if (!mu || !samples) return;
-  Lock l;
-  samples[sample_head] = s;
-  samples[sample_head].flood_uniq = flood_uniq;
-  samples[sample_head].flood_dup = flood_dup;
-  sample_head = (sample_head + 1) % kSamples;
-  if (sample_count < kSamples) sample_count++;
+  Sample saved;
+  {
+    Lock l;
+    samples[sample_head] = s;
+    samples[sample_head].flood_uniq = flood_uniq;
+    samples[sample_head].flood_dup = flood_dup;
+    saved = samples[sample_head];
+    sample_head = (sample_head + 1) % kSamples;
+    if (sample_count < kSamples) sample_count++;
+  }
+  saveSample(saved);  // flash write outside the lock, so the web server is never held up by it
+  spotCheck();
+  {  // chip temperature: alert at 80 C, and again once it is back under 70 C
+    static bool hot = false;
+    if (!hot && saved.temp >= 80) {
+      hot = true;
+      char msg[96];
+      snprintf(msg, sizeof(msg), "Running hot: chip at %d C. Check airflow and sun on the box.", saved.temp);
+      alert(ALERT_HOT, msg);
+    } else if (hot && saved.temp < 70) {
+      hot = false;
+      char msg[64];
+      snprintf(msg, sizeof(msg), "Cooled down: chip at %d C.", saved.temp);
+      alert(ALERT_HOT, msg);
+    }
+  }
+  static uint32_t n_since = 0;
+  if (++n_since >= 288 && alertsWanted(ALERT_DAILY)) {  // every 24 h of samples
+    n_since = 0;
+    Sample a{}, b{};
+    int nodes_seen = 0;
+    {
+      Lock l;
+      if (sample_count < 2) return;
+      const int span = sample_count > 288 ? 288 : sample_count - 1;
+      b = samples[(sample_head - 1 + kSamples) % kSamples];
+      a = samples[(sample_head - 1 - span + kSamples) % kSamples];
+      for (int i = 0; nodes && i < kNodes; i++) if (nodes[i].seen && b.t - nodes[i].seen < 86400) nodes_seen++;
+    }
+    if (b.up <= a.up) return;  // restarted during the day: skip rather than report nonsense
+    const float secs = (float)(b.up - a.up);
+    char msg[300];
+    snprintf(msg, sizeof(msg),
+             "Daily summary\nPackets heard %lu, sent %lu\nAirtime %.1f %%, noise floor %d dBm\nNodes heard %d, "
+             "repeaters heard well %u\nMQTT uploads %lu ok, %lu failed",
+             (unsigned long)(b.recv - a.recv), (unsigned long)(b.sent - a.sent),
+             ((b.tx_ms - a.tx_ms) + (b.rx_ms - a.rx_ms)) / (secs * 10.0f), b.noise, nodes_seen, b.nbr_strong,
+             (unsigned long)(b.mqtt_ok - a.mqtt_ok), (unsigned long)(b.mqtt_err - a.mqtt_err));
+    alert(ALERT_DAILY, msg);
+  }
+}
+
+namespace {
+// averages over 288 samples (a day) ending `back` samples ago; false if that stretch has a restart in it
+bool dayStats(int back, float& air_pct, float& noise, float& nbrs) {
+  if (sample_count < back + 289) return false;
+  const Sample& e = samples[(sample_head - 1 - back + 2 * kSamples) % kSamples];
+  const Sample& b = samples[(sample_head - 1 - back - 288 + 2 * kSamples) % kSamples];
+  if (e.up <= b.up) return false;
+  long n_sum = 0, k_sum = 0;
+  for (int i = 0; i < 288; i++) {
+    const Sample& x = samples[(sample_head - 1 - back - i + 2 * kSamples) % kSamples];
+    if (i && x.up >= samples[(sample_head - back - i + 2 * kSamples) % kSamples].up) return false;
+    n_sum += x.noise;
+    k_sum += x.nbr_strong;
+  }
+  air_pct = ((e.tx_ms - b.tx_ms) + (e.rx_ms - b.rx_ms)) / ((e.up - b.up) * 10.0f);
+  noise = n_sum / 288.0f;
+  nbrs = k_sum / 288.0f;
+  return true;
+}
+}  // namespace
+
+// Once a day: has this spot changed since yesterday? More repeaters heard well, a busier channel, or a louder
+// noise floor all change what the advisor would suggest, so the owner hears about it.
+void spotCheck() {
+  static uint32_t n_since = 0;
+  if (++n_since < 288 || !alertsWanted(ALERT_SPOT)) return;
+  n_since = 0;
+  float a1, n1, k1, a0, n0, k0;
+  {
+    Lock l;
+    if (!dayStats(0, a1, n1, k1) || !dayStats(288, a0, n0, k0)) return;
+  }
+  char msg[400];
+  int len = snprintf(msg, sizeof(msg), "This spot changed since yesterday");
+  const int start = len;
+  if (k1 - k0 >= 2.0f)
+    len += snprintf(msg + len, sizeof(msg) - len, "\nRepeaters heard well: %.0f, was %.0f. Check the Advisor for timing.", k1, k0);
+  if (a1 >= 10.0f && a1 >= a0 * 1.5f)
+    len += snprintf(msg + len, sizeof(msg) - len, "\nAirtime %.1f %%, was %.1f %%. The channel is getting busier.", a1, a0);
+  if (n1 - n0 >= 6.0f)
+    len += snprintf(msg + len, sizeof(msg) - len, "\nNoise floor %.0f dBm, was %.0f dBm. Something nearby got louder.", n1, n0);
+  if (len > start) alert(ALERT_SPOT, msg);
 }
 
 void setNeighbours(const Neighbour* n, int count) {
   if (!mu) return;
+  static uint8_t quiet[kNbrs][4];  // neighbours already reported as quiet
+  static int quiet_n = 0;
   Lock l;
   nbr_count = count > kNbrs ? kNbrs : count;
   memcpy(nbrs, n, sizeof(Neighbour) * nbr_count);
+  const uint32_t now = (uint32_t)time(nullptr);
+  if (now < 1700000000 || !alertsWanted(ALERT_SILENT)) return;
+  for (int i = 0; i < nbr_count; i++) {
+    const Neighbour& b = nbrs[i];
+    int q = -1;
+    for (int k = 0; k < quiet_n; k++) if (!memcmp(quiet[k], b.pub, 4)) { q = k; break; }
+    const bool silent = b.heard && now > b.heard && now - b.heard > 6UL * 3600UL;
+    if (silent == (q >= 0)) continue;
+    char nm[28] = "unnamed", msg[160];
+    for (int k = 0; nodes && k < kNodes; k++) if (nodes[k].seen && !memcmp(nodes[k].pub, b.pub, 4)) { alertName(nm, sizeof(nm), nodes[k].name); break; }
+    if (silent) {
+      if (quiet_n < kNbrs) memcpy(quiet[quiet_n++], b.pub, 4);
+      snprintf(msg, sizeof(msg), "Repeater %s %02X has gone quiet: not heard for %lu h", nm, b.pub[0],
+               (unsigned long)((now - b.heard) / 3600));
+    } else {
+      memmove(quiet[q], quiet[q + 1], (quiet_n - q - 1) * 4);
+      quiet_n--;
+      snprintf(msg, sizeof(msg), "Repeater %s %02X is back, SNR %.1f dB", nm, b.pub[0], b.snr4 / 4.0f);
+    }
+    alert(ALERT_SILENT, msg);
+  }
 }
 
 void writePackets(Print& out, uint32_t since) {
@@ -305,6 +506,56 @@ void writeNodes(Print& out) {
   out.print("]}");
 }
 
+// ---- channel chat
+namespace {
+bool chat_pending;
+uint8_t chat_key[16];
+char chat_text[kChatMax + 1];
+uint32_t chat_last_ms;
+}
+
+bool queueChannelMsg(const uint8_t key[16], const char* text) {
+  if (!mu) return false;
+  Lock l;
+  if (chat_pending || (chat_last_ms && millis() - chat_last_ms < 5000)) return false;
+  memcpy(chat_key, key, 16);
+  strlcpy(chat_text, text, sizeof(chat_text));
+  chat_pending = true;
+  chat_last_ms = millis();
+  return true;
+}
+
+bool takeChannelMsg(uint8_t key[16], char* text, size_t n) {
+  if (!mu) return false;
+  Lock l;
+  if (!chat_pending) return false;
+  memcpy(key, chat_key, 16);
+  strlcpy(text, chat_text, n);
+  chat_pending = false;
+  return true;
+}
+
+void writeGroup(Print& out, uint32_t since) {
+  if (!mu || !pkts || !raws) { out.print("{\"seq\":0,\"now\":0,\"g\":[]}"); return; }
+  Lock l;
+  const uint32_t lo = pkt_seq > kPkts ? pkt_seq - kPkts : 0;
+  if (since < lo || since > pkt_seq) since = lo;
+  out.printf("{\"seq\":%lu,\"now\":%lu,\"g\":[", (unsigned long)pkt_seq, (unsigned long)(millis() / 1000));
+  int n = 0;
+  uint32_t s = since + 1;
+  for (; s <= pkt_seq && n < 64; s++) {
+    const uint32_t idx = (s - 1) % kPkts;
+    const Pkt& k = pkts[idx];
+    if (k.type != PAYLOAD_TYPE_GRP_TXT) continue;
+    out.printf("%s[%lu,%lu,%u,%d,%u,\"", n ? "," : "", (unsigned long)k.seq, (unsigned long)k.t, k.tx, k.snr4, k.hops);
+    const uint8_t* r = raws + idx * kRaw;
+    for (int i = 0; i < k.raw_len; i++) out.printf("%02x", r[i]);
+    out.print("\"]");
+    n++;
+  }
+  out.printf("],\"next\":%lu}", (unsigned long)(s - 1));
+}
+
 void writeRaw(Print& out, uint32_t seq) {
   if (!mu || !pkts || !raws) { out.print("{\"error\":\"gone\"}"); return; }
   Lock l;
@@ -318,6 +569,37 @@ void writeRaw(Print& out, uint32_t seq) {
   out.print("\"}");
 }
 
+// Prometheus text format from the latest 5-minute sample (no labels, so nothing from the air ends up here)
+void writeMetrics(Print& out) {
+  if (!mu || !samples) return;
+  Lock l;
+  if (!sample_count) { out.print("# no samples yet\n"); return; }
+  const Sample& s = samples[(sample_head - 1 + kSamples) % kSamples];
+  int heard = 0;
+  for (int i = 0; nodes && i < kNodes; i++) if (nodes[i].seen && s.t - nodes[i].seen < 86400) heard++;
+  struct M { const char* name; const char* type; double v; } m[] = {
+    {"hoptics_uptime_seconds", "gauge", (double)s.up},
+    {"hoptics_noise_floor_dbm", "gauge", (double)s.noise},
+    {"hoptics_airtime_tx_seconds_total", "counter", s.tx_ms / 1000.0},
+    {"hoptics_airtime_rx_seconds_total", "counter", s.rx_ms / 1000.0},
+    {"hoptics_packets_received_total", "counter", (double)s.recv},
+    {"hoptics_packets_sent_total", "counter", (double)s.sent},
+    {"hoptics_packets_received_flood_total", "counter", (double)s.recv_flood},
+    {"hoptics_packets_received_direct_total", "counter", (double)s.recv_direct},
+    {"hoptics_receive_errors_total", "counter", (double)s.rx_err},
+    {"hoptics_floods_unique_total", "counter", (double)s.flood_uniq},
+    {"hoptics_floods_copies_total", "counter", (double)s.flood_dup},
+    {"hoptics_neighbours_strong", "gauge", (double)s.nbr_strong},
+    {"hoptics_neighbour_snr_avg_db", "gauge", s.nbr_snr4 / 4.0},
+    {"hoptics_mqtt_uploads_total", "counter", (double)s.mqtt_ok},
+    {"hoptics_mqtt_errors_total", "counter", (double)s.mqtt_err},
+    {"hoptics_heap_free_bytes", "gauge", (double)s.heap},
+    {"hoptics_chip_temperature_celsius", "gauge", (double)s.temp},
+    {"hoptics_nodes_heard_24h", "gauge", (double)heard},
+  };
+  for (const M& x : m) out.printf("# TYPE %s %s\n%s %.3f\n", x.name, x.type, x.name, x.v);
+}
+
 void writeSelf(Print& out) {
   if (!mu) { out.print("{}"); return; }
   Lock l;
@@ -325,7 +607,13 @@ void writeSelf(Print& out) {
   jsonStr(out, self_name);
   out.print(",\"id\":\"");
   for (int i = 0; i < 32; i++) out.printf("%02x", self_pub[i]);
-  out.printf("\",\"lat\":%.6f,\"lon\":%.6f,\"uptime\":%lu,\"psram\":%u,\"version\":\"%s\"}", self_lat, self_lon,
+  out.printf("\",\"role\":\"%s\",\"lat\":%.6f,\"lon\":%.6f,\"uptime\":%lu,\"psram\":%u,\"version\":\"%s\"}",
+#ifdef HOPTICS_M7_ROLE
+             HOPTICS_M7_ROLE,
+#else
+             "repeater",
+#endif
+             self_lat, self_lon,
              (unsigned long)(millis() / 1000), (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
 #ifdef HOPTICS_M7_VERSION
              HOPTICS_M7_VERSION

@@ -26,10 +26,32 @@ as hostile input.
   huge reply in RAM.
 - **Responses** carry `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`.
 
-- **Outbound data is verified.** The region node list comes from `https://scope.sacmesh.org` over TLS checked
+- **Outbound data is verified.** The region node list comes from the CoreScope site the owner sets (off until set; https and a public host name only, no port, user or query) over TLS checked
   against the built-in CA bundle; redirects are refused, each page is parsed through a filter with a nesting
   limit, keys and coordinates are validated, names are cut to fit, and the number of pages is capped. A failed
   refresh keeps the last good list.
+
+- **Discord alerts can't be turned against you.** Only `https://discord.com/api/webhooks/…` links are
+  accepted (the node can't be pointed at another server). The link is a secret: the page only ever sees its
+  last 4 characters. Sending is TLS-verified with redirects refused, limited to one message a minute and 40 a
+  day, and node names are stripped of Discord markup with mentions disabled, so a name can't ping anyone.
+
+- **Chat is admin only and paced.** Sending needs the admin session from the node's own page; messages are
+  1-140 bytes with no control characters, one at a time and at least 5 s apart. Channel keys are added in the
+  browser and sent only with the message; the node doesn't store them.
+
+- **Direct messages are off by default and kept apart from the repeater.** The chat identity has its own key (in
+  NVS, never sent to the page, never the repeater's first key byte). It only decrypts packets addressed to it from
+  contacts whose adverts it heard or the owner saved, answers with the companion firmware's ACK and path replies,
+  and never changes forwarding. Incoming text is stripped of control characters and escaped by the page. Sending is
+  admin-only, from the node's own page, one message at a time and at least 5 s apart; adverts at most once a minute.
+  Contacts heard over the air are kept in memory only; saved contacts (16 at most) are written to flash only when
+  the owner changes them.
+- **Bad updates roll back.** After an update the node notes the slot it came from; if the new firmware can't
+  stay up and online for 3 minutes three starts in a row, it switches back to the previous one.
+- **The stats feed is read-only and separate.** It is off until you turn it on; it uses a random 32-character
+  token (compared in constant time) that can only read numbers, never change anything, and can be replaced or
+  turned off at any time. It carries no names or messages.
 
 ## Limits to know
 
@@ -38,3 +60,36 @@ as hostile input.
 - Firmware images are not cryptographically signed; the admin password is what protects updates.
 
 Report problems through GitHub issues.
+- **The setup hotspot gets none of the Hoptics data.** Holding the button 5 s starts the base firmware's setup
+  hotspot, which is open and skips sign-in (hands on the box, like USB; it ends after 10 idle minutes). Every
+  Hoptics route answers only in LAN mode, so messages, packets and alert settings are never served there.
+- **Backups hold no secrets.** The page reads an allowlist of settings and leaves out passwords, MQTT tokens, the
+  SNMP community and keys; a restore goes through the base firmware's allowlisted settings API.
+- **Trace route and room posts are admin only and paced** like chat: one trace at a time (10 s apart), one post at
+  a time (5 s apart).
+- **Remote admin keeps no passwords.** The page sends the other node's password once; the firmware puts it in a
+  single login packet (encrypted to that node, like the phone app) and wipes it straight away. It is never written
+  to flash, logged or sent back to the page. Commands go only to the node signed in to, as admin, one at a time;
+  the page asks before commands that change or restart the remote node.
+- **Viewers are read-only and see nothing private.** The viewer password is set by the admin (8-64 characters,
+  never the admin one) and stored only as a salted, 4096-round SHA-256 hash. Sign-in has its own lockout (5 tries,
+  then 30 s doubling to an hour) and gives a 12-hour session cookie (HttpOnly, SameSite=Strict; 4 sessions at
+  most). A viewer can read only self, packets, history, nodes, region, raw and channel data, plus stats with the
+  node's address and broker names removed; every route that changes anything, and DMs, room posts, remote admin,
+  alerts and the stats token, stays admin-only. Changing or clearing the password ends every viewer session.
+- **Update images are published whole or not at all.** The build refuses to publish a set missing either
+  Hoptics image, so a failed build can't leave the update check pointing at nothing.
+- **ntfy alerts follow the same rules as Discord.** Only https://<public host name>/<topic> is accepted (no
+  ports, users, queries or IP addresses, so the node can't be aimed at the LAN); TLS is verified, redirects are
+  refused, the topic is a secret the page only ever sees the last 4 characters of, and the same pacing applies.
+- **The scheduled restart can't loop.** It never fires within 2 hours of starting or before the clock is set.
+- **The regional feed is fetched like the region list** (TLS verified, no redirects, 256 KB cap, filtered parse with
+  a nesting limit; hashes must be 16 hex characters, numbers are clamped, names are stripped of control
+  characters). It runs only while a signed-in admin has the feed open, at most every 20 s.
+- **Map tiles and the referrer.** The page sends no referrer to outside sites. OpenStreetMap, OpenTopoMap and CARTO
+  refuse tiles without one, so only those three styles send the page's origin (its address, nothing else) with
+  tile requests; the default Esri styles send none.
+- **Home Assistant discovery only ever reaches the owner's own broker.** A slot with a preset is a shared public
+  analyzer and is refused; only a Custom slot can be picked. The messages are the node's own public numbers
+  (what its status topic already carries), point at that same topic, and carry no password, token or address.
+  Turning it off clears the retained messages, so the device disappears from Home Assistant.
