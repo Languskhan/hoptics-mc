@@ -16,7 +16,9 @@ namespace
 {
 constexpr int PIN_BL = 42, PIN_TOUCH_INT = 16;
 constexpr int TB_UP = 3, TB_DOWN = 15, TB_LEFT = 1, TB_RIGHT = 2, TB_CLICK = 0;
-constexpr uint8_t KB_ADDR = 0x55, GT911_ADDR = 0x5D;
+// the GT911 answers on 0x5D or 0x14, whichever its INT pin set at power-on (no reset line here to choose): LilyGO's
+// own examples try both
+constexpr uint8_t KB_ADDR = 0x55, GT911_ADDRS[2] = {0x5D, 0x14};
 
 class Panel : public lgfx::LGFX_Device
 {
@@ -59,7 +61,8 @@ class Panel : public lgfx::LGFX_Device
 Panel tft;
 lv_indev_t *touchDev = nullptr;
 volatile int tbCount[4] = {0, 0, 0, 0};
-bool touchedFlag = false, haveTouch = false;
+bool touchedFlag = false;
+uint8_t gtAddr = 0; // the GT911's address once found, 0 until then
 int clickState = 1;
 uint32_t clickAt = 0;
 uint8_t blLevel = 0; // 0..16 steps of the backlight driver
@@ -94,29 +97,56 @@ void IRAM_ATTR tbDown() { tbCount[1]++; }
 void IRAM_ATTR tbLeft() { tbCount[2]++; }
 void IRAM_ATTR tbRight() { tbCount[3]++; }
 
-bool gtRead(uint16_t reg, uint8_t *buf, uint8_t n)
+bool gtReadAt(uint8_t addr, uint16_t reg, uint8_t *buf, uint8_t n)
 {
-    Wire.beginTransmission(GT911_ADDR);
+    Wire.beginTransmission(addr);
     Wire.write(reg >> 8);
     Wire.write(reg & 0xFF);
     if (Wire.endTransmission() != 0)
         return false;
-    return Wire.requestFrom(GT911_ADDR, n) == n && Wire.readBytes(buf, n) == n;
+    return Wire.requestFrom(addr, n) == n && Wire.readBytes(buf, n) == n;
 }
+bool gtRead(uint16_t reg, uint8_t *buf, uint8_t n) { return gtAddr && gtReadAt(gtAddr, reg, buf, n); }
 void gtWrite(uint16_t reg, uint8_t v)
 {
-    Wire.beginTransmission(GT911_ADDR);
+    if (!gtAddr)
+        return;
+    Wire.beginTransmission(gtAddr);
     Wire.write(reg >> 8);
     Wire.write(reg & 0xFF);
     Wire.write(v);
     Wire.endTransmission();
 }
 
+// finds the GT911 on either address: its product ID register reads as digits ("911", or "9110" on a close relative)
+bool gtFind()
+{
+    for (uint8_t a : GT911_ADDRS) {
+        uint8_t id[4] = {};
+        if (gtReadAt(a, 0x8140, id, 4) && id[0] >= '0' && id[0] <= '9' && id[1] >= '0' && id[1] <= '9') {
+            gtAddr = a;
+            hxlog::line("touch: GT911 at 0x%02X", a);
+            return true;
+        }
+    }
+    return false;
+}
+
 void touchRead(lv_indev_t *, lv_indev_data_t *data)
 {
     static int16_t lx = 0, ly = 0;
     static bool down = false;
-    static uint32_t last = 0;
+    static uint32_t last = 0, lastLook = 0;
+    // not found at start (still waking, or on the other address): looked for again every 2 s, so touch comes up
+    // without a restart
+    if (!gtAddr) {
+        if (millis() - lastLook >= 2000) {
+            lastLook = millis();
+            gtFind();
+        }
+        data->state = LV_INDEV_STATE_RELEASED;
+        return;
+    }
     // the GT911 updates ~100 times a second. Between its updates, and when it has nothing new, the last answer stands:
     // saying "released" then would break a finger's drag into separate taps
     if (millis() - last >= 10) {
@@ -143,7 +173,7 @@ void touchRead(lv_indev_t *, lv_indev_data_t *data)
 } // namespace
 
 const char *boardName(void) { return "LilyGO T-Deck Plus"; }
-bool hasTouch(void) { return haveTouch; }
+bool hasTouch(void) { return true; } // every T-Deck Plus has one (found at start, or later by touchRead)
 bool hasKeyboard(void) { return true; }
 
 void splash(void)
@@ -168,15 +198,16 @@ bool begin(void)
         return false;
     lvglAttach(tft);
 
-    // touch (GT911): present on every T-Deck; probe so a broken one doesn't stall the bus
+    // touch (GT911): on every T-Deck Plus. Looked for on both addresses, a few times while it wakes; the input is
+    // made either way, and touchRead keeps looking if it isn't found yet
     pinMode(PIN_TOUCH_INT, INPUT);
-    uint8_t id[4];
-    haveTouch = gtRead(0x8140, id, 4);
-    if (haveTouch) {
-        touchDev = lv_indev_create();
-        lv_indev_set_type(touchDev, LV_INDEV_TYPE_POINTER);
-        lv_indev_set_read_cb(touchDev, touchRead);
-    }
+    for (int i = 0; i < 5 && !gtFind(); i++)
+        delay(20);
+    if (!gtAddr)
+        hxlog::line("touch: GT911 not answering yet, still looking");
+    touchDev = lv_indev_create();
+    lv_indev_set_type(touchDev, LV_INDEV_TYPE_POINTER);
+    lv_indev_set_read_cb(touchDev, touchRead);
     // trackball: every edge on a direction pin is one step
     for (int p : {TB_UP, TB_DOWN, TB_LEFT, TB_RIGHT})
         pinMode(p, INPUT_PULLUP);
