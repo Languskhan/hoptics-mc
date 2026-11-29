@@ -1,6 +1,7 @@
 // The web server's text helpers (hoptics/net/hx_parse): card paths from the page, %-escapes, and JSON read a field at a
 // time, including what a hostile page could send. Run: bash harness/parse/run.sh (ASan/UBSan, exits non-zero on failure)
 #include "hx_parse.h"
+#include "hx_litecmd.h"
 #include "hx_session.h"
 #include <cassert>
 #include <cmath>
@@ -27,6 +28,56 @@ static std::string clean(const char *in, size_t cap = 256)
 
 int main()
 {
+    { // the bare boards' USB commands (hx_litecmd.h): only "hx ..." lines are ours, and text is taken whole
+        using namespace hxlitecmd;
+        const char *a;
+        OK(parse("hx status", a) == STATUS && !a[0]);
+        OK(parse("hx", a) == HELP);
+        OK(parse("hx ", a) == HELP);
+        OK(parse("hx help", a) == HELP);
+        OK(parse("hx web on", a) == WEB_ON);
+        OK(parse("hx web off", a) == WEB_OFF);
+        OK(parse("hx newpin", a) == NEWPIN);
+        OK(parse("hx ssid My Net  2", a) == SSID && !strcmp(a, "My Net  2")); // spaces are part of the name
+        OK(parse("hx pass  pw with space ", a) == PASS && !strcmp(a, " pw with space "));
+        OK(parse("hx pass", a) == PASS && !a[0]); // an open network
+        OK(parse("hx ssid", a) == SSID && !okSsid(a));
+        for (const char *other : {"", "h", "hxstatus", "status", " hx status", "HX status", "set name x", "\x01\x02"})
+            OK(parse(other, a) == NONE);
+        OK(parse(nullptr, a) == NONE);
+        for (const char *bad : {"hx statusx", "hx web", "hx web on ", "hx status now", "hx  status", "hx ssidX", "hx newpin 1"})
+            OK(parse(bad, a) == UNKNOWN);
+        OK(okSsid("a") && okSsid("12345678901234567890123456789012") && okSsid("Caf\xc3\xa9"));
+        OK(!okSsid("") && !okSsid("123456789012345678901234567890123") && !okSsid("a\tb") && !okSsid("a\x7f") && !okSsid(nullptr));
+        OK(okPass("") && okPass("12345678") && okPass(std::string(63, 'x').c_str()));
+        OK(!okPass("1234567") && !okPass(std::string(64, 'x').c_str()) && !okPass("12345678\x1b") && !okPass(nullptr));
+        // lines: ended by CR or LF, empty ones skipped, an over-long one dropped whole (never cut and run)
+        Line l;
+        auto type = [&](const std::string &s) {
+            int ready = 0;
+            for (char c : s)
+                if (l.feed(c))
+                    ready++, l.clear();
+            return ready;
+        };
+        OK(type("hx status") == 0 && !strcmp(l.buf, "hx status"));
+        OK(l.feed('\r') && !strcmp(l.buf, "hx status"));
+        l.clear();
+        OK(!l.buf[0] && l.n == 0);
+        OK(!l.feed('\n')); // the LF after a CR
+        OK(type("\r\n\n\r") == 0);
+        OK(type("hx status\nhx help\r\n") == 2);
+        OK(type(std::string(111, 'a') + "\n") == 1); // the longest that fits
+        OK(type(std::string(112, 'a') + "\n") == 0); // one more: dropped
+        OK(type(std::string(5000, 'a') + "hx web on\n") == 0 && !l.buf[0]); // its tail is not a command
+        OK(type("hx web on\n") == 1);                                       // and the next line is read as usual
+        Line w;
+        for (char c : std::string("hx pass secret99"))
+            w.feed(c);
+        w.clear();
+        for (char c : w.buf)
+            OK(c == 0); // a password doesn't stay in the buffer
+    }
     // paths: the root, plain names, slashes tidied
     OK(clean("/") == "/");
     OK(clean("//") == "/");

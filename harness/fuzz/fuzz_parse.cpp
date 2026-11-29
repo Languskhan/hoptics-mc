@@ -1,6 +1,7 @@
 // libFuzzer: the web server's text helpers (hoptics/net/hx_parse) on random input, under ASan/UBSan. Everything here
 // reads what a browser or a backup file sends. Run: bash harness/fuzz/run.sh [seconds]
 #include "hx_parse.h"
+#include "hx_litecmd.h"
 #include <stdint.h>
 #include <string.h>
 #include <string>
@@ -39,5 +40,15 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
     });
     q = p;
     hxparse::array(q, end, [](const hxparse::Value &) {});
+    // the bare boards' USB port (hx_litecmd.h): any bytes, a line at a time
+    hxlitecmd::Line line;
+    for (size_t i = 0; i < size; i++)
+        if (line.feed((char)data[i])) {
+            const char *arg;
+            const hxlitecmd::Cmd c = hxlitecmd::parse(line.buf, arg);
+            if (c == hxlitecmd::SSID || c == hxlitecmd::PASS)
+                (void)(hxlitecmd::okSsid(arg) + hxlitecmd::okPass(arg));
+            line.clear();
+        }
     return 0;
 }

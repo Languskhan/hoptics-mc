@@ -13,6 +13,9 @@
 #include <Preferences.h>
 #include <SPIFFS.h>
 #include <WiFi.h>
+#ifdef HOPTICS_LITE
+#include "hx_lite.h"
+#endif
 #include <ESPmDNS.h>
 #include <sys/time.h>
 #include <helpers/AdvertDataHelpers.h>
@@ -101,6 +104,9 @@ void UITask::begin(DisplayDriver *display, SensorManager *s, NodePrefs *p)
     app = new hx::App(*this);
     app->begin();
     ready = true;
+#ifdef HOPTICS_LITE
+    hxlite::begin(*this);
+#endif
     if (nvsOpen && nvs.getInt("wifi_on", 0) && nvs.isKey("wifi_ssid"))
         wifiStart(); // it was on: join the saved network again
     if (nvsOpen && nvs.getInt("feed_on", 0))
@@ -217,6 +223,9 @@ void UITask::loop()
     }
     if (!ready)
         return;
+#ifdef HOPTICS_LITE
+    hxlite::loop(*this, millis()); // the small screen, the button, the LED and the USB commands
+#endif
     // inputs
     bool input = false;
     if (hxhal::takeTouched()) {

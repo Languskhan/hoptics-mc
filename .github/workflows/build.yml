@@ -87,6 +87,14 @@ jobs:
             board: heltec-v4-r8-expansion-kit-v2
             role: companion
             art: ""
+          - env: hoptics_heltec_v4_bare_companion # the board alone, 0.96" screen or none (Hoptics-MC Lite)
+            board: heltec-v4
+            role: companion
+            art: ""
+          - env: hoptics_heltec_v4_r8_bare_companion
+            board: heltec-v4-r8
+            role: companion
+            art: ""
     steps:
       - uses: actions/checkout@v4
 

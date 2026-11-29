@@ -1094,6 +1094,16 @@ uint8_t sessions()
     return n;
 }
 
+uint32_t lockedS()
+{
+    if (!lock)
+        return 0;
+    xSemaphoreTake(lock, portMAX_DELAY);
+    const int32_t left = allUntil ? (int32_t)(allUntil - millis()) : 0;
+    xSemaphoreGive(lock);
+    return left > 0 ? (uint32_t)left / 1000 + 1 : 0;
+}
+
 // main loop: keeps the saved time left of the signed-in browsers current (and clears it once the last one runs out)
 void tick()
 {
@@ -1141,6 +1151,7 @@ bool running() { return false; }
 void setPin(const char *) {}
 void setFeed(const char *) {}
 uint8_t sessions() { return 0; }
+uint32_t lockedS() { return 0; }
 void tick() {}
 bool take(Query &) { return false; }
 void answer(std::string &&) {}
