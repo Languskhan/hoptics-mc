@@ -36,6 +36,7 @@ void setPin(const char *pin); // six digits; a new PIN signs every browser out (
 // the live feed's server, as set on the node: the page may open a WebSocket to it and to nowhere else (its CSP)
 void setFeed(const char *url);
 uint8_t sessions();           // browsers signed in now
+uint32_t lockedS();           // seconds until sign-in opens again after too many wrong PINs from everywhere (0: open)
 void tick();                  // main loop: now and then, saves how long each sign-in has left (it survives a restart)
 
 // main loop: a page is waiting for data. Answer it on the same pass

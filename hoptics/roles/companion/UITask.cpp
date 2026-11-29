@@ -13,6 +13,12 @@
 #include <Preferences.h>
 #include <SPIFFS.h>
 #include <WiFi.h>
+#ifdef AUTO_SHUTDOWN_MILLIVOLTS
+#include "hx_battery.h"
+#endif
+#ifdef HOPTICS_LITE
+#include "hx_lite.h"
+#endif
 #include <ESPmDNS.h>
 #include <sys/time.h>
 #include <helpers/AdvertDataHelpers.h>
@@ -101,6 +107,9 @@ void UITask::begin(DisplayDriver *display, SensorManager *s, NodePrefs *p)
     app = new hx::App(*this);
     app->begin();
     ready = true;
+#ifdef HOPTICS_LITE
+    hxlite::begin(*this);
+#endif
     if (nvsOpen && nvs.getInt("wifi_on", 0) && nvs.isKey("wifi_ssid"))
         wifiStart(); // it was on: join the saved network again
     if (nvsOpen && nvs.getInt("feed_on", 0))
@@ -215,8 +224,14 @@ void UITask::loop()
                                                  (unsigned)getCpuFrequencyMhz(), busy, gps);
         load.prev = micros(); // writing the line out isn't a slow pass
     }
+#ifdef AUTO_SHUTDOWN_MILLIVOLTS
+    batteryWatch(millis()); // also when the screens never started: a flat cell is worth protecting either way
+#endif
     if (!ready)
         return;
+#ifdef HOPTICS_LITE
+    hxlite::loop(*this, millis()); // the small screen, the button, the LED and the USB commands
+#endif
     // inputs
     bool input = false;
     if (hxhal::takeTouched()) {
@@ -1787,6 +1802,42 @@ void UITask::setBacklight(uint8_t level)
         setCpuFrequencyMhz(want);
     hxhal::setBacklight(level);
 }
+
+#ifdef AUTO_SHUTDOWN_MILLIVOLTS
+// MeshCore's own UI powers the board down on a flat battery; Hoptics' screens replace that UI, so it happens here.
+// hx_battery.h holds the thinking: this part only reads the cell and acts on the answer.
+void UITask::batteryWatch(uint32_t ms)
+{
+    constexpr uint32_t EVERY_MS = 15000;
+    // 15 s apart, so this is about two minutes of it before anything happens
+    static hxbatt::Watch watch(AUTO_SHUTDOWN_MILLIVOLTS, AUTO_SHUTDOWN_MILLIVOLTS + 250, 8);
+    static uint32_t checked = 0;
+    if (ms - checked < EVERY_MS)
+        return;
+    checked = ms;
+    const uint16_t mv = getBattMilliVolts();
+    const hxbatt::Act act = watch.feed(mv);
+#ifdef HOPTICS_LITE
+    hxlite::lowBattery(watch.lowRuns >= watch.needed); // the small screen says so, and the LED on a board without one
+#endif
+    if (act == hxbatt::Act::Warn) {
+        hxlog::line("battery low, %u mV: the node powers down under %u mV", (unsigned)mv, (unsigned)AUTO_SHUTDOWN_MILLIVOLTS);
+        if (app)
+            app->toast("Battery low: charge the node");
+        return;
+    }
+    if (act != hxbatt::Act::Shutdown)
+        return;
+    hxlog::line("battery empty, %u mV: powering down. Charge it, then press reset", (unsigned)mv);
+    hxlog::save(); // the kept log is the only trace of this once the board is dark
+#ifdef HOPTICS_LITE
+    hxlite::goodbye("Battery empty", "Charge, then reset");
+#endif
+    if (app)
+        app->toast("Battery empty: powering down");
+    _board->powerOff(); // the radio, the screen and the processor; a reset brings it back
+}
+#endif
 
 bool UITask::sendLog()
 {

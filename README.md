@@ -12,6 +12,8 @@ The Hoptics touch interface on **MeshCore**: the same look as [Hoptics MT](https
 | Elecrow ThinkNode M9 | beta | planned | planned | planned |
 | Heltec V4 + touch kit | beta | planned | planned | planned |
 | Heltec V4-R8 + Expansion Kit V2 | beta | planned | planned | planned |
+| Heltec V4 on its own (0.96" screen or none) | new, untested on hardware | planned | planned | planned |
+| Heltec V4-R8 on its own (0.96" screen or none) | new, untested on hardware | planned | planned | planned |
 
 Works anywhere MeshCore does: pick your country's radio band and your mesh's settings under More → Radio.
 Download the firmware for your board from the [latest release](https://github.com/Languskhan/hoptics-mc/releases/latest).
@@ -59,6 +61,36 @@ Download the firmware for your board from the [latest release](https://github.co
   **Connect** (Bluetooth PIN, Wi-Fi, web page, live feed), **Display** (themes, wallpapers, a lock screen, large
   chat text, message sounds with a volume setting), **Location** (GPS, the street map) and **System** (time zone,
   restart, device log, about). Back, Left, or More again returns to the six.
+
+## The bare Heltec V4 and V4-R8 (Hoptics-MC Lite)
+
+The board on its own, with its small screen or without one, runs the same companion and the same web page as the
+kits. Use it with the MeshCore apps over Bluetooth as usual; the web page is extra and off until you turn it on.
+
+- **Wi-Fi name and password go in over USB**, since there is no keyboard: plug the board into a computer and use the Wi-Fi box
+  on the Hoptics flasher page, or open a serial terminal (115200) and send `hx ssid <name>`, then `hx pass <password>`. That saves the network and turns the
+  web page on. `hx status` shows the address, the sign-in PIN and the Bluetooth PIN; `hx tz <minutes from UTC>` sets the
+  clock's time zone (the flasher page sends your computer's); `hx help` lists the rest.
+- **With the 0.96" screen:** click the button to change page (Home, Web page, Radio, Advert). On the Web page, hold
+  the button for a second to turn Wi-Fi and the page on or off; the screen then shows the address and the 6-digit
+  PIN. Three clicks make a new PIN. The screen rests after a minute; any press wakes it.
+- **Without a screen:** hold the button for a second to turn the web page on (two flashes of the LED) or off (one
+  long flash); the LED blinks slowly while it joins Wi-Fi. Three clicks make a new PIN (three quick flashes).
+  The Bluetooth PIN is 123456, as on MeshCore's own screenless builds, until you set your own in the app.
+- **A firmware update sent from the web page** waits two minutes for the button: the LED blinks fast (and the screen
+  asks); click twice to install, hold to turn it down. Two clicks do nothing else on these boards, so an update can't be
+  installed by a press meant for something else. A kit's firmware is refused on a bare board, and the other way round.
+
+## Battery
+
+On a battery, every Hoptics-MC board warns when the cell is getting low and powers itself down near empty
+(`AUTO_SHUTDOWN_MILLIVOLTS`, 3.4 V), rather than fading out mid-packet or taking the cell down to where it loses life.
+Charge it and press reset to bring it back. Nothing happens to a board on USB with no battery: the node acts only on
+readings a working cell could give, only after minutes of them, and only for a cell it has already seen healthy
+(`hoptics/hal/hx_battery.h`, with the PC tests in `harness/parse`).
+
+The processor eases off to 80 MHz whenever the screen is dark, which still carries the radio, Wi-Fi and Bluetooth. On
+a bare board with no screen at all it stays there.
 
 ## Security
 
