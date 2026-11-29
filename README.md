@@ -61,15 +61,15 @@ Download the firmware for your board from the [latest release](https://github.co
 The board on its own, with its small screen or without one, runs the same companion and the same web page as the
 kits. Use it with the MeshCore apps over Bluetooth as usual; the web page is extra and off until you turn it on.
 
-- **Wi-Fi name and password go in over USB**, since there is no keyboard: plug the board into a computer, open a
-  serial terminal (115200) and send `hx ssid <name>`, then `hx pass <password>`. That saves the network and turns the
+- **Wi-Fi name and password go in over USB**, since there is no keyboard: plug the board into a computer and use the Wi-Fi box
+  on the Hoptics flasher page, or open a serial terminal (115200) and send `hx ssid <name>`, then `hx pass <password>`. That saves the network and turns the
   web page on. `hx status` shows the address, the sign-in PIN and the Bluetooth PIN; `hx help` lists the rest.
 - **With the 0.96" screen:** click the button to change page (Home, Web page, Radio, Advert). On the Web page, hold
   the button for a second to turn Wi-Fi and the page on or off; the screen then shows the address and the 6-digit
   PIN. Three clicks make a new PIN. The screen rests after a minute; any press wakes it.
 - **Without a screen:** hold the button for a second to turn the web page on (two flashes of the LED) or off (one
   long flash); the LED blinks slowly while it joins Wi-Fi. Three clicks make a new PIN (three quick flashes).
-  The Bluetooth PIN is made once and kept: read it with `hx status`, or set your own in the app.
+  The Bluetooth PIN is 123456, as on MeshCore's own screenless builds, until you set your own in the app.
 - **A firmware update sent from the web page** waits two minutes for the button: the LED blinks fast (and the screen
   asks); hold to install, click to turn it down. A kit's firmware is refused on a bare board, and the other way round.
 

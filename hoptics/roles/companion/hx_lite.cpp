@@ -12,13 +12,13 @@
 
 namespace hxlite
 {
-namespace
-{
 #ifdef HELTEC_V4_R8
 SSD1306Display oled(&board.periph_power);
 #else
 SSD1306Display oled;
 #endif
+namespace
+{
 bool hasOled = false, oledOn = false;
 enum Page : uint8_t { HOME, WEB, RADIO, ADVERT, PAGES };
 uint8_t page = HOME;
@@ -244,17 +244,12 @@ void command(hx::Model &m, const char *line)
 }
 } // namespace
 
-void begin(hx::Model &m)
+void begin(hx::Model &)
 {
     user_btn.begin();
     pinMode(P_LORA_TX_LED, OUTPUT);
-    hasOled = oledOn = oled.begin(); // false: a board without the screen
+    hasOled = oledOn = hxhal::smallScreen();
     pressedAt = millis();
-    // MeshCore makes a new Bluetooth PIN at every start and expects a screen to show it. With no screen, this start's
-    // PIN is kept from now on ('hx status' over USB shows it), until the owner sets another in the app
-    int32_t pin = 0;
-    if (!hasOled && m.getSetting("ble_pin", pin) && pin == 0)
-        m.setSetting("ble_pin", (int32_t)m.bluetoothPin());
 }
 
 void loop(hx::Model &m, uint32_t ms)
@@ -318,4 +313,14 @@ void loop(hx::Model &m, uint32_t ms)
     }
 }
 } // namespace hxlite
+
+// asked once, early in start-up (HopticsDisplay::begin): with no screen MeshCore keeps its fixed Bluetooth PIN, 123456,
+// as its own screenless builds do, since a new PIN at each start would have nowhere to show
+bool hxhal::smallScreen(void)
+{
+    static int8_t found = -1;
+    if (found < 0)
+        found = hxlite::oled.begin() ? 1 : 0;
+    return found == 1;
+}
 #endif

@@ -1,0 +1,124 @@
+name: Build Heltec V4 roles
+
+# Every role for the bare Heltec V4 and V4-R8 (the board alone, 0.96" screen or none), for the Hoptics flasher page:
+#   companion-ble   Hoptics-MC Lite (this repo: MeshCore at MESHCORE_PIN + hoptics/), Bluetooth companion with the web page
+#   companion-usb, repeater, observer, kiss
+#                   agessaman's MeshCore observer firmware (MIT) at m7/OBSERVER_PIN, built as it is, as for the M7's roles
+# Pull requests only build. A push to main also publishes the images to the heltec-builds branch (replaced each time),
+# at <board>/<role>.factory.bin (first install, at 0x0) and <board>/<role>.update.bin.
+on:
+  push:
+    branches: [main]
+    paths: ['hoptics/**', 'patches/**', 'platformio.local.ini', 'MESHCORE_PIN', 'm7/OBSERVER_PIN', '.github/workflows/heltec.yml']
+  pull_request:
+    paths: ['.github/workflows/heltec.yml', 'm7/OBSERVER_PIN']
+  workflow_dispatch:
+
+permissions:
+  contents: write # publish the images to the heltec-builds branch
+
+jobs:
+  build:
+    name: ${{ matrix.board }} ${{ matrix.role }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { board: v4,   role: companion-ble, src: hoptics,  env: hoptics_heltec_v4_bare_companion }
+          - { board: v4,   role: companion-usb, src: observer, env: heltec_v4_companion_radio_usb }
+          - { board: v4,   role: repeater,      src: observer, env: heltec_v4_repeater }
+          - { board: v4,   role: observer,      src: observer, env: heltec_v4_repeater_observer_mqtt }
+          - { board: v4,   role: kiss,          src: observer, env: heltec_v4_kiss_modem }
+          - { board: v4r8, role: companion-ble, src: hoptics,  env: hoptics_heltec_v4_r8_bare_companion }
+          - { board: v4r8, role: companion-usb, src: observer, env: heltec_v4_r8_companion_radio_usb }
+          - { board: v4r8, role: repeater,      src: observer, env: heltec_v4_r8_repeater }
+          - { board: v4r8, role: observer,      src: observer, env: heltec_v4_r8_repeater_observer_mqtt }
+          - { board: v4r8, role: kiss,          src: observer, env: heltec_v4_r8_kiss_modem }
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Fetch pinned MeshCore and add Hoptics
+        if: matrix.src == 'hoptics'
+        run: |
+          PIN=$(cat MESHCORE_PIN)
+          git init -q mc && cd mc
+          git remote add origin https://github.com/meshcore-dev/MeshCore.git
+          git fetch -q --depth 1 origin "$PIN"
+          git checkout -q FETCH_HEAD
+          git apply --whitespace=nowarn ../patches/meshcore.patch
+          cp -r ../hoptics ./hoptics
+          cp ../platformio.local.ini ./platformio.local.ini
+          cd ..
+          python tools/make_web.py --out mc/hoptics/net/hx_web_files.h
+          pip install --quiet pillow
+          python tools/png_to_lvgl.py mc/hoptics/ui/hx_boot_bg.h assets/boot_bg_ridgelines.png \
+            assets/boot_bg_constellation.png assets/boot_bg_aurora.png
+
+      - name: Fetch pinned observer firmware
+        if: matrix.src == 'observer'
+        run: |
+          PIN=$(cat m7/OBSERVER_PIN)
+          git init -q mc && cd mc
+          git remote add origin https://github.com/agessaman/MeshCore.git
+          git fetch -q --depth 1 origin "$PIN"
+          git checkout -q FETCH_HEAD
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.platformio
+            ~/.cache/pip
+          key: pio-heltec-${{ matrix.env }}-${{ hashFiles('MESHCORE_PIN', 'm7/OBSERVER_PIN', 'platformio.local.ini') }}
+          restore-keys: pio-heltec-${{ matrix.env }}-
+
+      - name: Build
+        working-directory: mc
+        run: |
+          pip install --quiet platformio
+          pio run -e ${{ matrix.env }}
+          pio run -e ${{ matrix.env }} -t mergebin # one image for a first install at 0x0
+
+      - name: Collect
+        run: |
+          OUT=out/${{ matrix.board }}
+          mkdir -p $OUT
+          B=mc/.pio/build/${{ matrix.env }}
+          cp $B/firmware-merged.bin $OUT/${{ matrix.role }}.factory.bin
+          cp $B/firmware.bin $OUT/${{ matrix.role }}.update.bin
+          (cd $OUT && sha256sum ${{ matrix.role }}.*.bin | tee SHA256SUMS-${{ matrix.role }}.txt)
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: heltec-${{ matrix.board }}-${{ matrix.role }}
+          path: out
+          retention-days: 30
+
+  # the images, on a branch of their own (replaced on every build): the flasher page installs straight from it
+  publish:
+    needs: build
+    if: github.event_name == 'push' && github.ref_name == 'main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - name: Push the images
+        run: |
+          cd out
+          # a whole set or nothing: the flasher page offers every one of these
+          for b in v4 v4r8; do for r in companion-ble companion-usb repeater observer kiss; do
+            [ -s "$b/$r.factory.bin" ] && [ -s "$b/$r.update.bin" ] || { echo "missing $b/$r, not publishing"; exit 1; }
+          done; done
+          echo "${GITHUB_SHA::7}" > version.txt
+          git init -q -b heltec-builds
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -qm "Heltec V4 images from ${GITHUB_SHA::7}"
+          git push -qf "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${GITHUB_REPOSITORY}.git" heltec-builds
