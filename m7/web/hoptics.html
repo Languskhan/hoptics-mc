@@ -193,6 +193,9 @@ details{margin-top:6px}summary{cursor:pointer;color:var(--cyan);font-size:13px}
 <section id="t-mqtt">
   <div class="card glass"><h3>Servers this node uploads to</h3><table><thead><tr><th>Slot</th><th>Server</th><th>State</th><th>Uploads</th><th>Errors</th><th>Success</th></tr></thead><tbody id="mbody"></tbody></table>
   <p class="dim">Add or change servers on the <a href="/">Settings</a> page (up to 6).</p></div>
+  <div class="card glass"><h3>Regional feed</h3>
+    <div class="row"><span class="dim" id="fdnote">What every observer in your area uploaded, from your regional analyzer.</span><span class="sp"></span><label><input type="checkbox" id="fdmine"> Only packets this node also heard</label></div>
+    <div class="scroll" style="max-height:480px;margin-top:8px"><table><thead><tr><th>Time</th><th>Heard by</th><th>Area</th><th>Type</th><th>Route</th><th>SNR</th><th>RSSI</th><th>Observers</th><th>Hops</th><th>Here</th></tr></thead><tbody id="fdbody"></tbody></table></div></div>
   <div class="card glass"><h3>See your data</h3><div id="links"></div></div>
 </section>
 <section id="t-advisor">
@@ -937,6 +940,18 @@ $("chadd").onclick=()=>{let n=$("chin").value.trim().toLowerCase();if(!n)return;
   try{localStorage.setItem("hx.ch",JSON.stringify(l))}catch(e){}$("chin").value="";renderInsights()};
 
 // ================================================================ MQTT
+// regional feed (the node fetches it from the analyzer while this tab is open)
+S.feed=null;async function pollFeed(){try{S.feed=await api("/api/hx?k=feed")}catch(e){}}
+function renderFeed(){const F=S.feed;if(!F)return;
+  if(!F.on){$("fdnote").textContent="Set your area's CoreScope on the System tab to see regional traffic here.";$("fdbody").innerHTML="";return}
+  $("fdnote").textContent=F.err?"Couldn't load: "+F.err:F.age<0?"Loading… (takes up to 20 s)":`Newest ${F.p.length} packets from ${regName()}, updated ${ago(F.age)} ago. A packet heard by more observers reached further.`;
+  // the node keeps the first 4 hash bytes as a little-endian number; the analyzer prints all 8 bytes in order
+  const le=h=>h.slice(6,8)+h.slice(4,6)+h.slice(2,4)+h.slice(0,2);
+  const mine=new Set(S.pk.map(p=>p[10])),only=$("fdmine").checked,RT=["Transport flood","Flood","Direct","Transport direct"];
+  $("fdbody").innerHTML=F.p.filter(p=>!only||mine.has(le(p[0]))).map(p=>{const here=mine.has(le(p[0]));
+    return`<tr${here?' style="background:rgba(63,214,224,.08)"':""}><td>${p[1]?new Date(p[1]*1000).toLocaleTimeString():""}</td><td>${esc(p[2])}</td><td>${esc(p[3])}</td><td>${esc(TYPES[p[4]]||"?")}</td><td>${esc(RT[p[5]]||"?")}</td>
+      <td>${p[6]}</td><td>${p[7]||""}</td><td>${p[8]}</td><td>${p[9]}</td><td>${here?"✓":""}</td></tr>`}).join("")||'<tr><td colspan="10" class="dim">Nothing yet.</td></tr>'}
+$("fdmine").onchange=renderFeed;
 function renderMqtt(){const st=S.stats;if(!st)return;
   $("mbody").innerHTML=(st.slots||[]).map(s=>{const tot=s.ok+s.err;return`<tr><td>${s.n}</td><td>${esc(s.name)}</td><td><span class="pill ${/ok/i.test(s.state)?"ok":"bad"}">${esc(s.state)}</span></td><td>${s.ok.toLocaleString()}</td><td>${s.err}</td><td>${tot?(s.ok/tot*100).toFixed(1)+" %":"-"}</td></tr>`}).join("")||'<tr><td colspan="6" class="dim">No servers set up.</td></tr>';
   const id=S.self?S.self.id:"";
@@ -1096,14 +1111,14 @@ $("run").onclick=runCmd;$("cmd").onkeydown=e=>{if(e.key==="Enter")runCmd()};
 
 // ================================================================ loop
 function safe(f){try{f()}catch(e){console.error("Hoptics:",e)}}
-function render(){safe(renderOverview);if(tab==="system"){safe(renderRegSrc);readPhm();readSched()}if(tab==="graphs")safe(drawGraphs);if(tab==="nbrs"){safe(renderNbrs);safe(renderAdm)}if(tab==="packets")safe(renderPk);if(tab==="chat"){safe(renderChat);safe(renderDm);safe(renderRoom)}if(tab==="insights")safe(renderInsights);if(tab==="mqtt")safe(renderMqtt);if(tab==="system"){safe(renderSystem);if(!S.roleDrawn){safe(renderRole);renderAlerts();renderStats();S.roleDrawn=1}}}
+function render(){safe(renderOverview);if(tab==="system"){safe(renderRegSrc);readPhm();readSched()}if(tab==="graphs")safe(drawGraphs);if(tab==="nbrs"){safe(renderNbrs);safe(renderAdm)}if(tab==="packets")safe(renderPk);if(tab==="chat"){safe(renderChat);safe(renderDm);safe(renderRoom)}if(tab==="insights")safe(renderInsights);if(tab==="mqtt"){safe(renderMqtt);safe(renderFeed)};if(tab==="system"){safe(renderSystem);if(!S.roleDrawn){safe(renderRole);renderAlerts();renderStats();S.roleDrawn=1}}}
 let started=false;
 async function start(){if(started)return;started=true;
   await Promise.all([pollStats(),pollSelf(),pollNodes(),pollHist(),pollPk()]);
   if(!S.viewer)cli(["get repeat"]).then(r=>{S.repeat=/on/i.test(val(r[0]));render()}).catch(()=>{});
   setTab((location.hash||"#overview").slice(1).replace(/[^a-z]/g,""));
   setInterval(async()=>{await pollStats();if(!$("modal").classList.contains("on"))render()},3000);
-  setInterval(pollPk,2000);pollChat();if(!S.viewer){pollDm();pollRoom();pollAdm()}setInterval(async()=>{await pollChat();if(!S.viewer){await pollDm();await pollRoom();if(tab==="nbrs"&&S.adm.state)await pollAdm()}if(tab==="chat"){safe(renderChat);safe(renderDm);safe(renderRoom)}if(tab==="nbrs")safe(renderAdm)},4000);
+  setInterval(pollPk,2000);pollChat();if(!S.viewer){pollDm();pollRoom();pollAdm()}setInterval(async()=>{await pollChat();if(!S.viewer){await pollDm();await pollRoom();if(tab==="nbrs"&&S.adm.state)await pollAdm()}if(tab==="chat"){safe(renderChat);safe(renderDm);safe(renderRoom)}if(tab==="nbrs")safe(renderAdm);if(tab==="mqtt"&&!S.viewer){await pollFeed();safe(renderFeed)}},4000);
   setInterval(async()=>{await pollNodes();await pollSelf();if(mapReady)renderMapNodes(false)},15000);
   setInterval(pollHist,60000);pollRegion();setInterval(pollRegion,1800000);$("showreg").onchange=()=>renderMapNodes(false)}
 (async()=>{try{const w=await fetch("/api/hx?k=whoami").then(r=>r.json());$("vgo").hidden=!w.viewers;

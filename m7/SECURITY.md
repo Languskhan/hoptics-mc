@@ -83,3 +83,6 @@ Report problems through GitHub issues.
   ports, users, queries or IP addresses, so the node can't be aimed at the LAN); TLS is verified, redirects are
   refused, the topic is a secret the page only ever sees the last 4 characters of, and the same pacing applies.
 - **The scheduled restart can't loop.** It never fires within 2 hours of starting or before the clock is set.
+- **The regional feed is fetched like the region list** (TLS verified, no redirects, 256 KB cap, filtered parse with
+  a nesting limit; hashes must be 16 hex characters, numbers are clamped, names are stripped of control
+  characters). It runs only while a signed-in admin has the feed open, at most every 20 s.
