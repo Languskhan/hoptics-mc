@@ -1,5 +1,6 @@
 // Hoptics-MC screens. MIT licence, see LICENSE.
 #include "hx_ui.h"
+#include "hx_sitecheck.h"
 #include "map/hx_tiles.h"
 #include "src/misc/cache/instance/lv_image_cache.h" // lv_image_cache_drop: the wallpaper reuses its buffer
 #include <algorithm>
@@ -2437,6 +2438,32 @@ void App::buildMore(lv_obj_t *p)
     lv_obj_t *ap = button(cc, LV_SYMBOL_OK " Apply custom settings", C_CYAN, LV_PCT(100), 30);
     lv_obj_add_event_cb(ap, [](lv_event_t *) { self->applyCustom(); }, LV_EVENT_CLICKED, nullptr);
 
+    // the site check: does this radio need a filter, which kind, tuned to what (listening only)
+    lv_obj_t *csc = card(moreSec[M_RADIO], "SITE CHECK: DO I NEED A FILTER?");
+    lv_obj_t *sh = label(csc, F10, C_DIM,
+                         "Listens only: the noise floor over the last day, a short gain test and a scan from 860 to 960 "
+                         "MHz (about 2 seconds, nothing is sent). Best on the radio where it stays, after a day switched on.");
+    wrap(sh);
+    siteOut = label(csc, F10, C_TEXT, "Not run yet.");
+    wrap(siteOut);
+    siteBtn = button(csc, LV_SYMBOL_REFRESH " Run site check", C_AMBER, LV_PCT(100), 30);
+    lv_obj_add_event_cb(
+        siteBtn,
+        [](lv_event_t *) {
+            if (self->siteWanted)
+                return;
+            const uint32_t t = lv_tick_get();
+            if (self->siteLast && t - self->siteLast < 30000)
+                return self->toast("Give it 30 seconds between checks");
+            self->siteWanted = t;
+            setText(self->siteOut, "Checking... (about 2 seconds)");
+        },
+        LV_EVENT_CLICKED, nullptr);
+    static const int16_t AGC[] = {0, 4, 8, 16, 32};
+    addSetting(csc, "agc_int", "Periodic AGC reset", "Off\nEvery 4 seconds\nEvery 8 seconds\nEvery 16 seconds\nEvery 32 seconds", AGC, 5,
+               "Resets the receiver's automatic gain now and then. The MeshCore FAQ suggests every 4 seconds for a radio that "
+               "goes deaf near strong transmitters: try it before buying a filter.");
+
     lv_obj_t *cm = card(moreSec[M_MESSAGES], "MESSAGES AND CONTACTS");
     addSetting(cm, "multi_acks", LV_SYMBOL_OK " Send receipts twice", nullptr, nullptr, 0,
                "Direct messages show as delivered more reliably on a weak or busy mesh, for a little more airtime.");
@@ -3124,6 +3151,35 @@ bool App::writeSetting(const char *key, int32_t v)
 }
 
 // the clock: the radio's time zone when it has one, the system's otherwise (the PC harness)
+void App::runSiteCheck(void)
+{
+    siteWanted = 0;
+    siteLast = lv_tick_get();
+    static hxsite::Input in; // ~1 KB: kept off the stack
+    in = hxsite::Input();
+    in.nNoise = m.noiseHistory(in.noise, hxsite::MAX_NOISE);
+    if (in.nNoise <= 0) { // no history yet: at least today's reading
+        in.noise[0] = m.stats().noiseFloor;
+        in.nNoise = in.noise[0] ? 1 : 0;
+    }
+    in.hasGain = m.siteGainStep(in.gainBoosted, in.gainSaving);
+    in.nScan = m.siteScan(hxsite::SCAN_START, hxsite::SCAN_STEP, in.scan, hxsite::SCAN_POINTS);
+    const Radio rd = m.radio();
+    in.freq = rd.freq;
+    in.txPower = rd.txPower;
+    int32_t agc = 0;
+    in.agcKnown = m.getSetting("agc_int", agc);
+    in.agcSecs = (uint16_t)std::max<int32_t>(0, std::min<int32_t>(agc, 65535));
+    const hxsite::Result r = hxsite::analyze(in);
+    static char text[1400];
+    hxsite::describe(r, text, sizeof(text));
+    if (!in.hasGain && !in.nScan)
+        snprintf(text + strlen(text), sizeof(text) - strlen(text), "\n(The radio was busy: run it again in a moment.)");
+    setText(siteOut, text);
+    setColor(siteOut, r.verdict == hxsite::Verdict::NoFilter ? C_GREEN : r.verdict == hxsite::Verdict::NeedData || r.verdict == hxsite::Verdict::Maybe ? C_TEXT : C_AMBER);
+    lv_label_set_text(lv_obj_get_child(siteBtn, 0), LV_SYMBOL_REFRESH " Run it again");
+}
+
 void App::localTime(uint32_t t, struct tm &out) const
 {
     int32_t tz = 0;
@@ -5381,6 +5437,8 @@ void App::loop(uint32_t ms)
         saveChats();
     if (!awake)
         return;
+    if (siteWanted && t - siteWanted >= 100) // the "Checking..." text has been drawn
+        runSiteCheck();
     if (lockObj) { // nothing behind it needs drawing
         if (t - lastSlow >= 2000) {
             lastSlow = t;

@@ -175,6 +175,11 @@ class App : public Ui
     lv_obj_t *custFreq = nullptr, *custBw = nullptr, *custSf = nullptr, *custCr = nullptr, *custNote = nullptr;
     void loadCustom(void);
     void applyCustom(void);
+    // the site check ("do I need a filter?", hx_sitecheck.h): asked by its button, run on the next loop so the
+    // "Checking..." text is on the screen first
+    lv_obj_t *siteOut = nullptr, *siteBtn = nullptr;
+    uint32_t siteWanted = 0, siteLast = 0;
+    void runSiteCheck(void);
     bool loadingSettings = false;
     // the keyed settings (Model::getSetting): one row each, hidden when the radio doesn't have it
     struct SetRow {

@@ -1,0 +1,91 @@
+// Hoptics-MC: the site check ("do I need a filter?"). MIT licence, see LICENSE.
+//
+// The radio measures three things, all receive-only (it never transmits for a test and puts its settings back):
+//   A. its noise floor over the last 24 hours (the 5-minute history the charts already keep),
+//   B. a gain step: the floor in boosted and in power-saving receive gain (SX1262 only),
+//   C. a scan from 860 to 960 MHz: the signal level in a 500 kHz slice every 1 MHz.
+// analyze() turns those into a verdict (no filter / which kind / a filter won't help), what to tune it to, how much
+// rejection and power rating it needs, and which measured filters fit. Pure C++: no Arduino, no LVGL, tested on a PC.
+//
+// The method and every threshold come from the LoRa Mesh Filter Guide (sources there): the noise-floor bands from
+// CSRA's MeshCore testing, the gain step from receiver theory (an overloaded front end gets quieter with less gain),
+// and the near/far split from measured filters (wide boards reject 2-7 dB at 894 and 930 MHz, cavities 48-71 dB).
+// The thresholds are a first version, to be tuned from the community's test results.
+#pragma once
+#include <cstddef>
+#include <cstdint>
+
+namespace hxsite
+{
+
+constexpr int MAX_NOISE = 288; // 24 h of 5-minute samples
+constexpr int MAX_SCAN = 128;
+
+// the scan the radio runs (UITask::siteScan): 860..960 MHz in 1 MHz steps
+constexpr float SCAN_START = 860.0f, SCAN_STEP = 1.0f;
+constexpr int SCAN_POINTS = 101;
+
+struct Input {
+    int16_t noise[MAX_NOISE] = {}; // noise floor samples (dBm), oldest first; 0 = no reading
+    int nNoise = 0;
+    bool hasGain = false;
+    int16_t gainBoosted = 0, gainSaving = 0; // the floor (dBm) in each receive gain
+    int16_t scan[MAX_SCAN] = {};             // dBm in a 500 kHz slice at scanStart + i * scanStep
+    int nScan = 0;
+    float scanStart = SCAN_START, scanStep = SCAN_STEP;
+    float freq = 0;      // the radio's frequency (MHz)
+    int8_t txPower = 22; // dBm
+    bool agcKnown = false;
+    uint16_t agcSecs = 0; // MeshCore's periodic AGC reset (0 = off)
+};
+
+enum class Verdict : uint8_t {
+    NeedData,  // nothing measured yet
+    NoFilter,  // quiet site: a filter would only cost a little sensitivity
+    WideBand,  // strong signals far from the band: a whole-band (902-928) bandpass board
+    Cavity,    // strong signals close to the band edges: a cavity tuned to your channel
+    Notch,     // one strong carrier and little else: a notch at that frequency (or a cavity)
+    WontHelp,  // the noise is inside 902-928 MHz: no bandpass filter removes it
+    Maybe,     // mixed signs: try the AGC reset, watch the floor, run the check again
+};
+enum class Confidence : uint8_t { Low, Medium, High };
+enum class Level : uint8_t { Unknown, Quiet, Elevated, Noisy };
+enum class Gain : uint8_t { Unknown, ReceiverLimited, External, Overload };
+
+struct Result {
+    Verdict verdict = Verdict::NeedData;
+    Confidence confidence = Confidence::Low;
+    Level level = Level::Unknown;
+    Gain gain = Gain::Unknown;
+    int16_t median = 0, p95 = 0; // noise floor (dBm), 0 = unknown
+    int samples = 0;             // noise samples used
+    int8_t gainDelta = 0;        // saving - boosted (dB)
+    bool scanned = false;
+    int16_t baseline = 0;  // median in-band level of the scan (dBm)
+    float peakMhz = 0;     // the strongest signal outside 902-928 MHz
+    int16_t peakExcess = 0; // how far above the in-band level it is (dB)
+    bool peakIsolated = false;
+    uint8_t rejection = 0;  // rejection the filter needs at peakMhz (dB, a rough tier)
+    float tuneMhz = 0;      // what to tune it to: the radio's own frequency
+    float ratingW = 0;      // power rating to look for (W)
+    bool suggestAgc = false; // the AGC reset is off: try it first
+};
+
+Result analyze(const Input &in);
+
+// filters with published VNA measurements (RF Index, MeshOregon); the passband is the measured -3 dB width
+struct Filter {
+    const char *name;
+    float lo, hi; // MHz
+    bool cavity;
+};
+// the measured filters that pass freq with at least 1 MHz to spare and are the kind the verdict asks for; returns how
+// many were written to out (at most max)
+int matchFilters(const Result &r, const Filter **out, int max);
+
+// one short line for the verdict, and the full explanation (several lines); both always end in '\0', even when cut
+const char *headline(Verdict v);
+const char *confidenceName(Confidence c);
+void describe(const Result &r, char *out, size_t n);
+
+} // namespace hxsite

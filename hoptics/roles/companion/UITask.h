@@ -97,6 +97,9 @@ class UITask : public AbstractUITask, public hx::Model
     bool channelWebKey(size_t i, char out[33]) const override;
     int joinHashChannel(const char *name) override;
     void webExtras(std::string &out, uint32_t histHave) const override;
+    int noiseHistory(int16_t *out, int max) const override;
+    bool siteGainStep(int16_t &boosted, int16_t &saving) override;
+    int siteScan(float start, float step, int16_t *out, int max) override;
     bool saveData(const char *name, const std::string &data) override;
     bool loadData(const char *name, std::string &out) const override;
     int uiPref(const char *key, int def) const override;

@@ -41,6 +41,9 @@ jobs:
         timeout-minutes: 5
         run: bash harness/feed/run.sh
 
+      - name: Site check analysis, hostile readings included (ASan/UBSan)
+        run: bash harness/sitecheck/run.sh
+
       - name: Fuzz the parsers that read strangers' input (libFuzzer, ASan/UBSan)
         timeout-minutes: 8
         run: |

@@ -47,6 +47,12 @@ Download the firmware for your board from the [latest release](https://github.co
   `tiles/`); the web page gets a **Files** tab (browse, download, upload, new folder, delete) and a **Backup** of
   the settings, channels and contacts (kept on the card, and brought back from there or from a file); the device
   log is kept on the card too. Without a card everything works as before.
+- **Site check: do I need a filter?** (More > Radio): about two seconds of listening, nothing sent. It reads the
+  day's noise-floor history, steps the receive gain down to tell overload from outside noise, and scans 860-960
+  MHz for strong signals next to the band. Then it says plainly whether a filter would help, which kind (whole-band
+  board, cavity tuned to your channel, or a notch), the rejection and power rating to look for, measured filters
+  that pass your frequency, and when a filter won't help (noise inside 902-928 MHz). It also offers MeshCore's
+  periodic AGC reset. A guide to act on, not a lab measurement: fit the filter and run it again to prove it.
 - **Settings** (the More tab): quick switches for Wi-Fi, Bluetooth, GPS and sound (tap to flip, hold for
   their page), then six categories, each showing what it's set to: **Radio** (presets or a custom radio, asked
   before they change anything; path hash size; region), **Messages** (auto-add rules, telemetry privacy),
@@ -75,7 +81,8 @@ as hostile; [SECURITY.md](SECURITY.md) has the rules the code follows and how to
 
 MeshCore itself is not copied here. The build fetches MeshCore at the commit in `MESHCORE_PIN`, applies the
 small `patches/meshcore.patch` (two packet-log hooks for the Live view, access for the on-screen companion
-to the same functions the app commands use, and one ThinkNode M9 pin name that clashed with a library), adds the `hoptics/` folder and builds the environments in
+to the same functions the app commands use, two small radio helpers for the site check, and one ThinkNode M9
+pin name that clashed with a library), adds the `hoptics/` folder and builds the environments in
 `platformio.local.ini`.
 
 - `hoptics/ui/`: the screens (LVGL 9), written against `hx::Model` so they run with demo data on a PC

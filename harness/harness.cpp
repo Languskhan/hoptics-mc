@@ -87,8 +87,29 @@ class Fake : public hx::Model
     std::map<std::string, int32_t> settings = {{"hash_mode", 1}, {"multi_acks", 1}, {"rx_boost", 1}, {"cad", 0}, {"add_mode", 1},
                                                {"add_chat", 1}, {"add_rep", 1}, {"add_room", 0}, {"add_sensor", 0}, {"add_hops", 0},
                                                {"add_full", 1}, {"gps", 1}, {"gps_int", 60}, {"adv_loc", 1}, {"tel_base", 1},
-                                               {"tel_loc", 0}, {"tel_env", 1}, {"tz", -8}, {"ble_pin", 0}, {"reboot", 0}};
+                                               {"tel_loc", 0}, {"tel_env", 1}, {"tz", -8}, {"ble_pin", 0}, {"reboot", 0}, {"agc_int", 0}};
     std::string scope;
+    // the site check, as on a hilltop near a cell site: a high floor, an overloaded front end, cellular just below the band
+    int noiseHistory(int16_t *out, int max) const override
+    {
+        const int n = std::min(max, 288);
+        for (int i = 0; i < n; i++)
+            out[i] = (int16_t)(-101 + (i % 7) - 3);
+        return n;
+    }
+    bool siteGainStep(int16_t &boosted, int16_t &saving) override
+    {
+        boosted = -101, saving = -107;
+        return true;
+    }
+    int siteScan(float start, float step, int16_t *out, int max) override
+    {
+        for (int i = 0; i < max; i++) {
+            const float f = start + step * i;
+            out[i] = (int16_t)(f >= 869 && f <= 894 ? -78 : f >= 929 && f <= 931 ? -95 : -108);
+        }
+        return max;
+    }
     bool getSetting(const char *k, int32_t &v) const override
     {
         auto it = settings.find(k);
@@ -413,6 +434,8 @@ struct HarnessAccess {
     static void lock(App &a) { a.lock(); }
     static lv_obj_t *volume(App &a) { return a.setVol; }
     static void more(App &a, int s) { a.openMore(s); }
+    static lv_obj_t *siteBtn(App &a) { return a.siteBtn; }
+    static lv_obj_t *siteOut(App &a) { return a.siteOut; }
     static int tab(App &a) { return a.tab; }
     static int sec(App &a) { return a.moreOpen; }
     static void askApply(App &a) { a.askApply(); }
@@ -664,6 +687,18 @@ int main(int argc, char **argv)
     hx::HarnessAccess::more(app, hx::App::M_RADIO);
     pump(100);
     shot("07b_settings_radio");
+    { // the site check: its button, then the answer (the demo radio sits near a cell site)
+        lv_obj_send_event(hx::HarnessAccess::siteBtn(app), LV_EVENT_CLICKED, nullptr);
+        pump(400);
+        const char *t = lv_label_get_text(hx::HarnessAccess::siteOut(app));
+        if (!strstr(t, "cavity")) {
+            printf("FAIL site check said: %s\n", t);
+            return 1;
+        }
+        lv_obj_scroll_to_view_recursive(hx::HarnessAccess::siteOut(app), LV_ANIM_OFF);
+        pump(200);
+        shot("07i_site_check");
+    }
     // keys: Back returns to the six categories, with the cursor on the one just left
     app.key(hx::K_BACK);
     pump(100);
