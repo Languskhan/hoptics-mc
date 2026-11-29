@@ -1049,7 +1049,7 @@ V.device = {
     };
     trow.append(dir, send, clear); tl.append(tnote, trow, tbar, this.tlMsg);
     const bk = card("Backup", "c6", el("span", "dim", "settings, channels and contacts"));
-    const bnote = el("p", "muted", "A backup holds the node's name, position and radio settings, its channels, and its contacts. It never holds the node's own private key. Private channels' keys are left out unless you tick the box: this page isn't encrypted, so anyone on the same Wi-Fi could read them on the way. Restoring a backup without keys keeps the keys already on the node. With a card in, each backup is also kept on the card (hoptics/backup).");
+    const bnote = el("p", "muted", "A backup holds the node's name, position and radio settings, its channels, and its contacts. It never holds the node's own private key. Private channels' keys are left out unless you tick the box, so a backup file that gets passed around can't open them. Restoring a backup without keys keeps the keys already on the node. With a card in, each backup is also kept on the card (hoptics/backup).");
     bnote.style.cssText = "margin:10px 0;font-size:12.5px";
     const brow = el("div"); brow.style.cssText = "display:flex;gap:8px;flex-wrap:wrap;align-items:center";
     const make = el("button", "btn sm", "Back up now");
