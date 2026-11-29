@@ -44,7 +44,7 @@ struct Line {
     }
 };
 
-enum Cmd : uint8_t { NONE, HELP, STATUS, SSID, PASS, WEB_ON, WEB_OFF, NEWPIN, UNKNOWN };
+enum Cmd : uint8_t { NONE, HELP, STATUS, SSID, PASS, WEB_ON, WEB_OFF, NEWPIN, TZ, UNKNOWN };
 
 // which command a line is, and where its text starts (SSID, PASS: everything after the one space, spaces included).
 // NONE: not ours (no "hx" in front), to be ignored without an answer. UNKNOWN: ours, but no such command
@@ -61,7 +61,8 @@ inline Cmd parse(const char *line, const char *&arg)
         Cmd cmd;
         bool text;
     } all[] = {{"help", HELP, false},     {"status", STATUS, false},   {"ssid", SSID, true},      {"pass", PASS, true},
-               {"web on", WEB_ON, false}, {"web off", WEB_OFF, false}, {"newpin", NEWPIN, false}, {"", HELP, false}};
+               {"web on", WEB_ON, false}, {"web off", WEB_OFF, false}, {"newpin", NEWPIN, false}, {"tz", TZ, true},
+               {"", HELP, false}};
     for (const auto &c : all) {
         const size_t n = strlen(c.word);
         if (strncmp(p, c.word, n))
@@ -82,6 +83,29 @@ inline bool printable(const char *s)
     for (; *s; s++)
         if ((unsigned char)*s < 0x20 || *s == 0x7f)
             return false;
+    return true;
+}
+// "hx tz -480": the time zone as minutes east of UTC (what a browser knows), -720 to 840 in quarter hours. False: not
+// a number in that range, and out is left alone
+inline bool tzMinutes(const char *s, int &out)
+{
+    if (!s || !*s)
+        return false;
+    const bool neg = *s == '-';
+    if (neg || *s == '+')
+        s++;
+    int v = 0, digits = 0;
+    for (; *s >= '0' && *s <= '9'; s++, digits++)
+        if (digits >= 3) // 840 at most: a fourth digit is already out of range (and v can't overflow)
+            return false;
+        else
+            v = v * 10 + (*s - '0');
+    if (*s || !digits)
+        return false;
+    v = neg ? -v : v;
+    if (v < -720 || v > 840 || v % 15)
+        return false;
+    out = v;
     return true;
 }
 inline bool okSsid(const char *s) { return s && s[0] && strlen(s) <= 32 && printable(s); }

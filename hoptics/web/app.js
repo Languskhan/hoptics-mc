@@ -999,7 +999,7 @@ V.device = {
     sw.append(this.feedBtn, logBtn); net.append(sw);
     const fw = card("Firmware update", "c6", el("span", "dim", "over Wi-Fi, on trial"));
     this.fwInfo = fw.appendChild(el("div", "kvlist"));
-    const note = el("p", "muted", "Choose the file ending in .update.bin for this board. The node checks it, then asks on its own screen before installing, so someone has to be at the node to tap Install. It then restarts into the update and keeps it after a healthy minute; if it doesn't start properly, the node goes back to the build it has now by itself.");
+    const note = el("p", "muted", "Choose the file ending in .update.bin for this board. The node checks it, then asks on its own screen before installing, so someone has to be at the node to tap Install (on a bare Heltec board: to click its button twice). It then restarts into the update and keeps it after a healthy minute; if it doesn't start properly, the node goes back to the build it has now by itself.");
     note.style.cssText = "margin:10px 0;font-size:12.5px";
     const row = el("div"); row.style.cssText = "display:flex;gap:8px;flex-wrap:wrap;align-items:center";
     const pick = el("input"); pick.type = "file"; pick.accept = ".bin"; pick.style.cssText = "flex:1;min-width:0;font-size:12.5px;color:var(--muted)";
@@ -1020,7 +1020,7 @@ V.device = {
       Poll.hold = Date.now() + 600000;
       const r = await API.update(f, (p) => { bi.style.width = Math.round(p * 100) + "%"; this.fwMsg.textContent = "Sending " + Math.round(p * 100) + "%"; });
       go.textContent = "Install"; pick.disabled = false;
-      if (r.ok && r.confirm) { this.fwMsg.textContent = "Checked. Tap Install on the node's screen within two minutes; the node then restarts into it and this page reconnects by itself."; Poll.hold = 0; this.fwAsked = Date.now(); this.fwSlot = me().slot || ""; toast("Confirm the update on the node"); }
+      if (r.ok && r.confirm) { this.fwMsg.textContent = "Checked. Tap Install on the node's screen (a bare Heltec board: click its button twice) within two minutes; the node then restarts into it and this page reconnects by itself."; Poll.hold = 0; this.fwAsked = Date.now(); this.fwSlot = me().slot || ""; toast("Confirm the update on the node"); }
       else if (r.ok) { this.fwMsg.textContent = "Checked and installed. The node is restarting into it; this page reconnects by itself."; Poll.hold = Date.now() + 12000; toast("Update installed, restarting"); }
       else { Poll.hold = 0; go.disabled = false; bar.style.display = "none"; this.fwMsg.textContent = "Not installed: " + r.error; }
     };

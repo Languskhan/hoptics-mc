@@ -42,6 +42,18 @@ int main()
         OK(parse("hx pass  pw with space ", a) == PASS && !strcmp(a, " pw with space "));
         OK(parse("hx pass", a) == PASS && !a[0]); // an open network
         OK(parse("hx ssid", a) == SSID && !okSsid(a));
+        OK(parse("hx tz -480", a) == TZ && !strcmp(a, "-480"));
+        int tz = 99;
+        OK(tzMinutes("-480", tz) && tz == -480);
+        OK(tzMinutes("330", tz) && tz == 330);
+        OK(tzMinutes("+345", tz) && tz == 345);
+        OK(tzMinutes("0", tz) && tz == 0);
+        OK(tzMinutes("-720", tz) && tz == -720);
+        OK(tzMinutes("840", tz) && tz == 840);
+        tz = 7;
+        for (const char *bad : {"", "-", "+", "841", "-721", "8400", "99999999999999999999", "7", "-8h", " 60", "60 ", "6 0", "0x3c", "1e2", "--60"})
+            OK(!tzMinutes(bad, tz) && tz == 7);
+        OK(!tzMinutes(nullptr, tz));
         for (const char *other : {"", "h", "hxstatus", "status", " hx status", "HX status", "set name x", "\x01\x02"})
             OK(parse(other, a) == NONE);
         OK(parse(nullptr, a) == NONE);

@@ -46,6 +46,8 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
         if (line.feed((char)data[i])) {
             const char *arg;
             const hxlitecmd::Cmd c = hxlitecmd::parse(line.buf, arg);
+            int tz;
+            hxlitecmd::tzMinutes(arg, tz);
             if (c == hxlitecmd::SSID || c == hxlitecmd::PASS)
                 (void)(hxlitecmd::okSsid(arg) + hxlitecmd::okPass(arg));
             line.clear();

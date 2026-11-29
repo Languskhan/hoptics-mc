@@ -236,8 +236,18 @@ void command(hx::Model &m, const char *line)
         m.newWebPin();
         status(m);
         break;
+    case hxlitecmd::TZ: { // the screen's clock: whole hours go to MeshCore's setting, the rest to Hoptics' minutes
+        int min = 0;
+        if (!hxlitecmd::tzMinutes(arg, min) || !m.setSetting("tz", min / 60))
+            Serial.println("hx: error, the time zone is minutes from UTC, like -480 or 330");
+        else {
+            m.setUiPref("tz_min", (min < 0 ? -min : min) % 60);
+            Serial.println("hx: ok, time zone set");
+        }
+        break;
+    }
     case hxlitecmd::HELP:
-        Serial.println("hx: commands: hx status | hx ssid <name> | hx pass <password> | hx web on | hx web off | hx newpin");
+        Serial.println("hx: commands: hx status | hx ssid <name> | hx pass <password> | hx web on | hx web off | hx newpin | hx tz <minutes from UTC>");
         break;
     default:
         Serial.println("hx: error, no such command ('hx help' lists them)");
