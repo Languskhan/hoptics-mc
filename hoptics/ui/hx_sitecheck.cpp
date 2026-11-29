@@ -37,7 +37,8 @@ bool finite(float f) { return std::isfinite(f) != 0; }
 // appends to a fixed buffer; never writes past it and always leaves it terminated
 struct Out {
     char *p;
-    size_t n, used = 0;
+    size_t n, used;
+    Out(char *buf, size_t len) : p(buf), n(len), used(0) {} // a constructor: the firmware builds as C++11
     void add(const char *fmt, ...) __attribute__((format(printf, 2, 3)))
     {
         if (!n || used >= n - 1)
