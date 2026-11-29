@@ -1,5 +1,6 @@
 // Hoptics-MC Lite (see hx_lite.h). One button: click = next page, hold = this page's action, three clicks = a new
-// sign-in PIN. With no screen the button always acts on the web page. MIT licence.
+// sign-in PIN. With no screen the button always acts on the web page. While a firmware update from the web page is
+// waiting: two clicks install it, a hold turns it down. MIT licence.
 #if defined(HOPTICS_LITE) && defined(HOPTICS_UI)
 #include "hx_lite.h"
 #include "hx_litecmd.h"
@@ -100,8 +101,8 @@ void draw(hx::Model &m)
         snprintf(b, sizeof(b), "%u KB", hxota::waitingKB());
         row(2, b);
         big(4, "Install?");
-        row(6, "Hold: yes");
-        row(7, "Click: no");
+        row(6, "2 clicks: install");
+        row(7, "Hold: no");
     } else if (page == HOME) {
         snprintf(b, sizeof(b), "%d%%", m.batteryPercent());
         snprintf(b + 8, 17, "%s", m.nodeName());
@@ -278,9 +279,12 @@ void loop(hx::Model &m, uint32_t ms)
         if (hasOled && !oledOn)
             ; // the press that wakes the screen only wakes it
         else if (hxota::waiting()) {
-            if (ev == BUTTON_EVENT_LONG_PRESS)
+            // an update is installed by two clicks, a press nothing else here uses: a hold (the everyday press, which
+            // turns the web page on and off) only ever turns it down, so someone signed in to the page can't leave an
+            // update waiting for the owner's next ordinary press to install
+            if (ev == BUTTON_EVENT_DOUBLE_CLICK)
                 m.updateAnswer(true);
-            else if (ev == BUTTON_EVENT_CLICK)
+            else if (ev == BUTTON_EVENT_LONG_PRESS)
                 m.updateAnswer(false);
         } else if (ev == BUTTON_EVENT_CLICK)
             page = (page + 1) % PAGES;

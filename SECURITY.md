@@ -47,7 +47,8 @@ which board and version you used.
     over the air or over Wi-Fi. A line is taken whole or not at all (an over-long one is dropped, never cut and run),
     names and passwords are length- and character-checked, the typed line is wiped after use, and the PINs are printed
     straight to the port, never into the kept log (which the web page can download). On a bare board the update's
-    "tap on the screen" is a hold of the button, and its image carries its own board id, so a kit's image is refused.
+    "tap on the screen" is two clicks of the button (a press used for nothing else there; a hold, the everyday press,
+    only turns an update down), and its image carries its own board id, so a kit's image is refused.
 
 ## Known limits
 

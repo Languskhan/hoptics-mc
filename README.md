@@ -71,7 +71,8 @@ kits. Use it with the MeshCore apps over Bluetooth as usual; the web page is ext
   long flash); the LED blinks slowly while it joins Wi-Fi. Three clicks make a new PIN (three quick flashes).
   The Bluetooth PIN is 123456, as on MeshCore's own screenless builds, until you set your own in the app.
 - **A firmware update sent from the web page** waits two minutes for the button: the LED blinks fast (and the screen
-  asks); hold to install, click to turn it down. A kit's firmware is refused on a bare board, and the other way round.
+  asks); click twice to install, hold to turn it down. Two clicks do nothing else on these boards, so an update can't be
+  installed by a press meant for something else. A kit's firmware is refused on a bare board, and the other way round.
 
 ## Security
 
