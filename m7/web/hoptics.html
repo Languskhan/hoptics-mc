@@ -1044,7 +1044,7 @@ $("upgo").onclick=()=>{const f=$("upfile").files[0];if(!f){$("upmsg").textConten
   if(/factory/i.test(f.name)){$("upmsg").textContent="Use the .update.bin file, not the factory one.";return}
   sendFirmware(f,f.name)};
 function sendFirmware(blob,name){
-  const fd=new FormData();fd.append("firmware",blob,name);const x=new XMLHttpRequest();x.open("POST","/api/hx/update");
+  const fd=new FormData();fd.append("firmware",blob,name);const x=new XMLHttpRequest();x.open("POST","/api/hx/update");x.setRequestHeader("X-Hoptics","1");
   $("upgo").disabled=true;$("upmsg").textContent="Uploading...";
   let waiting=false;
   const comeBack=()=>{if(waiting)return;waiting=true;$("upmsg").textContent="Checking and installing, then restarting...";const t0=Date.now();
