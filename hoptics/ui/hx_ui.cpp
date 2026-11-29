@@ -3220,7 +3220,7 @@ void App::refreshWifi(void)
     else
         lv_obj_remove_state(wfSwitch, LV_STATE_CHECKED);
     loadingSettings = false;
-    char b[128];
+    char b[192]; // the web page status: address, name, browsers and the certificate fingerprint
     lv_color_t c = C_MUTED;
     switch (w.state) {
     case WifiStatus::CONNECTED:
@@ -3304,7 +3304,9 @@ void App::refreshWifi(void)
         else if (!w.running)
             snprintf(b, sizeof(b), "Waiting for Wi-Fi");
         else
-            snprintf(b, sizeof(b), "Open %s\nor %s%s", w.addr, w.host, w.sessions ? (w.sessions == 1 ? "\n1 browser signed in" : "\nBrowsers signed in") : "");
+            snprintf(b, sizeof(b), "Open %s\nor %s%s%s%s", w.addr, w.host,
+                     w.sessions ? (w.sessions == 1 ? "\n1 browser signed in" : "\nBrowsers signed in") : "",
+                     w.fp[0] ? "\nCertificate SHA-256 starts\n" : "", w.fp);
         setText(webStatus, b);
         setColor(webStatus, !w.on ? C_MUTED : w.running ? C_GREEN : C_AMBER);
         setText(webPin, w.on ? w.pin : "");

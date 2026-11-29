@@ -39,8 +39,9 @@ Download the firmware for your board from the [latest release](https://github.co
   messages and private channels' keys never go to the page. From the page you can also send channel
   messages, install a firmware update (it starts on trial and goes back by itself if it doesn't start
   properly), and send a folder of offline map tiles for the radio's map.
-  **The page is plain HTTP, not encrypted:** use it only on a network you trust. On shared Wi-Fi (a club
-  meeting, a hamfest, a café, a hotel) anyone nearby could read the PIN as you sign in. See [Security](#security).
+  **The page is HTTPS only:** the node makes its own key and certificate on first use, and plain http:// just
+  sends the browser on to https://. Browsers warn on the first visit; trust the node's certificate once
+  (`/hoptics.crt`, for `hoptics-xxxx.local`) to make the warning go away. See [Security](#security).
 - **microSD card** (T-Deck Plus, ThinkNode M9, V4-R8 Kit V2; FAT32): the street map keeps its tiles on the card
   (up to 1 GB) and shows ready-made map packs from it (Meshtastic's `maps/<style>/z/x/y.png` or `map/`, MeshCore's
   `tiles/`); the web page gets a **Files** tab (browse, download, upload, new folder, delete) and a **Backup** of
@@ -58,8 +59,9 @@ Download the firmware for your board from the [latest release](https://github.co
 What strangers can send the radio (packets over the air, the live feed, a browser on the same Wi-Fi) is treated
 as hostile; [SECURITY.md](SECURITY.md) has the rules the code follows and how to report a problem. In short:
 
-- **The web page isn't encrypted.** Anyone on the same Wi-Fi can read what crosses it, including the PIN as you
-  sign in. Use it at home or on a network you trust. Backups leave private channels' keys out unless you tick
+- **The web page is encrypted (HTTPS).** The PIN, the sign-in cookie (Secure, HttpOnly) and backups can't be read
+  off the Wi-Fi. The certificate is the node's own: check its fingerprint against More → Web page, or trust it
+  once on your phone or computer. If HTTPS can't start, the page stays off. Backups leave private channels' keys out unless you tick
   "Include private channel keys"; restoring a backup without keys keeps the keys already on the node.
 - **Wrong PINs lock out only the device that sent them:** five tries, then a minute, doubling up to 15 minutes.
   If 50 wrong PINs arrive within an hour from any mix of devices, sign-in locks for everyone for 15 minutes.

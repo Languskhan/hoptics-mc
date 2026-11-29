@@ -2024,6 +2024,7 @@ hx::WebStatus UITask::web() const
     snprintf(w.host, sizeof(w.host), "%s.local", webHost);
     memcpy(w.pin, webPin, sizeof(w.pin));
     w.sessions = hxweb::sessions();
+    snprintf(w.fp, sizeof(w.fp), "%s", hxtls::fingerprint()); // its first 16 bytes: enough to tell a stranger's apart
     return w;
 }
 

@@ -134,6 +134,7 @@ struct WebStatus {
     char host[32] = {};   // hoptics-1a2b.local
     char pin[8] = {};     // what signs a browser in
     uint8_t sessions = 0; // browsers signed in
+    char fp[48] = {};     // the start of the HTTPS certificate's SHA-256 fingerprint ("AB:CD:..."), to check in the browser
 };
 
 // incoming message for the chat screens
