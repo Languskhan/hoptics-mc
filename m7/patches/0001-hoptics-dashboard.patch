@@ -1,5 +1,5 @@
 diff --git a/examples/simple_repeater/MyMesh.cpp b/examples/simple_repeater/MyMesh.cpp
-index 1324da0..ec12faa 100644
+index 1324da0..98ee871 100644
 --- a/examples/simple_repeater/MyMesh.cpp
 +++ b/examples/simple_repeater/MyMesh.cpp
 @@ -1,4 +1,8 @@
@@ -58,7 +58,7 @@ index 1324da0..ec12faa 100644
  #ifdef WITH_WEBCONFIG
    if (_webconfig) {
      _webconfig->tick(millis());
-@@ -2459,3 +2482,87 @@ bool MyMesh::hasPendingWork() const {
+@@ -2459,3 +2482,163 @@ bool MyMesh::hasPendingWork() const {
  #endif
    return _mgr->getOutboundCount(0xFFFFFFFF) > 0;
  }
@@ -70,10 +70,43 @@ index 1324da0..ec12faa 100644
 +  static uint32_t next_nbr = 0, next_sample = 0, next_web = 0;
 +  static bool started = false;
 +  uint32_t now = millis();
++  {  // a channel message typed on the dashboard
++    uint8_t key[16];
++    char text[hx::kChatMax + 1];
++    if (hx::takeChannelMsg(key, text, sizeof(text))) {
++      mesh::GroupChannel ch;
++      memset(ch.secret, 0, sizeof(ch.secret));
++      memcpy(ch.secret, key, 16);
++      mesh::Utils::sha256(ch.hash, sizeof(ch.hash), key, 16);
++      uint8_t temp[5 + sizeof(_prefs.node_name) + 2 + hx::kChatMax + 1];
++      const uint32_t ts = getRTCClock()->getCurrentTimeUnique();
++      memcpy(temp, &ts, 4);
++      temp[4] = 0;  // plain text
++      int len = snprintf((char*)&temp[5], sizeof(temp) - 5, "%s: %s", _prefs.node_name, text);
++      if (len > (int)sizeof(temp) - 6) len = sizeof(temp) - 6;
++      if (len > 0) {
++        mesh::Packet* pkt = createGroupDatagram(PAYLOAD_TYPE_GRP_TXT, ch, temp, 5 + len);
++        if (pkt) sendFlood(pkt);
++      }
++    }
++  }
 +  if (!started) {
++    hx::bootCheck();  // a new image that keeps failing goes back to the previous one
 +    hx::begin();
 +    started = true;
 +    next_sample = now + 300000UL;
++  }
++  hx::dmTick(*this);  // direct messages typed on the dashboard
++  {  // scheduled weekly restart (off unless the owner set one)
++    static uint32_t next_sched = 0;
++    if ((int32_t)(now - next_sched) >= 0) {
++      next_sched = now + 60000UL;
++      if (hx::schedDue(getRTCClock()->getCurrentTime(), now / 1000)) {
++        Serial.println("Hoptics: scheduled restart");
++        delay(200);
++        ESP.restart();
++      }
++    }
 +  }
 +  if ((int32_t)(now - next_nbr) >= 0) {
 +    next_nbr = now + 15000UL;
@@ -132,11 +165,54 @@ index 1324da0..ec12faa 100644
 +    s.temp = (int16_t)temperatureRead();
 +    hx::addSample(s);
 +  }
++  static bool confirmed = false;
++  if (!confirmed && now > 180000UL && activeNetworkLink().isConnected()) {  // up 3 minutes and online
++    confirmed = true;
++    hx::bootGood();
++  }
++#if defined(WITH_WEBCONFIG) && defined(PIN_USER_BTN_ANA)
++  // Hold the button 5 s for the setup hotspot (the base firmware's: open Wi-Fi, ends after 10 idle minutes).
++  // It needs hands on the box, like USB. Counting starts only after the button was seen up, so a stuck or
++  // floating pin can't start it.
++  static bool btn_armed = false, want_ap = false;
++  static uint32_t next_btn = 0, held_since = 0;
++  if ((int32_t)(now - next_btn) >= 0) {
++    next_btn = now + 50;
++    if (analogRead(PIN_USER_BTN_ANA) >= 20) { btn_armed = true; held_since = 0; }
++    else if (btn_armed) {
++      if (!held_since) held_since = now | 1;
++      else if (now - held_since >= 5000UL) {
++        btn_armed = false;
++        held_since = 0;
++        want_ap = true;
++        char r[96];
++        if (_webconfig) stopWebConfig(r);
++        Serial.println("Hoptics: button held 5 s, starting the setup hotspot");
++      }
++    }
++  }
++  if (want_ap && !_webconfig) {
++    want_ap = false;
++    char r[160];
++    startWebConfig(true, r);
++    Serial.printf("Hoptics: %s\n", r);
++  }
++  {
++    uint8_t led = activeNetworkLink().isConnected() ? 1 : 0;
++#ifdef WITH_WEBCONFIG
++    if (_webconfig && _webconfig->mode() == WebConfigServer::MODE_SETUP) led = 2;
++#endif
++    if (btn_armed && held_since && now - held_since >= 500UL) led = 3;
++    hx::ledTick(led);
++  }
++#else
++  const bool want_ap = false;
++#endif
 +#ifdef WITH_WEBCONFIG
 +  if ((int32_t)(now - next_web) >= 0) {
 +    next_web = now + 10000UL;
 +    // leave port 80 alone while `start ota` holds it
-+    if (!_webconfig && activeNetworkLink().isConnected() &&
++    if (!_webconfig && !want_ap && activeNetworkLink().isConnected() &&
 +        HttpPort80Lease::current().load() == HttpPort80Lease::Owner::None) {
 +      char reply[160];
 +      startWebConfig(false, reply);
@@ -160,11 +236,279 @@ index 782a2f4..d225588 100644
    void logTx(mesh::Packet* pkt, int len) override;
    void logTxFail(mesh::Packet* pkt, int len) override;
    int calcRxDelay(float score, uint32_t air_time) const override;
+diff --git a/examples/simple_room_server/MyMesh.cpp b/examples/simple_room_server/MyMesh.cpp
+index 022603f..dea0514 100644
+--- a/examples/simple_room_server/MyMesh.cpp
++++ b/examples/simple_room_server/MyMesh.cpp
+@@ -1,4 +1,8 @@
+ #include "MyMesh.h"
++#ifdef HOPTICS_M7
++#include <helpers/esp32/HopticsData.h>
++#include <helpers/esp32/HttpPort80Lease.h>
++#endif
+ #include <algorithm>
+ #include <climits>
+ #include <helpers/RxReservePacketManager.h>
+@@ -250,6 +254,9 @@ void MyMesh::logRxRaw(float snr, float rssi, const uint8_t raw[], int len) {
+ }
+ 
+ void MyMesh::logRx(mesh::Packet *pkt, int len, float score) {
++#ifdef HOPTICS_M7
++  hx::onPacket(false, pkt, len, pkt->getSNR(), _radio->getLastRSSI(), score, _radio->getEstAirtimeFor(len));
++#endif
+ #ifdef DISPLAY_ACTIVITY_DASHBOARD
+   // Valid parsed RF packet: the only event the dashboard's window counts.
+   _activity.recordPacket(millis(), (uint16_t)len, _radio->getEstAirtimeFor(len),
+@@ -279,6 +286,9 @@ void MyMesh::logRx(mesh::Packet *pkt, int len, float score) {
+   }
+ }
+ void MyMesh::logTx(mesh::Packet *pkt, int len) {
++#ifdef HOPTICS_M7
++  hx::onPacket(true, pkt, len, 0, 0, 0, _radio->getEstAirtimeFor(len));
++#endif
+ #if defined(WITH_MQTT_NEIGHBORS)
+   if (neighbor_discover_active && pkt == neighbor_discover_request
+       && neighbor_discover_next < neighbor_discover_count) {
+@@ -777,6 +787,15 @@ static bool isShare(const mesh::Packet *packet) {
+ void MyMesh::onAdvertRecv(mesh::Packet *packet, const mesh::Identity &id, uint32_t timestamp,
+                           const uint8_t *app_data, size_t app_data_len) {
+   mesh::Mesh::onAdvertRecv(packet, id, timestamp, app_data, app_data_len); // chain to super impl
++#ifdef HOPTICS_M7
++  {
++    AdvertDataParser hp(app_data, app_data_len);
++    if (hp.isValid()) {
++      hx::onAdvert(id.pub_key, hp.getType(), hp.hasName() ? hp.getName() : "", hp.hasLatLon(), hp.getIntLat(),
++                   hp.getIntLon(), packet->getSNR(), packet->getPathHashCount(), getRTCClock()->getCurrentTime());
++    }
++  }
++#endif
+ 
+   // if this a zero hop advert (and not via 'Share'), add it to neighbours
+   if (packet->getPathHashCount() == 0 && !isShare(packet)) {
+@@ -1633,6 +1652,10 @@ void MyMesh::loop() {
+     MESH_DEBUG_PRINTLN("Radio params restored");
+   }
+ 
++#ifdef HOPTICS_M7
++  hopticsTick();
++#endif
++
+ #ifdef WITH_WEBCONFIG
+   if (_webconfig) {
+     _webconfig->tick(millis());
+@@ -2224,3 +2247,185 @@ bool MyMesh::startNeighborDiscover(char* reply, bool periodic) {
+   return true;
+ }
+ #endif // WITH_MQTT_NEIGHBORS
++
++#ifdef HOPTICS_M7
++// Hoptics dashboard data: neighbours every 15 s, a sample every 5 minutes, and the web page kept running whenever
++// the network is up (it is the node's main screen).
++void MyMesh::hopticsTick() {
++  static uint32_t next_nbr = 0, next_sample = 0, next_web = 0;
++  static bool started = false;
++  uint32_t now = millis();
++  {  // a channel message typed on the dashboard
++    uint8_t key[16];
++    char text[hx::kChatMax + 1];
++    if (hx::takeChannelMsg(key, text, sizeof(text))) {
++      mesh::GroupChannel ch;
++      memset(ch.secret, 0, sizeof(ch.secret));
++      memcpy(ch.secret, key, 16);
++      mesh::Utils::sha256(ch.hash, sizeof(ch.hash), key, 16);
++      uint8_t temp[5 + sizeof(_prefs.node_name) + 2 + hx::kChatMax + 1];
++      const uint32_t ts = getRTCClock()->getCurrentTimeUnique();
++      memcpy(temp, &ts, 4);
++      temp[4] = 0;  // plain text
++      int len = snprintf((char*)&temp[5], sizeof(temp) - 5, "%s: %s", _prefs.node_name, text);
++      if (len > (int)sizeof(temp) - 6) len = sizeof(temp) - 6;
++      if (len > 0) {
++        mesh::Packet* pkt = createGroupDatagram(PAYLOAD_TYPE_GRP_TXT, ch, temp, 5 + len);
++        if (pkt) sendFlood(pkt);
++      }
++    }
++  }
++  if (!started) {
++    hx::bootCheck();  // a new image that keeps failing goes back to the previous one
++    hx::begin();
++    started = true;
++    next_sample = now + 300000UL;
++  }
++  hx::dmTick(*this);  // direct messages typed on the dashboard
++  {  // scheduled weekly restart (off unless the owner set one)
++    static uint32_t next_sched = 0;
++    if ((int32_t)(now - next_sched) >= 0) {
++      next_sched = now + 60000UL;
++      if (hx::schedDue(getRTCClock()->getCurrentTime(), now / 1000)) {
++        Serial.println("Hoptics: scheduled restart");
++        delay(200);
++        ESP.restart();
++      }
++    }
++  }
++  {  // room posts: post what the dashboard typed (as the room), and mirror the posts for the page every 5 s
++    char text[hx::kRoomMax + 1];
++    if (hx::roomTakePost(text, sizeof(text))) addSystemPost(text);
++    static uint32_t next_room = 0;
++    if ((int32_t)(now - next_room) >= 0) {
++      next_room = now + 5000UL;
++      static hx::RoomPost list[MAX_UNSYNCED_POSTS];
++      int n = 0;
++      for (int k = 0, idx = next_post_idx; k < MAX_UNSYNCED_POSTS && n < hx::kRoomPosts; k++) {
++        const PostInfo& p = posts[idx];
++        if (p.post_timestamp) {
++          memcpy(list[n].author, p.author.pub_key, 4);
++          list[n].t = p.post_timestamp;
++          list[n].mine = p.author.matches(self_id);
++          strlcpy(list[n].text, p.text, sizeof(list[n].text));
++          n++;
++        }
++        idx = (idx + 1) % MAX_UNSYNCED_POSTS;
++      }
++      hx::roomSetPosts(list, n);
++    }
++  }
++  if ((int32_t)(now - next_nbr) >= 0) {
++    next_nbr = now + 15000UL;
++    hx::setSelf(self_id.pub_key, _prefs.node_name, _prefs.node_lat, _prefs.node_lon);
++#if MAX_NEIGHBOURS
++    hx::Neighbour list[MAX_NEIGHBOURS];
++    int n = 0;
++    for (int i = 0; i < MAX_NEIGHBOURS; i++) {
++      if (neighbours[i].heard_timestamp == 0) continue;
++      memcpy(list[n].pub, neighbours[i].id.pub_key, 4);
++      list[n].snr4 = neighbours[i].snr;
++      list[n].heard = neighbours[i].heard_timestamp;
++      list[n].advert = neighbours[i].advert_timestamp;
++      n++;
++    }
++    hx::setNeighbours(list, n);
++#endif
++  }
++  if ((int32_t)(now - next_sample) >= 0) {
++    next_sample += 300000UL;
++    hx::Sample s;
++    s.t = getRTCClock()->getCurrentTime();
++    s.up = uptime_millis / 1000;
++    s.noise = (int16_t)_radio->getNoiseFloor();
++    s.tx_ms = getTotalAirTime();
++    s.rx_ms = getReceiveAirTime();
++    s.recv = radio_driver.getPacketsRecv();
++    s.sent = radio_driver.getPacketsSent();
++    s.recv_flood = getNumRecvFlood();
++    s.recv_direct = getNumRecvDirect();
++    s.sent_flood = getNumSentFlood();
++    s.sent_direct = getNumSentDirect();
++    s.rx_err = radio_driver.getPacketsRecvErrors();
++    s.nbr_strong = 0;
++    int snr_sum = 0;
++#if MAX_NEIGHBOURS
++    const uint32_t rtc = getRTCClock()->getCurrentTime();
++    for (int i = 0; i < MAX_NEIGHBOURS; i++) {
++      const NeighbourInfo& nb = neighbours[i];
++      if (nb.heard_timestamp == 0 || nb.snr < 0 || rtc - nb.heard_timestamp > 86400) continue;
++      s.nbr_strong++;
++      snr_sum += nb.snr;
++    }
++#endif
++    s.nbr_snr4 = s.nbr_strong ? snr_sum / s.nbr_strong : 0;
++    s.mqtt_ok = s.mqtt_err = 0;
++#ifdef WITH_MQTT_BRIDGE
++    for (int i = 0; i < RUNTIME_MQTT_SLOTS; i++) {
++      MQTTBridge::SlotStatusSnapshot ss;
++      if (!MQTTBridge::getSlotStatusSnapshot(i, &ss)) continue;
++      s.mqtt_ok += ss.publish_ok;
++      s.mqtt_err += ss.publish_err;
++    }
++#endif
++    s.heap = ESP.getFreeHeap();
++    s.temp = (int16_t)temperatureRead();
++    hx::addSample(s);
++  }
++  static bool confirmed = false;
++  if (!confirmed && now > 180000UL && activeNetworkLink().isConnected()) {  // up 3 minutes and online
++    confirmed = true;
++    hx::bootGood();
++  }
++#if defined(WITH_WEBCONFIG) && defined(PIN_USER_BTN_ANA)
++  // Hold the button 5 s for the setup hotspot (the base firmware's: open Wi-Fi, ends after 10 idle minutes).
++  // It needs hands on the box, like USB. Counting starts only after the button was seen up, so a stuck or
++  // floating pin can't start it.
++  static bool btn_armed = false, want_ap = false;
++  static uint32_t next_btn = 0, held_since = 0;
++  if ((int32_t)(now - next_btn) >= 0) {
++    next_btn = now + 50;
++    if (analogRead(PIN_USER_BTN_ANA) >= 20) { btn_armed = true; held_since = 0; }
++    else if (btn_armed) {
++      if (!held_since) held_since = now | 1;
++      else if (now - held_since >= 5000UL) {
++        btn_armed = false;
++        held_since = 0;
++        want_ap = true;
++        char r[96];
++        if (_webconfig) stopWebConfig(r);
++        Serial.println("Hoptics: button held 5 s, starting the setup hotspot");
++      }
++    }
++  }
++  if (want_ap && !_webconfig) {
++    want_ap = false;
++    char r[160];
++    startWebConfig(true, r);
++    Serial.printf("Hoptics: %s\n", r);
++  }
++  {
++    uint8_t led = activeNetworkLink().isConnected() ? 1 : 0;
++#ifdef WITH_WEBCONFIG
++    if (_webconfig && _webconfig->mode() == WebConfigServer::MODE_SETUP) led = 2;
++#endif
++    if (btn_armed && held_since && now - held_since >= 500UL) led = 3;
++    hx::ledTick(led);
++  }
++#else
++  const bool want_ap = false;
++#endif
++#ifdef WITH_WEBCONFIG
++  if ((int32_t)(now - next_web) >= 0) {
++    next_web = now + 10000UL;
++    // leave port 80 alone while `start ota` holds it
++    if (!_webconfig && !want_ap && activeNetworkLink().isConnected() &&
++        HttpPort80Lease::current().load() == HttpPort80Lease::Owner::None) {
++      char reply[160];
++      startWebConfig(false, reply);
++      Serial.printf("Hoptics: %s\n", reply);
++    }
++  }
++#endif
++}
++#endif
+diff --git a/examples/simple_room_server/MyMesh.h b/examples/simple_room_server/MyMesh.h
+index cc8600b..d3c67b3 100644
+--- a/examples/simple_room_server/MyMesh.h
++++ b/examples/simple_room_server/MyMesh.h
+@@ -242,6 +242,9 @@ protected:
+ 
+   void logRxRaw(float snr, float rssi, const uint8_t raw[], int len) override;
+   void logRx(mesh::Packet* pkt, int len, float score) override;
++#ifdef HOPTICS_M7
++  void hopticsTick();
++#endif
+   void logTx(mesh::Packet* pkt, int len) override;
+   void logTxFail(mesh::Packet* pkt, int len) override;
+ 
 diff --git a/src/helpers/esp32/WebConfigServer.cpp b/src/helpers/esp32/WebConfigServer.cpp
-index 167e5cd..5ca1592 100644
+index 167e5cd..fddc8f0 100644
 --- a/src/helpers/esp32/WebConfigServer.cpp
 +++ b/src/helpers/esp32/WebConfigServer.cpp
-@@ -690,8 +690,42 @@ uint32_t WebConfigServer::handlerRefCount() const {
+@@ -11,6 +11,7 @@
+ #include <esp_system.h>
+ #include <esp_heap_caps.h>
+ #include <SHA256.h>
++#include <Preferences.h>
+ 
+ #include <helpers/CommonCLI.h>
+ #include <helpers/NetworkLink.h>
+@@ -690,8 +691,42 @@ uint32_t WebConfigServer::handlerRefCount() const {
    return refs;
  }
  
@@ -207,13 +551,26 @@ index 167e5cd..5ca1592 100644
    WebConfigServer* target = NULL;
    portENTER_CRITICAL(&s_wc_route_mux);
    if (_active != NULL) {
-@@ -735,6 +769,16 @@ void WebConfigServer::registerRoutes() {
+@@ -735,6 +770,29 @@ void WebConfigServer::registerRoutes() {
    _server->on("/api/scan", HTTP_GET, [](AsyncWebServerRequest* r) { dispatchRequest(r, &WebConfigServer::handleScan); });
    _server->on("/api/reboot", HTTP_POST, [](AsyncWebServerRequest* r) { dispatchRequest(r, &WebConfigServer::handleReboot); });
    _server->on("/api/portal/exit", HTTP_POST, [](AsyncWebServerRequest* r) { dispatchRequest(r, &WebConfigServer::handlePortalExit); });
 +#ifdef HOPTICS_M7
 +  _server->on("/hoptics", HTTP_GET, [](AsyncWebServerRequest* r) { dispatchRequest(r, &WebConfigServer::handleHxPage); });
 +  _server->on("/api/hx", HTTP_GET, [](AsyncWebServerRequest* r) { dispatchRequest(r, &WebConfigServer::handleHxData); });
++  _server->on("/metrics", HTTP_GET, [](AsyncWebServerRequest* r) { dispatchRequest(r, &WebConfigServer::handleHxMetrics); });
++  _server->on("/api/hx/stats-token", HTTP_POST, [](AsyncWebServerRequest* r) { dispatchRequest(r, &WebConfigServer::handleHxStatsToken); });
++  _server->on("/api/hx/chat", HTTP_POST, [](AsyncWebServerRequest* r) { dispatchRequest(r, &WebConfigServer::handleHxChat); });
++  _server->on("/api/hx/dm", HTTP_POST, [](AsyncWebServerRequest* r) { dispatchRequest(r, &WebConfigServer::handleHxDm); });
++  _server->on("/api/hx/trace", HTTP_POST, [](AsyncWebServerRequest* r) { dispatchRequest(r, &WebConfigServer::handleHxTrace); });
++  _server->on("/api/hx/room", HTTP_POST, [](AsyncWebServerRequest* r) { dispatchRequest(r, &WebConfigServer::handleHxRoom); });
++  _server->on("/api/hx/region-src", HTTP_POST, [](AsyncWebServerRequest* r) { dispatchRequest(r, &WebConfigServer::handleHxRegionSrc); });
++  _server->on("/api/hx/admin", HTTP_POST, [](AsyncWebServerRequest* r) { dispatchRequest(r, &WebConfigServer::handleHxAdmin); });
++  _server->on("/api/hx/view-login", HTTP_POST, [](AsyncWebServerRequest* r) { dispatchRequest(r, &WebConfigServer::handleHxViewLogin); });
++  _server->on("/api/hx/view-pass", HTTP_POST, [](AsyncWebServerRequest* r) { dispatchRequest(r, &WebConfigServer::handleHxViewPass); });
++  _server->on("/api/hx/view-logout", HTTP_POST, [](AsyncWebServerRequest* r) { dispatchRequest(r, &WebConfigServer::handleHxViewLogout); });
++  _server->on("/api/hx/sched", HTTP_POST, [](AsyncWebServerRequest* r) { dispatchRequest(r, &WebConfigServer::handleHxSched); });
++  _server->on("/api/hx/alerts", HTTP_POST, [](AsyncWebServerRequest* r) { dispatchRequest(r, &WebConfigServer::handleHxAlerts); });
 +  _server->on("/api/hx/update", HTTP_POST,
 +      [](AsyncWebServerRequest* r) { dispatchRequest(r, &WebConfigServer::handleHxUpdateDone); },
 +      [](AsyncWebServerRequest* r, String, size_t index, uint8_t* data, size_t len, bool final) {
@@ -224,7 +581,7 @@ index 167e5cd..5ca1592 100644
    _server->onNotFound([](AsyncWebServerRequest* r) { dispatchRequest(r, &WebConfigServer::handleNotFound); });
  }
  
-@@ -856,7 +900,11 @@ void WebConfigServer::handleLogin(AsyncWebServerRequest* req) {
+@@ -856,7 +914,11 @@ void WebConfigServer::handleLogin(AsyncWebServerRequest* req) {
    }
    uint32_t now = millis();
    if (_login_lock_until && (int32_t)(now - _login_lock_until) < 0) {
@@ -236,7 +593,7 @@ index 167e5cd..5ca1592 100644
      return;
    }
    const char* body = (const char*)req->_tempObject;
-@@ -871,7 +919,14 @@ void WebConfigServer::handleLogin(AsyncWebServerRequest* req) {
+@@ -871,7 +933,14 @@ void WebConfigServer::handleLogin(AsyncWebServerRequest* req) {
                                                 : sizeof(_prefs->password);
    if (!fixedTimeEquals(pwd, expected, expected_size)) {
      if (++_login_fails >= 5) {
@@ -251,7 +608,7 @@ index 167e5cd..5ca1592 100644
        if (_login_lock_until == 0) _login_lock_until = 1;
        _login_fails = 0;
      }
-@@ -880,6 +935,17 @@ void WebConfigServer::handleLogin(AsyncWebServerRequest* req) {
+@@ -880,6 +949,17 @@ void WebConfigServer::handleLogin(AsyncWebServerRequest* req) {
    }
    _login_fails = 0;
    _login_lock_until = 0;
@@ -269,7 +626,44 @@ index 167e5cd..5ca1592 100644
    uint32_t generation;
    {
      WCLock lock(_mux);
-@@ -1631,3 +1697,114 @@ void WebConfigServer::handleNotFound(AsyncWebServerRequest* req) {
+@@ -1503,9 +1583,36 @@ void WebConfigServer::handleCliResult(AsyncWebServerRequest* req) {
+   req->send(res);
+ }
+ 
++#ifdef HOPTICS_M7
++static int hvSession(AsyncWebServerRequest* req);
++#endif
++
+ void WebConfigServer::handleStats(AsyncWebServerRequest* req) {
+   if (_mode == MODE_OFF) { req->send(503); return; }
++#ifdef HOPTICS_M7
++  if (!checkAuth(req)) {
++    // a Hoptics viewer gets the numbers without the node's address or broker names
++    if (_mode != MODE_LAN || hvSession(req) < 0) { req->send(401, "application/json", "{\"error\":\"auth\"}"); return; }
++    _stats_wanted_until = (millis() + 15000) | 1;
++    DynamicJsonDocument doc(6144);
++    {
++      WCLock lock(_mux);
++      if (_stats_json[0] == 0 || deserializeJson(doc, _stats_json) != DeserializationError::Ok) {
++        req->send(200, "application/json", "{\"state\":\"pending\"}");
++        return;
++      }
++    }
++    doc.remove("ip");
++    doc.remove("wifi_rssi");
++    for (JsonObject sl : doc["slots"].as<JsonArray>()) sl["name"] = "";
++    String out;
++    serializeJson(doc, out);
++    req->send(200, "application/json", out);
++    return;
++  }
++#else
+   if (!checkAuth(req)) { req->send(401, "application/json", "{\"error\":\"auth\"}"); return; }
++#endif
+   uint32_t until = millis() + 15000;
+   if (until == 0) until = 1;
+   _stats_wanted_until = until;  // tick() refreshes the snapshot while polled
+@@ -1631,3 +1738,496 @@ void WebConfigServer::handleNotFound(AsyncWebServerRequest* req) {
  }
  
  #endif  // ESP_PLATFORM && WITH_MQTT_BRIDGE
@@ -286,6 +680,67 @@ index 167e5cd..5ca1592 100644
 +  const String o = req->header("Origin");
 +  const String h = req->header("Host");
 +  return h.length() > 0 && (o == String("http://") + h);
++}
++
++// ---- Read-only viewer login (Hoptics). A second password, set by the admin, stored only as a salted, iterated
++// hash. Viewers get the dashboard's public numbers and nothing that changes the node or is private to its owner.
++// Everything here runs on the web server's one task, so no locking is needed.
++struct HxViewSess { char tok[33]; uint32_t seen; };
++static HxViewSess s_hv[4];
++static uint8_t s_hv_salt[16], s_hv_hash[32];
++static bool s_hv_loaded = false, s_hv_on = false;
++static uint8_t s_hv_fail = 0;
++static uint32_t s_hv_lock_until = 0, s_hv_lock_ms = 30000;
++static const uint32_t kHvTtlMs = 12UL * 3600UL * 1000UL;
++
++static void hvLoad() {
++  if (s_hv_loaded) return;
++  s_hv_loaded = true;
++  Preferences p;
++  if (!p.begin("hxview", true)) return;
++  s_hv_on = p.getBytes("salt", s_hv_salt, 16) == 16 && p.getBytes("hash", s_hv_hash, 32) == 32;
++  p.end();
++}
++
++static void hvHash(const char* pw, size_t n, uint8_t out[32]) {   // sha256(salt|pw), then 4095 more rounds
++  SHA256 h;
++  h.update(s_hv_salt, 16);
++  h.update(pw, n);
++  h.finalize(out, 32);
++  for (int i = 1; i < 4096; i++) {
++    h.reset();
++    h.update(out, 32);
++    h.update(pw, n);
++    h.finalize(out, 32);
++  }
++}
++
++static bool hvSame(const void* a, const void* b, size_t n) {
++  const uint8_t *x = (const uint8_t*)a, *y = (const uint8_t*)b;
++  uint8_t d = 0;
++  for (size_t i = 0; i < n; i++) d |= x[i] ^ y[i];
++  return d == 0;
++}
++
++static int hvSession(AsyncWebServerRequest* req) {   // index of this browser's viewer session, or -1
++  hvLoad();
++  if (!s_hv_on || !req->hasHeader("Cookie")) return -1;
++  const String& c = req->getHeader("Cookie")->value();
++  const int i = c.indexOf("hxv=");
++  if (i < 0 || (int)c.length() < i + 4 + 32) return -1;
++  const String t = c.substring(i + 4, i + 4 + 32);
++  const uint32_t now = millis();
++  int found = -1;
++  for (int k = 0; k < 4; k++) {
++    if (!s_hv[k].tok[0] || now - s_hv[k].seen > kHvTtlMs) continue;
++    if (hvSame(s_hv[k].tok, t.c_str(), 32)) found = k;
++  }
++  if (found >= 0) s_hv[found].seen = now;
++  return found;
++}
++
++static bool hxViewKey(const String& k) {
++  return k == "self" || k == "packets" || k == "history" || k == "nodes" || k == "region" || k == "raw" || k == "grp";
 +}
 +
 +// Upload state lives outside the session object: the session can be freed while a request is still open,
@@ -341,6 +796,7 @@ index 167e5cd..5ca1592 100644
 +}
 +
 +void WebConfigServer::handleHxUpdateDone(AsyncWebServerRequest* req) {
++  if (_mode != MODE_LAN) { req->send(503); return; }
 +  if (!checkAuth(req)) { req->send(401, "application/json", "{\"error\":\"sign in first\"}"); return; }
 +  if (!hxSameOrigin(req)) { req->send(403, "application/json", "{\"error\":\"wrong origin\"}"); return; }
 +  if (s_hx_up_req != req) { req->send(409, "application/json", "{\"error\":\"another update is running\"}"); return; }
@@ -352,9 +808,312 @@ index 167e5cd..5ca1592 100644
 +    req->send(400, "application/json", e);
 +    return;
 +  }
++  hx::markUpdateInstalled();  // the new image goes back to this one if it can't stay up
 +  Serial.println("Hoptics: firmware updated, restarting");
 +  _reboot_at = millis() + 1500;
 +  if (_reboot_at == 0) _reboot_at = 1;
++  req->send(200, "application/json", "{\"ok\":true}");
++}
++
++// Read-only numbers for Prometheus / Home Assistant: "Authorization: Bearer <token>" (or ?token=). Off until
++// the owner creates a token; the token can't do anything else.
++void WebConfigServer::handleHxMetrics(AsyncWebServerRequest* req) {
++  if (_mode != MODE_LAN || !hx::statsOn()) { req->send(404); return; }
++  String t;
++  if (req->hasHeader("Authorization")) {
++    t = req->header("Authorization");
++    if (!t.startsWith("Bearer ")) t = "";
++    else t = t.substring(7);
++  } else if (req->hasParam("token")) {
++    t = req->getParam("token")->value();
++  }
++  if (!hx::statsTokenOk(t.c_str())) { req->send(401, "text/plain", "token\n"); return; }
++  AsyncResponseStream* res = req->beginResponseStream("text/plain; version=0.0.4");
++  res->addHeader("Cache-Control", "no-store");
++  hx::writeMetrics(*res);
++  req->send(res);
++}
++
++// make a new stats token (off=1 turns the feed off). Admin only; the token is shown once, here.
++void WebConfigServer::handleHxStatsToken(AsyncWebServerRequest* req) {
++  if (_mode != MODE_LAN) { req->send(503); return; }
++  if (!checkAuth(req)) { req->send(401, "application/json", "{\"error\":\"auth\"}"); return; }
++  if (!hxSameOrigin(req)) { req->send(403, "application/json", "{\"error\":\"wrong origin\"}"); return; }
++  const bool off = req->hasParam("off", true);
++  const char* t = hx::statsNewToken(off);
++  String r = String("{\"ok\":true,\"token\":\"") + (off ? "" : t) + "\"}";
++  AsyncWebServerResponse* res = req->beginResponse(200, "application/json", r);
++  res->addHeader("Cache-Control", "no-store");
++  req->send(res);
++}
++
++// Send a channel message: key (32 hex chars, the channel's 16-byte key) and text (1-140 bytes, no control
++// characters). Signed-in admin from this page only; one at a time, 5 s apart.
++void WebConfigServer::handleHxChat(AsyncWebServerRequest* req) {
++  if (_mode != MODE_LAN) { req->send(503); return; }
++  if (!checkAuth(req)) { req->send(401, "application/json", "{\"error\":\"auth\"}"); return; }
++  if (!hxSameOrigin(req)) { req->send(403, "application/json", "{\"error\":\"wrong origin\"}"); return; }
++  if (!req->hasParam("key", true) || !req->hasParam("text", true)) { req->send(400, "application/json", "{\"error\":\"bad request\"}"); return; }
++  const String k = req->getParam("key", true)->value(), t = req->getParam("text", true)->value();
++  if (k.length() != 32 || t.length() < 1 || t.length() > hx::kChatMax) { req->send(400, "application/json", "{\"error\":\"message must be 1-140 bytes\"}"); return; }
++  uint8_t key[16];
++  for (int i = 0; i < 16; i++) {
++    auto hv = [](char c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1; };
++    const int a = hv(k[i * 2]), b = hv(k[i * 2 + 1]);
++    if (a < 0 || b < 0) { req->send(400, "application/json", "{\"error\":\"bad key\"}"); return; }
++    key[i] = (uint8_t)(a << 4 | b);
++  }
++  for (size_t i = 0; i < t.length(); i++) {
++    if ((uint8_t)t[i] < 0x20) { req->send(400, "application/json", "{\"error\":\"no control characters\"}"); return; }
++  }
++  if (!hx::queueChannelMsg(key, t.c_str())) { req->send(429, "application/json", "{\"error\":\"wait a few seconds between messages\"}"); return; }
++  req->send(200, "application/json", "{\"ok\":true}");
++}
++
++// Scheduled weekly restart: day -1 (off) or 0-6, hour 0-23, both UTC. Admin only.
++void WebConfigServer::handleHxSched(AsyncWebServerRequest* req) {
++  if (_mode != MODE_LAN) { req->send(503); return; }
++  if (!checkAuth(req)) { req->send(401, "application/json", "{\"error\":\"auth\"}"); return; }
++  if (!hxSameOrigin(req)) { req->send(403, "application/json", "{\"error\":\"wrong origin\"}"); return; }
++  const long d = req->hasParam("day", true) ? req->getParam("day", true)->value().toInt() : -2;
++  const long h = req->hasParam("hour", true) ? req->getParam("hour", true)->value().toInt() : -1;
++  if (!hx::schedSet((int)d, (int)h)) { req->send(400, "application/json", "{\"error\":\"bad day or hour\"}"); return; }
++  req->send(200, "application/json", "{\"ok\":true}");
++}
++
++// Viewer sign-in: password -> a 12-hour read-only session (4 at most). Five wrong tries lock it for 30 s,
++// doubling each time up to an hour.
++void WebConfigServer::handleHxViewLogin(AsyncWebServerRequest* req) {
++  if (_mode != MODE_LAN) { req->send(503); return; }
++  if (!hxSameOrigin(req)) { req->send(403, "application/json", "{\"error\":\"wrong origin\"}"); return; }
++  hvLoad();
++  if (!s_hv_on) { req->send(404, "application/json", "{\"error\":\"viewer sign-in is off on this node\"}"); return; }
++  const uint32_t now = millis();
++  if (s_hv_lock_until && (int32_t)(s_hv_lock_until - now) > 0) {
++    req->send(429, "application/json", "{\"error\":\"too many wrong passwords, try again later\"}");
++    return;
++  }
++  const String pw = req->hasParam("password", true) ? req->getParam("password", true)->value() : String("");
++  uint8_t h[32];
++  hvHash(pw.c_str(), pw.length() > 64 ? 64 : pw.length(), h);
++  const bool ok = pw.length() >= 8 && pw.length() <= 64 && hvSame(h, s_hv_hash, 32);
++  memset(h, 0, sizeof(h));
++  if (!ok) {
++    if (++s_hv_fail >= 5) {
++      s_hv_fail = 0;
++      s_hv_lock_until = (now + s_hv_lock_ms) | 1;
++      s_hv_lock_ms = s_hv_lock_ms >= 1800000UL ? 3600000UL : s_hv_lock_ms * 2;
++    }
++    req->send(401, "application/json", "{\"error\":\"wrong password\"}");
++    return;
++  }
++  s_hv_fail = 0;
++  s_hv_lock_ms = 30000;
++  s_hv_lock_until = 0;
++  int slot = 0;
++  for (int k = 0; k < 4; k++) {
++    if (!s_hv[k].tok[0] || now - s_hv[k].seen > kHvTtlMs) { slot = k; break; }
++    if (s_hv[k].seen < s_hv[slot].seen) slot = k;
++  }
++  uint8_t r[16];
++  esp_fill_random(r, sizeof(r));
++  bytesToHex(s_hv[slot].tok, r, sizeof(r));
++  memset(r, 0, sizeof(r));
++  s_hv[slot].seen = now;
++  AsyncWebServerResponse* res = req->beginResponse(200, "application/json", "{\"ok\":true}");
++  char cookie[96];
++  snprintf(cookie, sizeof(cookie), "hxv=%s; HttpOnly; SameSite=Strict; Path=/; Max-Age=43200", s_hv[slot].tok);
++  res->addHeader("Set-Cookie", cookie);
++  req->send(res);
++}
++
++void WebConfigServer::handleHxViewLogout(AsyncWebServerRequest* req) {
++  if (_mode != MODE_LAN) { req->send(503); return; }
++  const int i = hvSession(req);
++  if (i >= 0) memset(&s_hv[i], 0, sizeof(s_hv[i]));
++  AsyncWebServerResponse* res = req->beginResponse(200, "application/json", "{\"ok\":true}");
++  res->addHeader("Set-Cookie", "hxv=; Max-Age=0; Path=/");
++  req->send(res);
++}
++
++// Admin sets the viewer password (8-64 characters) or turns viewer sign-in off (empty). Either one ends every
++// viewer session.
++void WebConfigServer::handleHxViewPass(AsyncWebServerRequest* req) {
++  if (_mode != MODE_LAN) { req->send(503); return; }
++  if (!checkAuth(req)) { req->send(401, "application/json", "{\"error\":\"auth\"}"); return; }
++  if (!hxSameOrigin(req)) { req->send(403, "application/json", "{\"error\":\"wrong origin\"}"); return; }
++  const String pw = req->hasParam("password", true) ? req->getParam("password", true)->value() : String("");
++  if (pw.length() && (pw.length() < 8 || pw.length() > 64)) {
++    req->send(400, "application/json", "{\"error\":\"viewer password: 8-64 characters\"}");
++    return;
++  }
++  if (pw.length() && strncmp(pw.c_str(), _prefs->password, sizeof(_prefs->password)) == 0) {
++    req->send(400, "application/json", "{\"error\":\"use a different password from the admin one\"}");
++    return;
++  }
++  hvLoad();
++  Preferences p;
++  if (!p.begin("hxview", false)) { req->send(500, "application/json", "{\"error\":\"storage\"}"); return; }
++  if (pw.length()) {
++    esp_fill_random(s_hv_salt, sizeof(s_hv_salt));
++    hvHash(pw.c_str(), pw.length(), s_hv_hash);
++    p.putBytes("salt", s_hv_salt, 16);
++    p.putBytes("hash", s_hv_hash, 32);
++    s_hv_on = true;
++  } else {
++    p.remove("salt");
++    p.remove("hash");
++    s_hv_on = false;
++  }
++  p.end();
++  memset(s_hv, 0, sizeof(s_hv));
++  req->send(200, "application/json", pw.length() ? "{\"ok\":true,\"on\":true}" : "{\"ok\":true,\"on\":false}");
++}
++
++// Remote admin of another repeater/room: op=login (pub, password) | cmd (text) | logout. The password goes into
++// one login packet and is wiped; it is never stored or echoed. Signed-in admin from this page only.
++void WebConfigServer::handleHxAdmin(AsyncWebServerRequest* req) {
++  if (_mode != MODE_LAN) { req->send(503); return; }
++  if (!checkAuth(req)) { req->send(401, "application/json", "{\"error\":\"auth\"}"); return; }
++  if (!hxSameOrigin(req)) { req->send(403, "application/json", "{\"error\":\"wrong origin\"}"); return; }
++  const String op = req->hasParam("op", true) ? req->getParam("op", true)->value() : String("");
++  auto bad = [req](int code, const char* e) { req->send(code, "application/json", String("{\"error\":\"") + e + "\"}"); };
++  if (op == "login") {
++    const String h = req->hasParam("pub", true) ? req->getParam("pub", true)->value() : String("");
++    const String pw = req->hasParam("password", true) ? req->getParam("password", true)->value() : String("");
++    uint8_t pub[32];
++    if (h.length() != 64) { bad(400, "bad node"); return; }
++    for (int i = 0; i < 32; i++) {
++      auto hv = [](char c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1; };
++      const int a = hv(h[i * 2]), b = hv(h[i * 2 + 1]);
++      if (a < 0 || b < 0) { bad(400, "bad node"); return; }
++      pub[i] = (uint8_t)(a << 4 | b);
++    }
++    if (pw.length() < 1 || pw.length() > 15) { bad(400, "password: 1-15 characters"); return; }
++    for (size_t i = 0; i < pw.length(); i++) if ((uint8_t)pw[i] < 0x20) { bad(400, "password: no control characters"); return; }
++    const int rc = hx::adminLogin(pub, pw.c_str());
++    if (rc == 1) { bad(409, "turn on direct messages first: remote admin signs in with the chat identity"); return; }
++    if (rc == 2) { bad(404, "pick a repeater or room this node has heard, or save its key as one"); return; }
++    if (rc == 3) { bad(429, "a sign-in is already running"); return; }
++  } else if (op == "cmd") {
++    const String t = req->hasParam("text", true) ? req->getParam("text", true)->value() : String("");
++    if (t.length() < 1 || t.length() > hx::kDmMax) { bad(400, "command: 1-150 characters"); return; }
++    for (size_t i = 0; i < t.length(); i++) if ((uint8_t)t[i] < 0x20) { bad(400, "no control characters"); return; }
++    if (!hx::adminCmd(t.c_str())) { bad(429, "not signed in as admin, or wait a moment between commands"); return; }
++  } else if (op == "logout") {
++    hx::adminLogout();
++  } else { bad(400, "bad request"); return; }
++  req->send(200, "application/json", "{\"ok\":true}");
++}
++
++// Regional analyzer (a CoreScope site) for map names and the new-node alert; "" turns it off. Admin only.
++void WebConfigServer::handleHxRegionSrc(AsyncWebServerRequest* req) {
++  if (_mode != MODE_LAN) { req->send(503); return; }
++  if (!checkAuth(req)) { req->send(401, "application/json", "{\"error\":\"auth\"}"); return; }
++  if (!hxSameOrigin(req)) { req->send(403, "application/json", "{\"error\":\"wrong origin\"}"); return; }
++  const String u = req->hasParam("url", true) ? req->getParam("url", true)->value() : String("");
++  char err[48];
++  if (u.length() > 95 || !hx::regionConfigure(u.c_str(), err, sizeof(err))) {
++    req->send(400, "application/json", String("{\"error\":\"") + (u.length() > 95 ? "too long" : err) + "\"}");
++    return;
++  }
++  req->send(200, "application/json", "{\"ok\":true}");
++}
++
++// Room post as the room itself (room roles only). Signed-in admin from this page only.
++void WebConfigServer::handleHxRoom(AsyncWebServerRequest* req) {
++  if (_mode != MODE_LAN) { req->send(503); return; }
++  if (!checkAuth(req)) { req->send(401, "application/json", "{\"error\":\"auth\"}"); return; }
++  if (!hxSameOrigin(req)) { req->send(403, "application/json", "{\"error\":\"wrong origin\"}"); return; }
++  const String t = req->hasParam("text", true) ? req->getParam("text", true)->value() : String("");
++  if (t.length() < 1 || t.length() > hx::kRoomMax) { req->send(400, "application/json", "{\"error\":\"post must be 1-140 bytes\"}"); return; }
++  for (size_t i = 0; i < t.length(); i++) if ((uint8_t)t[i] < 0x20) { req->send(400, "application/json", "{\"error\":\"no control characters\"}"); return; }
++  if (!hx::roomQueuePost(t.c_str())) { req->send(429, "application/json", "{\"error\":\"wait a few seconds (room roles only)\"}"); return; }
++  req->send(200, "application/json", "{\"ok\":true}");
++}
++
++// Trace route: path = repeater IDs as hex, 2 characters each (1 to 16 hops). Signed-in admin from this page only.
++void WebConfigServer::handleHxTrace(AsyncWebServerRequest* req) {
++  if (_mode != MODE_LAN) { req->send(503); return; }
++  if (!checkAuth(req)) { req->send(401, "application/json", "{\"error\":\"auth\"}"); return; }
++  if (!hxSameOrigin(req)) { req->send(403, "application/json", "{\"error\":\"wrong origin\"}"); return; }
++  const String h = req->hasParam("path", true) ? req->getParam("path", true)->value() : String("");
++  uint8_t path[hx::kTraceMax];
++  const int n = h.length() / 2;
++  if (h.length() % 2 || n < 1 || n > hx::kTraceMax) { req->send(400, "application/json", "{\"error\":\"1-16 repeater IDs\"}"); return; }
++  for (int i = 0; i < n; i++) {
++    auto hv = [](char c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1; };
++    const int a = hv(h[i * 2]), b = hv(h[i * 2 + 1]);
++    if (a < 0 || b < 0) { req->send(400, "application/json", "{\"error\":\"bad ID\"}"); return; }
++    path[i] = (uint8_t)(a << 4 | b);
++  }
++  if (!hx::traceStart(path, n)) { req->send(429, "application/json", "{\"error\":\"a trace is running, try again in a few seconds\"}"); return; }
++  req->send(200, "application/json", "{\"ok\":true}");
++}
++
++// Direct messages: op=send (to, text) | advert | on (name) | off | save (pub, name) | forget (pub).
++// Signed-in admin from this page only; the mesh loop does the sending.
++void WebConfigServer::handleHxDm(AsyncWebServerRequest* req) {
++  if (_mode != MODE_LAN) { req->send(503); return; }
++  if (!checkAuth(req)) { req->send(401, "application/json", "{\"error\":\"auth\"}"); return; }
++  if (!hxSameOrigin(req)) { req->send(403, "application/json", "{\"error\":\"wrong origin\"}"); return; }
++  auto param = [req](const char* n) { return req->hasParam(n, true) ? req->getParam(n, true)->value() : String(""); };
++  auto bad = [req](const char* e) { req->send(400, "application/json", String("{\"error\":\"") + e + "\"}"); };
++  auto pubFrom = [](const String& h, uint8_t* out) {
++    if (h.length() != 64) return false;
++    for (int i = 0; i < 32; i++) {
++      auto hv = [](char c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1; };
++      const int a = hv(h[i * 2]), b = hv(h[i * 2 + 1]);
++      if (a < 0 || b < 0) return false;
++      out[i] = (uint8_t)(a << 4 | b);
++    }
++    return true;
++  };
++  auto nameOk = [](const String& n) {   // printable, and none of the characters adverts reject
++    if (n.length() > 31) return false;
++    for (size_t i = 0; i < n.length(); i++) { const uint8_t c = n[i]; if (c < 0x20 || strchr("[]\\:,?*\"", c)) return false; }
++    return true;
++  };
++  const String op = param("op");
++  uint8_t pub[32];
++  if (op == "send") {
++    const String t = param("text");
++    if (!pubFrom(param("to"), pub)) { bad("bad contact"); return; }
++    if (t.length() < 1 || t.length() > hx::kDmMax) { bad("message must be 1-150 bytes"); return; }
++    for (size_t i = 0; i < t.length(); i++) if ((uint8_t)t[i] < 0x20) { bad("no control characters"); return; }
++    if (!hx::dmQueue(pub, t.c_str())) { req->send(429, "application/json", "{\"error\":\"busy: wait for the last message, or a few seconds\"}"); return; }
++  } else if (op == "advert") {
++    if (!hx::dmAdvert()) { req->send(429, "application/json", "{\"error\":\"one advert a minute\"}"); return; }
++  } else if (op == "on" || op == "off") {
++    const String n = param("name");
++    if (!nameOk(n)) { bad("name: up to 31 characters, no [ ] \\ : , ? * \""); return; }
++    if (!hx::dmEnable(op == "on", n.c_str())) { req->send(503, "application/json", "{\"error\":\"not ready, try again in a moment\"}"); return; }
++  } else if (op == "save" || op == "forget") {
++    const String n = param("name");
++    if (!pubFrom(param("pub"), pub)) { bad("public key: 64 hex characters"); return; }
++    if (!nameOk(n)) { bad("name: up to 31 characters, no [ ] \\ : , ? * \""); return; }
++    const String ty = param("type");
++    const uint8_t type = ty == "repeater" ? 2 : ty == "room" ? 3 : 1;
++    if (!hx::dmSaveContact(pub, n.c_str(), op == "save", type)) { bad("can't save: 16 saved contacts at most"); return; }
++  } else { bad("bad request"); return; }
++  req->send(200, "application/json", "{\"ok\":true}");
++}
++
++// Alert settings: url (blank keeps it, "-" removes it), flags, or test=1. Signed-in admin from this page only.
++void WebConfigServer::handleHxAlerts(AsyncWebServerRequest* req) {
++  if (_mode != MODE_LAN) { req->send(503); return; }
++  if (!checkAuth(req)) { req->send(401, "application/json", "{\"error\":\"auth\"}"); return; }
++  if (!hxSameOrigin(req)) { req->send(403, "application/json", "{\"error\":\"wrong origin\"}"); return; }
++  if (req->hasParam("test", true)) { hx::alertsTest(); req->send(200, "application/json", "{\"ok\":true}"); return; }
++  const String url = req->hasParam("url", true) ? req->getParam("url", true)->value() : String("");
++  const long flags = req->hasParam("flags", true) ? req->getParam("flags", true)->value().toInt() : 0;
++  if (url.length() > 199 || flags < 0 || flags > 255) { req->send(400, "application/json", "{\"error\":\"bad request\"}"); return; }
++  char err[64];
++  if (!hx::alertsConfigure(url.c_str(), (uint8_t)flags, err, sizeof(err))) {
++    String e = String("{\"error\":\"") + err + "\"}";
++    req->send(400, "application/json", e);
++    return;
++  }
 +  req->send(200, "application/json", "{\"ok\":true}");
 +}
 +
@@ -369,15 +1128,32 @@ index 167e5cd..5ca1592 100644
 +
 +// /api/hx?k=packets&since=N | history&from=I | nodes | region&from=I | raw&seq=N | self (signed-in admin only)
 +void WebConfigServer::handleHxData(AsyncWebServerRequest* req) {
-+  if (_mode == MODE_OFF) { req->send(503); return; }
-+  if (!checkAuth(req)) { req->send(401, "application/json", "{\"error\":\"auth\"}"); return; }
++  // LAN only: the setup hotspot skips sign-in, so it must not serve messages, packets or alert settings
++  if (_mode != MODE_LAN) { req->send(503); return; }
 +  String k = req->hasParam("k") ? req->getParam("k")->value() : String("self");
++  const bool admin = checkAuth(req);
++  if (k == "whoami") {
++    const bool viewer = !admin && hvSession(req) >= 0;
++    hvLoad();
++    req->send(200, "application/json", String("{\"admin\":") + (admin ? "true" : "false") + ",\"viewer\":" +
++                                           (viewer ? "true" : "false") + ",\"viewers\":" + (s_hv_on ? "true" : "false") + "}");
++    return;
++  }
++  if (!admin && (!hxViewKey(k) || hvSession(req) < 0)) { req->send(401, "application/json", "{\"error\":\"auth\"}"); return; }
 +  AsyncResponseStream* res = req->beginResponseStream("application/json");
 +  res->addHeader("Cache-Control", "no-store");
 +  hxSecurityHeaders(res);
 +  if (k == "packets") hx::writePackets(*res, req->hasParam("since") ? strtoul(req->getParam("since")->value().c_str(), NULL, 10) : 0);
 +  else if (k == "history") hx::writeHistory(*res, req->hasParam("from") ? strtoul(req->getParam("from")->value().c_str(), NULL, 10) : 0);
 +  else if (k == "nodes") hx::writeNodes(*res);
++  else if (k == "alerts") hx::writeAlerts(*res);
++  else if (k == "statson") res->print(hx::statsOn() ? "{\"on\":true}" : "{\"on\":false}");
++  else if (k == "sched") hx::writeSched(*res);
++  else if (k == "admin") hx::writeAdmin(*res);
++  else if (k == "room") hx::writeRoom(*res);
++  else if (k == "trace") hx::writeTrace(*res);
++  else if (k == "dm") hx::writeDm(*res, req->hasParam("since") ? strtoul(req->getParam("since")->value().c_str(), NULL, 10) : 0);
++  else if (k == "grp") hx::writeGroup(*res, req->hasParam("since") ? strtoul(req->getParam("since")->value().c_str(), NULL, 10) : 0);
 +  else if (k == "region") hx::writeRegion(*res, req->hasParam("from") ? strtoul(req->getParam("from")->value().c_str(), NULL, 10) : 0);
 +  else if (k == "raw") hx::writeRaw(*res, req->hasParam("seq") ? strtoul(req->getParam("seq")->value().c_str(), NULL, 10) : 0);
 +  else hx::writeSelf(*res);
@@ -385,7 +1161,7 @@ index 167e5cd..5ca1592 100644
 +}
 +#endif
 diff --git a/src/helpers/esp32/WebConfigServer.h b/src/helpers/esp32/WebConfigServer.h
-index bdd3e27..7a815db 100644
+index bdd3e27..bed2acc 100644
 --- a/src/helpers/esp32/WebConfigServer.h
 +++ b/src/helpers/esp32/WebConfigServer.h
 @@ -177,6 +177,9 @@ private:
@@ -398,7 +1174,7 @@ index bdd3e27..7a815db 100644
    uint32_t _login_lock_until = 0;
  
    // Once set (via /api/portal/exit), OS captive probes get native "success"
-@@ -236,6 +239,12 @@ private:
+@@ -236,6 +239,25 @@ private:
    void handleReboot(AsyncWebServerRequest* req);
    void handlePortalExit(AsyncWebServerRequest* req);
    void handleNotFound(AsyncWebServerRequest* req);
@@ -406,31 +1182,69 @@ index bdd3e27..7a815db 100644
 +  void handleHxPage(AsyncWebServerRequest* req);
 +  void handleHxData(AsyncWebServerRequest* req);
 +  void handleHxUpdateDone(AsyncWebServerRequest* req);
++  void handleHxAlerts(AsyncWebServerRequest* req);
++  void handleHxChat(AsyncWebServerRequest* req);
++  void handleHxDm(AsyncWebServerRequest* req);
++  void handleHxTrace(AsyncWebServerRequest* req);
++  void handleHxRoom(AsyncWebServerRequest* req);
++  void handleHxRegionSrc(AsyncWebServerRequest* req);
++  void handleHxAdmin(AsyncWebServerRequest* req);
++  void handleHxViewLogin(AsyncWebServerRequest* req);
++  void handleHxViewPass(AsyncWebServerRequest* req);
++  void handleHxViewLogout(AsyncWebServerRequest* req);
++  void handleHxSched(AsyncWebServerRequest* req);
++  void handleHxMetrics(AsyncWebServerRequest* req);
++  void handleHxStatsToken(AsyncWebServerRequest* req);
 +  void hxUpload(AsyncWebServerRequest* req, size_t index, uint8_t* data, size_t len, bool final);
 +#endif
  };
  
  #endif  // ESP_PLATFORM && WITH_MQTT_BRIDGE
 diff --git a/variants/thinknode_m7/platformio.ini b/variants/thinknode_m7/platformio.ini
-index 4bd316b..d9de9ac 100644
+index 4bd316b..1b6f9a8 100644
 --- a/variants/thinknode_m7/platformio.ini
 +++ b/variants/thinknode_m7/platformio.ini
-@@ -290,3 +290,18 @@ lib_deps =
+@@ -290,3 +290,43 @@ lib_deps =
    JChristensen/Timezone
    paulstoffregen/Time@1.6.1
    0neblock/SNMP_Agent
 +
-+; ---------------------------------------------------------------- Hoptics M7 (observer + repeater, dashboard)
++; ---------------------------------------------------------------- Hoptics M7 (dashboard builds)
++[hoptics_m7]
++build_flags =
++  -D HOPTICS_M7
++  -D HOPTICS_M7_VERSION='"0.4.9"'
++  -D ENABLE_ADVERT_ON_BOOT=1
++
 +[env:Hoptics_M7_repeater_observer]
 +extends = env:ThinkNode_M7_repeater_observer_mqtt
 +build_flags =
 +  ${env:ThinkNode_M7_repeater_observer_mqtt.build_flags}
-+  -D HOPTICS_M7
-+  -D HOPTICS_M7_VERSION='"0.3.1"'
-+  -D ENABLE_ADVERT_ON_BOOT=1
++  ${hoptics_m7.build_flags}
++  -D HOPTICS_M7_ROLE='"repeater"'
 +  -UADVERT_NAME
 +  -D ADVERT_NAME='"Hoptics M7"'
 +build_src_filter =
 +  ${env:ThinkNode_M7_repeater_observer_mqtt.build_src_filter}
 +  +<helpers/esp32/HopticsData.cpp>
 +  +<helpers/esp32/HopticsRegion.cpp>
++  +<helpers/esp32/HopticsAlerts.cpp>
++  +<helpers/esp32/HopticsSafety.cpp>
++  +<helpers/esp32/HopticsDm.cpp>
++
++; ---------------------------------------------------------------- Hoptics M7 (observer + room server, dashboard)
++[env:Hoptics_M7_room_observer]
++extends = env:ThinkNode_M7_room_server_observer_mqtt
++build_flags =
++  ${env:ThinkNode_M7_room_server_observer_mqtt.build_flags}
++  ${hoptics_m7.build_flags}
++  -D HOPTICS_M7_ROLE='"room"'
++  -UADVERT_NAME
++  -D ADVERT_NAME='"Hoptics M7 Room"'
++build_src_filter =
++  ${env:ThinkNode_M7_room_server_observer_mqtt.build_src_filter}
++  +<helpers/esp32/HopticsData.cpp>
++  +<helpers/esp32/HopticsRegion.cpp>
++  +<helpers/esp32/HopticsAlerts.cpp>
++  +<helpers/esp32/HopticsSafety.cpp>
++  +<helpers/esp32/HopticsDm.cpp>
