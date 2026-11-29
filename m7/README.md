@@ -33,6 +33,7 @@ with the Hoptics dashboard at `http://<node-ip>/hoptics`.
 - Scheduled weekly restart, set in local time on the System tab (never within 2 hours of starting)
 - Regional feed on the MQTT tab: the newest 50 packets every observer in the area uploaded, from your regional CoreScope, with the ones this node also heard marked (fetched every 20 s, only while the tab is open)
 - Live map style picker: Dark, Streets, Satellite, Topographic (Esri), OpenStreetMap, OpenTopoMap, CARTO dark; no API keys
+- Live map area filter: tick which of the analyzer's areas (SMF, SFO, ...) show their region nodes, one or several, or "Only nearest"
 - Stats feed for Home Assistant / Prometheus (read-only token); automatic rollback after a bad update
 - Web page always on while the network is up; advert at boot
 

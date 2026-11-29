@@ -207,6 +207,8 @@ void writeRegion(Print& out, uint32_t from_i) {
   regionSource(src, sizeof(src));
   out.print(",\"src\":");
   jsonStr(out, src);
+  out.print(",\"areas\":");
+  if (from_i == 0) writeAreas(out); else out.print("[]");
   out.print(",\"nodes\":[");
   const int start = from_i < (uint32_t)count ? (int)from_i : count;
   const int end = start + 250 < count ? start + 250 : count;

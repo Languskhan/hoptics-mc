@@ -151,6 +151,85 @@ int fetchPage(const char* role, int offset, bool* more, char* err, size_t err_le
   return added;
 }
 
+void copyClean(char* dst, size_t n, const char* src);
+
+// ---- Areas: the analyzer's region codes (IATA) with names and coordinates, so the map can show one area or several.
+struct Area { char code[5]; char name[28]; float lat, lon; };
+constexpr int kAreas = 40;
+Area areas[kAreas], areas_tmp[kAreas];   // areas: guarded by area_mux; areas_tmp: this task only
+int area_n;
+portMUX_TYPE area_mux = portMUX_INITIALIZER_UNLOCKED;
+
+bool codeOk(const char* c) {
+  const size_t n = c ? strlen(c) : 0;
+  if (n < 2 || n > 4) return false;
+  for (size_t i = 0; i < n; i++) if (!((c[i] >= 'A' && c[i] <= 'Z') || (c[i] >= '0' && c[i] <= '9'))) return false;
+  return true;
+}
+
+// GET base+path into doc through the filter; same TLS, redirect and size rules as the node pages
+bool getJson(const char* path, JsonDocument& filter, JsonDocument& doc, size_t cap) {
+  const size_t bundle_len = (rootca_crt_bundle_start && rootca_crt_bundle_end > rootca_crt_bundle_start)
+                                ? (size_t)(rootca_crt_bundle_end - rootca_crt_bundle_start) : 0;
+  char base[96], url[192];
+  getSrc(base, sizeof(base));
+  if (!bundle_len || !base[0]) return false;
+  snprintf(url, sizeof(url), "%s%s", base, path);
+  WiFiClientSecure tls;
+#if ESP_ARDUINO_VERSION_MAJOR >= 3
+  tls.setCACertBundle(rootca_crt_bundle_start, bundle_len);
+#else
+  tls.setCACertBundle(rootca_crt_bundle_start);
+#endif
+  tls.setTimeout(15);
+  HTTPClient http;
+  if (!http.begin(tls, url)) return false;
+  http.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);
+  http.useHTTP10(true);
+  http.setTimeout(15000);
+  http.setUserAgent("Hoptics-M7");
+  bool ok = false;
+  if (http.GET() == 200) {
+    CappedStream body(http.getStream(), cap);
+    DeserializationError e = deserializeJson(doc, body, DeserializationOption::Filter(filter),
+                                             DeserializationOption::NestingLimit(6));
+    ok = !e && !body.exhausted();
+  }
+  http.end();
+  return ok;
+}
+
+void fetchAreas() {
+  int n = 0;
+  {
+    JsonDocument filter, doc;
+    filter.set(true);   // a small flat object: {"SMF":"Sacramento", ...}
+    if (!getJson("/api/config/regions", filter, doc, 16 * 1024)) return;
+    for (JsonPair kv : doc.as<JsonObject>()) {
+      if (n >= kAreas || !codeOk(kv.key().c_str()) || !kv.value().is<const char*>()) continue;
+      strlcpy(areas_tmp[n].code, kv.key().c_str(), sizeof(areas_tmp[n].code));
+      copyClean(areas_tmp[n].name, sizeof(areas_tmp[n].name), kv.value().as<const char*>());
+      areas_tmp[n].lat = areas_tmp[n].lon = 0;
+      n++;
+    }
+  }
+  if (!n) return;
+  {
+    JsonDocument filter, doc;   // only the codes this analyzer uses, out of its whole airport table
+    for (int i = 0; i < n; i++) filter["coords"][areas_tmp[i].code] = true;
+    if (!getJson("/api/iata-coords", filter, doc, 128 * 1024)) return;
+    for (int i = 0; i < n; i++) {
+      JsonObject c = doc["coords"][areas_tmp[i].code];
+      const float lat = c["lat"] | 0.0f, lon = c["lon"] | 0.0f;
+      if ((lat != 0 || lon != 0) && lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180) { areas_tmp[i].lat = lat; areas_tmp[i].lon = lon; }
+    }
+  }
+  portENTER_CRITICAL(&area_mux);
+  memcpy(areas, areas_tmp, sizeof(Area) * n);
+  area_n = n;
+  portEXIT_CRITICAL(&area_mux);
+}
+
 // ---- Regional feed: the analyzer's newest packets (what every observer in the area uploaded over MQTT), fetched
 // only while someone has the feed open, at most every 20 s. Same TLS, size cap and filter rules as above.
 struct FeedPkt {
@@ -261,6 +340,9 @@ void task(void*) {
     if (src_changed) {
       src_changed = false;
       regionClear();
+      portENTER_CRITICAL(&area_mux);
+      area_n = 0;
+      portEXIT_CRITICAL(&area_mux);
       next = millis() - t0;
       xSemaphoreTake(feed_mu, portMAX_DELAY);
       feed_n = 0;
@@ -293,6 +375,7 @@ void task(void*) {
       if (!ok) break;
     }
     regionDone(ok, total, err);
+    if (ok) fetchAreas();
     Serial.printf("Hoptics: region nodes %s (%d)%s%s\n", ok ? "updated" : "failed", total, ok ? "" : ": ", err);
     next = millis() - t0 + (ok ? kEveryMs : kRetryMs);
   }
@@ -349,6 +432,21 @@ bool regionConfigure(const char* url, char* err, size_t err_len) {
 }
 
 void regionSource(char* out, size_t n) { getSrc(out, n); }
+
+void writeAreas(Print& out) {   // [["SMF","Sacramento",38.69,-121.59],...]; names were cleaned on the way in
+  static Area copy[kAreas];     // web server task only
+  portENTER_CRITICAL(&area_mux);
+  const int n = area_n;
+  memcpy(copy, areas, sizeof(Area) * n);
+  portEXIT_CRITICAL(&area_mux);
+  out.print('[');
+  for (int i = 0; i < n; i++) {
+    out.printf("%s[\"%s\",\"", i ? "," : "", copy[i].code);
+    for (const char* c = copy[i].name; *c; c++) { if (*c == '"' || *c == '\\') out.print('\\'); out.print(*c); }
+    out.printf("\",%.4f,%.4f]", copy[i].lat, copy[i].lon);
+  }
+  out.print(']');
+}
 
 void writeFeed(Print& out) {
   feed_wanted_ms = millis() | 1;   // the page is watching: keep fetching
