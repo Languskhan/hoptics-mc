@@ -1,0 +1,2 @@
+d1601d00826a15c7d973ac1e4120d1d020e899b2cc4cd80a8519c5d7a0ae31d7  hoptics-mc-heltec-v4-r8-expansion-kit-v2-companion-0.2.7-https-touch.factory.bin
+342117e2ad596e65a9354ebe86e3855b25911c7816429b1f8fc342a576338fad  hoptics-mc-heltec-v4-r8-expansion-kit-v2-companion-0.2.7-https-touch.update.bin

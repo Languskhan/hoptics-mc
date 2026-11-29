@@ -1,0 +1,2 @@
+ddae8e63fc427e8713885dd90622c620163621ab4d0c51ecea9ecf50777b2b58  hoptics-mc-lilygo-t-deck-plus-companion-0.2.7-https-touch.factory.bin
+f6af347ad603e8a8d53ee13401710de14ae7343d60aa2a1921e2c10e008ddd74  hoptics-mc-lilygo-t-deck-plus-companion-0.2.7-https-touch.update.bin

@@ -1,0 +1,2 @@
+2fdc7263c1ad442da44feee0723b82f1d916308daf7f93a7ff76d685097f93b6  hoptics-mc-heltec-v4-expansion-kit-companion-0.2.7-https-touch.factory.bin
+d5b36b6c5b7fdc24fe3c185f99461da87f84f5310ec9277c571c098291797c41  hoptics-mc-heltec-v4-expansion-kit-companion-0.2.7-https-touch.update.bin
