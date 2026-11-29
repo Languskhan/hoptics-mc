@@ -23,6 +23,14 @@ function ago(t, now) {
   if (d < 86400) return Math.floor(d / 3600) + "h";
   return Math.floor(d / 86400) + "d";
 }
+// MeshCore's mention, as its apps write it: "@[Name]" with the name exactly as that node calls itself
+function mentions(text, name) { return !!name && typeof text === "string" && text.includes("@[" + name + "]"); }
+// a reply's text: the mention first, then what was already typed (an earlier mention at the start is replaced)
+function withMention(typed, name) {
+  const t = "@[" + name + "] ";
+  typed = typeof typed === "string" ? typed : "";
+  return typed.startsWith(t) ? typed : t + typed.replace(/^@\[[^\]]*\]\s*/, "");
+}
 const clock = (t) => new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 function km(d) { return d < 1 ? Math.round(d * 1000) + " m" : d < 10 ? d.toFixed(1) + " km" : Math.round(d) + " km"; }
 function distKm(a, b) {

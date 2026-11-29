@@ -82,6 +82,7 @@
   const old = [["Midtown Roof", 0, "Morning all, the roof repeater is back up"], ["Trail Pack", 0, "Heading up the trail, will check in from the top"], ["Kayak Kit", 1, "On the water today, signal is great"], ["Weather Mast", 2, "Gusts 14 mph, temp 54 F"]];
   old.forEach(([f, c, x], i) => msgs.push({ s: mseq++, t: t0 - 5400 + i * 900, c, f, x, h: 1 + (i % 3), snr: 6 - i }));
   msgs.push({ s: mseq++, t: t0 - 1200, c: 0, f: "Demo T-Deck", x: "Thanks all, hearing everyone fine from downtown", me: true });
+  msgs.push({ s: mseq++, t: t0 - 900, c: 0, f: "Fair Oaks Bluff", x: "@[Demo T-Deck] nice, you're coming in 2 hops through Midtown", h: 2, snr: 4 });
   const hist = { step: 300, batt: [], rx: [], tx: [], noise: [], rssi: [], heap: [], lvgl: [], nodes: [] };
   for (let i = 0; i < 288; i++) {
     const hr = ((t0 / 3600 - (287 - i) / 12) % 24 + 24) % 24, busy = 0.55 + 0.45 * Math.sin(((hr - 8) / 24) * Math.PI * 2);
