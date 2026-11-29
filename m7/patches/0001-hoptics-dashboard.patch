@@ -1270,10 +1270,10 @@ index bdd3e27..f636f3d 100644
  
  #endif  // ESP_PLATFORM && WITH_MQTT_BRIDGE
 diff --git a/variants/thinknode_m7/platformio.ini b/variants/thinknode_m7/platformio.ini
-index 4bd316b..435264d 100644
+index 4bd316b..f3f10c2 100644
 --- a/variants/thinknode_m7/platformio.ini
 +++ b/variants/thinknode_m7/platformio.ini
-@@ -290,3 +290,45 @@ lib_deps =
+@@ -290,3 +290,46 @@ lib_deps =
    JChristensen/Timezone
    paulstoffregen/Time@1.6.1
    0neblock/SNMP_Agent
@@ -1319,3 +1319,4 @@ index 4bd316b..435264d 100644
 +  +<helpers/esp32/HopticsAlerts.cpp>
 +  +<helpers/esp32/HopticsSafety.cpp>
 +  +<helpers/esp32/HopticsDm.cpp>
++  +<helpers/esp32/HopticsHA.cpp>

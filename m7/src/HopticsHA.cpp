@@ -4,6 +4,7 @@
 // node already publishes to that slot, so HA builds the device by itself and nothing extra goes over the air or
 // over MQTT afterwards. Only a custom slot (the owner's own broker) is allowed: a preset slot is a shared public
 // analyzer and must never see homeassistant/ topics. Turning it off clears the device from HA.
+#ifdef HOPTICS_M7   // the companion and KISS builds have no MQTT bridge to announce through
 #include "HopticsData.h"
 #include <helpers/bridges/MQTTBridge.h>
 #include <Preferences.h>
@@ -161,3 +162,5 @@ void writeHa(Print& out) {
 }
 
 }  // namespace hx
+
+#endif  // HOPTICS_M7
