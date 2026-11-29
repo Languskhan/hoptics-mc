@@ -8,4 +8,6 @@ namespace hxlite
 {
 void begin(hx::Model &m);
 void loop(hx::Model &m, uint32_t ms);
+void lowBattery(bool low);                          // the Home page says so; the LED too, on a board with no screen
+void goodbye(const char *line1, const char *line2); // a last word before the board powers down
 } // namespace hxlite

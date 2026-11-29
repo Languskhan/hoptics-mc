@@ -2,6 +2,7 @@
 // time, including what a hostile page could send. Run: bash harness/parse/run.sh (ASan/UBSan, exits non-zero on failure)
 #include "hx_parse.h"
 #include "hx_litecmd.h"
+#include "hx_battery.h"
 #include "hx_session.h"
 #include <cassert>
 #include <cmath>
@@ -28,6 +29,79 @@ static std::string clean(const char *in, size_t cap = 256)
 
 int main()
 {
+    { // the battery watcher (hx_battery.h): warn, then power down, but never on a board that has no cell to protect
+        using namespace hxbatt;
+        const uint16_t EMPTY = 3400, LOW = 3650;
+        auto run = [&](Watch &w, uint16_t mv, int times) { // what it decided over that run of readings
+            Act last = Act::None;
+            int warns = 0, downs = 0;
+            for (int i = 0; i < times; i++) {
+                last = w.feed(mv);
+                warns += last == Act::Warn;
+                downs += last == Act::Shutdown;
+            }
+            return std::make_pair(warns, downs);
+        };
+        { // a cell seen healthy, then drained: one warning, then it powers down and keeps saying so
+            Watch w(EMPTY, LOW, 8);
+            OK(run(w, 4000, 3) == std::make_pair(0, 0));
+            OK(run(w, 3500, 7) == std::make_pair(0, 0)); // low, but not for long enough yet
+            OK(run(w, 3500, 1) == std::make_pair(1, 0)); // the eighth
+            OK(run(w, 3500, 20) == std::make_pair(0, 0)); // warned once, not over and over
+            OK(run(w, 3300, 7) == std::make_pair(0, 0)); // under empty, not for long enough
+            OK(run(w, 3300, 1) == std::make_pair(0, 1));
+            OK(run(w, 3300, 3) == std::make_pair(0, 3)); // still due, every reading
+        }
+        { // a board on USB with no battery: a steady middling reading from a floating pin, never seen healthy
+            Watch w(EMPTY, LOW, 8);
+            OK(run(w, 3200, 500) == std::make_pair(0, 0));
+            OK(!w.healthy);
+            Watch w2(EMPTY, LOW, 8); // or a steady low one
+            OK(run(w2, 2900, 500) == std::make_pair(0, 0));
+            Watch w3(EMPTY, LOW, 8); // or none at all / the pin reading nothing
+            OK(run(w3, 0, 500) == std::make_pair(0, 0));
+            OK(run(w3, NO_CELL_MV, 500) == std::make_pair(0, 0));
+            Watch w4(EMPTY, LOW, 8); // or USB holding it above a full cell
+            OK(run(w4, 4400, 500) == std::make_pair(0, 0));
+            OK(run(w4, CHARGING_MV, 500) == std::make_pair(0, 0));
+        }
+        { // transmitting sags the cell for a moment: a dip between healthy readings decides nothing
+            Watch w(EMPTY, LOW, 8);
+            for (int i = 0; i < 100; i++) {
+                OK(w.feed(3900) == Act::None);
+                OK(w.feed(3100) == Act::None); // the sag
+            }
+            OK(w.healthy && w.lowRuns <= 1 && w.emptyRuns <= 1); // never builds up: each healthy reading clears it
+        }
+        { // plugged in part way down: the count starts again, and it can warn again on the next drain
+            Watch w(EMPTY, LOW, 8);
+            run(w, 4000, 1);
+            OK(run(w, 3500, 8) == std::make_pair(1, 0));
+            OK(run(w, 4100, 1) == std::make_pair(0, 0)); // charged
+            OK(run(w, 3500, 8) == std::make_pair(1, 0)); // and later, low again
+        }
+        { // right on the lines: at the mark is not under it
+            Watch w(EMPTY, LOW, 8);
+            OK(run(w, LOW, 50) == std::make_pair(0, 0)); // low is "under LOW"
+            OK(w.healthy);
+            OK(run(w, LOW - 1, 8) == std::make_pair(1, 0));
+            OK(run(w, EMPTY, 50) == std::make_pair(0, 0)); // empty is "under EMPTY"
+            OK(run(w, EMPTY - 1, 8) == std::make_pair(0, 1));
+            Watch w2(EMPTY, LOW, 8); // just inside the believable window at each end
+            OK(run(w2, NO_CELL_MV + 1, 50) == std::make_pair(0, 0)); // never seen healthy
+            OK(run(w2, CHARGING_MV - 1, 1) == std::make_pair(0, 0));
+            OK(w2.healthy);
+        }
+        { // one reading apart from the rest doesn't carry it: the run has to be unbroken
+            Watch w(EMPTY, LOW, 2);
+            run(w, 4000, 1);
+            OK(w.feed(3300) == Act::None);
+            OK(w.feed(3900) == Act::None);
+            OK(w.feed(3300) == Act::None);
+            OK(w.feed(3300) == Act::Shutdown); // two in a row
+        }
+    }
+
     { // the bare boards' USB commands (hx_litecmd.h): only "hx ..." lines are ours, and text is taken whole
         using namespace hxlitecmd;
         const char *a;

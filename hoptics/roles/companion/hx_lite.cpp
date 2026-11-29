@@ -23,7 +23,8 @@ namespace
 bool hasOled = false, oledOn = false;
 enum Page : uint8_t { HOME, WEB, RADIO, ADVERT, PAGES };
 uint8_t page = HOME;
-uint32_t pressedAt = 0, drawnAt = 0, advertAt = 0;
+uint32_t pressedAt = 0, drawnAt = 0, advertAt = 0, easedAt = 0, lowAt = 0;
+bool lowBatt = false;
 constexpr uint32_t SCREEN_MS = 60000; // the screen rests after a minute (these OLEDs burn in)
 hxlitecmd::Line usb;
 char ssid[33] = ""; // typed over USB, waiting for its password
@@ -116,6 +117,8 @@ void draw(hx::Model &m)
             snprintf(b, sizeof(b), "%02u:%02u", (unsigned)(t / 3600), (unsigned)(t / 60 % 60));
             big(2, b);
         }
+        if (lowBatt)
+            row(6, "LOW BATTERY: charge it");
         if (m.appConnected())
             row(5, "  < App connected >");
         else if (m.bluetoothPin()) {
@@ -266,7 +269,17 @@ void begin(hx::Model &)
 void loop(hx::Model &m, uint32_t ms)
 {
     ledTick(ms);
+    // nothing to draw means nothing to draw it for: the processor eases off to 80 MHz, which still carries the radio,
+    // Wi-Fi and Bluetooth. Re-stated every few seconds, since the screens set it for their own reasons too
+    if (ms - easedAt > 5000) {
+        easedAt = ms;
+        m.setBacklight(hasOled && oledOn ? 1 : 0);
+    }
     const hx::WebStatus w = m.web();
+    if (!ledLeft && !hasOled && lowBatt && ms - lowAt > 30000) { // the only way a board with no screen can say it
+        lowAt = ms;
+        blink(2, 120);
+    }
     if (!ledLeft && hxota::waiting())
         blink(1, 100); // fast: an update is waiting for the button
     else if (!ledLeft && !hasOled && w.on && !w.running)
@@ -325,6 +338,34 @@ void loop(hx::Model &m, uint32_t ms)
         drawnAt = ms;
         draw(m);
     }
+}
+void lowBattery(bool low)
+{
+    if (low != lowBatt)
+        drawnAt = 0; // redraw the page with the line on it, or without
+    lowBatt = low;
+}
+
+// The board is about to go dark. Everything here blocks: there is nothing left to be on time for
+void goodbye(const char *line1, const char *line2)
+{
+    if (hasOled) {
+        if (!oledOn)
+            oled.turnOn();
+        oled.startFrame();
+        oled.setColor(UIColor::primary_txt);
+        oled.setTextSize(1);
+        row(2, line1);
+        row(4, line2);
+        oled.endFrame();
+    }
+    for (int i = 0; i < 3; i++) { // and in the dark, a long goodbye on the LED
+        digitalWrite(P_LORA_TX_LED, HIGH);
+        delay(400);
+        digitalWrite(P_LORA_TX_LED, LOW);
+        delay(400);
+    }
+    delay(hasOled ? 2200 : 0); // long enough to read
 }
 } // namespace hxlite
 

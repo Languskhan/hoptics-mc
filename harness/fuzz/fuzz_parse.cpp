@@ -2,6 +2,7 @@
 // reads what a browser or a backup file sends. Run: bash harness/fuzz/run.sh [seconds]
 #include "hx_parse.h"
 #include "hx_litecmd.h"
+#include "hx_battery.h"
 #include <stdint.h>
 #include <string.h>
 #include <string>
@@ -40,6 +41,11 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
     });
     q = p;
     hxparse::array(q, end, [](const hxparse::Value &) {});
+    { // the battery watcher (hx_battery.h): any run of readings, in pairs of bytes
+        hxbatt::Watch w(3400, 3650, 8);
+        for (size_t i = 0; i + 1 < size; i += 2)
+            w.feed((uint16_t)((data[i] << 8) | data[i + 1]));
+    }
     // the bare boards' USB port (hx_litecmd.h): any bytes, a line at a time
     hxlitecmd::Line line;
     for (size_t i = 0; i < size; i++)

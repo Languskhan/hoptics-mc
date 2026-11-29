@@ -107,6 +107,9 @@ class UITask : public AbstractUITask, public hx::Model
     bool hasSound() const override { return hxsound::present(); }
     void playSound(int tone, int volume) override { hxsound::play((uint8_t)tone, (uint8_t)volume); }
     bool sendLog() override;
+#ifdef AUTO_SHUTDOWN_MILLIVOLTS
+    void batteryWatch(uint32_t ms);
+#endif
     bool saveReport() override;
     void setKeyLight(uint8_t level) override { hxhal::setKeyLight(level); }
 

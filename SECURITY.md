@@ -42,7 +42,11 @@ which board and version you used.
 8. **Firmware installs only after a tap on the radio's screen**, starts on trial and goes back by itself if it
    doesn't start properly.
 9. **Fail closed.** When a check can't be made, the answer is no.
-10. **The bare boards' USB commands** (`hx ...`, Hoptics-MC Lite) are for whoever holds the board, like its screen and
+10. **Powering down on a flat battery** is a decision taken from a sensor reading, so it is made the way the rest of
+    this file treats outside input: only readings within what a working cell could give count, a run of them is needed
+    before anything happens, and a cell never seen healthy is left alone. A rule that trusted one reading would let a
+    floating pin on a board with no battery switch the board off.
+11. **The bare boards' USB commands** (`hx ...`, Hoptics-MC Lite) are for whoever holds the board, like its screen and
     button: they set the Wi-Fi network, turn the web page on or off and show the two PINs. Nothing they do is reachable
     over the air or over Wi-Fi. A line is taken whole or not at all (an over-long one is dropped, never cut and run),
     names and passwords are length- and character-checked, the typed line is wiped after use, and the PINs are printed

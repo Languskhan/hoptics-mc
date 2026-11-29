@@ -75,6 +75,17 @@ kits. Use it with the MeshCore apps over Bluetooth as usual; the web page is ext
   asks); click twice to install, hold to turn it down. Two clicks do nothing else on these boards, so an update can't be
   installed by a press meant for something else. A kit's firmware is refused on a bare board, and the other way round.
 
+## Battery
+
+On a battery, every Hoptics-MC board warns when the cell is getting low and powers itself down near empty
+(`AUTO_SHUTDOWN_MILLIVOLTS`, 3.4 V), rather than fading out mid-packet or taking the cell down to where it loses life.
+Charge it and press reset to bring it back. Nothing happens to a board on USB with no battery: the node acts only on
+readings a working cell could give, only after minutes of them, and only for a cell it has already seen healthy
+(`hoptics/hal/hx_battery.h`, with the PC tests in `harness/parse`).
+
+The processor eases off to 80 MHz whenever the screen is dark, which still carries the radio, Wi-Fi and Bluetooth. On
+a bare board with no screen at all it stays there.
+
 ## Security
 
 What strangers can send the radio (packets over the air, the live feed, a browser on the same Wi-Fi) is treated
