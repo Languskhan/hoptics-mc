@@ -562,7 +562,7 @@ function km(a,b,c,d){const R=6371,r=x=>x*Math.PI/180;const h=Math.sin(r(c-a)/2)*
 const hasLoc=()=>S.self&&(S.self.lat||S.self.lon);
 function distTo(n){return hasLoc()&&n&&n.lat!=null?km(S.self.lat,S.self.lon,n.lat,n.lon):null}
 const fmtKm=d=>d==null?"-":d<1?Math.round(d*1000)+" m":d.toFixed(d<10?1:0)+" km";
-function histHours(){return S.hist.length<2?0:(S.hist[S.hist.length-1][1]-S.hist[0][1])/3600}
+function histHours(){return S.hist.length<2?0:(S.hist[S.hist.length-1][0]-S.hist[0][0])/3600}
 function recTiming(n){if(n<=3)return{tx:1.1,dtx:0.5,rx:n>=2?3:0,tier:"1 to 3"};if(n<=8)return{tx:1.4,dtx:0.6,rx:3,tier:"4 to 8"};
   if(n<=12)return{tx:2.0,dtx:0.75,rx:3,tier:"9 to 12"};return{tx:2.2,dtx:0.75,rx:3,tier:"13 or more"}}
 const scoreCol=s=>s==null?"#7d8a97":s>=80?"#46e08a":s>=60?"#f4b740":"#ff6b6b";
@@ -786,7 +786,7 @@ function drawPath(path){if(!mapReady)return;const pts=path.map(h=>nodeByPrefix(h
 // ================================================================ neighbours
 function sigPill(snr){return snr>=5?'<span class="pill ok">strong</span>':snr>=0?'<span class="pill mid">good</span>':'<span class="pill bad">weak</span>'}
 function renderNbrs(){const now=nowEpoch();
-  $("nbody").innerHTML=S.nbrs.slice().sort((a,b)=>b.snr-a.snr).map(n=>{const nd=nodeById(n.id)||{};
+  $("nbody").innerHTML=S.nbrs.slice().sort((a,b)=>b.snr-a.snr).map(n=>{const nd=nodeById(n.id)||nodeByPrefix(n.id.slice(0,2))||{};
     return`<tr><td>${esc(nd.name||"(unknown)")}</td><td class="mono">${n.id.slice(0,2).toUpperCase()}</td><td>${n.snr.toFixed(1)}</td><td>${sigPill(n.snr)}</td><td>${fmtKm(distTo(nd))}</td><td>${ago(now-n.heard)} ago</td><td><button class="b" data-tr="${esc(n.id.slice(0,2))}">Trace</button></td></tr>`}).join("")||'<tr><td colspan="7" class="dim">No neighbours heard yet. Press Scan now, or wait for adverts.</td></tr>';
   $("allbody").innerHTML=S.nodes.slice().sort((a,b)=>b.seen-a.seen).map(n=>`<tr><td>${esc(n.name||"-")}</td><td>${ADV[n.type]||n.type}</td><td class="mono">${n.id.slice(0,2).toUpperCase()}</td><td>${n.hops}</td><td>${n.snr}</td><td>${fmtKm(distTo(n))}</td><td>${ago(now-n.seen)} ago</td></tr>`).join("")||'<tr><td colspan="7" class="dim">No adverts heard yet.</td></tr>'}
 // remote admin (chat identity signs in to another repeater or room)
@@ -1146,7 +1146,7 @@ async function start(){if(started)return;started=true;
   setInterval(async()=>{await pollStats();if(!$("modal").classList.contains("on"))render()},3000);
   setInterval(pollPk,2000);pollChat();if(!S.viewer){pollDm();pollRoom();pollAdm()}setInterval(async()=>{await pollChat();if(!S.viewer){await pollDm();await pollRoom();if(tab==="nbrs"&&S.adm.state)await pollAdm()}if(tab==="chat"){safe(renderChat);safe(renderDm);safe(renderRoom)}if(tab==="nbrs")safe(renderAdm);if(tab==="mqtt"&&!S.viewer){await pollFeed();safe(renderFeed)}},4000);
   setInterval(async()=>{await pollNodes();await pollSelf();if(mapReady)renderMapNodes(false)},15000);
-  setInterval(pollHist,60000);pollRegion();setInterval(pollRegion,1800000);$("showreg").onchange=()=>renderMapNodes(false)}
+  setInterval(pollHist,60000);pollRegion();setInterval(()=>{if(!S.regionInfo||!S.regionInfo.src||S.regionInfo.count)return;pollRegion()},60000);setInterval(pollRegion,1800000);$("showreg").onchange=()=>renderMapNodes(false)}
 (async()=>{try{const w=await fetch("/api/hx?k=whoami").then(r=>r.json());$("vgo").hidden=!w.viewers;
   if(w.admin){$("app").hidden=false;start()}else if(w.viewer){viewerMode();$("app").hidden=false;start()}else showLogin()}catch(e){$("app").hidden=false;start()}})();
 </script>
