@@ -1,5 +1,5 @@
 diff --git a/examples/simple_repeater/MyMesh.cpp b/examples/simple_repeater/MyMesh.cpp
-index 1324da0..98ee871 100644
+index 1324da0..fbaa167 100644
 --- a/examples/simple_repeater/MyMesh.cpp
 +++ b/examples/simple_repeater/MyMesh.cpp
 @@ -1,4 +1,8 @@
@@ -58,7 +58,7 @@ index 1324da0..98ee871 100644
  #ifdef WITH_WEBCONFIG
    if (_webconfig) {
      _webconfig->tick(millis());
-@@ -2459,3 +2482,163 @@ bool MyMesh::hasPendingWork() const {
+@@ -2459,3 +2482,170 @@ bool MyMesh::hasPendingWork() const {
  #endif
    return _mgr->getOutboundCount(0xFFFFFFFF) > 0;
  }
@@ -97,6 +97,13 @@ index 1324da0..98ee871 100644
 +    next_sample = now + 300000UL;
 +  }
 +  hx::dmTick(*this);  // direct messages typed on the dashboard
++  {  // Home Assistant discovery, if the owner turned it on (publishes only when due)
++    static uint32_t next_ha = 20000;
++    if (bridge && (int32_t)(now - next_ha) >= 0) {
++      next_ha = now + 5000UL;
++      hx::haTick(*bridge);
++    }
++  }
 +  {  // scheduled weekly restart (off unless the owner set one)
 +    static uint32_t next_sched = 0;
 +    if ((int32_t)(now - next_sched) >= 0) {
@@ -237,7 +244,7 @@ index 782a2f4..d225588 100644
    void logTxFail(mesh::Packet* pkt, int len) override;
    int calcRxDelay(float score, uint32_t air_time) const override;
 diff --git a/examples/simple_room_server/MyMesh.cpp b/examples/simple_room_server/MyMesh.cpp
-index 022603f..dea0514 100644
+index 022603f..3b4299d 100644
 --- a/examples/simple_room_server/MyMesh.cpp
 +++ b/examples/simple_room_server/MyMesh.cpp
 @@ -1,4 +1,8 @@
@@ -296,7 +303,7 @@ index 022603f..dea0514 100644
  #ifdef WITH_WEBCONFIG
    if (_webconfig) {
      _webconfig->tick(millis());
-@@ -2224,3 +2247,185 @@ bool MyMesh::startNeighborDiscover(char* reply, bool periodic) {
+@@ -2224,3 +2247,192 @@ bool MyMesh::startNeighborDiscover(char* reply, bool periodic) {
    return true;
  }
  #endif // WITH_MQTT_NEIGHBORS
@@ -335,6 +342,13 @@ index 022603f..dea0514 100644
 +    next_sample = now + 300000UL;
 +  }
 +  hx::dmTick(*this);  // direct messages typed on the dashboard
++  {  // Home Assistant discovery, if the owner turned it on (publishes only when due)
++    static uint32_t next_ha = 20000;
++    if (bridge && (int32_t)(now - next_ha) >= 0) {
++      next_ha = now + 5000UL;
++      hx::haTick(*bridge);
++    }
++  }
 +  {  // scheduled weekly restart (off unless the owner set one)
 +    static uint32_t next_sched = 0;
 +    if ((int32_t)(now - next_sched) >= 0) {
@@ -496,8 +510,40 @@ index cc8600b..d3c67b3 100644
    void logTx(mesh::Packet* pkt, int len) override;
    void logTxFail(mesh::Packet* pkt, int len) override;
  
+diff --git a/src/helpers/bridges/MQTTBridge.h b/src/helpers/bridges/MQTTBridge.h
+index 2ce010d..4f4cab2 100644
+--- a/src/helpers/bridges/MQTTBridge.h
++++ b/src/helpers/bridges/MQTTBridge.h
+@@ -719,6 +719,27 @@ private:
+ public:
+   MQTTBridge(NodePrefs *prefs, MQTTPrefs *obs, mesh::PacketManager *mgr, mesh::RTCClock *rtc, mesh::LocalIdentity *identity);
+ 
++#ifdef HOPTICS_M7
++  // Hoptics: Home Assistant discovery publishes a handful of retained config messages to ONE slot the owner
++  // picked, and reads back the exact topic the status JSON already lands on. esp-mqtt's publish is thread-safe,
++  // so this may be called from the loop task. A slot with a preset is a shared public broker, so
++  // hxSlotIsCustom() gates it: only the owner's own broker ever sees homeassistant/ topics.
++  bool hxPublishToSlot(int index, const char* topic, const char* payload, size_t len, bool retained, uint8_t qos) {
++    return publishToSlot(index, topic, payload, len, retained, qos);
++  }
++  bool hxStatusTopic(int index, char* buf, size_t n) { return buildTopicForSlot(index, MSG_STATUS, buf, n); }
++  bool hxSlotConnected(int index) const {
++    return index >= 0 && index < RUNTIME_MQTT_SLOTS && _slots[index].enabled && _slots[index].client &&
++           _slots[index].connected;
++  }
++  bool hxSlotIsCustom(int index) const {
++    return index >= 0 && index < RUNTIME_MQTT_SLOTS && _slots[index].enabled && _slots[index].preset == nullptr;
++  }
++  const char* hxOrigin() const { return _origin; }
++  const char* hxDeviceId() const { return _device_id; }
++  unsigned long hxStatusIntervalMs() const { return _status_interval; }
++#endif
++
+   void begin() override;
+   void end() override;
+   void loop() override;
 diff --git a/src/helpers/esp32/WebConfigServer.cpp b/src/helpers/esp32/WebConfigServer.cpp
-index 167e5cd..13a47f7 100644
+index 167e5cd..4e70691 100644
 --- a/src/helpers/esp32/WebConfigServer.cpp
 +++ b/src/helpers/esp32/WebConfigServer.cpp
 @@ -11,6 +11,7 @@
@@ -551,7 +597,7 @@ index 167e5cd..13a47f7 100644
    WebConfigServer* target = NULL;
    portENTER_CRITICAL(&s_wc_route_mux);
    if (_active != NULL) {
-@@ -735,6 +770,29 @@ void WebConfigServer::registerRoutes() {
+@@ -735,6 +770,30 @@ void WebConfigServer::registerRoutes() {
    _server->on("/api/scan", HTTP_GET, [](AsyncWebServerRequest* r) { dispatchRequest(r, &WebConfigServer::handleScan); });
    _server->on("/api/reboot", HTTP_POST, [](AsyncWebServerRequest* r) { dispatchRequest(r, &WebConfigServer::handleReboot); });
    _server->on("/api/portal/exit", HTTP_POST, [](AsyncWebServerRequest* r) { dispatchRequest(r, &WebConfigServer::handlePortalExit); });
@@ -570,6 +616,7 @@ index 167e5cd..13a47f7 100644
 +  _server->on("/api/hx/view-pass", HTTP_POST, [](AsyncWebServerRequest* r) { dispatchRequest(r, &WebConfigServer::handleHxViewPass); });
 +  _server->on("/api/hx/view-logout", HTTP_POST, [](AsyncWebServerRequest* r) { dispatchRequest(r, &WebConfigServer::handleHxViewLogout); });
 +  _server->on("/api/hx/sched", HTTP_POST, [](AsyncWebServerRequest* r) { dispatchRequest(r, &WebConfigServer::handleHxSched); });
++  _server->on("/api/hx/ha", HTTP_POST, [](AsyncWebServerRequest* r) { dispatchRequest(r, &WebConfigServer::handleHxHa); });
 +  _server->on("/api/hx/alerts", HTTP_POST, [](AsyncWebServerRequest* r) { dispatchRequest(r, &WebConfigServer::handleHxAlerts); });
 +  _server->on("/api/hx/update", HTTP_POST,
 +      [](AsyncWebServerRequest* r) { dispatchRequest(r, &WebConfigServer::handleHxUpdateDone); },
@@ -581,7 +628,7 @@ index 167e5cd..13a47f7 100644
    _server->onNotFound([](AsyncWebServerRequest* r) { dispatchRequest(r, &WebConfigServer::handleNotFound); });
  }
  
-@@ -856,7 +914,11 @@ void WebConfigServer::handleLogin(AsyncWebServerRequest* req) {
+@@ -856,7 +915,11 @@ void WebConfigServer::handleLogin(AsyncWebServerRequest* req) {
    }
    uint32_t now = millis();
    if (_login_lock_until && (int32_t)(now - _login_lock_until) < 0) {
@@ -593,7 +640,7 @@ index 167e5cd..13a47f7 100644
      return;
    }
    const char* body = (const char*)req->_tempObject;
-@@ -871,7 +933,14 @@ void WebConfigServer::handleLogin(AsyncWebServerRequest* req) {
+@@ -871,7 +934,14 @@ void WebConfigServer::handleLogin(AsyncWebServerRequest* req) {
                                                 : sizeof(_prefs->password);
    if (!fixedTimeEquals(pwd, expected, expected_size)) {
      if (++_login_fails >= 5) {
@@ -608,7 +655,7 @@ index 167e5cd..13a47f7 100644
        if (_login_lock_until == 0) _login_lock_until = 1;
        _login_fails = 0;
      }
-@@ -880,6 +949,17 @@ void WebConfigServer::handleLogin(AsyncWebServerRequest* req) {
+@@ -880,6 +950,17 @@ void WebConfigServer::handleLogin(AsyncWebServerRequest* req) {
    }
    _login_fails = 0;
    _login_lock_until = 0;
@@ -626,7 +673,7 @@ index 167e5cd..13a47f7 100644
    uint32_t generation;
    {
      WCLock lock(_mux);
-@@ -1503,9 +1583,36 @@ void WebConfigServer::handleCliResult(AsyncWebServerRequest* req) {
+@@ -1503,9 +1584,36 @@ void WebConfigServer::handleCliResult(AsyncWebServerRequest* req) {
    req->send(res);
  }
  
@@ -663,7 +710,7 @@ index 167e5cd..13a47f7 100644
    uint32_t until = millis() + 15000;
    if (until == 0) until = 1;
    _stats_wanted_until = until;  // tick() refreshes the snapshot while polled
-@@ -1631,3 +1738,497 @@ void WebConfigServer::handleNotFound(AsyncWebServerRequest* req) {
+@@ -1631,3 +1739,517 @@ void WebConfigServer::handleNotFound(AsyncWebServerRequest* req) {
  }
  
  #endif  // ESP_PLATFORM && WITH_MQTT_BRIDGE
@@ -867,6 +914,25 @@ index 167e5cd..13a47f7 100644
 +    if ((uint8_t)t[i] < 0x20) { req->send(400, "application/json", "{\"error\":\"no control characters\"}"); return; }
 +  }
 +  if (!hx::queueChannelMsg(key, t.c_str())) { req->send(429, "application/json", "{\"error\":\"wait a few seconds between messages\"}"); return; }
++  req->send(200, "application/json", "{\"ok\":true}");
++}
++
++// Home Assistant discovery: slot = 1-6 to turn it on for one of the owner's own servers, 0 to turn it off,
++// resend = 1 to announce again. Admin only.
++void WebConfigServer::handleHxHa(AsyncWebServerRequest* req) {
++  if (_mode != MODE_LAN) { req->send(503); return; }
++  if (!checkAuth(req)) { req->send(401, "application/json", "{\"error\":\"auth\"}"); return; }
++  if (!hxSameOrigin(req)) { req->send(403, "application/json", "{\"error\":\"wrong origin\"}"); return; }
++  if (req->hasParam("resend", true)) { hx::haResend(); req->send(200, "application/json", "{\"ok\":true}"); return; }
++  const long slot = req->hasParam("slot", true) ? req->getParam("slot", true)->value().toInt() : -1;
++  // only the owner's own broker: a preset slot is a shared public analyzer
++  const bool custom = slot >= 1 && slot <= MAX_MQTT_SLOTS &&
++                      strcmp((const char*)_obs->mqtt_slot_preset[slot - 1], "custom") == 0;
++  char err[64];
++  if (!hx::haConfigure((int)slot, custom, err, sizeof(err))) {
++    req->send(400, "application/json", String("{\"error\":\"") + err + "\"}");
++    return;
++  }
 +  req->send(200, "application/json", "{\"ok\":true}");
 +}
 +
@@ -1148,6 +1214,7 @@ index 167e5cd..13a47f7 100644
 +  else if (k == "nodes") hx::writeNodes(*res);
 +  else if (k == "alerts") hx::writeAlerts(*res);
 +  else if (k == "statson") res->print(hx::statsOn() ? "{\"on\":true}" : "{\"on\":false}");
++  else if (k == "ha") hx::writeHa(*res);
 +  else if (k == "feed") hx::writeFeed(*res);
 +  else if (k == "sched") hx::writeSched(*res);
 +  else if (k == "admin") hx::writeAdmin(*res);
@@ -1162,7 +1229,7 @@ index 167e5cd..13a47f7 100644
 +}
 +#endif
 diff --git a/src/helpers/esp32/WebConfigServer.h b/src/helpers/esp32/WebConfigServer.h
-index bdd3e27..bed2acc 100644
+index bdd3e27..f636f3d 100644
 --- a/src/helpers/esp32/WebConfigServer.h
 +++ b/src/helpers/esp32/WebConfigServer.h
 @@ -177,6 +177,9 @@ private:
@@ -1175,7 +1242,7 @@ index bdd3e27..bed2acc 100644
    uint32_t _login_lock_until = 0;
  
    // Once set (via /api/portal/exit), OS captive probes get native "success"
-@@ -236,6 +239,25 @@ private:
+@@ -236,6 +239,26 @@ private:
    void handleReboot(AsyncWebServerRequest* req);
    void handlePortalExit(AsyncWebServerRequest* req);
    void handleNotFound(AsyncWebServerRequest* req);
@@ -1194,6 +1261,7 @@ index bdd3e27..bed2acc 100644
 +  void handleHxViewPass(AsyncWebServerRequest* req);
 +  void handleHxViewLogout(AsyncWebServerRequest* req);
 +  void handleHxSched(AsyncWebServerRequest* req);
++  void handleHxHa(AsyncWebServerRequest* req);
 +  void handleHxMetrics(AsyncWebServerRequest* req);
 +  void handleHxStatsToken(AsyncWebServerRequest* req);
 +  void hxUpload(AsyncWebServerRequest* req, size_t index, uint8_t* data, size_t len, bool final);
@@ -1202,10 +1270,10 @@ index bdd3e27..bed2acc 100644
  
  #endif  // ESP_PLATFORM && WITH_MQTT_BRIDGE
 diff --git a/variants/thinknode_m7/platformio.ini b/variants/thinknode_m7/platformio.ini
-index 4bd316b..023375c 100644
+index 4bd316b..435264d 100644
 --- a/variants/thinknode_m7/platformio.ini
 +++ b/variants/thinknode_m7/platformio.ini
-@@ -290,3 +290,44 @@ lib_deps =
+@@ -290,3 +290,45 @@ lib_deps =
    JChristensen/Timezone
    paulstoffregen/Time@1.6.1
    0neblock/SNMP_Agent
@@ -1214,7 +1282,7 @@ index 4bd316b..023375c 100644
 +[hoptics_m7]
 +build_flags =
 +  -D HOPTICS_M7
-+  -D HOPTICS_M7_VERSION='"0.5.4"'
++  -D HOPTICS_M7_VERSION='"0.5.5"'
 +  -D ENABLE_ADVERT_ON_BOOT=1
 +  -D MQTT_SELFHEAL_ALL_DOWN_MS=1800000UL ; every broker down 30 min with the internet up: one bounded restart (base: 2 h)
 +
@@ -1233,6 +1301,7 @@ index 4bd316b..023375c 100644
 +  +<helpers/esp32/HopticsAlerts.cpp>
 +  +<helpers/esp32/HopticsSafety.cpp>
 +  +<helpers/esp32/HopticsDm.cpp>
++  +<helpers/esp32/HopticsHA.cpp>
 +
 +; ---------------------------------------------------------------- Hoptics M7 (observer + room server, dashboard)
 +[env:Hoptics_M7_room_observer]

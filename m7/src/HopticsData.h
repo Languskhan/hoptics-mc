@@ -5,6 +5,7 @@
 #include <Packet.h>
 
 namespace mesh { class Mesh; }
+class MQTTBridge;
 
 namespace hx {
 
@@ -100,6 +101,12 @@ bool dmAdvert();
 bool dmEnable(bool enable, const char* name);
 bool dmSaveContact(const uint8_t pub[32], const char* name, bool keep, uint8_t type);  // type ADV_TYPE_*
 void writeDm(Print& out, uint32_t since);
+// Home Assistant discovery (HopticsHA.cpp): a dozen retained config messages to one of the owner's own MQTT
+// servers, pointing at the status topic the node already publishes. Off until a slot is picked.
+void haTick(MQTTBridge& bridge);
+bool haConfigure(int slot, bool slot_is_custom, char* err, size_t err_len);
+void haResend();
+void writeHa(Print& out);
 // Remote admin of another repeater or room, using the chat identity as the client (needs DMs on).
 // The password is only held until the login packet is built, then wiped; it is never stored or shown.
 int adminLogin(const uint8_t pub[32], const char* pw);

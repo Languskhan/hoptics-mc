@@ -35,6 +35,7 @@ with the Hoptics dashboard at `http://<node-ip>/hoptics`.
 - Live map style picker: Dark, Streets, Satellite, Topographic (Esri), OpenStreetMap, OpenTopoMap, CARTO dark; no API keys
 - Live map area filter: tick which of the analyzer's areas (SMF, SFO, ...) show their region nodes, one or several, or "Only nearest"
 - Stats feed for Home Assistant / Prometheus (read-only token); automatic rollback after a bad update
+- Home Assistant discovery (System tab): announces the node and a dozen sensors to one of your own MQTT servers, so it appears as a device with no YAML; a shared public analyzer cannot be picked
 - Web page always on while the network is up; advert at boot
 
 ## How it is built

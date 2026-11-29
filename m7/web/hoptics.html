@@ -203,6 +203,10 @@ details{margin-top:6px}summary{cursor:pointer;color:var(--cyan);font-size:13px}
 </section>
 <section id="t-system">
   <div class="two">
+    <div class="card glass"><h3>Home Assistant</h3>
+      <p class="dim" style="margin-top:0">Announces this node to Home Assistant over MQTT, so it appears as a device with its sensors, no YAML needed. Pick one of your own servers (a Custom slot on the Settings page): a shared public analyzer can't be used.</p>
+      <div class="row"><select id="hasel"></select><button class="b" id="haset">Turn on</button><button class="b" id="haoff">Turn off</button><button class="b" id="hare">Announce again</button></div>
+      <div id="hamsg" class="dim" style="margin-top:8px;font-size:13px">Loading…</div></div>
     <div class="card glass"><h3>Scheduled restart</h3>
       <p class="dim" style="margin-top:0">Restart once a week at a quiet time, to clear out any slow memory build-up. Never within 2 hours of starting up. Times are your browser's local time; after a daylight-saving change, save it again.</p>
       <div class="row"><select id="sday"><option value="-1">Off</option></select><select id="shour"></select><button class="b" id="ssave">Save</button></div>
@@ -429,6 +433,21 @@ let phmRead=false;async function readPhm(){if(phmRead)return;phmRead=true;try{co
 $("phmset").onclick=async()=>{const v=$("phm").value;if(!/^[0-2]$/.test(v))return;
   if(!confirm("Use "+(+v+1)+"-byte path IDs for this node's adverts? Check the rest of your mesh runs MeshCore 1.14 or newer first."))return;
   try{const r=await cli(["set path.hash.mode "+v]);const t=val(r[0]);$("phmmsg").textContent=/ok/i.test(t)?"Set to "+(+v+1)+" byte"+(v==="0"?"":"s")+".":"Not set: "+t}catch(e){$("phmmsg").textContent="Not set: "+e.message}};
+// Home Assistant discovery
+async function renderHa(){let h,cfg;try{h=await api("/api/hx?k=ha");cfg=await api("/api/config")}catch(e){return}
+  const presets=((cfg.mqtt&&cfg.mqtt.slots)||[]).map(x=>x.preset||"");
+  const cust=presets.map((p,i)=>({n:i+1,preset:p})).filter(x=>x.preset==="custom");
+  const sel=$("hasel"),opts=cust.map(c=>`<option value="${c.n}">Server ${c.n}</option>`).join("");
+  if(sel.dataset.o!==opts){sel.innerHTML=opts||'<option value="">No Custom server set up</option>';sel.dataset.o=opts}
+  if(h.slot)sel.value=String(h.slot);$("haset").disabled=!cust.length;
+  $("hamsg").textContent=h.err?"Problem: "+h.err:h.slot?(h.sent?`On: ${h.sensors} sensors announced to server ${h.slot}. Look for a "Hoptics M7" device in Home Assistant.`:`On for server ${h.slot}; announcing when that server next connects.`):cust.length?"Off.":"Off. Add your Home Assistant broker as a Custom server on the Settings page first.";}
+async function haPost(body){const r=await fetch("/api/hx/ha",{method:"POST",body:new URLSearchParams(body)});if(r.status===401){showLogin();return"sign in again"}
+  const j=await r.json().catch(()=>({}));return r.ok?null:(j.error||String(r.status))}
+$("haset").onclick=async()=>{const v=$("hasel").value;if(!v){$("hamsg").textContent="Add your broker as a Custom server first.";return}
+  const e=await haPost({slot:v});$("hamsg").textContent=e?"Not turned on: "+e:"Turning on…";if(!e)setTimeout(renderHa,2500)};
+$("haoff").onclick=async()=>{if(!confirm("Turn off Home Assistant discovery? The device is removed from Home Assistant."))return;
+  const e=await haPost({slot:0});$("hamsg").textContent=e?"Not turned off: "+e:"Turning off…";if(!e)setTimeout(renderHa,2500)};
+$("hare").onclick=async()=>{const e=await haPost({resend:1});$("hamsg").textContent=e?"Not sent: "+e:"Announcing again…";if(!e)setTimeout(renderHa,2500)};
 // scheduled restart: the node keeps UTC, the page shows local time
 {const D=["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];D.forEach((d,i)=>$("sday").insertAdjacentHTML("beforeend",`<option value="${i}">${d}</option>`));
   for(let h=0;h<24;h++)$("shour").insertAdjacentHTML("beforeend",`<option value="${h}">${new Date(2026,0,4,h).toLocaleTimeString([],{hour:"numeric"})}</option>`)}
@@ -1137,7 +1156,7 @@ $("run").onclick=runCmd;$("cmd").onkeydown=e=>{if(e.key==="Enter")runCmd()};
 
 // ================================================================ loop
 function safe(f){try{f()}catch(e){console.error("Hoptics:",e)}}
-function render(){safe(renderOverview);if(tab==="system"){safe(renderRegSrc);readPhm();readSched()}if(tab==="graphs")safe(drawGraphs);if(tab==="nbrs"){safe(renderNbrs);safe(renderAdm)}if(tab==="packets")safe(renderPk);if(tab==="chat"){safe(renderChat);safe(renderDm);safe(renderRoom)}if(tab==="insights")safe(renderInsights);if(tab==="mqtt"){safe(renderMqtt);safe(renderFeed)};if(tab==="system"){safe(renderSystem);if(!S.roleDrawn){safe(renderRole);renderAlerts();renderStats();S.roleDrawn=1}}}
+function render(){safe(renderOverview);if(tab==="system"){safe(renderRegSrc);readPhm();readSched();renderHa()}if(tab==="graphs")safe(drawGraphs);if(tab==="nbrs"){safe(renderNbrs);safe(renderAdm)}if(tab==="packets")safe(renderPk);if(tab==="chat"){safe(renderChat);safe(renderDm);safe(renderRoom)}if(tab==="insights")safe(renderInsights);if(tab==="mqtt"){safe(renderMqtt);safe(renderFeed)};if(tab==="system"){safe(renderSystem);if(!S.roleDrawn){safe(renderRole);renderAlerts();renderStats();S.roleDrawn=1}}}
 let started=false;
 async function start(){if(started)return;started=true;
   await Promise.all([pollStats(),pollSelf(),pollNodes(),pollHist(),pollPk()]);

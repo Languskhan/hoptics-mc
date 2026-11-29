@@ -89,3 +89,7 @@ Report problems through GitHub issues.
 - **Map tiles and the referrer.** The page sends no referrer to outside sites. OpenStreetMap, OpenTopoMap and CARTO
   refuse tiles without one, so only those three styles send the page's origin (its address, nothing else) with
   tile requests; the default Esri styles send none.
+- **Home Assistant discovery only ever reaches the owner's own broker.** A slot with a preset is a shared public
+  analyzer and is refused; only a Custom slot can be picked. The messages are the node's own public numbers
+  (what its status topic already carries), point at that same topic, and carry no password, token or address.
+  Turning it off clears the retained messages, so the device disappears from Home Assistant.
