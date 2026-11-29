@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="color-scheme" content="dark">
 <title>Hoptics M7</title>
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://unpkg.com; style-src 'self' 'unsafe-inline' https://unpkg.com; img-src 'self' data: blob: https://*.basemaps.cartocdn.com https://unpkg.com; connect-src 'self' https://raw.githubusercontent.com; form-action 'self'; base-uri 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://unpkg.com; style-src 'self' 'unsafe-inline' https://unpkg.com; img-src 'self' data: blob: https://*.basemaps.cartocdn.com https://server.arcgisonline.com https://services.arcgisonline.com https://tile.openstreetmap.org https://*.tile.opentopomap.org https://unpkg.com; connect-src 'self' https://raw.githubusercontent.com; form-action 'self'; base-uri 'none'; object-src 'none'">
 <meta name="referrer" content="no-referrer">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="anonymous">
 <style>
@@ -117,7 +117,7 @@ details{margin-top:6px}summary{cursor:pointer;color:var(--cyan);font-size:13px}
   </div>
 </section>
 <section id="t-map">
-  <div class="row glass" style="padding:10px 14px;border-radius:14px"><label><input type="checkbox" id="showreg" checked> Region nodes</label><span class="dim" id="mapnote"></span></div>
+  <div class="row glass" style="padding:10px 14px;border-radius:14px"><select id="mapsel" title="Map style"></select><label><input type="checkbox" id="showreg" checked> Region nodes</label><span class="dim" id="mapnote"></span></div>
   <div id="map" class="glass"></div>
 </section>
 <section id="t-nbrs">
@@ -731,11 +731,25 @@ function renderWarnings(){
   $("warns").innerHTML=W.map(([c,t,w])=>`<div class="msg ${c==="warn"?"":c}"><b>${t}</b><div class="why">${w}</div></div>`).join("")}
 
 // ================================================================ map (high-resolution dark tiles)
-let map,mapReady=false,nodeLayer,lineLayer;
+let map,mapReady=false,nodeLayer,lineLayer,baseLayer;
+// Map styles, none needing an API key. The page sends no referrer to outside sites; OpenStreetMap, OpenTopoMap and
+// CARTO require one, so only their tile requests carry this page's origin (nothing else about the node).
+const ESRI="https://server.arcgisonline.com/ArcGIS/rest/services/",EA="Tiles © Esri";
+const MAPS=[
+ {id:"dark",name:"Dark",url:ESRI+"Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}",o:{maxNativeZoom:16,attribution:EA}},
+ {id:"streets",name:"Streets",url:ESRI+"World_Street_Map/MapServer/tile/{z}/{y}/{x}",o:{maxNativeZoom:19,attribution:EA}},
+ {id:"sat",name:"Satellite",url:ESRI+"World_Imagery/MapServer/tile/{z}/{y}/{x}",o:{maxNativeZoom:19,attribution:EA}},
+ {id:"topo",name:"Topographic",url:ESRI+"World_Topo_Map/MapServer/tile/{z}/{y}/{x}",o:{maxNativeZoom:19,attribution:EA}},
+ {id:"osm",name:"OpenStreetMap",url:"https://tile.openstreetmap.org/{z}/{x}/{y}.png",o:{maxNativeZoom:19,attribution:"© OpenStreetMap contributors",referrerPolicy:"origin"}},
+ {id:"otm",name:"OpenTopoMap",url:"https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png",o:{maxNativeZoom:17,subdomains:"abc",attribution:"© OpenStreetMap contributors, SRTM | © OpenTopoMap (CC-BY-SA)",referrerPolicy:"origin"}},
+ {id:"carto",name:"CARTO dark",url:"https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png",o:{maxNativeZoom:19,subdomains:"abcd",attribution:"© OpenStreetMap © CARTO",referrerPolicy:"origin"}}];
+function setBase(id){const m=MAPS.find(x=>x.id===id)||MAPS[0];if(baseLayer)map.removeLayer(baseLayer);
+  baseLayer=L.tileLayer(m.url,Object.assign({maxZoom:19},m.o)).addTo(map);baseLayer.bringToBack();$("mapsel").value=m.id}
 function initMap(){
   if(mapReady)return;if(!window.L){$("mapnote").textContent="The map needs an internet connection on this computer.";return}
   map=L.map("map",{zoomControl:true});
-  L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png",{maxZoom:19,subdomains:"abcd",attribution:"© OpenStreetMap © CARTO"}).addTo(map);
+  $("mapsel").innerHTML=MAPS.map(m=>`<option value="${m.id}">${esc(m.name)}</option>`).join("");let pick="dark";try{pick=localStorage.getItem("hx.map")||"dark"}catch(e){}
+  setBase(pick);$("mapsel").onchange=()=>{setBase($("mapsel").value);try{localStorage.setItem("hx.map",$("mapsel").value)}catch(e){}};
   nodeLayer=L.layerGroup().addTo(map);lineLayer=L.layerGroup().addTo(map);mapReady=true}
 function renderMapNodes(fit){if(!mapReady)return;nodeLayer.clearLayers();const pts=[];
   if($("showreg").checked){const heardIds=new Set(S.nodes.map(n=>n.id));const now=nowEpoch();

@@ -1202,7 +1202,7 @@ index bdd3e27..bed2acc 100644
  
  #endif  // ESP_PLATFORM && WITH_MQTT_BRIDGE
 diff --git a/variants/thinknode_m7/platformio.ini b/variants/thinknode_m7/platformio.ini
-index 4bd316b..c7d8efe 100644
+index 4bd316b..16cc01d 100644
 --- a/variants/thinknode_m7/platformio.ini
 +++ b/variants/thinknode_m7/platformio.ini
 @@ -290,3 +290,44 @@ lib_deps =
@@ -1214,7 +1214,7 @@ index 4bd316b..c7d8efe 100644
 +[hoptics_m7]
 +build_flags =
 +  -D HOPTICS_M7
-+  -D HOPTICS_M7_VERSION='"0.5.1"'
++  -D HOPTICS_M7_VERSION='"0.5.2"'
 +  -D ENABLE_ADVERT_ON_BOOT=1
 +  -D MQTT_SELFHEAL_ALL_DOWN_MS=1800000UL ; every broker down 30 min with the internet up: one bounded restart (base: 2 h)
 +

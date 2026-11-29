@@ -86,3 +86,6 @@ Report problems through GitHub issues.
 - **The regional feed is fetched like the region list** (TLS verified, no redirects, 256 KB cap, filtered parse with
   a nesting limit; hashes must be 16 hex characters, numbers are clamped, names are stripped of control
   characters). It runs only while a signed-in admin has the feed open, at most every 20 s.
+- **Map tiles and the referrer.** The page sends no referrer to outside sites. OpenStreetMap, OpenTopoMap and CARTO
+  refuse tiles without one, so only those three styles send the page's origin (its address, nothing else) with
+  tile requests; the default Esri styles send none.
