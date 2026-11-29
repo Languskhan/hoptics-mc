@@ -2,7 +2,8 @@
 // nodes this radio hasn't heard an advert from yet.
 //
 // Everything that comes back is treated as hostile: TLS is verified against the built-in CA bundle, redirects are
-// refused (no downgrade), each page is parsed through an ArduinoJson filter with a nesting limit, keys must be
+// refused (no downgrade), each page is parsed through an ArduinoJson filter (only the named fields are kept) with a
+// nesting limit and a size cap, keys must be
 // 64 hex characters, coordinates must be in range, names are cut to fit, and the number of pages is capped.
 #include "HopticsData.h"
 #include <helpers/NetworkLink.h>
@@ -130,7 +131,7 @@ int fetchPage(const char* role, int offset, bool* more, char* err, size_t err_le
   JsonDocument doc;
   CappedStream body(http.getStream(), 512 * 1024);  // a page of 100 nodes is far smaller
   DeserializationError e = deserializeJson(doc, body, DeserializationOption::Filter(filter),
-                                           DeserializationOption::NestingLimit(4));
+                                           DeserializationOption::NestingLimit(12));
   http.end();
   if (e || body.exhausted()) { snprintf(err, err_len, "bad reply: %s", e ? e.c_str() : "too large"); return -1; }
 
@@ -216,7 +217,7 @@ void fetchFeed() {
       JsonDocument doc;
       CappedStream body(http.getStream(), 256 * 1024);
       DeserializationError e = deserializeJson(doc, body, DeserializationOption::Filter(filter),
-                                               DeserializationOption::NestingLimit(4));
+                                               DeserializationOption::NestingLimit(12));
       if (e || body.exhausted()) snprintf(err, sizeof(err), "bad reply: %s", e ? e.c_str() : "too large");
       else {
         got = 0;
@@ -268,7 +269,8 @@ void task(void*) {
     }
     // regional feed: only while the page has it open, every 20 s at most, once the network and clock are up
     if (feed_wanted_ms && millis() - feed_wanted_ms < 60000 && (!feed_at_ms || millis() - feed_at_ms >= 20000) &&
-        activeNetworkLink().isConnected() && time(nullptr) > 1700000000) {
+        activeNetworkLink().isConnected() && time(nullptr) > 1700000000 &&
+        heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) >= 48 * 1024) {   // leave room for the MQTT links
       fetchFeed();
       if (feed_err[0]) feed_at_ms = millis();   // don't hammer a failing server
     }
