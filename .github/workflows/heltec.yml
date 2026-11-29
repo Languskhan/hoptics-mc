@@ -4,8 +4,9 @@ name: Build Heltec V4 roles
 #   companion-ble   Hoptics-MC Lite (this repo: MeshCore at MESHCORE_PIN + hoptics/), Bluetooth companion with the web page
 #   companion-usb, repeater, observer, kiss
 #                   agessaman's MeshCore observer firmware (MIT) at m7/OBSERVER_PIN, built as it is, as for the M7's roles
-# Pull requests only build. A push to main also publishes the images to the heltec-builds branch (replaced each time),
-# at <board>/<role>.factory.bin (first install, at 0x0) and <board>/<role>.update.bin.
+# The images are published to a branch of their own (replaced each time), at <board>/<role>.factory.bin (first install,
+# at 0x0) and <board>/<role>.update.bin: a push to main to heltec-builds (the flasher page), a pull request from this
+# repository or a manual run to heltec-test (the testers' page). A pull request from a fork only builds.
 on:
   push:
     branches: [main]
@@ -15,7 +16,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write # publish the images to the heltec-builds branch
+  contents: write # publish the images to the heltec-builds / heltec-test branch
 
 jobs:
   build:
@@ -101,8 +102,10 @@ jobs:
   # the images, on a branch of their own (replaced on every build): the flasher page installs straight from it
   publish:
     needs: build
-    if: github.event_name == 'push' && github.ref_name == 'main'
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
+    env:
+      DEST: ${{ github.event_name == 'push' && github.ref_name == 'main' && 'heltec-builds' || 'heltec-test' }}
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -115,10 +118,10 @@ jobs:
           for b in v4 v4r8; do for r in companion-ble companion-usb repeater observer kiss; do
             [ -s "$b/$r.factory.bin" ] && [ -s "$b/$r.update.bin" ] || { echo "missing $b/$r, not publishing"; exit 1; }
           done; done
-          echo "${GITHUB_SHA::7}" > version.txt
-          git init -q -b heltec-builds
+          echo "${{ github.event.pull_request.head.sha || github.sha }}" > version.txt
+          git init -q -b "$DEST"
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add -A
-          git commit -qm "Heltec V4 images from ${GITHUB_SHA::7}"
-          git push -qf "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${GITHUB_REPOSITORY}.git" heltec-builds
+          git commit -qm "Heltec V4 images from $(cut -c1-7 version.txt)"
+          git push -qf "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${GITHUB_REPOSITORY}.git" "$DEST"
