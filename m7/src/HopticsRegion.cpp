@@ -150,12 +150,128 @@ int fetchPage(const char* role, int offset, bool* more, char* err, size_t err_le
   return added;
 }
 
+// ---- Regional feed: the analyzer's newest packets (what every observer in the area uploaded over MQTT), fetched
+// only while someone has the feed open, at most every 20 s. Same TLS, size cap and filter rules as above.
+struct FeedPkt {
+  char hash[17];
+  uint32_t t;
+  char obs[24];
+  char iata[6];
+  uint8_t type, route, seen, hops;
+  int8_t snr;
+  int16_t rssi;
+};
+constexpr int kFeed = 50;
+SemaphoreHandle_t feed_mu;
+FeedPkt* feed;
+int feed_n;
+volatile uint32_t feed_wanted_ms;   // last time the page asked
+uint32_t feed_at_ms;                // last good fetch
+char feed_err[48];
+
+void copyClean(char* dst, size_t n, const char* src) {
+  size_t o = 0;
+  for (; src && *src && o + 1 < n; src++) dst[o++] = (unsigned char)*src < 0x20 ? ' ' : *src;
+  dst[o] = 0;
+}
+
+bool hexOk(const char* h, size_t n) {
+  if (!h || strlen(h) != n) return false;
+  for (size_t i = 0; i < n; i++)
+    if (!((h[i] >= '0' && h[i] <= '9') || (h[i] >= 'a' && h[i] <= 'f') || (h[i] >= 'A' && h[i] <= 'F'))) return false;
+  return true;
+}
+
+void fetchFeed() {
+  char err[48] = "";
+  const size_t bundle_len = (rootca_crt_bundle_start && rootca_crt_bundle_end > rootca_crt_bundle_start)
+                                ? (size_t)(rootca_crt_bundle_end - rootca_crt_bundle_start) : 0;
+  char base[96], url[192];
+  getSrc(base, sizeof(base));
+  if (!bundle_len || !base[0]) return;
+  snprintf(url, sizeof(url), "%s/api/packets?limit=%d", base, kFeed);
+  WiFiClientSecure tls;
+#if ESP_ARDUINO_VERSION_MAJOR >= 3
+  tls.setCACertBundle(rootca_crt_bundle_start, bundle_len);
+#else
+  tls.setCACertBundle(rootca_crt_bundle_start);
+#endif
+  tls.setTimeout(15);
+  HTTPClient http;
+  int got = -1;
+  static FeedPkt tmp[kFeed];   // this task only
+  if (!http.begin(tls, url)) snprintf(err, sizeof(err), "connect");
+  else {
+    http.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);
+    http.useHTTP10(true);
+    http.setTimeout(15000);
+    http.setUserAgent("Hoptics-M7");
+    const int code = http.GET();
+    if (code != 200) snprintf(err, sizeof(err), "HTTP %d", code);
+    else {
+      JsonDocument filter;
+      JsonObject f = filter["packets"][0].to<JsonObject>();
+      for (const char* k : {"hash", "first_seen", "observer_name", "observer_iata", "payload_type", "route_type", "snr",
+                            "rssi", "observation_count", "path_json"}) f[k] = true;
+      JsonDocument doc;
+      CappedStream body(http.getStream(), 256 * 1024);
+      DeserializationError e = deserializeJson(doc, body, DeserializationOption::Filter(filter),
+                                               DeserializationOption::NestingLimit(4));
+      if (e || body.exhausted()) snprintf(err, sizeof(err), "bad reply: %s", e ? e.c_str() : "too large");
+      else {
+        got = 0;
+        for (JsonObject p : doc["packets"].as<JsonArray>()) {
+          const char* h = p["hash"] | (const char*)nullptr;
+          if (got >= kFeed || !hexOk(h, 16)) continue;
+          FeedPkt& x = tmp[got];
+          for (int i = 0; i < 16; i++) x.hash[i] = (char)tolower((unsigned char)h[i]);
+          x.hash[16] = 0;
+          x.t = parseTime(p["first_seen"] | (const char*)nullptr);
+          copyClean(x.obs, sizeof(x.obs), p["observer_name"] | "");
+          copyClean(x.iata, sizeof(x.iata), p["observer_iata"] | "");
+          const int ty = p["payload_type"] | -1, rt = p["route_type"] | -1;
+          x.type = (ty >= 0 && ty <= 15) ? ty : 255;
+          x.route = (rt >= 0 && rt <= 3) ? rt : 255;
+          const float snr = p["snr"] | 0.0f;
+          x.snr = (int8_t)constrain((int)lroundf(snr), -40, 40);
+          x.rssi = (int16_t)constrain((int)(p["rssi"] | 0), -200, 0);
+          x.seen = (uint8_t)constrain((int)(p["observation_count"] | 1), 0, 255);
+          const char* pj = p["path_json"] | "";   // "[\"a1\",\"b2\"]": count entries
+          int hops = 0;
+          for (const char* c = pj; *c; c++) hops += *c == ',';
+          x.hops = (uint8_t)((pj[0] == '[' && pj[1] && pj[1] != ']') ? hops + 1 : 0);
+          got++;
+        }
+      }
+    }
+    http.end();
+  }
+  xSemaphoreTake(feed_mu, portMAX_DELAY);
+  if (got >= 0) { memcpy(feed, tmp, sizeof(FeedPkt) * got); feed_n = got; feed_at_ms = millis(); feed_err[0] = 0; }
+  else strlcpy(feed_err, err, sizeof(feed_err));
+  xSemaphoreGive(feed_mu);
+}
+
 void task(void*) {
   uint32_t next = 30000;  // first try 30 s after start
   const uint32_t t0 = millis();
   for (;;) {
     vTaskDelay(pdMS_TO_TICKS(5000));
-    if (src_changed) { src_changed = false; regionClear(); next = millis() - t0; }
+    if (src_changed) {
+      src_changed = false;
+      regionClear();
+      next = millis() - t0;
+      xSemaphoreTake(feed_mu, portMAX_DELAY);
+      feed_n = 0;
+      feed_at_ms = 0;
+      xSemaphoreGive(feed_mu);
+    }
+    // regional feed: only while the page has it open, every 20 s at most, once the network and clock are up
+    if (feed_wanted_ms && millis() - feed_wanted_ms < 60000 && (!feed_at_ms || millis() - feed_at_ms >= 20000) &&
+        activeNetworkLink().isConnected() && time(nullptr) > 1700000000) {
+      fetchFeed();
+      if (feed_err[0]) feed_at_ms = millis();   // don't hammer a failing server
+    }
     if ((int32_t)(millis() - t0 - next) < 0) continue;
     { char b[4]; getSrc(b, sizeof(b)); if (!b[0]) { next = millis() - t0 + 60000; continue; } }   // off
     // needs a network and real time (certificates are checked against the clock)
@@ -186,6 +302,8 @@ void startRegion() {
   static bool started = false;
   if (started) return;
   started = true;
+  feed_mu = xSemaphoreCreateMutex();
+  feed = (FeedPkt*)heap_caps_calloc(kFeed, sizeof(FeedPkt), MALLOC_CAP_SPIRAM);
   Preferences p;
   if (p.begin("hxregion", true)) { char b[96] = ""; p.getString("url", b, sizeof(b)); p.end(); portENTER_CRITICAL(&src_mux); strlcpy(src, b, sizeof(src)); portEXIT_CRITICAL(&src_mux); }
   xTaskCreatePinnedToCore(task, "hx_region", 16384, nullptr, 1, nullptr, 1);
@@ -229,5 +347,28 @@ bool regionConfigure(const char* url, char* err, size_t err_len) {
 }
 
 void regionSource(char* out, size_t n) { getSrc(out, n); }
+
+void writeFeed(Print& out) {
+  feed_wanted_ms = millis() | 1;   // the page is watching: keep fetching
+  if (!feed_mu || !feed) { out.print("{\"on\":false,\"p\":[]}"); return; }
+  char src[96];
+  getSrc(src, sizeof(src));
+  xSemaphoreTake(feed_mu, portMAX_DELAY);
+  out.printf("{\"on\":%s,\"age\":%ld,\"err\":\"", src[0] ? "true" : "false",
+             feed_at_ms ? (long)((millis() - feed_at_ms) / 1000) : -1L);
+  for (const char* e = feed_err; *e; e++) if (*e != '"' && *e != '\\') out.print(*e);
+  out.print("\",\"p\":[");
+  for (int i = 0; i < feed_n; i++) {
+    const FeedPkt& x = feed[i];
+    out.printf("%s[\"%s\",%lu,", i ? "," : "", x.hash, (unsigned long)x.t);
+    out.print('"');
+    for (const char* c = x.obs; *c; c++) { if (*c == '"' || *c == '\\') out.print('\\'); out.print(*c); }
+    out.print("\",\"");
+    for (const char* c = x.iata; *c; c++) if (*c != '"' && *c != '\\') out.print(*c);
+    out.printf("\",%u,%u,%d,%d,%u,%u]", x.type, x.route, x.snr, x.rssi, x.seen, x.hops);
+  }
+  out.print("]}");
+  xSemaphoreGive(feed_mu);
+}
 
 }  // namespace hx

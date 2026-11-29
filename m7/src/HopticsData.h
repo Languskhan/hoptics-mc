@@ -43,6 +43,8 @@ void writeRaw(Print& out, uint32_t seq);   // one packet's bytes, for the detail
 // then swaps it in). Off until an address is set.
 bool regionConfigure(const char* url, char* err, size_t err_len);
 void regionSource(char* out, size_t n);
+// Regional feed: the analyzer's newest 50 packets, fetched every 20 s while the page asks for it
+void writeFeed(Print& out);
 void regionClear();
 void startRegion();
 void regionBegin();

@@ -497,7 +497,7 @@ index cc8600b..d3c67b3 100644
    void logTxFail(mesh::Packet* pkt, int len) override;
  
 diff --git a/src/helpers/esp32/WebConfigServer.cpp b/src/helpers/esp32/WebConfigServer.cpp
-index 167e5cd..fddc8f0 100644
+index 167e5cd..13a47f7 100644
 --- a/src/helpers/esp32/WebConfigServer.cpp
 +++ b/src/helpers/esp32/WebConfigServer.cpp
 @@ -11,6 +11,7 @@
@@ -663,7 +663,7 @@ index 167e5cd..fddc8f0 100644
    uint32_t until = millis() + 15000;
    if (until == 0) until = 1;
    _stats_wanted_until = until;  // tick() refreshes the snapshot while polled
-@@ -1631,3 +1738,496 @@ void WebConfigServer::handleNotFound(AsyncWebServerRequest* req) {
+@@ -1631,3 +1738,497 @@ void WebConfigServer::handleNotFound(AsyncWebServerRequest* req) {
  }
  
  #endif  // ESP_PLATFORM && WITH_MQTT_BRIDGE
@@ -1148,6 +1148,7 @@ index 167e5cd..fddc8f0 100644
 +  else if (k == "nodes") hx::writeNodes(*res);
 +  else if (k == "alerts") hx::writeAlerts(*res);
 +  else if (k == "statson") res->print(hx::statsOn() ? "{\"on\":true}" : "{\"on\":false}");
++  else if (k == "feed") hx::writeFeed(*res);
 +  else if (k == "sched") hx::writeSched(*res);
 +  else if (k == "admin") hx::writeAdmin(*res);
 +  else if (k == "room") hx::writeRoom(*res);
@@ -1201,7 +1202,7 @@ index bdd3e27..bed2acc 100644
  
  #endif  // ESP_PLATFORM && WITH_MQTT_BRIDGE
 diff --git a/variants/thinknode_m7/platformio.ini b/variants/thinknode_m7/platformio.ini
-index 4bd316b..1b6f9a8 100644
+index 4bd316b..cadb94f 100644
 --- a/variants/thinknode_m7/platformio.ini
 +++ b/variants/thinknode_m7/platformio.ini
 @@ -290,3 +290,43 @@ lib_deps =
@@ -1213,7 +1214,7 @@ index 4bd316b..1b6f9a8 100644
 +[hoptics_m7]
 +build_flags =
 +  -D HOPTICS_M7
-+  -D HOPTICS_M7_VERSION='"0.4.9"'
++  -D HOPTICS_M7_VERSION='"0.5.0"'
 +  -D ENABLE_ADVERT_ON_BOOT=1
 +
 +[env:Hoptics_M7_repeater_observer]
