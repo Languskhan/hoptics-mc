@@ -2439,9 +2439,9 @@ void App::buildMore(lv_obj_t *p)
     lv_obj_add_event_cb(ap, [](lv_event_t *) { self->applyCustom(); }, LV_EVENT_CLICKED, nullptr);
 
     // the site check: does this radio need a filter, which kind, tuned to what (listening only)
-    lv_obj_t *csc = card(moreSec[M_RADIO], "SITE CHECK: DO I NEED A FILTER? (EXPERIMENTAL)");
+    lv_obj_t *csc = card(moreSec[M_RADIO], "SITE CHECK (EXPERIMENTAL)");
     lv_obj_t *sh = label(csc, F10, C_DIM,
-                         "Listens only: the noise floor over the last day, a short gain test and a scan from 860 to 960 "
+                         "Do I need a filter, and which? It listens only: the noise floor over the last day, a short gain test and a scan from 860 to 960 "
                          "MHz (about 2 seconds, nothing is sent). Best on the radio where it stays, after a day switched on. "
                          "The web page shows the full report, with the scan as a chart.");
     wrap(sh);

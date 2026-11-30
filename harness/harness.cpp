@@ -698,6 +698,9 @@ int main(int argc, char **argv)
         lv_obj_scroll_to_view_recursive(hx::HarnessAccess::siteOut(app), LV_ANIM_OFF);
         pump(200);
         shot("07i_site_check");
+        lv_obj_scroll_to_view_recursive(lv_obj_get_child(lv_obj_get_parent(hx::HarnessAccess::siteOut(app)), 0), LV_ANIM_OFF);
+        pump(200);
+        shot("07j_site_check_top"); // the card's title (marked experimental) and the verdict
         std::string js; // the web page's copy (checked by the run script, and the page's demo)
         app.webSite(js);
         if (FILE *f = fopen("shots/site.json", "w")) {
