@@ -546,8 +546,8 @@ void bringUp()
         st = State::FAILED;
         return;
     }
-    if (!taskUp) // TLS needs a deep stack; it stays in internal RAM
-        taskUp = xTaskCreatePinnedToCore(task, "hoptics-feed", 8 * 1024, nullptr, 1, nullptr, tskNO_AFFINITY) == pdPASS;
+    if (!taskUp) // TLS needs a deep stack (8 KB left only ~2 KB spare on device logs); it stays in internal RAM
+        taskUp = xTaskCreatePinnedToCore(task, "hoptics-feed", 10 * 1024, nullptr, 1, nullptr, tskNO_AFFINITY) == pdPASS;
     if (!taskUp) {
         setErr(NO_MEMORY);
         st = State::FAILED;
