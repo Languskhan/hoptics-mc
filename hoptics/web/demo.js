@@ -108,6 +108,7 @@
       channels: chans.map((c) => ({ i: c.i, n: c.n, k: c.k })), packets: rf.slice(), msgs: msgs.slice(),
     };
   }
+  const SITE = {"ver":1,"running":false,"done":true,"wait":0,"at":1795640000,"busy":false,"verdict":"cavity","conf":"high","head":"A cavity filter tuned to your channel","noise":{"median":-101,"p95":-98,"n":288,"level":"noisy"},"gain":{"has":true,"boosted":-101,"saving":-107,"delta":-6,"kind":"overload"},"scan":{"start":860.0,"step":1.0,"base":-108,"peak":894.0,"excess":30,"isolated":false,"pts":[-108,-108,-108,-108,-108,-108,-108,-108,-108,-78,-78,-78,-78,-78,-78,-78,-78,-78,-78,-78,-78,-78,-78,-78,-78,-78,-78,-78,-78,-78,-78,-78,-78,-78,-78,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-95,-95,-95,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108]},"tune":910.525,"rejection":40,"ratingW":1,"agc":true,"filters":[{"lo":906.3,"hi":914.9,"cavity":true,"name":"Airframes cavity, 910.525 tune"},{"lo":907.5,"hi":913.9,"cavity":true,"name":"BayMesh 3 cavity"}],"text":"A cavity filter tuned to your channel (confidence: high)\nNoise floor: -101 dBm typical, -98 dBm worst (noisy; 288 readings)\nGain test: the floor dropped 6 dB with less gain - the receiver is being overloaded\nScan: strongest signal outside the band at 894 MHz, 30 dB above the band\nWhat to get: a cavity bandpass tuned to 910.525 MHz\nTune / passband: must pass 910.525 MHz with 1 MHz to spare; if your mesh changes channel, the cavity has to be retuned\nRejection: about 40 dB or more at 894 MHz (a rough tier)\nPower rating: 1 W or more (it carries your transmit too)\nTry first: the periodic AGC reset in the Radio settings - the MeshCore FAQ suggests it for a deaf radio.\nMeasured filters that fit your channel:\n- Airframes cavity, 910.525 tune (906.3-914.9 MHz)\n- BayMesh 3 cavity (907.5-913.9 MHz)\nProve it: fit the filter and run the check again a day later."};
   let lastTick = Date.now();
   window.HX_DEMO = {
     autologin: false,
@@ -138,6 +139,9 @@
       async fileOp() { return { ok: false, error: "Not in the demo" }; },
       async backup() { return { error: "Not in the demo" }; },
       async restore() { return { error: "Not in the demo" }; },
+      // the site check: the PC harness's own report (harness/shots/site.json), for a radio near a cell site
+      async site() { const r = Object.assign({}, SITE, { at: nowS() - 240, running: this.siteBusy && Date.now() < this.siteBusy }); return JSON.parse(JSON.stringify(r)); },
+      async siteRun() { this.siteBusy = Date.now() + 2000; SITE.ver++; return { ok: true }; },
       async log() {
         return ["===== Hoptics-MC log: this session =====", "[0] hoptics: starting (reset: power on)", "[1] hoptics: display init (LilyGO T-Deck Plus)", "[2] hoptics: start 8/8 running (3412 ms)",
           "[3] hoptics: wifi connected, -61 dBm, heap 150112", "[4] hoptics: web page on, port 80", "[300] hoptics: ui running, up 300s, heap 148200, psram 7690000, batt 4120 mV, cpu 240 MHz, loop 9800/s, longest 18 ms"].join("\n");

@@ -12,7 +12,7 @@
 namespace hxweb
 {
 struct Query {
-    enum Kind : uint8_t { NONE, STATE, LOG, SEND, JOIN, BACKUP, RESTORE } kind = NONE;
+    enum Kind : uint8_t { NONE, STATE, LOG, SEND, JOIN, BACKUP, RESTORE, SITE, SITE_RUN } kind = NONE; // SITE: the site check
     uint8_t channel = 0; // SEND: the channel and the text (UTF-8); JOIN: text is the #channel's name
     char text[168] = "";
     uint32_t contacts = 0; // the contacts version the page has (0: none): the list only comes again when it changed
@@ -36,6 +36,7 @@ void setPin(const char *pin); // six digits; a new PIN signs every browser out (
 // the live feed's server, as set on the node: the page may open a WebSocket to it and to nowhere else (its CSP)
 void setFeed(const char *url);
 uint8_t sessions();           // browsers signed in now
+uint32_t lockedS();           // seconds until sign-in opens again after too many wrong PINs from everywhere (0: open)
 void tick();                  // main loop: now and then, saves how long each sign-in has left (it survives a restart)
 
 // main loop: a page is waiting for data. Answer it on the same pass

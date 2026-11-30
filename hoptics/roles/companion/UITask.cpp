@@ -13,6 +13,12 @@
 #include <Preferences.h>
 #include <SPIFFS.h>
 #include <WiFi.h>
+#ifdef AUTO_SHUTDOWN_MILLIVOLTS
+#include "hx_battery.h"
+#endif
+#ifdef HOPTICS_LITE
+#include "hx_lite.h"
+#endif
 #include <ESPmDNS.h>
 #include <sys/time.h>
 #include <helpers/AdvertDataHelpers.h>
@@ -101,6 +107,9 @@ void UITask::begin(DisplayDriver *display, SensorManager *s, NodePrefs *p)
     app = new hx::App(*this);
     app->begin();
     ready = true;
+#ifdef HOPTICS_LITE
+    hxlite::begin(*this);
+#endif
     if (nvsOpen && nvs.getInt("wifi_on", 0) && nvs.isKey("wifi_ssid"))
         wifiStart(); // it was on: join the saved network again
     if (nvsOpen && nvs.getInt("feed_on", 0))
@@ -215,8 +224,14 @@ void UITask::loop()
                                                  (unsigned)getCpuFrequencyMhz(), busy, gps);
         load.prev = micros(); // writing the line out isn't a slow pass
     }
+#ifdef AUTO_SHUTDOWN_MILLIVOLTS
+    batteryWatch(millis()); // also when the screens never started: a flat cell is worth protecting either way
+#endif
     if (!ready)
         return;
+#ifdef HOPTICS_LITE
+    hxlite::loop(*this, millis()); // the small screen, the button, the LED and the USB commands
+#endif
     // inputs
     bool input = false;
     if (hxhal::takeTouched()) {
@@ -266,6 +281,10 @@ void UITask::loop()
             body = app->webSend(wq.channel, wq.text);
         else if (wq.kind == hxweb::Query::JOIN)
             body = app->webJoin(wq.text);
+        else if (wq.kind == hxweb::Query::SITE)
+            app->webSite(body);
+        else if (wq.kind == hxweb::Query::SITE_RUN)
+            body = app->webSiteRun();
         else
             app->webJson(body, wq.contacts, wq.packets, wq.msgs, wq.hist);
         hxweb::answer(std::move(body));
@@ -592,6 +611,90 @@ hx::Stats UITask::stats() const
     return s;
 }
 
+// ------------------------------------------------------------------ the site check (hx_sitecheck.h): listening only
+int UITask::noiseHistory(int16_t *out, int max) const
+{
+    if (!out || max <= 0 || !hist)
+        return 0;
+    const int n = std::min<int>(histN, max);
+    for (int i = 0; i < n; i++) // the newest n, oldest first
+        out[i] = hist[(histHead + 288 - n + i) % 288].noise;
+    return n;
+}
+
+namespace
+{
+// the radio is listening, nothing is arriving and no packet is waiting to be read: safe to look away for a moment
+bool radioIdle() { return radio_driver.hxListeningIdle(); }
+// the mean of a few level readings at the antenna (dBm); false if a packet started meanwhile
+bool levelNow(int16_t &out, int reads, uint32_t gapUs)
+{
+    int32_t sum = 0;
+    for (int i = 0; i < reads; i++) {
+        if (radio_driver.isReceiving())
+            return false;
+        const float v = radio_driver.getCurrentRSSI();
+        if (!(v > -200.0f && v < 50.0f))
+            return false;
+        sum += (int32_t)v;
+        delayMicroseconds(gapUs);
+    }
+    out = (int16_t)(sum / reads);
+    return true;
+}
+} // namespace
+
+bool UITask::siteGainStep(int16_t &boosted, int16_t &saving)
+{
+    if (!prefs || !radioIdle())
+        return false;
+    const bool was = radio_driver.getRxBoostedGainMode();
+    bool ok = radio_driver.setRxBoostedGainMode(true); // false: this radio has no gain choice
+    if (ok) {
+        delay(5);
+        ok = levelNow(boosted, 64, 1500); // ~100 ms in each gain
+    }
+    if (ok) {
+        ok = radio_driver.setRxBoostedGainMode(false);
+        delay(5);
+        ok = ok && levelNow(saving, 64, 1500);
+    }
+    radio_driver.setRxBoostedGainMode(was); // always back as it was
+    if (ok)
+        hxlog::line("site check: gain step %d / %d dBm", boosted, saving);
+    else
+        hxlog::line("site check: gain step skipped");
+    return ok;
+}
+
+int UITask::siteScan(float start, float step, int16_t *out, int max)
+{
+    // listening only, inside what the chip can tune; the radio is back on its own settings before this returns
+    if (!prefs || !out || max <= 0 || max > 256 || !(step >= 0.1f && step <= 10.0f) || !(start >= 150.0f) ||
+        !(start + step * (float)(max - 1) <= 960.0f))
+        return 0;
+    if (!radioIdle())
+        return 0;
+    const uint32_t t0 = millis();
+    int n = 0;
+    for (; n < max && millis() - t0 < 3000; n++) {
+        radio_driver.setParams(start + step * (float)n, 500.0f, prefs->sf, prefs->cr); // a 500 kHz slice
+        radio_driver.hxRestartRecv();
+        delay(2); // let the level settle
+        int32_t sum = 0;
+        for (int k = 0; k < 8; k++) { // not levelNow(): a packet at another frequency doesn't matter here
+            const float f = radio_driver.getCurrentRSSI();
+            sum += (f > -200.0f && f < 50.0f) ? (int32_t)f : -150;
+            delayMicroseconds(250);
+        }
+        out[n] = (int16_t)(sum / 8);
+    }
+    radio_driver.setParams(prefs->freq, prefs->bw, prefs->sf, prefs->cr);
+    radio_driver.hxRestartRecv(); // also drops anything heard on another frequency
+    hxlog::line("site check: scanned %d points in %lu ms", n, (unsigned long)(millis() - t0));
+    return n;
+}
+
 namespace
 {
 void toContact(const ContactInfo &c, hx::Contact &o)
@@ -790,6 +893,8 @@ bool UITask::getSetting(const char *k, int32_t &v) const
         v = prefs->tz_offset;
     else if (!strcmp(k, "ble_pin"))
         v = (int32_t)prefs->ble_pin;
+    else if (!strcmp(k, "agc_int"))
+        v = (int32_t)prefs->agc_reset_interval * 4; // seconds (MeshCore keeps it as secs / 4)
     else if (!strcmp(k, "reboot"))
         v = 0;
     else
@@ -859,6 +964,10 @@ bool UITask::setSetting(const char *k, int32_t v)
         if (v != 0 && (v < 100000 || v > 999999))
             return false; // six digits, or 0 for a new one each start
         prefs->ble_pin = (uint32_t)v;
+    } else if (!strcmp(k, "agc_int")) {
+        if (v < 0 || v > 255 * 4)
+            return false;
+        prefs->agc_reset_interval = (uint8_t)(v / 4); // 0 = off; MeshCore resets the AGC every this many seconds
     } else if (!strcmp(k, "reboot")) {
         hxlog::line("restarting (asked from the screen)");
         writeSaves(); // what the screens were still writing
@@ -1697,6 +1806,42 @@ void UITask::setBacklight(uint8_t level)
         setCpuFrequencyMhz(want);
     hxhal::setBacklight(level);
 }
+
+#ifdef AUTO_SHUTDOWN_MILLIVOLTS
+// MeshCore's own UI powers the board down on a flat battery; Hoptics' screens replace that UI, so it happens here.
+// hx_battery.h holds the thinking: this part only reads the cell and acts on the answer.
+void UITask::batteryWatch(uint32_t ms)
+{
+    constexpr uint32_t EVERY_MS = 15000;
+    // 15 s apart, so this is about two minutes of it before anything happens
+    static hxbatt::Watch watch(AUTO_SHUTDOWN_MILLIVOLTS, AUTO_SHUTDOWN_MILLIVOLTS + 250, 8);
+    static uint32_t checked = 0;
+    if (ms - checked < EVERY_MS)
+        return;
+    checked = ms;
+    const uint16_t mv = getBattMilliVolts();
+    const hxbatt::Act act = watch.feed(mv);
+#ifdef HOPTICS_LITE
+    hxlite::lowBattery(watch.lowRuns >= watch.needed); // the small screen says so, and the LED on a board without one
+#endif
+    if (act == hxbatt::Act::Warn) {
+        hxlog::line("battery low, %u mV: the node powers down under %u mV", (unsigned)mv, (unsigned)AUTO_SHUTDOWN_MILLIVOLTS);
+        if (app)
+            app->toast("Battery low: charge the node");
+        return;
+    }
+    if (act != hxbatt::Act::Shutdown)
+        return;
+    hxlog::line("battery empty, %u mV: powering down. Charge it, then press reset", (unsigned)mv);
+    hxlog::save(); // the kept log is the only trace of this once the board is dark
+#ifdef HOPTICS_LITE
+    hxlite::goodbye("Battery empty", "Charge, then reset");
+#endif
+    if (app)
+        app->toast("Battery empty: powering down");
+    _board->powerOff(); // the radio, the screen and the processor; a reset brings it back
+}
+#endif
 
 bool UITask::sendLog()
 {

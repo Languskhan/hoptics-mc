@@ -138,6 +138,36 @@ index 839d495..7a241be 100644
  }
  
  void loop() {
+diff --git a/src/helpers/radiolib/RadioLibWrappers.cpp b/src/helpers/radiolib/RadioLibWrappers.cpp
+index e4d2ba1..bdd784c 100644
+--- a/src/helpers/radiolib/RadioLibWrappers.cpp
++++ b/src/helpers/radiolib/RadioLibWrappers.cpp
+@@ -125,6 +125,10 @@ bool RadioLibWrapper::isInRecvMode() const {
+   return (state & ~STATE_INT_READY) == STATE_RX;
+ }
+ 
++bool RadioLibWrapper::hxListeningIdle() {
++  return state == STATE_RX && !isReceiving();
++}
++
+ int RadioLibWrapper::recvRaw(uint8_t* bytes, int sz) {
+   int len = 0;
+   if (state & STATE_INT_READY) {
+diff --git a/src/helpers/radiolib/RadioLibWrappers.h b/src/helpers/radiolib/RadioLibWrappers.h
+index 77dd931..c082381 100644
+--- a/src/helpers/radiolib/RadioLibWrappers.h
++++ b/src/helpers/radiolib/RadioLibWrappers.h
+@@ -62,6 +62,10 @@ public:
+   void triggerNoiseFloorCalibrate(int threshold) override;
+   void setCADEnabled(bool enable) override { _cad_enabled = enable; }
+   void resetAGC() override;
++  // Hoptics site check: back into receive straight away, after the settings were changed for a moment
++  void hxRestartRecv() { idle(); startRecv(); }
++  // Hoptics site check: listening, with no packet arrived and waiting to be read
++  bool hxListeningIdle();
+ 
+   void loop() override;
+ 
 diff --git a/src/helpers/sensors/EnvironmentSensorManager.cpp b/src/helpers/sensors/EnvironmentSensorManager.cpp
 index 0dc892c..32efd7f 100644
 --- a/src/helpers/sensors/EnvironmentSensorManager.cpp

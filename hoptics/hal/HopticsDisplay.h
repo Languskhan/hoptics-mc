@@ -18,6 +18,7 @@ void splash(void); // the "starting up" screen, shown before storage and radio s
 void splashError(const char *what, const char *todo); // MeshCore stopped (halt): say why instead of freezing
 void bootReport(void);   // first thing in setup(): why the last start ended, if it stopped part-way (hx_boot.cpp)
 void bootStage(int step); // each start-up step as it finishes, in the serial log and kept across a reset
+bool smallScreen(void);   // Hoptics-MC Lite (hx_lite.cpp): the bare board's 0.96" screen answered
 }
 
 class HopticsDisplay : public DisplayDriver
@@ -30,7 +31,11 @@ class HopticsDisplay : public DisplayDriver
     bool begin()
     {
         hxhal::splash(); // the first start after installing formats storage: say so instead of a dark screen
+#ifdef HOPTICS_LITE
+        return hxhal::smallScreen(); // no screen: MeshCore then uses its fixed Bluetooth PIN (123456) until the owner sets one
+#else
         return true;
+#endif
     }
     bool isOn() override { return on; }
     void turnOn() override { on = true; }

@@ -12,6 +12,8 @@ The Hoptics touch interface on **MeshCore**: the same look as [Hoptics MT](https
 | Elecrow ThinkNode M9 | beta | planned | planned | planned |
 | Heltec V4 + touch kit | beta | planned | planned | planned |
 | Heltec V4-R8 + Expansion Kit V2 | beta | planned | planned | planned |
+| Heltec V4 on its own (0.96" screen or none) | new, untested on hardware | planned | planned | planned |
+| Heltec V4-R8 on its own (0.96" screen or none) | new, untested on hardware | planned | planned | planned |
 
 Works anywhere MeshCore does: pick your country's radio band and your mesh's settings under More → Radio.
 Download the firmware for your board from the [latest release](https://github.com/Languskhan/hoptics-mc/releases/latest).
@@ -47,12 +49,49 @@ Download the firmware for your board from the [latest release](https://github.co
   `tiles/`); the web page gets a **Files** tab (browse, download, upload, new folder, delete) and a **Backup** of
   the settings, channels and contacts (kept on the card, and brought back from there or from a file); the device
   log is kept on the card too. Without a card everything works as before.
+- **Site check: do I need a filter?** (experimental; More > Radio on the colour screens, the Site check page on a
+  bare Heltec board's small screen, and a Site check tab on the web page with the full report and the scan as a chart): about two seconds of listening, nothing sent. It reads the
+  day's noise-floor history, steps the receive gain down to tell overload from outside noise, and scans 860-960
+  MHz for strong signals next to the band. Then it says plainly whether a filter would help, which kind (whole-band
+  board, cavity tuned to your channel, or a notch), the rejection and power rating to look for, measured filters
+  that pass your frequency, and when a filter won't help (noise inside 902-928 MHz). It also offers MeshCore's
+  periodic AGC reset. A guide to act on, not a lab measurement: fit the filter and run it again to prove it.
 - **Settings** (the More tab): quick switches for Wi-Fi, Bluetooth, GPS and sound (tap to flip, hold for
   their page), then six categories, each showing what it's set to: **Radio** (presets or a custom radio, asked
   before they change anything; path hash size; region), **Messages** (auto-add rules, telemetry privacy),
   **Connect** (Bluetooth PIN, Wi-Fi, web page, live feed), **Display** (themes, wallpapers, a lock screen, large
   chat text, message sounds with a volume setting), **Location** (GPS, the street map) and **System** (time zone,
   restart, device log, about). Back, Left, or More again returns to the six.
+
+## The bare Heltec V4 and V4-R8 (Hoptics-MC Lite)
+
+The board on its own, with its small screen or without one, runs the same companion and the same web page as the
+kits. Use it with the MeshCore apps over Bluetooth as usual; the web page is extra and off until you turn it on.
+
+- **Wi-Fi name and password go in over USB**, since there is no keyboard: plug the board into a computer and use the Wi-Fi box
+  on the Hoptics flasher page, or open a serial terminal (115200) and send `hx ssid <name>`, then `hx pass <password>`. That saves the network and turns the
+  web page on. `hx status` shows the address, the sign-in PIN and the Bluetooth PIN; `hx tz <minutes from UTC>` sets the
+  clock's time zone (the flasher page sends your computer's); `hx help` lists the rest.
+- **With the 0.96" screen:** click the button to change page (Home, Web page, Radio, Advert). On the Web page, hold
+  the button for a second to turn Wi-Fi and the page on or off; the screen then shows the address and the 6-digit
+  PIN. Three clicks make a new PIN. The screen rests after a minute; any press wakes it.
+- **Without a screen:** hold the button for a second to turn the web page on (two flashes of the LED) or off (one
+  long flash); the LED blinks slowly while it joins Wi-Fi. Three clicks make a new PIN (three quick flashes).
+  The Bluetooth PIN is 123456, as on MeshCore's own screenless builds, until you set your own in the app.
+- **A firmware update sent from the web page** waits two minutes for the button: the LED blinks fast (and the screen
+  asks); click twice to install, hold to turn it down. Two clicks do nothing else on these boards, so an update can't be
+  installed by a press meant for something else. A kit's firmware is refused on a bare board, and the other way round.
+
+## Battery
+
+On a battery, every Hoptics-MC board warns when the cell is getting low and powers itself down near empty
+(`AUTO_SHUTDOWN_MILLIVOLTS`, 3.4 V), rather than fading out mid-packet or taking the cell down to where it loses life.
+Charge it and press reset to bring it back. Nothing happens to a board on USB with no battery: the node acts only on
+readings a working cell could give, only after minutes of them, and only for a cell it has already seen healthy
+(`hoptics/hal/hx_battery.h`, with the PC tests in `harness/parse`).
+
+The processor eases off to 80 MHz whenever the screen is dark, which still carries the radio, Wi-Fi and Bluetooth. On
+a bare board with no screen at all it stays there.
 
 ## Security
 
@@ -75,7 +114,8 @@ as hostile; [SECURITY.md](SECURITY.md) has the rules the code follows and how to
 
 MeshCore itself is not copied here. The build fetches MeshCore at the commit in `MESHCORE_PIN`, applies the
 small `patches/meshcore.patch` (two packet-log hooks for the Live view, access for the on-screen companion
-to the same functions the app commands use, and one ThinkNode M9 pin name that clashed with a library), adds the `hoptics/` folder and builds the environments in
+to the same functions the app commands use, two small radio helpers for the site check, and one ThinkNode M9
+pin name that clashed with a library), adds the `hoptics/` folder and builds the environments in
 `platformio.local.ini`.
 
 - `hoptics/ui/`: the screens (LVGL 9), written against `hx::Model` so they run with demo data on a PC

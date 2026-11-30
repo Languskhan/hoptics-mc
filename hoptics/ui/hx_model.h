@@ -304,6 +304,15 @@ class Model
         return -2;
     }
 
+    // the site check ("do I need a filter?", hx_sitecheck.h). All three only listen: the radio never transmits for
+    // them, and its settings are put back before they return. Each blocks the main loop for at most ~3 s.
+    // The noise floor history: up to max 5-minute readings (dBm, oldest first); how many were written
+    virtual int noiseHistory(int16_t *out, int max) const { (void)out, (void)max; return 0; }
+    // the floor in boosted then power-saving receive gain; false: this radio can't, or it was busy (try again)
+    virtual bool siteGainStep(int16_t &boosted, int16_t &saving) { (void)boosted, (void)saving; return false; }
+    // the level (dBm) in a 500 kHz slice at start + i * step MHz, for up to max points; how many it measured (0 = none)
+    virtual int siteScan(float start, float step, int16_t *out, int max) { (void)start, (void)step, (void)out, (void)max; return 0; }
+
     // a file the screens keep their own data in (chat history), written whole each time; false: no storage
     virtual bool saveData(const char *name, const std::string &data)
     {

@@ -1,5 +1,6 @@
 // Hoptics-MC screens. MIT licence, see LICENSE.
 #include "hx_ui.h"
+#include "hx_sitecheck.h"
 #include "map/hx_tiles.h"
 #include "src/misc/cache/instance/lv_image_cache.h" // lv_image_cache_drop: the wallpaper reuses its buffer
 #include <algorithm>
@@ -2437,6 +2438,34 @@ void App::buildMore(lv_obj_t *p)
     lv_obj_t *ap = button(cc, LV_SYMBOL_OK " Apply custom settings", C_CYAN, LV_PCT(100), 30);
     lv_obj_add_event_cb(ap, [](lv_event_t *) { self->applyCustom(); }, LV_EVENT_CLICKED, nullptr);
 
+    // the site check: does this radio need a filter, which kind, tuned to what (listening only)
+    lv_obj_t *csc = card(moreSec[M_RADIO], "SITE CHECK (EXPERIMENTAL)");
+    lv_obj_t *sh = label(csc, F10, C_DIM,
+                         "Do I need a filter, and which? It listens only: the noise floor over the last day, a short gain test and a scan from 860 to 960 "
+                         "MHz (about 2 seconds, nothing is sent). Best on the radio where it stays, after a day switched on. "
+                         "The web page shows the full report, with the scan as a chart.");
+    wrap(sh);
+    siteOut = label(csc, F10, C_TEXT, "Not run yet.");
+    wrap(siteOut);
+    siteBtn = button(csc, LV_SYMBOL_REFRESH " Run site check", C_AMBER, LV_PCT(100), 30);
+    lv_obj_add_event_cb(
+        siteBtn,
+        [](lv_event_t *) {
+            uint32_t wait = 0;
+            const hxsite::Ask a = hxsite::request(lv_tick_get(), &wait);
+            if (a == hxsite::Ask::TooSoon) {
+                char b[48];
+                snprintf(b, sizeof(b), "Give it %lu more seconds", (unsigned long)wait);
+                return self->toast(b);
+            }
+            setText(self->siteOut, "Checking... (about 2 seconds)");
+        },
+        LV_EVENT_CLICKED, nullptr);
+    static const int16_t AGC[] = {0, 4, 8, 16, 32};
+    addSetting(csc, "agc_int", "Periodic AGC reset", "Off\nEvery 4 seconds\nEvery 8 seconds\nEvery 16 seconds\nEvery 32 seconds", AGC, 5,
+               "Resets the receiver's automatic gain now and then. The MeshCore FAQ suggests every 4 seconds for a radio that "
+               "goes deaf near strong transmitters: try it before buying a filter.");
+
     lv_obj_t *cm = card(moreSec[M_MESSAGES], "MESSAGES AND CONTACTS");
     addSetting(cm, "multi_acks", LV_SYMBOL_OK " Send receipts twice", nullptr, nullptr, 0,
                "Direct messages show as delivered more reliably on a weak or busy mesh, for a little more airtime.");
@@ -3121,6 +3150,57 @@ bool App::writeSetting(const char *key, int32_t v)
         return true;
     }
     return m.setSetting(key, v);
+}
+
+// the site check (hx_sitecheck.h): measured here, on the main loop, for whoever asked (this screen, the small screen of
+// a bare board, or the web page); blocks for about 2 seconds while the radio listens
+void App::runSiteCheck(void)
+{
+    static hxsite::Input in; // ~1 KB: kept off the stack
+    in = hxsite::Input();
+    in.nNoise = m.noiseHistory(in.noise, hxsite::MAX_NOISE);
+    if (in.nNoise <= 0) { // no history yet: at least today's reading
+        in.noise[0] = m.stats().noiseFloor;
+        in.nNoise = in.noise[0] ? 1 : 0;
+    }
+    in.hasGain = m.siteGainStep(in.gainBoosted, in.gainSaving);
+    in.nScan = m.siteScan(hxsite::SCAN_START, hxsite::SCAN_STEP, in.scan, hxsite::SCAN_POINTS);
+    if (in.nScan < 0 || in.nScan > hxsite::SCAN_POINTS)
+        in.nScan = 0;
+    const Radio rd = m.radio();
+    in.freq = rd.freq;
+    in.txPower = rd.txPower;
+    int32_t agc = 0;
+    in.agcKnown = m.getSetting("agc_int", agc);
+    in.agcSecs = (uint16_t)std::max<int32_t>(0, std::min<int32_t>(agc, 65535));
+    hxsite::Report &rp = hxsite::report();
+    rp.r = hxsite::analyze(in);
+    rp.radioBusy = !in.hasGain && !in.nScan;
+    rp.hasGain = in.hasGain;
+    rp.gainBoosted = in.gainBoosted;
+    rp.gainSaving = in.gainSaving;
+    rp.nScan = in.nScan;
+    memcpy(rp.scan, in.scan, sizeof(in.scan[0]) * (size_t)in.nScan);
+    hxsite::describe(rp.r, rp.text, sizeof(rp.text));
+    if (rp.radioBusy) {
+        const size_t used = strlen(rp.text);
+        snprintf(rp.text + used, sizeof(rp.text) - used, "\n(The radio was busy: run it again in a moment.)");
+    }
+    const uint32_t now = m.now();
+    hxsite::finished(lv_tick_get(), now > 1600000000 ? now : 0);
+}
+
+// the card shows the latest report, whoever asked for it
+void App::showSiteCheck(void)
+{
+    const hxsite::Report &rp = hxsite::report();
+    if (!siteOut || !rp.done || rp.version == siteShown)
+        return;
+    siteShown = rp.version;
+    const hxsite::Result &r = rp.r;
+    setText(siteOut, rp.text);
+    setColor(siteOut, r.verdict == hxsite::Verdict::NoFilter ? C_GREEN : r.verdict == hxsite::Verdict::NeedData || r.verdict == hxsite::Verdict::Maybe ? C_TEXT : C_AMBER);
+    lv_label_set_text(lv_obj_get_child(siteBtn, 0), LV_SYMBOL_REFRESH " Run it again");
 }
 
 // the clock: the radio's time zone when it has one, the system's otherwise (the PC harness)
@@ -5379,8 +5459,11 @@ void App::loop(uint32_t ms)
     rmTick(); // answers a repeater being managed never sent
     if (chatsChangedAt && ((!awake) || t - chatsChangedAt >= 120000))
         saveChats();
+    if (hxsite::due(t)) // asked by any screen or the web page, and the "Checking..." text has been drawn
+        runSiteCheck();
     if (!awake)
         return;
+    showSiteCheck();
     if (lockObj) { // nothing behind it needs drawing
         if (t - lastSlow >= 2000) {
             lastSlow = t;
@@ -5466,7 +5549,64 @@ void jsf(std::string &o, const char *fmt, ...)
     va_end(ap);
     o += b;
 }
+// a number the page can always read: NaN and infinity would make the JSON invalid
+double jsNum(float v) { return std::isfinite(v) ? (double)v : 0.0; }
 } // namespace
+
+// the site check for the web page: the report the screens show, plus the numbers behind it (the page draws the scan)
+void App::webSite(std::string &o)
+{
+    const hxsite::Report &rp = hxsite::report();
+    const hxsite::Result &r = rp.r;
+    o.reserve(2560);
+    jsf(o, "{\"ver\":%lu,\"running\":%s,\"done\":%s,\"wait\":%lu", (unsigned long)rp.version, hxsite::pending() ? "true" : "false",
+        rp.done ? "true" : "false", (unsigned long)hxsite::waitLeft(lv_tick_get()));
+    if (!rp.done) {
+        o += '}';
+        return;
+    }
+    const char *lv = r.level == hxsite::Level::Quiet ? "quiet" : r.level == hxsite::Level::Elevated ? "elevated" : r.level == hxsite::Level::Noisy ? "noisy" : "unknown";
+    const char *gk = r.gain == hxsite::Gain::Overload ? "overload" : r.gain == hxsite::Gain::External ? "external" : r.gain == hxsite::Gain::ReceiverLimited ? "receiver" : "unknown";
+    jsf(o, ",\"at\":%lu,\"busy\":%s,\"verdict\":\"%s\",\"conf\":\"%s\",\"head\":", (unsigned long)rp.at, rp.radioBusy ? "true" : "false",
+        hxsite::verdictKey(r.verdict), hxsite::confidenceName(r.confidence));
+    jsStr(o, hxsite::headline(r.verdict));
+    jsf(o, ",\"noise\":{\"median\":%d,\"p95\":%d,\"n\":%d,\"level\":\"%s\"}", r.median, r.p95, r.samples, lv);
+    jsf(o, ",\"gain\":{\"has\":%s,\"boosted\":%d,\"saving\":%d,\"delta\":%d,\"kind\":\"%s\"}", rp.hasGain ? "true" : "false", rp.gainBoosted,
+        rp.gainSaving, r.gainDelta, gk);
+    jsf(o, ",\"scan\":{\"start\":%.1f,\"step\":%.1f,\"base\":%d,\"peak\":%.1f,\"excess\":%d,\"isolated\":%s,\"pts\":[", (double)hxsite::SCAN_START,
+        (double)hxsite::SCAN_STEP, r.scanned ? r.baseline : 0, jsNum(r.peakMhz), r.peakExcess, r.peakIsolated ? "true" : "false");
+    const int n = std::max(0, std::min(rp.nScan, hxsite::MAX_SCAN));
+    for (int i = 0; i < n; i++)
+        jsf(o, i ? ",%d" : "%d", rp.scan[i]);
+    jsf(o, "]},\"tune\":%.3f,\"rejection\":%u,\"ratingW\":%.0f,\"agc\":%s,\"filters\":[", jsNum(r.tuneMhz), (unsigned)r.rejection,
+        jsNum(r.ratingW), r.suggestAgc ? "true" : "false");
+    const hxsite::Filter *fl[8];
+    const int nf = hxsite::matchFilters(r, fl, 8);
+    for (int i = 0; i < nf; i++) {
+        if (i)
+            o += ',';
+        jsf(o, "{\"lo\":%.1f,\"hi\":%.1f,\"cavity\":%s,\"name\":", jsNum(fl[i]->lo), jsNum(fl[i]->hi), fl[i]->cavity ? "true" : "false");
+        jsStr(o, fl[i]->name);
+        o += '}';
+    }
+    o += "],\"text\":";
+    jsStr(o, rp.text);
+    o += '}';
+}
+
+std::string App::webSiteRun(void)
+{
+    uint32_t wait = 0;
+    const hxsite::Ask a = hxsite::request(lv_tick_get(), &wait);
+    if (a == hxsite::Ask::TooSoon) {
+        char b[64];
+        snprintf(b, sizeof(b), "{\"error\":\"Give it %lu more seconds\",\"wait\":%lu}", (unsigned long)wait, (unsigned long)wait);
+        return b;
+    }
+    if (siteOut && a == hxsite::Ask::Started)
+        setText(siteOut, "Checking... (asked from the web page)");
+    return "{\"ok\":true}";
+}
 
 void App::webJson(std::string &o, uint32_t contactsHave, uint32_t packetsHave, uint32_t msgsHave, uint32_t histHave)
 {

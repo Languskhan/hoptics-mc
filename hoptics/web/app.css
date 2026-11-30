@@ -229,3 +229,9 @@ footer a{color:var(--amber);text-decoration:none}
   .tile .v{font-size:25px}
   .hide-s{display:none}
 }
+.sitehead{margin:2px 0 12px}.siteverdict{font-size:22px;font-weight:700;letter-spacing:.2px}.sitesub{font-size:13px;margin-top:4px}
+.siterow{display:flex;gap:12px;align-items:center;flex-wrap:wrap}.siterow .muted{font-size:12.5px}
+.sitetext{white-space:pre-wrap;font-size:13px;line-height:1.55}
+.sitefilter{padding:8px 0;border-bottom:1px solid var(--line);font-size:13px}.sitefilter:last-child{border-bottom:0}
+.sitehelp details{border-bottom:1px solid var(--line);padding:8px 0}.sitehelp details:last-child{border-bottom:0}
+.sitehelp summary{cursor:pointer;font-weight:600}.sitehelp p{margin:8px 0 0;font-size:13px;line-height:1.55;color:var(--muted)}

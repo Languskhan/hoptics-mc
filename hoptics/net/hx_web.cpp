@@ -589,6 +589,38 @@ esp_err_t onTilesClear(httpd_req_t *r)
     return sendJson(r, "200 OK", "{\"ok\":true}");
 }
 
+// the site check ("do I need a filter?", hx_sitecheck.h). GET /api/site: the latest report. POST /api/site/run: start
+// one, from the signed-in page only (X-Hoptics); the main loop runs it a moment later and the page asks for the report
+esp_err_t onSite(httpd_req_t *r)
+{
+    headers(r);
+    if (sessionOf(r) < 0)
+        return sendJson(r, "401 Unauthorized", "{\"error\":\"Sign in\"}");
+    Query q;
+    q.kind = Query::SITE;
+    std::string body;
+    if (!ask(q, body))
+        return sendJson(r, "503 Service Unavailable", "{\"error\":\"The node is busy, try again\"}");
+    httpd_resp_set_type(r, "application/json");
+    httpd_resp_set_hdr(r, "Cache-Control", "no-store");
+    return httpd_resp_send(r, body.data(), body.size());
+}
+esp_err_t onSiteRun(httpd_req_t *r)
+{
+    headers(r);
+    char x[4];
+    if (sessionOf(r) < 0)
+        return sendJson(r, "401 Unauthorized", "{\"error\":\"Sign in\"}");
+    if (httpd_req_get_hdr_value_str(r, "X-Hoptics", x, sizeof(x)) != ESP_OK)
+        return sendJson(r, "403 Forbidden", "{\"error\":\"Send it from the Hoptics page\"}");
+    Query q;
+    q.kind = Query::SITE_RUN;
+    std::string out;
+    if (!ask(q, out))
+        return sendJson(r, "503 Service Unavailable", "{\"error\":\"The node is busy, try again\"}");
+    return sendJson(r, out.find("\"ok\"") != std::string::npos ? "200 OK" : "429 Too Many Requests", out.c_str());
+}
+
 // ---- the microSD card's files (the page's Files tab). Signed-in pages only, changes only from the page itself
 // (X-Hoptics), and only inside the card: every path goes through hxparse::cleanPath. Card work is done by the main loop
 // a piece at a time (hxsd::run), so a big file never holds the bus for long. The server has one task: the static
@@ -961,7 +993,7 @@ bool start(uint16_t port, const char *tlsHost)
     c.stack_size = 6144;
     c.max_open_sockets = 7; // a browser opens up to 6 at once; fewer made it drop live requests (page flapping)
     c.lru_purge_enable = true;
-    c.max_uri_handlers = 23;
+    c.max_uri_handlers = 24; // 3 files, 18 API calls, the certificate, and room to spare
     c.recv_wait_timeout = 10; // an update arrives over a slow link sometimes
     c.max_resp_headers = 12;
     c.core_id = secure ? 0 : tskNO_AFFINITY; // HTTPS: handshakes are heavy maths, kept off the core the screen and radio run on
@@ -990,7 +1022,9 @@ bool start(uint16_t port, const char *tlsHost)
                                {"/api/files/mkdir", HTTP_POST, onMkdir, nullptr},
                                {"/api/files/delete", HTTP_POST, onDelete, nullptr},
                                {"/api/backup", HTTP_POST, onBackup, nullptr},
-                               {"/api/restore", HTTP_POST, onRestore, nullptr}};
+                               {"/api/restore", HTTP_POST, onRestore, nullptr},
+                               {"/api/site", HTTP_GET, onSite, nullptr},
+                               {"/api/site/run", HTTP_POST, onSiteRun, nullptr}};
     for (const auto &u : api)
         httpd_register_uri_handler(srv, &u);
     if (secure) {
@@ -1094,6 +1128,16 @@ uint8_t sessions()
     return n;
 }
 
+uint32_t lockedS()
+{
+    if (!lock)
+        return 0;
+    xSemaphoreTake(lock, portMAX_DELAY);
+    const int32_t left = allUntil ? (int32_t)(allUntil - millis()) : 0;
+    xSemaphoreGive(lock);
+    return left > 0 ? (uint32_t)left / 1000 + 1 : 0;
+}
+
 // main loop: keeps the saved time left of the signed-in browsers current (and clears it once the last one runs out)
 void tick()
 {
@@ -1141,6 +1185,7 @@ bool running() { return false; }
 void setPin(const char *) {}
 void setFeed(const char *) {}
 uint8_t sessions() { return 0; }
+uint32_t lockedS() { return 0; }
 void tick() {}
 bool take(Query &) { return false; }
 void answer(std::string &&) {}
