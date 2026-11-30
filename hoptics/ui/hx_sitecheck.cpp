@@ -271,7 +271,7 @@ void describe(const Result &r, char *out, size_t n)
     case Verdict::Maybe: o.add("Keep the radio on for a day and run the check again.\n"); break;
     }
     if (r.suggestAgc)
-        o.add("Try first: the periodic AGC reset (below) - the MeshCore FAQ suggests it for a deaf radio.\n");
+        o.add("Try first: the periodic AGC reset in the Radio settings - the MeshCore FAQ suggests it for a deaf radio.\n");
 
     const Filter *f[4];
     const int k = matchFilters(r, f, 4);
@@ -283,6 +283,121 @@ void describe(const Result &r, char *out, size_t n)
         o.add("No measured cavity passes your channel yet: ask for one tuned to %.3f MHz, with its sweep.\n", r.tuneMhz);
     if (r.verdict == Verdict::WideBand || r.verdict == Verdict::Cavity || r.verdict == Verdict::Notch)
         o.add("Prove it: fit the filter and run the check again a day later.");
+}
+
+const char *verdictKey(Verdict v)
+{
+    switch (v) {
+    case Verdict::NoFilter: return "nofilter";
+    case Verdict::WideBand: return "wideband";
+    case Verdict::Cavity: return "cavity";
+    case Verdict::Notch: return "notch";
+    case Verdict::WontHelp: return "wonthelp";
+    case Verdict::Maybe: return "maybe";
+    default: return "needdata";
+    }
+}
+
+void brief(const Result &r, char line1[22], char line2[22])
+{
+    // each line is cut at 21 characters by snprintf; the longest here is 21
+    switch (r.verdict) {
+    case Verdict::NoFilter:
+        snprintf(line1, 22, "No filter needed");
+        snprintf(line2, 22, "Quiet site");
+        break;
+    case Verdict::WideBand:
+        snprintf(line1, 22, "Whole-band filter");
+        snprintf(line2, 22, "(passes 902-928 MHz)");
+        break;
+    case Verdict::Cavity:
+        snprintf(line1, 22, "Cavity filter, tuned");
+        if (r.tuneMhz > 0 && r.tuneMhz < 10000)
+            snprintf(line2, 22, "to %.3f MHz", r.tuneMhz);
+        else
+            snprintf(line2, 22, "to your channel");
+        break;
+    case Verdict::Notch:
+        if (r.peakMhz > 0 && r.peakMhz < 10000)
+            snprintf(line1, 22, "Notch at %.0f MHz", r.peakMhz);
+        else
+            snprintf(line1, 22, "A notch filter");
+        snprintf(line2, 22, "(or a cavity)");
+        break;
+    case Verdict::WontHelp:
+        snprintf(line1, 22, "A filter won't help");
+        snprintf(line2, 22, "Noise is in the band");
+        break;
+    case Verdict::Maybe:
+        snprintf(line1, 22, "Not clear yet");
+        snprintf(line2, 22, "Try again later");
+        break;
+    default:
+        snprintf(line1, 22, "Not enough data yet");
+        snprintf(line2, 22, "Leave it on a day");
+        break;
+    }
+}
+
+// ---- one check at a time
+namespace
+{
+Report rep;
+uint32_t askedAt = 0, lastRun = 0;
+bool asked = false, ran = false;
+} // namespace
+
+Ask request(uint32_t ms, uint32_t *waitS)
+{
+    if (asked)
+        return Ask::Already;
+    if (ran && ms - lastRun < RUN_GAP_MS) {
+        if (waitS)
+            *waitS = (RUN_GAP_MS - (ms - lastRun) + 999) / 1000;
+        return Ask::TooSoon;
+    }
+    asked = true;
+    askedAt = ms;
+    return Ask::Started;
+}
+bool pending() { return asked; }
+uint32_t waitLeft(uint32_t ms) { return ran && ms - lastRun < RUN_GAP_MS ? (RUN_GAP_MS - (ms - lastRun) + 999) / 1000 : 0; }
+bool due(uint32_t ms) { return asked && ms - askedAt >= 100; }
+void finished(uint32_t ms, uint32_t unixNow)
+{
+    asked = false;
+    ran = true;
+    lastRun = ms;
+    rep.done = true;
+    rep.at = unixNow;
+    rep.version++;
+    rep.text[sizeof(rep.text) - 1] = 0;
+}
+Report &report() { return rep; }
+
+void oledRows(char rows[8][22])
+{
+    for (int i = 0; i < 8; i++)
+        rows[i][0] = 0;
+    snprintf(rows[0], 22, "SITE CHECK");
+    snprintf(rows[1], 22, "Experimental");
+    if (asked) {
+        snprintf(rows[3], 22, "Listening...");
+        snprintf(rows[4], 22, "about 2 seconds,");
+        snprintf(rows[5], 22, "nothing is sent.");
+    } else if (!rep.done) {
+        snprintf(rows[3], 22, "Do I need a filter?");
+        snprintf(rows[4], 22, "Listens ~2 s, sends");
+        snprintf(rows[5], 22, "nothing.");
+        snprintf(rows[7], 22, "Hold: run the check");
+    } else {
+        brief(rep.r, rows[2], rows[3]);
+        snprintf(rows[4], 22, "Confidence: %s", confidenceName(rep.r.confidence));
+        if (rep.radioBusy)
+            snprintf(rows[5], 22, "Radio was busy");
+        snprintf(rows[6], 22, "Details: web page");
+        snprintf(rows[7], 22, "Hold: run again");
+    }
 }
 
 } // namespace hxsite

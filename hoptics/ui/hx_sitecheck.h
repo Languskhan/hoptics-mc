@@ -88,4 +88,34 @@ const char *headline(Verdict v);
 const char *confidenceName(Confidence c);
 void describe(const Result &r, char *out, size_t n);
 
+// the verdict in two lines of at most 21 characters, for the 128x64 screen of a bare Heltec board
+void brief(const Result &r, char line1[22], char line2[22]);
+const char *verdictKey(Verdict v); // a fixed word for the web page ("cavity", ...)
+
+// ---- one check at a time, shared by the colour screen, the small screen and the web page. Everything here runs on
+// the main loop (the web page asks through hxweb's queries), so it needs no lock
+struct Report {
+    bool done = false;     // a check has finished since start-up
+    bool radioBusy = false; // neither the gain test nor the scan could run
+    Result r;
+    int16_t scan[MAX_SCAN] = {}; // what the scan read, for the page's chart
+    int nScan = 0;
+    int16_t gainBoosted = 0, gainSaving = 0;
+    bool hasGain = false;
+    uint32_t at = 0;      // when it finished (Unix time; 0: the node had no clock)
+    uint32_t version = 0; // goes up with every finished check
+    char text[1400] = "";
+};
+constexpr uint32_t RUN_GAP_MS = 30000; // between checks, whoever asks: each one takes the radio off the air ~2 s
+enum class Ask : uint8_t { Started, Already, TooSoon };
+// a check is wanted; TooSoon: waitS (if given) says how many seconds are left
+Ask request(uint32_t ms, uint32_t *waitS = nullptr);
+bool pending();          // asked and not yet run
+uint32_t waitLeft(uint32_t ms); // seconds until another check may start (0: now)
+bool due(uint32_t ms);   // asked at least 100 ms ago (long enough for "Checking..." to be drawn): run it now
+void finished(uint32_t ms, uint32_t unixNow); // the runner has filled report(): it is done
+Report &report();
+// the small screen's Site check page: 8 rows of up to 21 characters
+void oledRows(char rows[8][22]);
+
 } // namespace hxsite

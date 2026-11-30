@@ -192,6 +192,57 @@ int main()
         }
     }
 
+    { // one check at a time, 30 s apart, whoever asks
+        CHECK(!pending() && !report().done && waitLeft(5000) == 0);
+        char rows[8][22];
+        oledRows(rows);
+        CHECK(strstr(rows[7], "Hold") != nullptr); // not run yet: how to start it
+        CHECK(request(1000) == Ask::Started);
+        CHECK(request(1050) == Ask::Already);
+        CHECK(pending() && !due(1050) && due(1100));
+        oledRows(rows);
+        CHECK(strstr(rows[3], "Listening") != nullptr);
+        report().r = analyze(site(-100, -100, -106, -105, 890, 30, 10));
+        finished(3000, 1795000000);
+        CHECK(!pending() && report().done && report().version == 1 && report().at == 1795000000);
+        uint32_t w = 0;
+        CHECK(request(4000, &w) == Ask::TooSoon && w == 29);
+        CHECK(waitLeft(4000) == 29 && waitLeft(33000) == 0);
+        CHECK(request(3000 + RUN_GAP_MS) == Ask::Started);
+        finished(3000 + RUN_GAP_MS + 2000, 0);
+        CHECK(report().version == 2);
+        // millis() wrapping round mid-gap still counts the gap right
+        CHECK(request(0xFFFFFF00u) == Ask::Started);
+        finished(0xFFFFFF00u, 0);
+        CHECK(request(0x00000100u) == Ask::TooSoon);
+        CHECK(request(0xFFFFFF00u + RUN_GAP_MS) == Ask::Started);
+        finished(0xFFFFFF00u + RUN_GAP_MS, 0);
+    }
+    { // the small screen: every verdict, odd frequencies included, fits 21 characters a row and is terminated
+        const float freqs[] = {910.525f, 927.875f, 0.0f, 99999.0f, -5.0f, NAN, INFINITY};
+        for (int v = 0; v <= (int)Verdict::Maybe; v++)
+            for (float fq : freqs)
+                for (int busy = 0; busy < 2; busy++) {
+                    Result &r = report().r;
+                    r = Result();
+                    r.verdict = (Verdict)v;
+                    r.tuneMhz = fq;
+                    r.peakMhz = fq;
+                    r.confidence = Confidence::Medium;
+                    report().radioBusy = busy;
+                    char rows[8][22];
+                    memset(rows, 'x', sizeof(rows));
+                    oledRows(rows);
+                    for (int i = 0; i < 8; i++)
+                        CHECK(memchr(rows[i], 0, 22) != nullptr && strlen(rows[i]) <= 21);
+                    char a[22], b[22];
+                    brief(r, a, b);
+                    CHECK(a[0] && strlen(a) <= 21 && strlen(b) <= 21);
+                    CHECK(verdictKey(r.verdict)[0] != 0);
+                }
+        report().radioBusy = false;
+    }
+
     printf(fails ? "%d FAILED\n" : "site check: all passed\n", fails);
     return fails ? 1 : 0;
 }

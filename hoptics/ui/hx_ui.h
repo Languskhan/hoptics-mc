@@ -59,6 +59,8 @@ class App : public Ui
     // the web page's data as JSON: what the page doesn't have yet (contacts version, last packet and message numbers)
     // plus what the node adds (Model::webExtras)
     void webJson(std::string &out, uint32_t contactsHave, uint32_t packetsHave, uint32_t msgsHave, uint32_t histHave);
+    void webSite(std::string &out);  // the site check's latest report, for the web page
+    std::string webSiteRun(void);    // the web page asks for a site check
     std::string webSend(uint8_t channel, const char *text); // a channel message from the web page: JSON answer
     std::string webJoin(const char *name);                  // join a #channel from the web page: JSON answer
     std::string bandWarning(const Radio &rd) const;          // empty when the radio fits the chosen country band
@@ -178,8 +180,9 @@ class App : public Ui
     // the site check ("do I need a filter?", hx_sitecheck.h): asked by its button, run on the next loop so the
     // "Checking..." text is on the screen first
     lv_obj_t *siteOut = nullptr, *siteBtn = nullptr;
-    uint32_t siteWanted = 0, siteLast = 0;
+    uint32_t siteShown = 0; // the report version on the card
     void runSiteCheck(void);
+    void showSiteCheck(void);
     bool loadingSettings = false;
     // the keyed settings (Model::getSetting): one row each, hidden when the radio doesn't have it
     struct SetRow {

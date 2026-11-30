@@ -281,6 +281,10 @@ void UITask::loop()
             body = app->webSend(wq.channel, wq.text);
         else if (wq.kind == hxweb::Query::JOIN)
             body = app->webJoin(wq.text);
+        else if (wq.kind == hxweb::Query::SITE)
+            app->webSite(body);
+        else if (wq.kind == hxweb::Query::SITE_RUN)
+            body = app->webSiteRun();
         else
             app->webJson(body, wq.contacts, wq.packets, wq.msgs, wq.hist);
         hxweb::answer(std::move(body));

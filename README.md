@@ -49,7 +49,8 @@ Download the firmware for your board from the [latest release](https://github.co
   `tiles/`); the web page gets a **Files** tab (browse, download, upload, new folder, delete) and a **Backup** of
   the settings, channels and contacts (kept on the card, and brought back from there or from a file); the device
   log is kept on the card too. Without a card everything works as before.
-- **Site check: do I need a filter?** (More > Radio): about two seconds of listening, nothing sent. It reads the
+- **Site check: do I need a filter?** (experimental; More > Radio on the colour screens, the Site check page on a
+  bare Heltec board's small screen, and a Site check tab on the web page with the full report and the scan as a chart): about two seconds of listening, nothing sent. It reads the
   day's noise-floor history, steps the receive gain down to tell overload from outside noise, and scans 860-960
   MHz for strong signals next to the band. Then it says plainly whether a filter would help, which kind (whole-band
   board, cavity tuned to your channel, or a notch), the rejection and power rating to look for, measured filters

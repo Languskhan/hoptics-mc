@@ -51,6 +51,13 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
     (void)headline(res.verdict);
     (void)confidenceName(res.confidence);
 
+    char a[22], b[22], rows[8][22];
+    brief(res, a, b);
+    report().r = res;
+    oledRows(rows);
+    for (int i = 0; i < 8; i++)
+        if (!memchr(rows[i], 0, 22))
+            __builtin_trap();
     char *out = outLen ? new char[outLen] : nullptr;
     describe(res, out, outLen);
     if (out) {

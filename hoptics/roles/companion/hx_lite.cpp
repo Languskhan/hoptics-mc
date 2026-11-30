@@ -5,6 +5,7 @@
 #include "hx_lite.h"
 #include "hx_litecmd.h"
 #include "hx_ota.h"
+#include "hx_sitecheck.h"
 #include "hx_tls.h"
 #include "hx_web.h"
 #include <Arduino.h>
@@ -21,13 +22,15 @@ SSD1306Display oled;
 namespace
 {
 bool hasOled = false, oledOn = false;
-enum Page : uint8_t { HOME, WEB, RADIO, ADVERT, PAGES };
+enum Page : uint8_t { HOME, WEB, RADIO, SITE, ADVERT, PAGES };
 uint8_t page = HOME;
 uint32_t pressedAt = 0, drawnAt = 0, advertAt = 0, easedAt = 0, lowAt = 0;
 bool lowBatt = false;
 constexpr uint32_t SCREEN_MS = 60000; // the screen rests after a minute (these OLEDs burn in)
 hxlitecmd::Line usb;
 char ssid[33] = ""; // typed over USB, waiting for its password
+bool siteSaid = false; // a hold on the Site check page came too soon after the last check
+uint32_t siteSaidAt = 0, siteWait = 0;
 
 // ---- the LED: a count of flashes (each on, then off for as long), without holding up the radio
 uint8_t ledLeft = 0;
@@ -174,6 +177,16 @@ void draw(hx::Model &m)
         }
         snprintf(b, sizeof(b), "Heard %lu  Sent %lu", (unsigned long)st.rx, (unsigned long)st.tx);
         row(7, b);
+    } else if (page == SITE) { // the site check (hx_sitecheck.h): the verdict here, the full report on the web page
+        char rows[8][22];
+        hxsite::oledRows(rows);
+        for (int i = 0; i < 8; i++)
+            if (rows[i][0])
+                row(i, rows[i]);
+        if (siteSaid && millis() - siteSaidAt < 3000) { // why a hold didn't start one
+            snprintf(b, sizeof(b), "Wait %lus, then hold", (unsigned long)siteWait);
+            row(7, b);
+        }
     } else {
         row(0, "ADVERT");
         row(2, "Tells the whole mesh");
@@ -318,6 +331,12 @@ void loop(hx::Model &m, uint32_t ms)
         else if (ev == BUTTON_EVENT_LONG_PRESS && on == ADVERT) {
             if (m.sendAdvert(true))
                 advertAt = ms | 1;
+            blink(1, 150);
+        } else if (ev == BUTTON_EVENT_LONG_PRESS && on == SITE) {
+            uint32_t wait = 0;
+            siteSaid = hxsite::request(ms, &wait) == hxsite::Ask::TooSoon;
+            siteSaidAt = ms;
+            siteWait = wait;
             blink(1, 150);
         } else if (ev == BUTTON_EVENT_TRIPLE_CLICK && on == WEB) {
             m.newWebPin(); // signs every browser out and clears every lock

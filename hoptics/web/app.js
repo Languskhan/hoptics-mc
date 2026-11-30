@@ -61,6 +61,17 @@ const API = DEMO ? DEMO.api : {
     const j = await r.json().catch(() => ({}));
     return r.ok ? j : { error: j.error || "No answer (" + r.status + ")" };
   },
+  async site() { // the site check's latest report
+    const r = await fetch("/api/site", { cache: "no-store" });
+    if (r.status === 401) return null;
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    return r.json();
+  },
+  async siteRun() {
+    const r = await fetch("/api/site/run", { method: "POST", headers: { "X-Hoptics": "1" } });
+    const j = await r.json().catch(() => ({}));
+    return r.ok ? { ok: true } : { ok: false, wait: j.wait || 0, error: j.error || "No answer (" + r.status + ")" };
+  },
   update(file, progress) { return this.upload("/api/update", file, progress); },
   upload(url, file, progress) { // XHR: fetch has no upload progress
     return new Promise((done) => {
@@ -343,8 +354,9 @@ const ICON = {
   nodes: "M12 3a3 3 0 1 1 0 6 3 3 0 0 1 0-6zM5 15a3 3 0 1 1 0 6 3 3 0 0 1 0-6zm14 0a3 3 0 1 1 0 6 3 3 0 0 1 0-6zM12 9v3m0 0-5 4m5-4 5 4",
   device: "M7 3h10v18H7zM10 18h4",
   files: "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z",
+  site: "M3 12h3l2-5 3 10 2-7 2 4h6M4 20h16",
 };
-const VIEWS = [["overview", "Overview"], ["live", "Live"], ["map", "Map"], ["messages", "Messages"], ["los", "Line of sight"], ["nodes", "Nodes"], ["device", "Device"], ["files", "Files"]];
+const VIEWS = [["overview", "Overview"], ["live", "Live"], ["map", "Map"], ["messages", "Messages"], ["los", "Line of sight"], ["nodes", "Nodes"], ["device", "Device"], ["site", "Site check"], ["files", "Files"]];
 function svgIcon(d) {
   const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("fill", "none"); s.setAttribute("stroke", "currentColor"); s.setAttribute("stroke-width", "1.8"); s.setAttribute("stroke-linecap", "round"); s.setAttribute("stroke-linejoin", "round");
@@ -358,7 +370,7 @@ const UI = {
   go(v) {
     if (!VIEWS.some((x) => x[0] === v)) v = "overview";
     this.view = v;
-    document.querySelectorAll("nav button").forEach((b) => b.classList.toggle("on", b.dataset.v === v));
+    document.querySelectorAll("nav button").forEach((b) => { b.classList.toggle("on", b.dataset.v === v); if (b.dataset.v === v && b.scrollIntoView) b.scrollIntoView({ block: "nearest", inline: "nearest" }); }); // a phone's tab bar scrolls: keep this tab in sight
     document.querySelectorAll(".view").forEach((s) => s.classList.toggle("on", s.id === "v-" + v));
     if (location.hash !== "#" + v) history.replaceState(null, "", "#" + v);
     if (!this.built.has(v)) { this.built.add(v); V[v].build(); }
@@ -1258,6 +1270,124 @@ V.files = {
 };
 
 // ------------------------------------------------------------------ sign in, and the loop that keeps the page fresh
+// ------------------------------------------------------------------ the site check: "do I need a filter?"
+// The node measures (hx_sitecheck.h); this page shows the same report as its screen, the numbers behind it and a longer
+// explanation. Every string from the node goes in with textContent.
+const SITE_TONE = { nofilter: "--green", wideband: "--amber", cavity: "--amber", notch: "--amber", wonthelp: "--red", maybe: "--muted", needdata: "--muted" };
+const SITE_HELP = [
+  ["What it measures", [
+    "The node only listens: nothing is transmitted for the test, and its radio settings are put back when it is done. It takes about two seconds.",
+    "1. The noise floor over the last day. It is the level the radio hears when nobody is talking. Quiet sites read about -115 to -120 dBm; at -105 dBm or higher a site is noisy and weak signals get lost in it.",
+    "2. A gain test. The radio reads the noise floor in its normal (boosted) receive gain and again with less gain. The reading is the level at the antenna, so outside noise reads the same both ways. If it reads lower with less gain, the radio's front end is being overloaded by a strong signal, which is the problem a filter fixes.",
+    "3. A scan from 860 to 960 MHz, 1 MHz at a time, compared with the level inside the 902-928 MHz band. Strong signals just outside the band (cell towers at 869-894 MHz, pagers around 929-932 MHz) are what desense a LoRa receiver.",
+  ]],
+  ["Which filter, and why", [
+    "Whole-band filter: a small board that passes all of 902-928 MHz. Fine against strong signals far from the band. Close to the band edges these boards only cut a few dB (measured: 2-7 dB at 894 and 930 MHz).",
+    "Cavity filter tuned to your channel: much sharper (measured: 48-71 dB at the same frequencies). It's the answer when strong signals sit right next to the band. It is tuned for one channel, so it has to be retuned if your mesh moves channel.",
+    "Notch filter: removes one strong signal and little else. Good for a single pager or a nearby transmitter.",
+    "No filter: at a quiet site a filter only costs a little signal (its insertion loss, typically 0.5-2 dB). Leave it off.",
+  ]],
+  ["When a filter won't help", [
+    "A bandpass filter lets through everything inside 902-928 MHz, so noise in the band passes it too. If the noise is in the band, look closer to home: the antenna, the coax and connectors (corroded joints make their own noise), the node's own power supply and USB cables, and other 915 MHz gear nearby.",
+    "The periodic AGC reset (on the node's Radio settings) is free to try first. The MeshCore FAQ suggests it for a radio that goes deaf near strong transmitters.",
+  ]],
+  ["Getting a good answer", [
+    "Run it on the radio where it lives, with its own antenna and coax, after it has been switched on for a day so the noise history is full.",
+    "To prove a filter works: fit it, leave the node a day, and run the check again. The noise floor and the gain test should both improve.",
+    "The rejection figure is a rough tier. The node's level readings are coarse, so treat it as a minimum to look for, not a measurement.",
+  ]],
+  ["Experimental", [
+    "This is a first version. Its thresholds come from published testing (CSRA's MeshCore noise-floor figures, measured filter sweeps) and will be tuned from the community's before-and-after results. It is a guide to act on, not a lab measurement.",
+  ]],
+];
+V.site = {
+  rep: null, polling: 0,
+  build() {
+    const v = $("v-site"), grid = el("div", "grid");
+    const pill = el("span", "pill", "EXPERIMENTAL"); pill.style.setProperty("--c", css("--amber"));
+    const top = card("Site check: do I need a filter?", "c12", pill);
+    this.head = top.appendChild(el("div", "sitehead"));
+    this.verdict = this.head.appendChild(el("div", "siteverdict"));
+    this.sub = this.head.appendChild(el("div", "muted sitesub"));
+    const row = el("div", "siterow");
+    this.btn = el("button", "btn primary", "Run the check");
+    this.btn.onclick = () => this.run();
+    this.note = el("span", "muted", "Listens for about 2 seconds. Nothing is sent.");
+    row.append(this.btn, this.note); top.append(row);
+    const sc = card("Scan, 860-960 MHz", "c8", el("span", "dim", "level in each 1 MHz step"));
+    this.chart = new Chart(sc.appendChild(el("div")), { height: 230, type: "line", unit: " dBm", xTime: false, xFmt: (x) => Math.round(x) + " MHz", empty: "Run the check to see the scan" });
+    const mc = card("Measurements", "c4"); this.meas = mc.appendChild(el("div", "kvlist"));
+    const tc = card("What the node says", "c6"); this.text = tc.appendChild(el("div", "sitetext"));
+    const fc = card("Measured filters that pass your channel", "c6"); this.filters = fc.appendChild(el("div"));
+    const hc = card("How the check works", "c12"); this.help = hc.appendChild(el("div", "sitehelp"));
+    for (const [h, ps] of SITE_HELP) {
+      const d = el("details"); d.append(el("summary", "", h));
+      for (const p of ps) d.append(el("p", "", p));
+      this.help.append(d);
+    }
+    grid.append(top, sc, mc, tc, fc, hc); v.append(grid);
+    this.load();
+  },
+  async load() {
+    try { const r = await API.site(); if (r) { this.rep = r; this.show(); } } catch (e) { /* the next look tries again */ }
+  },
+  async run() {
+    if (this.polling) return;
+    const r = await API.siteRun();
+    if (!r.ok) { toast(r.error); return; }
+    const was = this.rep ? this.rep.ver : 0, t0 = Date.now();
+    this.btn.disabled = true; this.btn.textContent = "Checking...";
+    this.polling = setInterval(async () => { // the node is off the air for ~2 s, then the report is new
+      let r2 = null;
+      try { r2 = await API.site(); } catch (e) { }
+      if ((r2 && r2.ver !== was && !r2.running) || Date.now() - t0 > 20000) {
+        clearInterval(this.polling); this.polling = 0; this.btn.disabled = false;
+        if (r2) { this.rep = r2; this.show(); }
+        if (!r2 || r2.ver === was) { this.btn.textContent = "Run the check"; toast("No answer from the node, try again"); }
+      }
+    }, 1200);
+  },
+  show() {
+    const r = this.rep;
+    if (!r) return;
+    this.btn.textContent = r.done ? "Run it again" : "Run the check";
+    if (!r.done) {
+      this.verdict.textContent = r.running ? "Checking..." : "Not run yet";
+      this.verdict.style.color = css("--muted");
+      this.sub.textContent = "Best after the node has been on for a day, on its own antenna.";
+      return;
+    }
+    this.verdict.textContent = r.head;
+    this.verdict.style.color = css(SITE_TONE[r.verdict] || "--text");
+    const when = r.at ? new Date(r.at * 1000).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" }) : "";
+    this.sub.textContent = "Confidence: " + r.conf + (when ? "  ·  checked " + when : "") + (r.busy ? "  ·  the radio was busy, run it again" : "");
+    // the measurements, in words
+    const kv = [], n = r.noise, g = r.gain, s = r.scan;
+    if (n.median) kv.push(["Noise floor", n.median + " dBm typical, " + n.p95 + " worst"], ["Noise level", n.level + (n.n ? " (" + n.n + " readings)" : "")]);
+    if (g.has) kv.push(["Gain test", g.boosted + " / " + g.saving + " dBm"], ["Means", g.kind === "overload" ? "front end overloaded" : g.kind === "external" ? "noise from outside" : g.kind === "receiver" ? "quiet: the radio's own noise" : "-"]);
+    if (s.pts && s.pts.length) kv.push(["In-band level", s.base + " dBm"], ["Strongest outside", s.excess > 0 ? s.peak.toFixed(0) + " MHz, +" + s.excess + " dB" + (s.isolated ? " (one signal)" : "") : "nothing strong"]);
+    if (r.rejection) kv.push(["Rejection needed", "about " + r.rejection + " dB"]);
+    if (r.tune && ["cavity", "notch", "wideband"].includes(r.verdict)) kv.push(["Must pass", r.tune.toFixed(3) + " MHz"], ["Power rating", r.ratingW + " W or more"]);
+    this.meas.replaceChildren();
+    for (const [k, val] of kv) this.meas.append(el("span", "", k), el("span", "", String(val)));
+    this.text.textContent = r.text;
+    // the scan, with the in-band level and the "strong" line (15 dB above it) to read it against
+    if (s.pts && s.pts.length) {
+      const pts = s.pts.map((y, i) => [s.start + i * s.step, y]);
+      const flat = (dy) => [[pts[0][0], s.base + dy], [pts[pts.length - 1][0], s.base + dy]];
+      this.chart.set([{ name: "Level", color: "--cyan", data: pts }, { name: "In-band level", color: "--green", data: flat(0) }, { name: "Strong (+15 dB)", color: "--amber", data: flat(15) }]);
+    } else this.chart.set([], { empty: "The scan didn't run (the radio was busy)" });
+    this.filters.replaceChildren();
+    if (!["cavity", "notch", "wideband"].includes(r.verdict)) this.filters.append(el("p", "muted", "None needed for this result."));
+    else if (!r.filters.length) this.filters.append(el("p", "muted", "None of the measured filters pass " + r.tune.toFixed(3) + " MHz with room to spare. Ask a reputable local filter builder for one tuned to it."));
+    else for (const f of r.filters) { const d = el("div", "sitefilter"); d.append(el("b", "", f.name), el("span", "muted", "  " + f.lo.toFixed(1) + "-" + f.hi.toFixed(1) + " MHz, " + (f.cavity ? "cavity" : "whole-band board"))); this.filters.append(d); }
+  },
+  render() { // a check started on the node's own screen shows up here too
+    if (this.polling || Date.now() - (this.looked || 0) < 10000) return;
+    this.looked = Date.now(); this.load();
+  },
+};
+
 const Poll = {
   t: 0, fails: 0,
   hold: 0, // until then: an update is going up, or the node is restarting into it

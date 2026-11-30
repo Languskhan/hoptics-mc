@@ -698,6 +698,17 @@ int main(int argc, char **argv)
         lv_obj_scroll_to_view_recursive(hx::HarnessAccess::siteOut(app), LV_ANIM_OFF);
         pump(200);
         shot("07i_site_check");
+        std::string js; // the web page's copy (checked by the run script, and the page's demo)
+        app.webSite(js);
+        if (FILE *f = fopen("shots/site.json", "w")) {
+            fwrite(js.data(), 1, js.size(), f);
+            fclose(f);
+        }
+        const std::string again = app.webSiteRun(); // straight away: refused, with the seconds to wait
+        if (again.find("\"wait\"") == std::string::npos) {
+            printf("FAIL site check ran again at once: %s\n", again.c_str());
+            return 1;
+        }
     }
     // keys: Back returns to the six categories, with the cursor on the one just left
     app.key(hx::K_BACK);
