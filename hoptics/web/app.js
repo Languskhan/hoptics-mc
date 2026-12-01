@@ -116,13 +116,24 @@ function upsertNode(key, patch) {
 }
 
 // An advert the node passes on was heard by its radio and its signature checked there. One from the internet feed
-// comes straight from the CoreScope server to this browser and isn't checked (the page has no Ed25519 over plain
-// HTTP: browsers keep crypto.subtle for HTTPS pages), so anyone feeding that server could make up a node. Such a node
-// is marked "unverified", and never changes the name or place of a node this radio heard or has as a contact
+// comes straight from the CoreScope server to this browser, so anyone feeding that server could make one up: the page
+// checks its signature itself (#8). A forged one makes no node at all. One this browser can't check (no Ed25519 here)
+// is marked "unverified". Either way an internet advert never changes the name or place of a node this radio heard
+// or has as a contact, and an older one never replaces a newer, so a genuine advert replayed can't move a node back
 function advertNode(p, src, t) {
-  const n = S.nodes.get(p.key.slice(0, 12)), vouched = n && (n.contact || n.signed);
-  if (src === "net" && vouched) { if (!n.last || t > n.last) n.last = t; return; }
-  upsertNode(p.key, { name: p.name, type: p.nodeType, lat: p.lat, lon: p.lon, last: t, advert: true, signed: src !== "net", unverified: src === "net" });
+  if (src !== "net") return putAdvert(p, "radio", t);
+  advertCheck(p.pay).then((ok) => {
+    if (ok === false) return; // forged, or not an advert at all
+    putAdvert(p, ok ? "signed" : "unverified", t);
+    UI.soon();
+  });
+}
+function putAdvert(p, how, t) {
+  const n = S.nodes.get(p.key.slice(0, 12)), vouched = n && (n.contact || n.signed === "radio");
+  const stale = n && n.advTs && p.advTs <= n.advTs;
+  if (how !== "radio" && (vouched || stale)) { if (!n.last || t > n.last) n.last = t; return; }
+  upsertNode(p.key, { name: p.name, type: p.nodeType, lat: p.lat, lon: p.lon, last: t, advert: true, advTs: how === "radio" ? 0 : p.advTs,
+    signed: how === "unverified" ? false : how, unverified: how === "unverified" });
 }
 
 function bump(map, t) { const m = Math.floor(t / 60); map.set(m, (map.get(m) || 0) + 1); if (map.size > 180) map.delete(Math.min(...map.keys())); }

@@ -4,10 +4,10 @@
 const fs = require("fs"), path = require("path"), vm = require("vm"), crypto = require("crypto"), assert = require("assert");
 
 // core.js is a browser script: give it the few globals it touches at load time
-const ctx = { window: { addEventListener() {} }, document: {}, getComputedStyle: () => ({ getPropertyValue: () => "" }), TextDecoder, TextEncoder, Uint8Array, Uint32Array, DataView, Math };
+const ctx = { window: { addEventListener() {} }, document: {}, getComputedStyle: () => ({ getPropertyValue: () => "" }), TextDecoder, TextEncoder, Uint8Array, Uint32Array, DataView, Math, Promise, Map, crypto: crypto.webcrypto };
 vm.createContext(ctx);
-vm.runInContext(fs.readFileSync(path.join(__dirname, "../../hoptics/web/core.js"), "utf8") + "\n;this.T = { SHA, AES, decodePacket, decryptGroup, channelKeys, hex, unhex, cardPath, fmtSize, mentions, withMention };", ctx);
-const { SHA, AES, decodePacket, decryptGroup, channelKeys, hex, unhex, cardPath, fmtSize, mentions, withMention } = ctx.T;
+vm.runInContext(fs.readFileSync(path.join(__dirname, "../../hoptics/web/core.js"), "utf8") + "\n;this.T = { SHA, AES, decodePacket, decryptGroup, channelKeys, hex, unhex, cardPath, fmtSize, mentions, withMention, advertCheck, ADV_DATA_MAX };", ctx);
+const { SHA, AES, decodePacket, decryptGroup, channelKeys, hex, unhex, cardPath, fmtSize, mentions, withMention, advertCheck, ADV_DATA_MAX } = ctx.T;
 const u8 = (b) => new Uint8Array(b);
 const sha = (b) => u8(crypto.createHash("sha256").update(b).digest());
 let n = 0;
@@ -102,3 +102,49 @@ for (const bad of ["", ".", "..", "a.", "a ", "a/b", "a\\b", "c:", "a*", "a?", '
 ok(fmtSize(0) === "0 B" && fmtSize(1536) === "1.5 KB" && fmtSize(20480) === "20 KB" && fmtSize(3 * 1048576) === "3.0 MB" && fmtSize(31154688 * 1024) === "29.7 GB", "sizes");
 
 console.log("core.js: " + n + " checks passed");
+
+// advert signatures (#8), against adverts signed by MeshCore's own Ed25519 code exactly as Mesh::createAdvert signs
+// them: [key 32][timestamp 4][signature 64][app data]. The first has a 21-byte app data (a position and a name), the
+// second fills the 32 bytes MeshCore signs
+const ADV1 = "e4030998cfd5ad1723c169f956aa0b9eb8619b5992bd612c2af428ebc79f8df0c0a82d69981a29d1e55f1017a5d4a99b76429a75723192fe991f4d61ee229ce7446b220a9a808164ae51271e5f0aa2d00d4ea627e19158528f761b49cd77e4355a64cd0e91f02d4e024000c7f8486f70746963732054657374";
+const ADV2 = "e4030998cfd5ad1723c169f956aa0b9eb8619b5992bd612c2af428ebc79f8df0c1a82d69ab5c877ce54397261f491c51d0e27cec9f2acec2a0876c6532e7a20fdb6a17dc3054d1de27aef0f835eaf57788548a839d36f4086476b33287be03b87058b00991f02d4e024000c7f85477656e74792d74687265652063686172206e616d6521";
+const asPacket = (payHex) => unhex("11" + "00" + payHex); // a flood advert, no path
+(async () => {
+  const a1 = unhex(ADV1), a2 = unhex(ADV2);
+  ok(ADV_DATA_MAX === 32, "the page caps app data where MeshCore does (MAX_ADVERT_DATA_SIZE)");
+  ok((await advertCheck(a1)) === true, "a genuine advert checks out");
+  ok((await advertCheck(a2)) === true, "and one with all 32 bytes of app data");
+  const p1 = decodePacket(asPacket(ADV1));
+  ok(p1.type === "ADVERT" && p1.name === "Hoptics Test" && Math.abs(p1.lat - 38.678) < 1e-6 && Math.abs(p1.lon + 121.176) < 1e-6, "its name and place decode");
+  ok(p1.advTs === 1764600000, "and its timestamp");
+  ok((await advertCheck(p1.pay)) === true, "checked from the decoded packet too");
+  // anything past the 32 signed bytes isn't covered: it still checks out, but none of it reaches the name
+  const longer = unhex(ADV2 + hex(new TextEncoder().encode("EVIL")));
+  ok((await advertCheck(longer)) === true, "bytes after the signed 32 don't spoil a genuine signature");
+  const pl = decodePacket(asPacket(hex(longer)));
+  ok(pl.name === "Twenty-three char name!" && !pl.name.includes("EVIL"), "and never reach the name");
+  // a change anywhere it covers breaks it: the name, the place, the timestamp, the key, the signature
+  const flip = (b, i) => { const c = b.slice(); c[i] ^= 1; return c; };
+  for (const [i, what] of [[110, "the name"], [101, "the place"], [32, "the timestamp"], [0, "the key"], [40, "the signature"], [99, "the signature's last byte"], [100, "the flags"]])
+    ok((await advertCheck(flip(a1, i))) === false, "a changed " + what + " fails");
+  ok((await advertCheck(a1.slice(0, 100))) === false, "no app data at all: not an advert");
+  ok((await advertCheck(null)) === false && (await advertCheck(new Uint8Array(0))) === false, "nothing: not an advert");
+  const junkKey = a1.slice(); junkKey.fill(0xff, 0, 32);
+  ok((await advertCheck(junkKey)) === false, "a key that isn't a point on the curve fails, not 'can't check'");
+  const sigZero = a1.slice(); sigZero.fill(0, 36, 100);
+  ok((await advertCheck(sigZero)) === false, "an all-zero signature fails");
+  // a genuine signature copied onto made-up content, after the genuine advert was checked: still fails
+  ok((await advertCheck(a1)) === true, "the genuine one first");
+  const copied = flip(a1, 112);
+  ok((await advertCheck(copied)) === false, "the same signature on a changed name isn't taken from the cache");
+  // one advert, many observers: checked once
+  const twice = a2.slice();
+  ok(advertCheck(twice) === advertCheck(twice.slice()), "the same signature is checked once");
+  // a browser without Ed25519: "can't check" (null), never "genuine"
+  const ctx2 = { window: { addEventListener() {} }, document: {}, getComputedStyle: () => ({ getPropertyValue: () => "" }), TextDecoder, TextEncoder, Uint8Array, Uint32Array, DataView, Math, Promise, Map };
+  vm.createContext(ctx2);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "../../hoptics/web/core.js"), "utf8") + "\n;this.A = advertCheck;", ctx2);
+  ok((await ctx2.A(a1)) === null, "no crypto.subtle: can't check, so it stays unverified");
+  ok((await ctx2.A(flip(a1, 110))) === null, "and a forged one isn't called genuine either");
+  console.log("core_test: " + n + " checks passed");
+})().catch((e) => { console.error(e); process.exit(1); });
