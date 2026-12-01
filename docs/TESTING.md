@@ -116,7 +116,8 @@ On the Heltec kits, the user button is Back.
 
 ## Reporting a problem
 
-Say which board, what you did, and what happened. A photo of the screen helps. Then send its log:
+Post it in **#bug-reports** on the [Hoptics Discord](https://discord.gg/sPsYFkdVFq) (one post per problem), or open a
+GitHub issue. Say which board and build, what you did, and what happened. A photo of the screen helps. Then attach its log:
 
 1. Plug the radio into a computer and open the install page in Chrome or Edge.
 2. Press **Connect**, pick the radio, then **Logs & Console**.

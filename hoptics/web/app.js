@@ -1032,7 +1032,10 @@ V.device = {
     const logBtn = el("button", "btn sm", "Download the device log"); logBtn.onclick = async () => {
       try { const t = await API.log(); const a = el("a"); a.href = URL.createObjectURL(new Blob([t], { type: "text/plain" })); a.download = "hoptics-mc-log-" + new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-") + ".txt"; a.click(); toast("Log downloaded" + (me().sd ? " (a copy is on the card too)" : "") + ". It holds no messages, names or positions."); } catch (e) { toast("Couldn't get the log: " + e.message); }
     };
-    sw.append(this.feedBtn, logBtn); net.append(sw);
+    // where a log goes: the Hoptics Discord's #bug-reports (a link the owner follows; nothing is sent from the page)
+    const dc = el("a", "btn sm", "Report a problem on Discord"); dc.href = "https://discord.gg/sPsYFkdVFq"; dc.target = "_blank"; dc.rel = "noopener noreferrer";
+    dc.title = "Download the log first, then post it with what happened in #bug-reports";
+    sw.append(this.feedBtn, logBtn, dc); net.append(sw);
     const fw = card("Firmware update", "c6", el("span", "dim", "over Wi-Fi, on trial"));
     this.fwInfo = fw.appendChild(el("div", "kvlist"));
     const note = el("p", "muted", "Choose the file ending in .update.bin for this board. The node checks it, then asks on its own screen before installing, so someone has to be at the node to tap Install (on a bare Heltec board: to click its button twice). It then restarts into the update and keeps it after a healthy minute; if it doesn't start properly, the node goes back to the build it has now by itself.");
