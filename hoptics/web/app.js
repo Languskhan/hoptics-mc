@@ -733,6 +733,37 @@ V.messages = {
     jf.append(jn, jb);
     const left = el("div"); left.style.cssText = "display:flex;flex-direction:column;min-width:0;min-height:0"; left.append(this.list, jf);
     wrap.append(left, right); c.append(wrap); v.append(c);
+    // the reach log (as on Hoptics MT): every channel message sent from this node, how far it got, as a table and a CSV
+    const csv = el("button", "btn sm", "Download CSV"); csv.onclick = () => this.csv();
+    const rc = card("Reach log", "", csv);
+    rc.append(el("p", "muted", "Your channel messages: how many times this radio heard a repeater pass each one on, the most hops a copy had travelled, and the observers on the live feed that logged it. Repeaters out of this radio's earshot aren't counted."));
+    const sc = el("div", "scroll"); sc.style.maxHeight = "320px";
+    const t = el("table", "tbl"), th = el("thead"), hr = el("tr");
+    for (const [n, cls] of [["Sent", ""], ["Channel", "hide-s"], ["Message", ""], ["Repeats", ""], ["Farthest", ""], ["Observers", "hide-s"]]) hr.append(el("th", cls, n));
+    th.append(hr); this.rtb = el("tbody"); t.append(th, this.rtb); sc.append(t); rc.append(sc); v.append(rc);
+  },
+  sent() { return S.msgs.filter((m) => m.me).sort((a, b) => b.t - a.t); },
+  renderReach() {
+    const ms = this.sent();
+    const sig = ms.length + ":" + ms.map((m) => m.t + "." + (m.rp || 0) + "." + (m.fh || 0) + "." + (m.ob || 0)).join(",");
+    if (sig === this.rsig) return;
+    this.rsig = sig; this.rtb.replaceChildren();
+    if (!ms.length) { const r = el("tr"), d = el("td", "dim", "Nothing sent yet: send a channel message and its reach shows here."); d.colSpan = 6; r.append(d); this.rtb.append(r); return; }
+    for (const m of ms.slice(0, 200)) {
+      const r = el("tr");
+      r.append(el("td", "", ago(m.t)), el("td", "hide-s", chanName(m.c)), el("td", "", m.x.length > 60 ? m.x.slice(0, 60) + "…" : m.x),
+        el("td", "", m.fail ? "not sent" : String(m.rp || 0)), el("td", "", m.rp ? m.fh + " hop" + (m.fh === 1 ? "" : "s") : "-"), el("td", "hide-s", String(m.ob || 0)));
+      this.rtb.append(r);
+    }
+  },
+  // a spreadsheet of the log; a cell that starts like a formula is quoted so a spreadsheet won't run it
+  csv() {
+    const cell = (v) => { let s = String(v ?? ""); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return '"' + s.replace(/"/g, '""') + '"'; };
+    const rows = [["sent_utc", "channel", "message", "repeats", "farthest_hops", "observers", "not_sent"]];
+    for (const m of this.sent()) rows.push([new Date(m.t * 1000).toISOString(), chanName(m.c), m.x, m.rp || 0, m.fh || 0, m.ob || 0, m.fail ? 1 : 0]);
+    const a = el("a"); a.href = URL.createObjectURL(new Blob([rows.map((r) => r.map(cell).join(",")).join("\r\n") + "\r\n"], { type: "text/csv" }));
+    a.download = "hoptics-mc-reach-" + new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-") + ".csv"; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
   },
   render() {
     const chans = (S.snap.channels || []);
@@ -753,6 +784,7 @@ V.messages = {
     // the list is only re-drawn when what's in it changes: a button under the pointer stays put
     const sig = UI.chan + ":" + ms.length + ":" + (ms.length ? ms[ms.length - 1].s + "/" + ms[ms.length - 1].t : "") + ":" + (me().name || "") +
       ":" + ms.filter((m) => m.me).map((m) => (m.rp || 0) + "." + (m.fh || 0) + "." + (m.ob || 0)).join(",");
+    this.renderReach();
     if (sig === this.sig && this.box.childElementCount) return;
     this.sig = sig;
     const atEnd = this.box.scrollHeight - this.box.scrollTop - this.box.clientHeight < 60;
