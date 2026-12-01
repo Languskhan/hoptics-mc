@@ -1602,6 +1602,11 @@ void App::openMsgMenu(uint32_t seq)
                                                      : "\nSent";
         } else {
             t += "\nSent to the channel (channels don't confirm delivery)";
+            if (l->reps) {
+                snprintf(b, sizeof(b), "\nHeard %u repeat%s on the radio, the farthest %u hop%s out", l->reps, l->reps == 1 ? "" : "s", l->far,
+                         l->far == 1 ? "" : "s");
+                t += b;
+            }
             if (l->hops > 0) {
                 snprintf(b, sizeof(b), "\nHeard by %d observer%s on the live feed", l->hops, l->hops == 1 ? "" : "s");
                 t += b;
@@ -1734,7 +1739,11 @@ void App::bubbleMeta(const Line &l, char *out, size_t n, lv_color_t &col)
         when = hm;
     } else if (l.time)
         when = ago(now, l.time);
-    if (l.mine && l.state == 4 && l.hops > 0)
+    if (l.mine && l.state == 4 && l.reps && l.hops > 0)
+        snprintf(out, n, "%s  " LV_SYMBOL_OK " %u repeat%s, %d obs", when.c_str(), l.reps, l.reps == 1 ? "" : "s", l.hops);
+    else if (l.mine && l.state == 4 && l.reps)
+        snprintf(out, n, "%s  " LV_SYMBOL_OK " heard %u repeat%s", when.c_str(), l.reps, l.reps == 1 ? "" : "s");
+    else if (l.mine && l.state == 4 && l.hops > 0)
         snprintf(out, n, "%s  " LV_SYMBOL_OK " heard by %d observer%s", when.c_str(), l.hops, l.hops == 1 ? "" : "s");
     else if (l.mine)
         snprintf(out, n, "%s  %s", when.c_str(),
@@ -2037,6 +2046,23 @@ void App::onHeard(uint32_t id, uint8_t observers)
         for (auto &l : c.lines)
             if (l.mine && l.id == id) {
                 l.hops = (int8_t)observers;
+                l.web = ++lineSeq;
+                chatsChanged();
+                if (chatOpen && c.key == chatKey)
+                    updateLine(l);
+                return;
+            }
+}
+
+// a channel message we sent, heard again on the radio as a repeater passed it on
+void App::onRepeated(uint32_t id, uint8_t repeats, uint8_t farHops)
+{
+    for (auto &c : convs)
+        for (auto &l : c.lines)
+            if (l.mine && l.id == id) {
+                l.reps = repeats;
+                l.far = farHops;
+                l.web = ++lineSeq;
                 chatsChanged();
                 if (chatOpen && c.key == chatKey)
                     updateLine(l);
@@ -2116,7 +2142,7 @@ void App::saveChats(void)
     for (auto &c : convs)
         order.push_back(&c);
     std::sort(order.begin(), order.end(), [](const Conv *a, const Conv *b) { return a->last > b->last; }); // newest first
-    std::string o = "HXC1";
+    std::string o = "HXC2";
     for (const Conv *c : order) {
         if (o.size() > KEEP_BYTES)
             break; // the quietest conversations go first
@@ -2136,6 +2162,8 @@ void App::saveChats(void)
             putv<uint8_t>(o, l.mine);
             putv<uint8_t>(o, l.state == 1 ? 4 : l.state); // still waiting for an ACK: "sent" is all we'll know
             putv<int8_t>(o, l.hops);
+            putv<uint8_t>(o, l.reps);
+            putv<uint8_t>(o, l.far);
         }
     }
     m.saveData("chats", o);
@@ -2144,8 +2172,9 @@ void App::saveChats(void)
 void App::loadChats(void)
 {
     std::string s;
-    if (!m.loadData("chats", s) || s.compare(0, 4, "HXC1") != 0)
+    if (!m.loadData("chats", s) || (s.compare(0, 4, "HXC1") != 0 && s.compare(0, 4, "HXC2") != 0))
         return;
+    const bool v2 = s[3] == '2'; // HXC2: each line also has the repeats heard and how far
     Reader r(s);
     r.at = 4;
     std::vector<Conv> got;
@@ -2167,6 +2196,10 @@ void App::loadChats(void)
             l.mine = r.get<uint8_t>() != 0;
             l.state = r.get<uint8_t>();
             l.hops = r.get<int8_t>();
+            if (v2) {
+                l.reps = r.get<uint8_t>();
+                l.far = r.get<uint8_t>();
+            }
             l.seq = ++lineSeq;
             c.lines.push_back(l);
         }
@@ -5717,17 +5750,24 @@ void App::webJson(std::string &o, uint32_t contactsHave, uint32_t packetsHave, u
         if (c.key.dm)
             continue;
         for (const Line &l : c.lines) {
-            if (l.seq <= msgsHave)
+            const uint32_t s = l.web > l.seq ? l.web : l.seq; // a sent line goes again when its counts change
+            if (s <= msgsHave)
                 continue;
-            jsf(o, first ? "{\"s\":%lu,\"t\":%lu,\"c\":%u,\"f\":" : ",{\"s\":%lu,\"t\":%lu,\"c\":%u,\"f\":", (unsigned long)l.seq,
+            jsf(o, first ? "{\"s\":%lu,\"t\":%lu,\"c\":%u,\"f\":" : ",{\"s\":%lu,\"t\":%lu,\"c\":%u,\"f\":", (unsigned long)s,
                 (unsigned long)l.time, c.key.channel);
             first = false;
             jsStr(o, l.mine ? m.nodeName() : l.from.c_str());
             o += ",\"x\":";
             jsStr(o, l.text.c_str());
-            if (l.mine)
+            if (l.mine) {
                 o += ",\"me\":true";
-            else if (l.hops == -2)
+                if (l.state == 3)
+                    o += ",\"fail\":true";
+                if (l.reps)
+                    jsf(o, ",\"rp\":%u,\"fh\":%u", l.reps, l.far);
+                if (l.hops > 0)
+                    jsf(o, ",\"ob\":%d", l.hops);
+            } else if (l.hops == -2)
                 o += ",\"net\":true";
             else if (l.hops >= 0)
                 jsf(o, ",\"h\":%d", l.hops);

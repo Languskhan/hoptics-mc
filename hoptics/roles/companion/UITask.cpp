@@ -499,17 +499,22 @@ void UITask::rxLog(float snr, float rssi, const uint8_t *raw, int len)
 {
     if (!ready)
         return;
-    if (feedOn) {
-        Seen *sn = seenAt(raw, len, true);
-        if (sn)
-            sn->flags |= SEEN_RF;
-    }
+    Seen *sn = seenAt(raw, len, feedOn); // feed off: only looked up, to count the repeats of what we sent
+    if (sn && feedOn)
+        sn->flags |= SEEN_RF;
     hx::Packet p;
     p.time = now();
     p.snr4 = (int8_t)(snr * 4);
     p.rssi = (int16_t)rssi;
     p.len = (uint16_t)len;
     decode(raw, len, p);
+    if (sn && sn->sentId && (sn->flags & SEEN_MINE)) { // a repeater passing on a channel message we sent
+        if (sn->nRep < 255)
+            sn->nRep++;
+        if (p.pathLen > sn->far)
+            sn->far = p.pathLen;
+        app->onRepeated(sn->sentId, sn->nRep, sn->far);
+    }
     rssiSum += (int32_t)rssi;
     rssiCount++;
     app->onPacket(p);
@@ -526,7 +531,8 @@ void UITask::txLog(const uint8_t *raw, int len)
     decode(raw, len, p);
     if (!p.from[0] || p.type == hx::PktType::Advert)
         strncpy(p.from, prefs->node_name, sizeof(p.from) - 1);
-    if (feedOn) { // so its copies on the live feed can be counted ("heard by 3 observers")
+    // so its copies can be counted: on the radio ("heard 4 repeats") and on the live feed ("heard by 3 observers")
+    if (feedOn || (p.type == hx::PktType::GroupText && chanSendId)) {
         Seen *sn = seenAt(raw, len, true);
         if (sn) {
             sn->flags |= SEEN_MINE;

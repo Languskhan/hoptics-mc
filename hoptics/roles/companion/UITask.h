@@ -160,6 +160,7 @@ class UITask : public AbstractUITask, public hx::Model
     struct Seen {
         uint8_t hash[6];
         uint8_t flags, nObs;
+        uint8_t nRep, far; // what we sent: copies heard back on the radio, and the most hops one had travelled
         uint16_t obs[8];
         uint32_t sentId;
     };

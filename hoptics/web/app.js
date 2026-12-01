@@ -92,7 +92,7 @@ const S = {
   snap: null, chKeys: [], chKeySig: "", cv: 0, histEnd: 0, hist: null, lastUp: 0,
   packets: [], seenPk: new Map(), // newest first; seen: packet id -> entry (merges the internet's copies)
   rfSeq: 0, msgSeq: 0,
-  msgs: [], seenMsg: new Set(),
+  msgs: [], seenMsg: new Map(), // id -> the message, so a sent one can take new counts
   nodes: new Map(), // 12-hex key -> {key, name, type, lat, lon, last, hops, contact, fav}
   observers: new Map(), // observer name -> {key, n}
   netMin: new Map(), rfMin: new Map(), // unix minute -> count
@@ -159,10 +159,14 @@ function addPacket(p, src, extra) {
 }
 function addMsg(m) {
   const id = m.c + "|" + m.f + "|" + m.x + "|" + Math.round(m.t / 30);
-  if (S.seenMsg.has(id)) return;
-  S.seenMsg.add(id);
+  const had = S.seenMsg.get(id);
+  if (had) { // the node sends a message of ours again when repeaters or observers heard it: only the counts are new
+    if (m.me) { had.rp = m.rp; had.fh = m.fh; had.ob = m.ob; had.fail = m.fail; }
+    return;
+  }
+  m.id = id; S.seenMsg.set(id, m);
   S.msgs.push(m);
-  if (S.msgs.length > 800) S.msgs.shift();
+  if (S.msgs.length > 800) S.seenMsg.delete(S.msgs.shift().id);
   if (!(UI.view === "messages" && UI.chan === m.c) && !m.old) S.unread.set(m.c, (S.unread.get(m.c) || 0) + 1);
 }
 
@@ -188,7 +192,7 @@ function takeSnapshot(d) {
   for (const m of (d.msgs || []).slice().sort((a, b) => a.s - b.s)) {
     if (m.s <= S.msgSeq) continue;
     S.msgSeq = m.s;
-    addMsg({ c: m.c, f: m.f, x: m.x, t: m.t, h: m.h, snr: m.snr, me: m.me, net: m.net, old: first });
+    addMsg({ c: m.c, f: m.f, x: m.x, t: m.t, h: m.h, snr: m.snr, me: m.me, net: m.net, rp: m.rp, fh: m.fh, ob: m.ob, fail: m.fail, old: first });
   }
 }
 
@@ -747,7 +751,8 @@ V.messages = {
     this.input.placeholder = cur ? "Message " + cur.n : "Message";
     const ms = S.msgs.filter((m) => m.c === UI.chan).sort((a, b) => a.t - b.t);
     // the list is only re-drawn when what's in it changes: a button under the pointer stays put
-    const sig = UI.chan + ":" + ms.length + ":" + (ms.length ? ms[ms.length - 1].s + "/" + ms[ms.length - 1].t : "") + ":" + (me().name || "");
+    const sig = UI.chan + ":" + ms.length + ":" + (ms.length ? ms[ms.length - 1].s + "/" + ms[ms.length - 1].t : "") + ":" + (me().name || "") +
+      ":" + ms.filter((m) => m.me).map((m) => (m.rp || 0) + "." + (m.fh || 0) + "." + (m.ob || 0)).join(",");
     if (sig === this.sig && this.box.childElementCount) return;
     this.sig = sig;
     const atEnd = this.box.scrollHeight - this.box.scrollTop - this.box.clientHeight < 60;
@@ -760,7 +765,15 @@ V.messages = {
       const r = el("div", "m" + (m.me ? " mine" : "")), bub = el("div", "bub"), meta = el("div", "meta");
       const nm = el("b", "", m.me ? "You" : m.f || "?"); nm.style.color = keyColor(m.f || "?");
       meta.append(nm, el("span", "", clock(m.t)));
-      if (m.net) meta.append(el("span", "tag net", "via internet"));
+      if (m.me) { // what came back: repeaters heard passing it on (radio), observers that logged it (live feed)
+        if (m.fail) meta.append(el("span", "tag", "not sent"));
+        else if (m.rp) {
+          const t = el("span", "tag ok", "heard " + m.rp + " repeat" + (m.rp > 1 ? "s" : "") + " · up to " + m.fh + " hop" + (m.fh > 1 ? "s" : ""));
+          t.title = "This radio heard your message passed on " + m.rp + " time" + (m.rp > 1 ? "s" : "") + "; the farthest copy had travelled " + m.fh + " hop" + (m.fh > 1 ? "s" : "") + ". Repeaters out of earshot aren't counted.";
+          meta.append(t);
+        } else { const t = el("span", "tag", "sent"); t.title = "No repeater heard passing it on yet"; meta.append(t); }
+        if (m.ob) { const t = el("span", "tag net", m.ob + " observer" + (m.ob > 1 ? "s" : "")); t.title = "Observers on the live feed that heard it"; meta.append(t); }
+      } else if (m.net) meta.append(el("span", "tag net", "via internet"));
       else if (m.h !== undefined && m.h !== null && m.h >= 0) meta.append(el("span", "tag", m.h === 0 ? "direct" : m.h + " hop" + (m.h > 1 ? "s" : "")));
       if (!m.me && m.f) { // reply: the box starts with their @[Name], as in the MeshCore apps
         const rb = el("button", "rep", "Reply"); rb.type = "button"; rb.title = "Reply to " + m.f; rb.dataset.name = m.f;
@@ -1401,13 +1414,18 @@ V.site = {
 
 const Poll = {
   t: 0, fails: 0,
+  justIn: 0, // set by a PIN the node accepted: if the first data doesn't follow, the sign-in screen says why
   hold: 0, // until then: an update is going up, or the node is restarting into it
   async tick() {
     clearTimeout(this.t);
     if (Date.now() < this.hold) { this.t = setTimeout(() => this.tick(), 1000); return; }
     try {
       const d = await API.state();
-      if (!d) { showLogin(); return; }
+      if (!d) {
+        if (this.justIn) loginNote("The node took the PIN, but this browser didn't send its sign-in back. Allow cookies for this address, and open the page by https:// and the node's own name or address.");
+        this.justIn = 0; showLogin(); return;
+      }
+      this.justIn = 0;
       const was = this.fails;
       this.fails = 0;
       if (was > 3) UI.chips();
@@ -1420,6 +1438,8 @@ const Poll = {
     } catch (e) {
       this.fails++; // a missed answer now and then is normal on Wi-Fi: only a run of them shows (in the header chips)
       if (this.fails === 4) UI.chips();
+      // the PIN was right but the node's data isn't coming: say so, with the reason, where the owner is looking
+      if (this.justIn && !S.snap && this.fails >= 2) loginNote("Signed in, but the node isn't sending its data yet (" + ((e && e.message) || "no answer") + "). Still trying...");
     }
     this.t = setTimeout(() => this.tick(), document.hidden ? 10000 : 2000);
   },
@@ -1461,6 +1481,7 @@ const Mesh = {
   },
   stop() { cancelAnimationFrame(this.raf); this.raf = 0; },
 };
+function loginNote(t) { const e = $("loginErr"); if (e) e.textContent = t; }
 function buildLogin() {
   const boxes = [...document.querySelectorAll(".pin input")], err = $("loginErr"), btn = $("loginBtn");
   const pin = () => boxes.map((b) => b.value).join("");
@@ -1474,7 +1495,7 @@ function buildLogin() {
     btn.disabled = true; btn.textContent = "Signing in..."; err.textContent = "";
     try {
       const r = await API.login(pin());
-      if (r.ok) { boxes.forEach((b) => (b.value = "")); Poll.tick(); }
+      if (r.ok) { boxes.forEach((b) => (b.value = "")); Poll.justIn = 1; Poll.fails = 0; Poll.tick(); }
       else { err.textContent = r.error || "That PIN didn't work"; if (r.wait) err.textContent += " Try again in " + r.wait + " s."; boxes.forEach((b) => (b.value = "")); boxes[0].focus(); }
     } catch (e) { err.textContent = "Couldn't reach the node."; }
     btn.disabled = false; btn.textContent = "Sign in";

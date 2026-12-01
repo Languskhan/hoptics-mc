@@ -32,7 +32,8 @@ Download the firmware for your board from the [latest release](https://github.co
 - **Live feed** (optional, off by default): over Wi-Fi, what your region's observers hear, from a CoreScope
   server's public live feed. The radio decodes those packets with its own channel keys, so your channels keep
   coming in when the radio can't hear the mesh, the map draws routes across the whole region, and a channel
-  message you send says how many observers heard it. Receive only: nothing is sent over the internet.
+  message you send says how many observers heard it. (Without the feed, a channel message you send still says how
+  many times the radio heard repeaters pass it on, and how many hops the farthest copy had travelled.) Receive only: nothing is sent over the internet.
 - **Web page** (optional, off by default): over Wi-Fi the radio serves a dashboard to phones and computers on the
   same network, signed in with a 6-digit PIN shown on the radio. Live traffic, a street map with live routes,
   channel messages, charts (traffic, signal, packet types, hops, busiest repeaters, noise, battery, memory), a

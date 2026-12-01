@@ -1193,6 +1193,23 @@ int main(int argc, char **argv)
     app.onHeard(sentId, 3);
     pump(200);
     shot("19c_chat_via_internet");
+    { // repeaters heard passing it on: the screen says so, and the web page gets the line again with the counts
+        std::string before, after, none;
+        app.webJson(before, model.contactsVersion(), 1u << 30, 0, 0);
+        const size_t at = before.rfind("{\"s\":");
+        const uint32_t had = at == std::string::npos ? 0 : strtoul(before.c_str() + at + 5, nullptr, 10);
+        app.onRepeated(sentId, 1, 1);
+        app.onRepeated(sentId, 4, 3);
+        pump(200);
+        shot("19c2_chat_repeats_heard");
+        app.webJson(after, model.contactsVersion(), 1u << 30, had, 0);
+        printf("sent message again for the page, with counts: %s\n", after.find("\"rp\":4,\"fh\":3,\"ob\":3") != std::string::npos ? "yes" : "NO");
+        if (after.find("\"rp\":4,\"fh\":3,\"ob\":3") == std::string::npos)
+            return 1;
+        app.webJson(none, model.contactsVersion(), 1u << 30, 1u << 30, 0); // a page that has it isn't sent it again
+        if (none.find("\"rp\"") != std::string::npos)
+            return 1;
+    }
     app.key(hx::K_BACK);
     app.selectTab(hx::App::T_MORE);
     hx::HarnessAccess::more(app, hx::App::M_CONNECT);

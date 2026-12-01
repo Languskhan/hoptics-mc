@@ -871,8 +871,8 @@ S.chat=new Map();S.gseq=0;
 async function pollChat(){try{for(let n=0;n<6;n++){const j=await api("/api/hx?k=grp&since="+S.gseq);if(j.seq<S.gseq){S.gseq=0;continue}
     const up=Date.now()/1000-j.now;
     for(const g of j.g){const d=decode(unhex(g[5]));if(!d.msg)continue;const key=d.msg.ch+"|"+d.msg.t+"|"+d.msg.from+"|"+d.msg.text;
-      const m=S.chat.get(key);if(m){if(!g[2]){m.copies++;m.snr=Math.max(m.snr,g[3]/4)}}
-      else S.chat.set(key,{ch:d.msg.ch,t:d.msg.t||Math.floor(up+g[1]),from:d.msg.from,text:d.msg.text,tx:!!g[2],snr:g[2]?null:g[3]/4,hops:g[4],copies:g[2]?0:1})}
+      const m=S.chat.get(key);if(m){if(!g[2]){m.copies++;m.snr=m.snr==null?g[3]/4:Math.max(m.snr,g[3]/4);m.far=Math.max(m.far||0,g[4])}}
+      else S.chat.set(key,{ch:d.msg.ch,t:d.msg.t||Math.floor(up+g[1]),from:d.msg.from,text:d.msg.text,tx:!!g[2],snr:g[2]?null:g[3]/4,hops:g[4],far:g[2]?0:g[4],copies:g[2]?0:1})}
     S.gseq=j.next;if(j.next>=j.seq)break}
   if(S.chat.size>800){const k=[...S.chat.keys()].slice(0,S.chat.size-800);k.forEach(x=>S.chat.delete(x))}}catch(e){}}
 function renderChat(){const sel=$("chsel"),names=chanKeys().map(c=>c.name);
@@ -880,7 +880,7 @@ function renderChat(){const sel=$("chsel"),names=chanKeys().map(c=>c.name);
   const ch=sel.value,me=S.self?S.self.name:"",msgs=[...S.chat.values()].filter(m=>m.ch===ch).sort((a,b)=>a.t-b.t).slice(-300);
   const log=$("chatlog"),atEnd=log.scrollTop+log.clientHeight>=log.scrollHeight-20;
   log.innerHTML=msgs.map(m=>{const mine=m.tx||m.from===me;return`<div style="align-self:${mine?"flex-end":"flex-start"};max-width:75%;padding:8px 12px;border-radius:14px;background:${mine?"rgba(63,214,224,.18)":"rgba(255,255,255,.07)"};border:1px solid ${!mine&&me&&m.text.includes("@["+me+"]")?"#f4b740":"var(--faint)"}">
-    <div style="font-size:12px;color:var(--dim)"><b data-at="${esc(m.from||"")}" title="Reply to ${esc(m.from||"")}" style="color:var(--text);cursor:pointer">${esc(m.from||"?")}</b> · ${new Date(m.t*1000).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})}${m.tx?" · sent":` · ${m.hops} hop${m.hops===1?"":"s"}, ${m.snr!=null?m.snr.toFixed(1)+" dB":""}${m.copies>1?`, heard ${m.copies}×`:""}`}</div>
+    <div style="font-size:12px;color:var(--dim)"><b data-at="${esc(m.from||"")}" title="Reply to ${esc(m.from||"")}" style="color:var(--text);cursor:pointer">${esc(m.from||"?")}</b> · ${new Date(m.t*1000).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})}${m.tx?(m.copies?` · sent · heard ${m.copies} repeat${m.copies===1?"":"s"}, as far as ${m.far} hop${m.far===1?"":"s"}${m.snr!=null?", best "+m.snr.toFixed(1)+" dB":""}`:" · sent · no repeats heard yet"):` · ${m.hops?m.hops+" hop"+(m.hops===1?"":"s"):"direct"}${m.snr!=null?", "+m.snr.toFixed(1)+" dB":""}${m.copies>1?`, heard ${m.copies}×`:""}`}</div>
     <div style="white-space:pre-wrap;word-break:break-word">${esc(m.text)}</div></div>`}).join("")||'<p class="dim">No messages heard on this channel yet.</p>';
   if(atEnd)log.scrollTop=1e9}
 $("chsel").onchange=()=>{renderChat();$("chatlog").scrollTop=1e9};
