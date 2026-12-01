@@ -616,6 +616,7 @@ void App::build(void)
     lv_obj_set_style_radius(dot, 4, 0);
     lv_obj_set_style_bg_color(dot, C_CYAN, 0);
     lv_obj_set_style_bg_opa(dot, LV_OPA_COVER, 0);
+    label(status, F12, C_CYAN, "MC"); // Hoptics-MC (Hoptics MT says MT here, in Meshtastic green)
     stName = label(status, F12, C_TEXT, "Hoptics");
     lv_obj_set_flex_grow(stName, 1);
     oneLine(stName);
