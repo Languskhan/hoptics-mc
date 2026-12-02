@@ -53,6 +53,13 @@ void openNvs()
 }
 } // namespace
 
+// the web page's remote-admin actions travel as numbers: both lists must agree
+static_assert(hxweb::Query::A_LOGIN == hx::App::WR_LOGIN && hxweb::Query::A_STATUS == hx::App::WR_STATUS &&
+                  hxweb::Query::A_NEIGH == hx::App::WR_NEIGH && hxweb::Query::A_ACL == hx::App::WR_ACL &&
+                  hxweb::Query::A_TELEM == hx::App::WR_TELEM && hxweb::Query::A_CMD == hx::App::WR_CMD &&
+                  hxweb::Query::A_CLOSE == hx::App::WR_CLOSE,
+              "web remote actions");
+
 // called by the patched MyMesh::logRxRaw() / logTx() for every packet heard or sent
 void hoptics_on_rx(float snr, float rssi, const uint8_t *raw, int len)
 {
@@ -63,6 +70,20 @@ void hoptics_on_tx(const uint8_t *raw, int len)
 {
     if (gTask)
         gTask->txLog(raw, len);
+}
+// called by the patched MyMesh::onSignedMessageRecv() just before the room post itself reaches onMessageRecv():
+// the first 4 bytes of its author's key
+namespace
+{
+uint8_t roomAuthor[4];
+bool roomAuthorSet = false;
+} // namespace
+void hoptics_on_room_post(const uint8_t *author_prefix)
+{
+    if (!author_prefix)
+        return;
+    memcpy(roomAuthor, author_prefix, sizeof(roomAuthor));
+    roomAuthorSet = true;
 }
 
 UITask::UITask(mesh::MainBoard *board, MultiSerialInterface *serial) : AbstractUITask(board, serial)
@@ -278,9 +299,14 @@ void UITask::loop()
             webRestore(wq.data, wq.len, wq.parts, body);
             free(wq.data); // ours once taken (hx_web.h)
         } else if (wq.kind == hxweb::Query::SEND)
-            body = app->webSend(wq.channel, wq.text);
+            body = wq.dm ? app->webPost(wq.key, wq.text) : app->webSend(wq.channel, wq.text);
         else if (wq.kind == hxweb::Query::JOIN)
             body = app->webJoin(wq.text);
+        else if (wq.kind == hxweb::Query::REMOTE) {
+            body = app->webRemote(wq.action, wq.key, wq.text);
+            memset(wq.text, 0, sizeof(wq.text)); // may hold a password
+        } else if (wq.kind == hxweb::Query::REMOTE_STATE)
+            app->webRemoteJson(body);
         else if (wq.kind == hxweb::Query::SITE)
             app->webSite(body);
         else if (wq.kind == hxweb::Query::SITE_RUN)
@@ -316,12 +342,24 @@ void UITask::onMessageRecv(mesh::Packet *pkt, const ContactInfo &from, uint8_t t
         app->onRemoteReply(from.id.pub_key, text);
         return;
     }
-    if (!ready || txt_type != TXT_TYPE_PLAIN)
+    const bool roomPost = txt_type == TXT_TYPE_SIGNED_PLAIN;
+    const bool haveAuthor = roomPost && roomAuthorSet;
+    roomAuthorSet = false; // one author per post, never carried to the next message
+    if (!ready || (txt_type != TXT_TYPE_PLAIN && !(roomPost && from.type == ADV_TYPE_ROOM)))
         return;
     hx::Message m;
     m.conv.dm = true;
     memcpy(m.conv.key, from.id.pub_key, 6);
-    strncpy(m.from, from.name, sizeof(m.from) - 1);
+    if (!roomPost)
+        strncpy(m.from, from.name, sizeof(m.from) - 1);
+    else if (!haveAuthor) // a room post goes in the room's chat, under the name of whoever wrote it
+        strncpy(m.from, "?", sizeof(m.from) - 1);
+    else if (!memcmp(roomAuthor, the_mesh.self_id.pub_key, sizeof(roomAuthor)))
+        strncpy(m.from, the_mesh.getNodeName(), sizeof(m.from) - 1); // ours, from another app on this key
+    else if (const ContactInfo *a = the_mesh.lookupContactByPubKey(roomAuthor, sizeof(roomAuthor)))
+        strncpy(m.from, a->name, sizeof(m.from) - 1);
+    else
+        snprintf(m.from, sizeof(m.from), "%02x%02x%02x%02x", roomAuthor[0], roomAuthor[1], roomAuthor[2], roomAuthor[3]);
     m.text = text;
     m.time = sender_timestamp;
     m.pathLen = pkt->isRouteFlood() ? pkt->getPathHashCount() : -1;

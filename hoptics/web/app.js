@@ -26,11 +26,19 @@ const API = DEMO ? DEMO.api : {
       await new Promise((ok) => setTimeout(ok, 600));
     }
   },
-  async send(c, text) {
-    const r = await fetch("/api/send", { method: "POST", headers: { "Content-Type": "application/json", "X-Hoptics": "1" }, body: JSON.stringify({ c, text }) });
+  async send(c, text) { // c: a channel number, or "r:<key>" for a room server
+    const room = typeof c === "string" && c.startsWith("r:");
+    const r = await fetch("/api/send", { method: "POST", headers: { "Content-Type": "application/json", "X-Hoptics": "1" }, body: JSON.stringify(room ? { r: c.slice(2), text } : { c, text }) });
     const j = await r.json().catch(() => ({}));
     return r.ok ? { ok: true } : { ok: false, error: j.error || "No answer (" + r.status + ")" };
   },
+  // managing a repeater or room server: a = login|status|neigh|acl|telem|cmd|close; the answers come with remoteState()
+  async remote(a, k, extra) {
+    const r = await fetch("/api/remote", { method: "POST", headers: { "Content-Type": "application/json", "X-Hoptics": "1" }, body: JSON.stringify(Object.assign({ a, k }, extra || {})) });
+    const j = await r.json().catch(() => ({}));
+    return r.ok ? Object.assign({ ok: true }, j) : { ok: false, error: j.error || "No answer (" + r.status + ")" };
+  },
+  async remoteState() { const r = await fetch("/api/remote", { cache: "no-store" }); if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); },
   async join(name) {
     const r = await fetch("/api/channel", { method: "POST", headers: { "Content-Type": "application/json", "X-Hoptics": "1" }, body: JSON.stringify({ name }) });
     const j = await r.json().catch(() => ({}));
@@ -192,7 +200,7 @@ function takeSnapshot(d) {
   for (const m of (d.msgs || []).slice().sort((a, b) => a.s - b.s)) {
     if (m.s <= S.msgSeq) continue;
     S.msgSeq = m.s;
-    addMsg({ c: m.c, f: m.f, x: m.x, t: m.t, h: m.h, snr: m.snr, me: m.me, net: m.net, rp: m.rp, fh: m.fh, ob: m.ob, fail: m.fail, old: first });
+    addMsg({ c: m.r ? "r:" + m.r : m.c, f: m.f, x: m.x, t: m.t, h: m.h, snr: m.snr, me: m.me, net: m.net, rp: m.rp, fh: m.fh, ob: m.ob, fail: m.fail, old: first });
   }
 }
 
@@ -370,8 +378,9 @@ const ICON = {
   device: "M7 3h10v18H7zM10 18h4",
   files: "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z",
   site: "M3 12h3l2-5 3 10 2-7 2 4h6M4 20h16",
+  manage: "M12 8a4 4 0 1 1 0 8 4 4 0 0 1 0-8zm0-6v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2",
 };
-const VIEWS = [["overview", "Overview"], ["live", "Live"], ["map", "Map"], ["messages", "Messages"], ["los", "Line of sight"], ["nodes", "Nodes"], ["device", "Device"], ["site", "Site check"], ["files", "Files"]];
+const VIEWS = [["overview", "Overview"], ["live", "Live"], ["map", "Map"], ["messages", "Messages"], ["los", "Line of sight"], ["nodes", "Nodes"], ["manage", "Manage"], ["device", "Device"], ["site", "Site check"], ["files", "Files"]];
 function svgIcon(d) {
   const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("fill", "none"); s.setAttribute("stroke", "currentColor"); s.setAttribute("stroke-width", "1.8"); s.setAttribute("stroke-linecap", "round"); s.setAttribute("stroke-linejoin", "round");
@@ -504,7 +513,17 @@ V.overview = {
     }
   },
 };
-function chanName(i) { const c = (S.snap.channels || []).find((x) => x.i === i); return c ? c.n : "Channel " + i; }
+function chanName(i) {
+  if (typeof i === "string" && i.startsWith("r:")) { const n = S.nodes.get(i.slice(2)); return (n && n.name) || "Room " + i.slice(2, 8).toUpperCase(); }
+  const c = (S.snap.channels || []).find((x) => x.i === i); return c ? c.n : "Channel " + i;
+}
+// room servers to list with the channels: ones with posts here, and the one logged in to on the Manage page
+function roomChats() {
+  const keys = new Set(S.msgs.filter((m) => typeof m.c === "string").map((m) => m.c));
+  const rs = V.manage && V.manage.rs;
+  if (rs && rs.on && rs.type === "room" && rs.state === "in") keys.add("r:" + rs.k);
+  return [...keys].map((k) => ({ i: k, n: chanName(k), room: true }));
+}
 
 V.live = {
   src: "all", type: "", q: "", open: null,
@@ -694,7 +713,7 @@ V.map = {
 
 V.messages = {
   build() {
-    const v = $("v-messages"), c = card("Channel messages", "", el("span", "dim hide-s", "Channels this node shares with the page; sent from here, a message goes out from the node. Direct messages stay on the radio."));
+    const v = $("v-messages"), c = card("Channel messages", "", el("span", "dim hide-s", "Channels and room servers; sent from here, a message goes out from the node. Other direct messages stay on the radio."));
     const wrap = el("div", "chat"); this.list = el("div", "chans"); this.box = el("div", "msgs");
     const right = el("div"); right.style.cssText = "display:flex;flex-direction:column;min-width:0;min-height:0";
     const form = el("form"); form.style.cssText = "display:flex;gap:8px;padding:10px 0 0";
@@ -730,7 +749,9 @@ V.messages = {
       jb.disabled = true; const r = await API.join(name); jb.disabled = false;
       if (r.ok) { jn.value = ""; UI.chan = r.i; toast("Joined " + (name.startsWith("#") ? name : "#" + name)); Poll.tick(); } else toast("Not joined: " + r.error);
     };
-    jf.append(jn, jb);
+    const rb = el("button", "btn sm", "Rooms"); rb.type = "button"; rb.title = "Log in to a room server to read and post";
+    rb.onclick = () => V.manage.open(null, "room");
+    jf.append(jn, jb, rb);
     const left = el("div"); left.style.cssText = "display:flex;flex-direction:column;min-width:0;min-height:0"; left.append(this.list, jf);
     wrap.append(left, right); c.append(wrap); v.append(c);
     // the reach log (as on Hoptics MT): every channel message sent from this node, how far it got, as a table and a CSV
@@ -766,14 +787,14 @@ V.messages = {
     setTimeout(() => URL.revokeObjectURL(a.href), 10000);
   },
   render() {
-    const chans = (S.snap.channels || []);
+    const chans = (S.snap.channels || []).concat(roomChats());
     if (!chans.some((x) => x.i === UI.chan) && chans.length) UI.chan = chans[0].i;
     this.list.replaceChildren();
     for (const ch of chans) {
       const b = el("button", ch.i === UI.chan ? "on" : ""), u = S.unread.get(ch.i);
       const last = S.msgs.filter((m) => m.c === ch.i).slice(-1)[0];
-      const t = el("div"); t.style.minWidth = "0"; t.append(el("div", "", ch.n)); const sub = el("div", "dim", last ? (last.f ? last.f + ": " : "") + last.x : ch.k ? "no messages yet" : "private: stays on the radio"); sub.style.cssText = "font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:150px"; t.append(sub);
-      b.append(el("span", "hash", ch.n.startsWith("#") ? "#" : ch.n[0] || "?"), t);
+      const t = el("div"); t.style.minWidth = "0"; t.append(el("div", "", ch.n)); const sub = el("div", "dim", last ? (last.f ? last.f + ": " : "") + last.x : ch.room ? "room server" : ch.k ? "no messages yet" : "private: stays on the radio"); sub.style.cssText = "font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:150px"; t.append(sub);
+      b.append(el("span", "hash", ch.room ? "▣" : ch.n.startsWith("#") ? "#" : ch.n[0] || "?"), t);
       if (u) b.append(el("span", "u", String(u)));
       b.onclick = () => { UI.chan = ch.i; S.unread.delete(ch.i); UI.badges(); this.render(); };
       this.list.append(b);
@@ -789,7 +810,7 @@ V.messages = {
     this.sig = sig;
     const atEnd = this.box.scrollHeight - this.box.scrollTop - this.box.clientHeight < 60;
     this.box.replaceChildren();
-    if (!ms.length) this.box.append(el("div", "empty", "No messages on this channel yet."));
+    if (!ms.length) this.box.append(el("div", "empty", typeof UI.chan === "string" ? "No posts yet. The room sends them while this radio is logged in to it (Manage page)." : "No messages on this channel yet."));
     let day = "";
     for (const m of ms) {
       const d = new Date(m.t * 1000).toDateString();
@@ -1037,6 +1058,11 @@ V.nodes = {
       const tr = el("tr"), who = el("div", "who"); who.append(avatar(n.key, n.name), el("b", "", n.name || "(no name)")); if (n.fav) who.append(el("span", "", "★"));
       if (n.unverified) { const u = el("span", "tag", "unverified"); u.title = "Only heard from the internet feed: its advert's signature wasn't checked"; who.append(u); }
       const td1 = el("td"); td1.append(who);
+      if (n.contact && (n.type === 2 || n.type === 3 || n.type === 4)) {
+        const mb = el("button", "btn sm", n.type === 3 ? "Log in" : "Manage"); mb.type = "button"; mb.style.marginLeft = "8px";
+        mb.onclick = (e) => { e.stopPropagation(); V.manage.open(n.key); };
+        who.append(mb);
+      }
       const pill = el("span", "pill", NT[n.type] || "Node"); pill.style.setProperty("--c", css(NT_COLOR[n.type] || "--muted"));
       const td2 = el("td"); td2.append(pill);
       tr.append(td1, td2, el("td", "hide-s muted", n.hops === undefined || n.hops === null ? "-" : n.hops < 0 ? "flood" : n.hops === 0 ? "direct" : n.hops + " hops"),
@@ -1046,6 +1072,171 @@ V.nodes = {
       this.tb.append(tr);
     }
     if (!list.length) { const tr = el("tr"), td = el("td", "empty", "No nodes yet"); td.colSpan = 6; tr.append(td); this.tb.append(tr); }
+  },
+};
+
+// managing a repeater, room server or sensor this node has in its contacts (MeshCore's remote admin), over the radio.
+// Everything it sends back is shown with textContent. The password is sent once to the node and not kept here.
+V.manage = {
+  rs: null, key: "", filter: "", tab: "status", vals: {}, drafts: {}, q: [], pend: null, timer: 0, sig: "",
+  manageable() { return [...S.nodes.values()].filter((n) => n.contact && (n.type === 2 || n.type === 3 || n.type === 4) && (!this.filter || (this.filter === "room" ? n.type === 3 : n.type !== 3))).sort((a, b) => (a.name || "").localeCompare(b.name || "")); },
+  open(key, filter) {
+    this.filter = key ? "" : filter || ""; if (key) this.key = key;
+    UI.go("manage");
+    if (this.sel) { this.fill(); if (this.key) this.sel.value = this.key; }
+    this.pw && this.pw.focus();
+  },
+  build() {
+    const v = $("v-manage"), c = card("Manage a repeater or room", "", el("span", "dim hide-s", "Over the radio, as the MeshCore apps do: answers can take a few seconds"));
+    const f = el("form"); f.style.cssText = "display:flex;flex-wrap:wrap;gap:8px;align-items:center";
+    this.sel = el("select"); this.sel.style.minWidth = "200px"; this.sel.onchange = () => { this.key = this.sel.value; this.render(); };
+    this.pw = el("input"); this.pw.type = "password"; this.pw.autocomplete = "off"; this.pw.maxLength = 15; this.pw.placeholder = "password";
+    this.pw.style.cssText = "background:var(--card2);border:1px solid var(--line);border-radius:10px;color:var(--text);padding:8px 10px;font:inherit;width:170px";
+    this.go = el("button", "btn primary", "Log in"); this.go.type = "submit";
+    f.onsubmit = (e) => { e.preventDefault(); this.login(); };
+    f.append(this.sel, this.pw, this.go);
+    this.note = el("p", "muted"); this.note.style.cssText = "margin:10px 0 0;font-size:12.5px";
+    c.append(f, this.note);
+    this.panel = el("div"); this.panel.style.marginTop = "14px"; c.append(this.panel);
+    v.append(c);
+    this.fill();
+    this.timer = setInterval(() => this.poll(), 1200);
+  },
+  fill() {
+    const list = this.manageable(), sig = this.filter + list.map((n) => n.key + n.name).join();
+    if (sig === this.sig) return; this.sig = sig;
+    this.sel.replaceChildren();
+    if (!list.length) { const o = el("option", "", this.filter === "room" ? "No room servers in the contacts" : "No repeaters or rooms in the contacts"); o.value = ""; this.sel.append(o); }
+    for (const n of list) { const o = el("option", "", (n.name || n.key.toUpperCase()) + "  ·  " + (NT[n.type] || "Node")); o.value = n.key; this.sel.append(o); }
+    if (this.key && list.some((n) => n.key === this.key)) this.sel.value = this.key; else this.key = this.sel.value;
+  },
+  async login() {
+    if (DEMO) return toast("Not in the demo");
+    if (!/^[0-9a-f]{12}$/.test(this.key)) return toast("Pick a node first");
+    this.go.disabled = true;
+    const r = await API.remote("login", this.key, { pw: this.pw.value });
+    this.pw.value = ""; this.go.disabled = false; this.vals = {}; this.drafts = {}; this.q = []; this.pend = null;
+    if (!r.ok) return toast(r.error);
+    this.note.textContent = "Logging in... (up to " + Math.ceil((r.wait || 10000) / 1000) + " s)";
+    this.poll();
+  },
+  async act(a, extra) {
+    const r = await API.remote(a, this.rs.k, extra);
+    if (!r.ok) toast(r.error); else this.poll();
+    return r.ok;
+  },
+  // one command at a time; its answer is the line after it in the console
+  cmd(text, done) { this.q.push({ text, done }); this.pump(); },
+  async pump() {
+    if (this.pend || !this.q.length || !this.rs || this.rs.busy || this.rs.state !== "in") return;
+    const c = this.q.shift(); this.pend = { c, from: this.rs.ls };
+    const ok = await this.act("cmd", { x: c.text });
+    if (!ok) { this.pend = null; c.done && c.done(null); this.pump(); }
+  },
+  async poll() {
+    if (DEMO || UI.view !== "manage" || document.hidden) return;
+    let rs; try { rs = await API.remoteState(); } catch (e) { return; }
+    this.rs = rs;
+    if (this.pend && !rs.busy && rs.ls >= this.pend.from + 2) { // its "> command" line, then the answer
+      const p = this.pend, a = rs.log[rs.log.length - 1]; this.pend = null; p.c.done && p.c.done(/^! /.test(a || "") ? null : a);
+    } else if (this.pend && !rs.busy && rs.ls >= this.pend.from + 1 && /^! /.test(rs.log[rs.log.length - 1] || "")) {
+      const p = this.pend; this.pend = null; p.c.done && p.c.done(null);
+    }
+    this.pump();
+    this.render();
+  },
+  render() {
+    if (!this.sel) return;
+    this.fill();
+    const rs = this.rs, on = rs && rs.on && rs.k === this.key;
+    this.note.textContent = !on ? "Pick a node and log in with its admin password, or its guest password (status only). Leave it blank to use the password kept on this radio." :
+      rs.state === "wait" ? "Logging in..." : rs.state === "login" ? (rs.note || "Not logged in." ) + (rs.kept ? " (This radio keeps a password for it: leave the box blank.)" : "") :
+      "Logged in to " + rs.name + " as " + ["guest", "read-only", "read-write", "admin"][rs.perms & 3] + (rs.hops >= 0 ? ", " + (rs.hops ? rs.hops + " hops" : "direct") : ", flood route") + ".";
+    const sig = on ? JSON.stringify([rs.state, rs.asking, rs.busy, rs.ls, rs.st, rs.neigh, rs.acl, rs.telem, this.tab, this.vals]) : "off";
+    if (sig === this.psig) return; this.psig = sig;
+    const p = this.panel; p.replaceChildren();
+    if (!on || rs.state !== "in") return;
+    const tabs = [["status", "Status"], ["heard", "Heard"], ["access", "Access"], ["settings", "Settings"], ["console", "Console"]];
+    if (rs.type === "room") tabs.splice(1, 0, ["chat", "Posts"]);
+    p.append(seg(tabs, this.tab, (t) => { if (t === "chat") { UI.chan = "r:" + rs.k; UI.go("messages"); return; } this.tab = t; this.psig = ""; this.render(); }));
+    const box = el("div"); box.style.marginTop = "12px"; p.append(box);
+    const btn = (t, f, cls) => { const b = el("button", "btn sm " + (cls || ""), t); b.type = "button"; b.onclick = f; return b; };
+    const bar = (...b) => { const d = el("div"); d.style.cssText = "display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px"; d.append(...b); return d; };
+    const wait = (what) => rs.asking === what ? el("p", "dim", "Asking...") : null;
+    const table = (heads, rows) => {
+      const t = el("table", "tbl"), th = el("thead"), hr = el("tr"); heads.forEach((h) => hr.append(el("th", "", h))); th.append(hr);
+      const tb = el("tbody"); rows.forEach((r) => { const tr = el("tr"); r.forEach((x) => tr.append(el("td", "", x))); tb.append(tr); }); t.append(th, tb); return t;
+    };
+    const name = (x) => x.n || x.k.toUpperCase();
+    if (this.tab === "status") {
+      box.append(bar(btn("Refresh", () => this.act("status")), btn("Telemetry", () => this.act("telem")),
+        btn("Flood advert", () => this.cmd("advert")), btn("Local advert", () => this.cmd("advert.zerohop")),
+        btn("Sync its clock", () => this.cmd("clock sync")), btn("Reset counters", () => this.cmd("clear stats")),
+        btn("Restart", () => { if (confirm("Restart " + rs.name + "? It is off the air for a few seconds.")) this.cmd("reboot"); }, "warn")));
+      const w = wait("status"); if (w) box.append(w);
+      const s = rs.st;
+      if (s) {
+        const dur = (x) => x >= 86400 ? Math.floor(x / 86400) + " d " + Math.floor(x % 86400 / 3600) + " h" : x >= 3600 ? Math.floor(x / 3600) + " h " + Math.floor(x % 3600 / 60) + " m" : Math.floor(x / 60) + " m";
+        const rows = [["Battery", (s.batt / 1000).toFixed(2) + " V"], ["Up", dur(s.up)], ["Noise floor", s.noise + " dBm"], ["Last packet", s.rssi + " dBm, SNR " + s.snr.toFixed(1) + " dB"],
+          ["Packets", s.rx + " heard, " + s.tx + " sent"], ["Airtime", dur(s.air) + " sending" + (s.rxair !== undefined ? ", " + dur(s.rxair) + " receiving" : "")],
+          ["Floods", s.rf + " heard, " + s.sf + " sent, " + s.df + " duplicates"], ["Direct", s.rd + " heard, " + s.sd + " sent, " + s.dd + " duplicates"],
+          ["Queue", s.txq + " waiting"]];
+        if (s.rxerr !== undefined) rows.push(["Receive errors", String(s.rxerr)]);
+        if (s.err) rows.push(["Error flags", "0x" + s.err.toString(16)]);
+        box.append(table(["", ""], rows));
+      } else if (!w) box.append(el("p", "dim", "No status yet: Refresh."));
+      if (rs.telem && rs.telem.length) { box.append(el("h4", "", "Telemetry")); rs.telem.forEach((l) => box.append(el("div", "", l))); }
+    } else if (this.tab === "heard") {
+      box.append(bar(btn("Refresh", () => this.act("neigh"))));
+      const w = wait("neigh"); if (w) box.append(w);
+      if (rs.neigh) box.append(el("p", "dim", rs.nTotal + " nodes heard directly" + (rs.neigh.length < rs.nTotal ? " (strongest " + rs.neigh.length + " shown)" : "")),
+        table(["Node", "Heard", "SNR"], rs.neigh.map((n) => [name(n), ago(nowS() - n.ago), n.snr.toFixed(1) + " dB"])));
+      else if (!w) box.append(el("p", "dim", "Refresh to ask it which nodes it hears directly."));
+    } else if (this.tab === "access") {
+      box.append(bar(btn("Refresh", () => this.act("acl"))));
+      const w = wait("acl"); if (w) box.append(w);
+      if (rs.acl) {
+        const t = table(["Who", "Can", ""], []), tb = t.querySelector("tbody");
+        for (const a of rs.acl) {
+          const tr = el("tr"), td = el("td");
+          if ((rs.perms & 3) === 3) td.append(btn("Remove", () => { if (confirm("Take " + name(a) + " off its access list?")) this.cmd("setperm " + a.k + " 0", () => this.act("acl")); }));
+          tr.append(el("td", "", name(a)), el("td", "", ["guest", "read-only", "read-write", "admin"][a.p & 3]), td); tb.append(tr);
+        }
+        box.append(t);
+      } else if (!w) box.append(el("p", "dim", "Refresh to read who can log in to it (admin only)."));
+    } else if (this.tab === "settings") {
+      const readAll = () => { for (const st of rs.sets) this.cmd("get " + st.k, (a) => { this.vals[st.k] = a === null ? "" : /^> /.test(a) ? a.slice(2) : "\u0001"; this.psig = ""; this.render(); }); };
+      box.append(bar(btn("Read all", readAll), el("span", "dim", this.q.length ? this.q.length + " to go" : "")));
+      for (const st of rs.sets) {
+        if (st.g) box.append(el("h4", "", st.g));
+        const v = this.vals[st.k], row = el("div", "field");
+        row.append(el("label", "", st.l));
+        let inp;
+        if (st.t === 2) { inp = el("select"); for (const o of ["", "on", "off"]) { const e = el("option", "", o || "-"); e.value = o; inp.append(e); } }
+        else if (st.t === 3) { inp = el("select"); const os = st.o.split("\n"), vs = (st.v || st.o).split("\n"); inp.append(Object.assign(el("option", "", "-"), { value: "" })); os.forEach((o, i) => { const e = el("option", "", o); e.value = vs[i]; inp.append(e); }); }
+        else { inp = el("input"); inp.maxLength = 100; if (st.t === 1) inp.inputMode = "decimal"; }
+        inp.value = this.drafts[st.k] !== undefined ? this.drafts[st.k] : v && v !== "\u0001" ? v : "";
+        inp.oninput = inp.onchange = () => { this.drafts[st.k] = inp.value; };
+        if (v === "\u0001") { inp.disabled = true; inp.title = "Its firmware doesn't have this setting"; }
+        const save = btn("Save", () => {
+          const val = inp.value.trim(); if (!val) return toast("Nothing to save");
+          if (/[\u0000-\u001f]/.test(val)) return toast("One line of text only");
+          this.cmd("set " + st.k + " " + val, (a) => { toast(st.l + ": " + (a || "no answer")); if (a && !/^(\?\?|err|unknown)/i.test(a)) { this.vals[st.k] = val; delete this.drafts[st.k]; } this.psig = ""; this.render(); });
+        });
+        const line = el("div"); line.style.cssText = "display:flex;gap:6px"; inp.style.flex = "1"; line.append(inp, save);
+        row.append(line); if (st.h) row.append(el("div", "dim", st.h)); box.append(row);
+      }
+    } else if (this.tab === "console") {
+      const log = el("pre"); log.style.cssText = "background:var(--card2);border-radius:10px;padding:10px;max-height:340px;overflow:auto;white-space:pre-wrap;margin:0 0 8px";
+      log.textContent = (rs.log || []).join("\n") || "Its command line: type a command, e.g. ver, clock, neighbors, get radio.";
+      const f = el("form"), inp = el("input"); inp.maxLength = 150; inp.autocomplete = "off"; inp.placeholder = "command";
+      inp.value = this.drafts["\u0000con"] || ""; inp.oninput = () => { this.drafts["\u0000con"] = inp.value; };
+      inp.style.cssText = "flex:1;min-width:0;background:var(--card2);border:1px solid var(--line);border-radius:10px;color:var(--text);padding:8px 10px;font:inherit";
+      f.style.cssText = "display:flex;gap:6px"; f.append(inp, Object.assign(el("button", "btn primary", "Send"), { type: "submit" }));
+      f.onsubmit = (e) => { e.preventDefault(); const t = inp.value.trim(); if (t) { this.cmd(t); inp.value = ""; delete this.drafts["\u0000con"]; } };
+      box.append(log, f, bar(...["ver", "clock", "neighbors", "get radio", "get tx", "board"].map((q) => btn(q, () => this.cmd(q)))));
+      setTimeout(() => { log.scrollTop = log.scrollHeight; inp.focus(); }, 0);
+    }
   },
 };
 

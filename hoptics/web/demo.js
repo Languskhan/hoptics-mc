@@ -127,6 +127,8 @@
         return JSON.parse(JSON.stringify(snapshot()));
       },
       async logout() { this.ok = false; },
+      async remote() { return { ok: false, error: "Not in the demo" }; },
+      async remoteState() { return { on: false }; },
       async files(path) { // a made-up card
         const t = "2026-11-27 14:02", tree = { "/": [{ n: "hoptics", d: true }, { n: "maps", d: true }, { n: "notes.txt", d: false, s: 1834 }],
           "/hoptics": [{ n: "backup", d: true }, { n: "logs", d: true }, { n: "tiles", d: true }], "/hoptics/logs": [{ n: "hoptics.log", d: false, s: 88123 }],

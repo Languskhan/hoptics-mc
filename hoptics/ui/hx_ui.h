@@ -64,6 +64,15 @@ class App : public Ui
     std::string webSiteRun(void);    // the web page asks for a site check
     std::string webSend(uint8_t channel, const char *text); // a channel message from the web page: JSON answer
     std::string webJoin(const char *name);                  // join a #channel from the web page: JSON answer
+    bool isRoom(const ConvKey &k) const;                    // a direct chat with a room server
+    std::string webPost(const uint8_t key[6], const char *text); // a post to a room server from the web page
+    // managing a repeater / room server from the web page (hx_ui_remote.inc): one action, answered at once (JSON);
+    // the answers arrive later and show in webRemoteJson()
+    enum WebRemoteAction : uint8_t { WR_NONE, WR_LOGIN, WR_STATUS, WR_NEIGH, WR_ACL, WR_TELEM, WR_CMD, WR_CLOSE };
+    std::string webRemote(uint8_t action, const uint8_t key[6], const char *text);
+    void webRemoteJson(std::string &o);
+    struct Remote;
+    struct WebRemote;
     std::string bandWarning(const Radio &rd) const;          // empty when the radio fits the chosen country band
     lv_obj_t *bandInfo = nullptr;
     lv_obj_t *setVol = nullptr; // More > Sound > Volume
@@ -158,8 +167,10 @@ class App : public Ui
     uint32_t statDrawn = 0;
     int16_t noiseHist[30] = {}; // noise floor at each minute, last 30 minutes (newest last, 0 = not known)
     // managing a repeater or room server (hx_ui_remote.inc): everything it keeps lives in Remote, made on open
-    struct Remote;
     Remote *rm = nullptr;
+    WebRemote *wr = nullptr;
+    bool wrTakes(const uint8_t key[6], int ask) const;
+    void wrTick(void);
     lv_obj_t *rmOv = nullptr, *rmTitle = nullptr, *rmTabs = nullptr, *rmBody = nullptr;
     // keys on the menu (the rail in landscape, the tabs in portrait) instead of the page
     bool railFocus = false;

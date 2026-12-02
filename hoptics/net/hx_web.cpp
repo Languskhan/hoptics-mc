@@ -456,8 +456,9 @@ esp_err_t onUpdate(httpd_req_t *r)
     }
     return sendJson(r, "200 OK", "{\"ok\":true,\"confirm\":true}"); // installed only after a tap on the node's screen
 }
-// a channel message from the page: POST /api/send {"c":<channel>,"text":"..."}. Sent by the main loop, as from
-// the screen, so it shows in the node's chats too.
+// a channel message from the page: POST /api/send {"c":<channel>,"text":"..."}, or a post to a room server it is
+// logged in to: {"r":"<key>","text":"..."}. Sent by the main loop, as from the screen, so it shows in the node's
+// chats too.
 esp_err_t onSend(httpd_req_t *r)
 {
     headers(r);
@@ -478,25 +479,73 @@ esp_err_t onSend(httpd_req_t *r)
     body[got] = 0;
     Query q;
     q.kind = Query::SEND;
-    const char *c = strstr(body, "\"c\""), *t = strstr(body, "\"text\"");
-    if (!c || !t)
-        return sendJson(r, "400 Bad Request", "{\"error\":\"Bad request\"}");
-    c += 3;
-    c += strspn(c, " :");
-    char *after = nullptr;
-    const unsigned long ch = (*c >= '0' && *c <= '9') ? strtoul(c, &after, 10) : 256;
-    // a number only, and one that fits: "256" must not wrap round to channel 0 (Public), nor "1x" be read as 1
-    if (ch > 255 || !after || (*after != ',' && *after != '}' && *after != ' '))
-        return sendJson(r, "400 Bad Request", "{\"error\":\"Bad channel\"}");
-    q.channel = (uint8_t)ch;
-    t += 6;
-    t += strspn(t, " :");
-    if (*t != '"' || !hxparse::jsonText(t + 1, q.text, sizeof(q.text)) || !q.text[0])
-        return sendJson(r, "400 Bad Request", "{\"error\":\"That message is too long\"}");
+    int ch = -1;
+    bool tooLong = false;
+    if (!hxparse::sendBody(body, body + got, ch, q.dm, q.key, q.text, sizeof(q.text), tooLong))
+        return sendJson(r, "400 Bad Request", tooLong ? "{\"error\":\"That message is too long\"}" : "{\"error\":\"Bad request\"}");
+    q.channel = q.dm ? 0 : (uint8_t)ch;
     std::string out;
     if (!ask(q, out))
         return sendJson(r, "503 Service Unavailable", "{\"error\":\"The node is busy, try again\"}");
     return sendJson(r, out.find("\"ok\"") != std::string::npos ? "200 OK" : "400 Bad Request", out.c_str());
+}
+
+// managing a repeater or room server from the page: POST /api/remote {"a":"login","k":"<12 hex>","pw":"..."}, or
+// "a" one of status, neigh, acl, telem, close, or "cmd" with "x": a line for its command line. Done by the main loop,
+// which owns the radio; the answers come later, read with GET /api/remote. The password is used once and dropped:
+// it is never logged, kept or sent back.
+static_assert(hxparse::RA_LOGIN == Query::A_LOGIN && hxparse::RA_STATUS == Query::A_STATUS && hxparse::RA_NEIGH == Query::A_NEIGH &&
+                  hxparse::RA_ACL == Query::A_ACL && hxparse::RA_TELEM == Query::A_TELEM && hxparse::RA_CMD == Query::A_CMD &&
+                  hxparse::RA_CLOSE == Query::A_CLOSE,
+              "remote actions");
+esp_err_t onRemote(httpd_req_t *r)
+{
+    headers(r);
+    if (sessionOf(r) < 0)
+        return sendJson(r, "401 Unauthorized", "{\"error\":\"Sign in\"}");
+    char x[4], body[400];
+    if (httpd_req_get_hdr_value_str(r, "X-Hoptics", x, sizeof(x)) != ESP_OK)
+        return sendJson(r, "403 Forbidden", "{\"error\":\"Send it from the Hoptics page\"}");
+    if (r->content_len <= 0 || r->content_len >= sizeof(body))
+        return sendJson(r, "400 Bad Request", "{\"error\":\"Bad request\"}");
+    size_t got = 0;
+    while (got < (size_t)r->content_len) {
+        const int n = httpd_req_recv(r, body + got, r->content_len - got);
+        if (n <= 0) {
+            memset(body, 0, sizeof(body)); // may hold part of a password
+            return sendJson(r, "400 Bad Request", "{\"error\":\"Bad request\"}");
+        }
+        got += n;
+    }
+    body[got] = 0;
+    Query q;
+    q.kind = Query::REMOTE;
+    if (!hxparse::remoteBody(body, body + got, q.action, q.key, q.text, sizeof(q.text))) {
+        memset(body, 0, sizeof(body)); // may hold a password
+        return sendJson(r, "400 Bad Request", "{\"error\":\"Bad request\"}");
+    }
+    memset(body, 0, sizeof(body));
+    std::string out;
+    const bool asked = ask(q, out);
+    memset(q.text, 0, sizeof(q.text));
+    if (!asked)
+        return sendJson(r, "503 Service Unavailable", "{\"error\":\"The node is busy, try again\"}");
+    return sendJson(r, out.find("\"ok\"") != std::string::npos ? "200 OK" : "400 Bad Request", out.c_str());
+}
+
+esp_err_t onRemoteState(httpd_req_t *r)
+{
+    headers(r);
+    if (sessionOf(r) < 0)
+        return sendJson(r, "401 Unauthorized", "{\"error\":\"Sign in\"}");
+    Query q;
+    q.kind = Query::REMOTE_STATE;
+    std::string body;
+    if (!ask(q, body))
+        return sendJson(r, "503 Service Unavailable", "{\"error\":\"The node is busy, try again\"}");
+    httpd_resp_set_type(r, "application/json");
+    httpd_resp_set_hdr(r, "Cache-Control", "no-store");
+    return httpd_resp_send(r, body.data(), body.size());
 }
 
 // join a #hashtag channel: POST /api/channel {"name":"#test"}. Done by the main loop, which owns the channels
@@ -993,7 +1042,7 @@ bool start(uint16_t port, const char *tlsHost)
     c.stack_size = 6144;
     c.max_open_sockets = 7; // a browser opens up to 6 at once; fewer made it drop live requests (page flapping)
     c.lru_purge_enable = true;
-    c.max_uri_handlers = 24; // 3 files, 18 API calls, the certificate, and room to spare
+    c.max_uri_handlers = 28; // 3 files, 20 API calls, the certificate, and room to spare
     c.recv_wait_timeout = 10; // an update arrives over a slow link sometimes
     c.max_resp_headers = 12;
     c.core_id = secure ? 0 : tskNO_AFFINITY; // HTTPS: handshakes are heavy maths, kept off the core the screen and radio run on
@@ -1024,7 +1073,9 @@ bool start(uint16_t port, const char *tlsHost)
                                {"/api/backup", HTTP_POST, onBackup, nullptr},
                                {"/api/restore", HTTP_POST, onRestore, nullptr},
                                {"/api/site", HTTP_GET, onSite, nullptr},
-                               {"/api/site/run", HTTP_POST, onSiteRun, nullptr}};
+                               {"/api/site/run", HTTP_POST, onSiteRun, nullptr},
+                               {"/api/remote", HTTP_POST, onRemote, nullptr},
+                               {"/api/remote", HTTP_GET, onRemoteState, nullptr}};
     for (const auto &u : api)
         httpd_register_uri_handler(srv, &u);
     if (secure) {

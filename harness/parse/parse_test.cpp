@@ -297,6 +297,51 @@ int main()
         OK(!hxsession::restoredLast(3000, L + 1, L, last)); // a corrupt value is no session
         OK(hxsession::restoredLast(3000, L, L, last) && last == 3000); // saved the moment it was made: a full 12 hours
     }
+    // ---- POST /api/remote and /api/send bodies (the page's, and anything else a signed-in browser sends)
+    {
+        auto rb = [](const char *j, uint8_t &a, uint8_t *k, char *t, size_t tn) { return hxparse::remoteBody(j, j + strlen(j), a, k, t, tn); };
+        uint8_t a = 99, k[6] = {};
+        char t[16];
+        OK(rb("{\"a\":\"login\",\"k\":\"0011aabbccdd\",\"pw\":\"secret\"}", a, k, t, sizeof(t)) && a == hxparse::RA_LOGIN &&
+           k[0] == 0x00 && k[2] == 0xaa && k[5] == 0xdd && !strcmp(t, "secret"));
+        OK(rb("{\"a\":\"cmd\",\"k\":\"0011AABBCCDD\",\"x\":\"get name\"}", a, k, t, sizeof(t)) && a == hxparse::RA_CMD && !strcmp(t, "get name"));
+        OK(rb("{\"a\":\"close\"}", a, k, t, sizeof(t)) && a == hxparse::RA_CLOSE); // the only one without a key
+        OK(!rb("{\"a\":\"status\"}", a, k, t, sizeof(t)) && a == hxparse::RA_NONE);
+        OK(!rb("{\"a\":\"reboot\",\"k\":\"0011aabbccdd\"}", a, k, t, sizeof(t))); // not an action
+        OK(!rb("{\"a\":\"loginX\",\"k\":\"0011aabbccdd\"}", a, k, t, sizeof(t)));      // too long for the name
+        OK(!rb("{\"a\":\"status\",\"k\":\"0011aabbcc\"}", a, k, t, sizeof(t)));       // a short key
+        OK(!rb("{\"a\":\"status\",\"k\":\"0011aabbccddee\"}", a, k, t, sizeof(t)));   // a long one
+        OK(!rb("{\"a\":\"status\",\"k\":\"0011aabbccdz\"}", a, k, t, sizeof(t)));     // not hex
+        OK(!rb("{\"a\":\"status\",\"k\":12345}", a, k, t, sizeof(t)));                  // not a string
+        OK(!rb("{\"a\":1,\"k\":\"0011aabbccdd\"}", a, k, t, sizeof(t)));
+        OK(!rb("[\"login\"]", a, k, t, sizeof(t)) && !rb("", a, k, t, sizeof(t)) && !rb("{", a, k, t, sizeof(t)));
+        OK(!rb("{\"a\":\"login\",\"k\":\"0011aabbccdd\",\"pw\":\"0123456789abcdef\"}", a, k, t, sizeof(t)) && !t[0]); // too long: wiped
+        OK(!rb("{\"a\":\"login\",\"k\":\"0011aabbccdd\",\"pw\":\"abc", a, k, t, sizeof(t)) && !t[0]);                   // never ends: wiped
+        const char cut[] = "{\"a\":\"cmd\",\"k\":\"0011aabbccdd\",\"x\":\"ver\"}";
+        for (size_t i = 0; i + 1 < sizeof(cut); i++) // every cut short body: refused, nothing read past its end
+            OK(!hxparse::remoteBody(cut, cut + i, a, k, t, sizeof(t)));
+
+        auto sb = [](const char *j, int &c, bool &room, uint8_t *k, char *t, size_t tn, bool &tl) { return hxparse::sendBody(j, j + strlen(j), c, room, k, t, tn, tl); };
+        int c = 7;
+        bool room = true, tl = true;
+        OK(sb("{\"c\":0,\"text\":\"hi\"}", c, room, k, t, sizeof(t), tl) && c == 0 && !room && !strcmp(t, "hi"));
+        OK(sb("{\"c\":255,\"text\":\"hi\"}", c, room, k, t, sizeof(t), tl) && c == 255);
+        OK(sb("{\"r\":\"a1b2c3d4e5f6\",\"text\":\"post\"}", c, room, k, t, sizeof(t), tl) && room && c == -1 && k[0] == 0xa1 && k[5] == 0xf6);
+        OK(!sb("{\"c\":256,\"text\":\"hi\"}", c, room, k, t, sizeof(t), tl) && !tl); // must not wrap to Public
+        OK(!sb("{\"c\":-1,\"text\":\"hi\"}", c, room, k, t, sizeof(t), tl) && !tl);
+        OK(!sb("{\"c\":1.5,\"text\":\"hi\"}", c, room, k, t, sizeof(t), tl) && !tl);
+        OK(!sb("{\"c\":1e30,\"text\":\"hi\"}", c, room, k, t, sizeof(t), tl) && !tl);
+        OK(!sb("{\"c\":\"1\",\"text\":\"hi\"}", c, room, k, t, sizeof(t), tl) && !tl);
+        OK(!sb("{\"c\":1,\"r\":\"a1b2c3d4e5f6\",\"text\":\"hi\"}", c, room, k, t, sizeof(t), tl) && !tl); // both
+        OK(!sb("{\"text\":\"hi\"}", c, room, k, t, sizeof(t), tl) && !tl);                                    // neither
+        OK(!sb("{\"r\":\"a1b2\",\"text\":\"hi\"}", c, room, k, t, sizeof(t), tl) && !tl);
+        OK(!sb("{\"c\":1,\"text\":\"0123456789abcdef\"}", c, room, k, t, sizeof(t), tl) && tl);             // too long
+        OK(!sb("{\"c\":1,\"text\":\"\"}", c, room, k, t, sizeof(t), tl) && tl);                             // empty
+        OK(!sb("{\"c\":1}", c, room, k, t, sizeof(t), tl) && tl);
+        const char cut2[] = "{\"r\":\"a1b2c3d4e5f6\",\"text\":\"post\"}";
+        for (size_t i = 0; i + 1 < sizeof(cut2); i++)
+            OK(!hxparse::sendBody(cut2, cut2 + i, c, room, k, t, sizeof(t), tl));
+    }
     printf("hx_parse: %d checks passed\n", n);
     return 0;
 }

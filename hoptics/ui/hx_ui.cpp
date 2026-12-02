@@ -1454,7 +1454,7 @@ void App::refreshChats(void)
         std::string last = "no messages yet";
         if (cv && !cv->lines.empty()) {
             const Line &l = cv->lines.back();
-            last = (l.mine ? std::string("you: ") : (k.dm ? "" : l.from + ": ")) + l.text;
+            last = (l.mine ? std::string("you: ") : (k.dm && !isRoom(k) ? "" : l.from + ": ")) + l.text;
         }
         lv_obj_t *s = label(r, F12, C_MUTED, last.c_str());
         lv_obj_set_pos(s, 42, 22);
@@ -1783,7 +1783,7 @@ void App::appendBubble(const Line &l)
     lv_obj_set_style_pad_ver(b, 5, 0);
     column(b, 1);
     const bool big = m.uiPref("chattext", 0) == 1; // Large chat text
-    if (!l.mine && !chatKey.dm) {
+    if (!l.mine && (!chatKey.dm || isRoom(chatKey))) { // channels and rooms: who wrote it
         lv_obj_t *w = label(b, big ? F14 : F12, C_CYAN, l.from.c_str());
         oneLine(w);
         lv_obj_set_style_max_width(w, maxW - 18, 0);
@@ -1955,6 +1955,21 @@ std::string App::webSend(uint8_t channel, const char *text)
     return id ? "{\"ok\":true}" : "{\"error\":\"The radio is busy, try again\"}";
 }
 
+// a post to a room server from the web page; only rooms: other direct messages never touch the page
+std::string App::webPost(const uint8_t key[6], const char *text)
+{
+    ConvKey k;
+    k.dm = true;
+    memcpy(k.key, key, 6);
+    if (!isRoom(k))
+        return "{\"error\":\"That isn't a room server in this radio's contacts\"}";
+    const uint32_t id = sendLine(k, text);
+    if (chatOpen && chatKey == k)
+        addLine(conv(k).lines.back()); // open on the screen too
+    dirtyChats = true;
+    return id ? "{\"ok\":true}" : "{\"error\":\"The radio is busy, try again\"}";
+}
+
 std::string App::webJoin(const char *name)
 {
     const int i = m.joinHashChannel(name);
@@ -1964,6 +1979,13 @@ std::string App::webJoin(const char *name)
     char b[48];
     snprintf(b, sizeof(b), "{\"ok\":true,\"i\":%d}", i);
     return b;
+}
+
+// a direct chat with a room server: its posts come from many people
+bool App::isRoom(const ConvKey &k) const
+{
+    Contact c;
+    return k.dm && m.findContact(k.key, c) && c.type == NodeType::Room;
 }
 
 uint32_t App::sendLine(const ConvKey &key, const char *t)
@@ -5491,6 +5513,7 @@ void App::loop(uint32_t ms)
     }
     keyLightTick(t);
     rmTick(); // answers a repeater being managed never sent
+    wrTick(); // the same, for the web page
     if (chatsChangedAt && ((!awake) || t - chatsChangedAt >= 120000))
         saveChats();
     if (hxsite::due(t)) // asked by any screen or the web page, and the "Checking..." text has been drawn
@@ -5744,18 +5767,24 @@ void App::webJson(std::string &o, uint32_t contactsHave, uint32_t packetsHave, u
             jsf(o, ",\"lat\":%.6f,\"lon\":%.6f", p.lat / 1e6, p.lon / 1e6);
         o += '}';
     }
-    // channel messages only: direct messages never leave the radio
+    // channel messages and room servers' posts: other direct messages never leave the radio
     o += "],\"msgs\":[";
     first = true;
     for (const Conv &c : convs) {
-        if (c.key.dm)
+        const bool room = isRoom(c.key);
+        if (c.key.dm && !room)
             continue;
         for (const Line &l : c.lines) {
             const uint32_t s = l.web > l.seq ? l.web : l.seq; // a sent line goes again when its counts change
             if (s <= msgsHave)
                 continue;
-            jsf(o, first ? "{\"s\":%lu,\"t\":%lu,\"c\":%u,\"f\":" : ",{\"s\":%lu,\"t\":%lu,\"c\":%u,\"f\":", (unsigned long)s,
-                (unsigned long)l.time, c.key.channel);
+            jsf(o, first ? "{\"s\":%lu,\"t\":%lu,\"c\":%d" : ",{\"s\":%lu,\"t\":%lu,\"c\":%d", (unsigned long)s,
+                (unsigned long)l.time, room ? -1 : (int)c.key.channel);
+            if (room) { // a room's post: "r" names the room (its key), "c" is -1
+                o += ",\"r\":";
+                jsHex(o, c.key.key, 6);
+            }
+            o += ",\"f\":";
             first = false;
             jsStr(o, l.mine ? m.nodeName() : l.from.c_str());
             o += ",\"x\":";
