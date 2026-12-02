@@ -1388,8 +1388,8 @@ std::string App::convTitle(const ConvKey &k) const
     }
     Channel ch;
     for (size_t i = 0; i < m.channelCount(); i++)
-        if (m.channelAt(i, ch) && ch.index == k.channel)
-            return std::string("#") + (ch.name[0] ? ch.name : "channel");
+        if (m.channelAt(i, ch) && ch.index == k.channel) // one "#": a #hashtag channel's name already has it
+            return ch.name[0] == '#' ? std::string(ch.name) : std::string("#") + (ch.name[0] ? ch.name : "channel");
     return "#channel";
 }
 
@@ -2214,6 +2214,8 @@ void App::loadChats(void)
         for (auto &b : c.key.key)
             b = r.get<uint8_t>();
         c.title = r.str();
+        if (!c.key.dm && c.title.compare(0, 2, "##") == 0) // saved by a build that doubled a #hashtag's "#"
+            c.title.erase(0, 1);
         c.unread = r.get<uint16_t>();
         c.last = r.get<uint32_t>();
         uint16_t n = r.get<uint16_t>();

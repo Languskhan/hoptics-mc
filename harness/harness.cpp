@@ -76,8 +76,8 @@ class Fake : public hx::Model
             }
             contacts.push_back(c);
         }
-        const char *ch[] = {"Public", "smf", "alerts"};
-        for (int i = 0; i < 3; i++) {
+        const char *ch[] = {"Public", "smf", "alerts", "#test"}; // #test: a #hashtag channel, named with its "#"
+        for (int i = 0; i < 4; i++) {
             hx::Channel c;
             c.index = i;
             strcpy(c.name, ch[i]);
@@ -488,6 +488,12 @@ struct HarnessAccess {
     static void remoteAsk(App &a, int what) { a.rmAsk(what); }
     static void remoteScroll(App &a, int dy) { lv_obj_scroll_by_bounded(a.rmBody, 0, -dy, LV_ANIM_OFF); }
     static lv_obj_t *envCard(App &a) { return a.hEnvCard; }
+    static std::string chanTitle(App &a, uint8_t ch)
+    {
+        ConvKey k;
+        k.channel = ch;
+        return a.convTitle(k);
+    }
     static size_t envCount(App &a) { return a.envLines.size(); }
     static void channel(App &a, uint8_t ch)
     {
@@ -622,6 +628,11 @@ int main(int argc, char **argv)
     shot("01_home");
     if (fakeMs < 6000) // the radio's own sensors are first read 5 s after start
         pump(6000 - fakeMs);
+    if (hx::HarnessAccess::chanTitle(app, 3) != "#test" || hx::HarnessAccess::chanTitle(app, 0) != "#Public") {
+        fprintf(stderr, "FAIL: channel titles: '%s', '%s' (want #test, #Public)\n", hx::HarnessAccess::chanTitle(app, 3).c_str(),
+                hx::HarnessAccess::chanTitle(app, 0).c_str());
+        return 1;
+    }
     if (hx::HarnessAccess::envCount(app) != 3 || lv_obj_has_flag(hx::HarnessAccess::envCard(app), LV_OBJ_FLAG_HIDDEN)) {
         fprintf(stderr, "FAIL: the sensor card didn't show the three readings\n");
         return 1;
