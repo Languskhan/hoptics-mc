@@ -4,6 +4,7 @@
 #include "hx_litecmd.h"
 #include "hx_battery.h"
 #include "hx_session.h"
+#include "hx_cpu.h"
 #include <cassert>
 #include <cmath>
 #include <cstdio>
@@ -277,6 +278,23 @@ int main()
     // a round trip through both
     p = o.c_str();
     OK(hxparse::value(p, p + o.size(), v) && hxparse::text(v, s, sizeof(s)) && !strcmp(s, "a\"b\\c<d>& "));
+
+    // the processor's speed: a web page handshake runs at 240 MHz whatever the screen; otherwise the start-up speed
+    // with the screen lit, 80 MHz with it dark, and never faster than the start-up speed for the screen alone
+    {
+        using hxcpu::wanted;
+        OK(wanted(240, true, 0) == 240);  // a kit or handheld, screen lit
+        OK(wanted(240, false, 0) == 80);  // its screen dark
+        OK(wanted(240, false, 1) == 240); // dark, a browser connecting: full speed for the handshake
+        OK(wanted(240, false, 3) == 240); // several at once
+        OK(wanted(80, true, 0) == 80);    // a bare board (MeshCore's 80 MHz), its small screen on
+        OK(wanted(80, false, 0) == 80);   // and off: stays at 80
+        OK(wanted(80, false, 1) == 240);  // a bare board's handshake gets the speed too
+        OK(wanted(80, true, 2) == 240);
+        OK(wanted(40, false, 0) == 40);   // a board started slower than 80 is never sped up by the screen going dark
+        OK(wanted(160, true, 0) == 160);
+        OK(wanted(160, false, 0) == 80);
+    }
 
     // web sign-ins across a restart: saved with the time they have left, brought back with that and no more
     {

@@ -3,7 +3,7 @@
 The Hoptics touch interface on **MeshCore**: the same look as [Hoptics MT](https://github.com/Languskhan/hoptics-mt)
 (Meshtastic), with a MeshCore-style layout. Works with the MeshCore phone and web apps.
 
-**Status: public beta (0.2.0-beta). The companion runs on all four boards below.** Testing it? See
+**Status: public beta. The companion runs on all four boards below**; the version is on the [latest release](https://github.com/Languskhan/hoptics-mc/releases/latest) and on the colour screens under More > System > About. Testing it? See
 [docs/TESTING.md](docs/TESTING.md): installing, updating, what to try, and how to send a log when something goes wrong.
 
 | Board | Companion | Repeater | Room server | Observer |

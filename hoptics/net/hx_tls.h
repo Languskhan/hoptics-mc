@@ -20,6 +20,7 @@ struct Stats {
     uint32_t lastMs = 0, maxMs = 0; // handshake time
     uint8_t open = 0;               // sessions open now
     int lastErr = 0;                // mbedTLS's code for the last failed handshake
+    uint32_t stackLeft = 0;         // the web server task's least free stack seen, in bytes (0: not measured yet)
 };
 Stats stats();
 // esp_http_server open_fn (hx_web): a TLS handshake on each new socket, then the socket's reads and writes go through it

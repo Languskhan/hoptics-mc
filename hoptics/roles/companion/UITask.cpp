@@ -1,4 +1,5 @@
 // Hoptics-MC companion adapter. MIT licence, see LICENSE.
+#include "hx_cpu.h"
 #include "hx_log.h"
 #include "UITask.h"
 #include "MyMesh.h"
@@ -114,6 +115,7 @@ void tlsFree(void *p) { heap_caps_free(p); }
 void UITask::begin(DisplayDriver *display, SensorManager *s, NodePrefs *p)
 {
     (void)display;
+    hxcpu::begin(); // before the web server or anything else can ask for speed
     mbedtls_platform_set_calloc_free(tlsCalloc, tlsFree);
     hxota::bootCheck(); // a newer build flashed over USB after a web update starts instead
     hxsound::begin();   // a buzzer pin held low from the start
@@ -1851,15 +1853,11 @@ void UITask::setUiPref(const char *key, int value)
     }
 }
 // The screen off means nothing to draw: the processor drops to 80 MHz (plenty for the radio, Wi-Fi and Bluetooth) and
-// comes back to its start-up speed before the screen lights again
+// comes back to its start-up speed before the screen lights again. hxcpu decides, since a web page handshake can ask
+// for speed at the same time
 void UITask::setBacklight(uint8_t level)
 {
-    static uint32_t fullMhz = 0;
-    if (!fullMhz)
-        fullMhz = getCpuFrequencyMhz();
-    const uint32_t want = level ? fullMhz : std::min<uint32_t>(fullMhz, 80);
-    if (getCpuFrequencyMhz() != want)
-        setCpuFrequencyMhz(want);
+    hxcpu::screen(level != 0);
     hxhal::setBacklight(level);
 }
 
@@ -2383,10 +2381,10 @@ void UITask::webExtras(std::string &o, uint32_t histHave) const
     o += b;
     { // memory low-water marks and the HTTPS sessions, for testing what HTTPS costs
         const hxtls::Stats t = hxtls::stats();
-        snprintf(b, sizeof(b), ",\"heapMin\":%u,\"heapBig\":%u,\"psramMin\":%u,\"tls\":{\"on\":%s,\"hs\":%u,\"fail\":%u,\"err\":%d,\"lastMs\":%u,\"maxMs\":%u,\"open\":%u}",
+        snprintf(b, sizeof(b), ",\"heapMin\":%u,\"heapBig\":%u,\"psramMin\":%u,\"tls\":{\"on\":%s,\"hs\":%u,\"fail\":%u,\"err\":%d,\"lastMs\":%u,\"maxMs\":%u,\"open\":%u,\"stack\":%u}",
                  (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL),
                  (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_SPIRAM), hxtls::ready() ? "true" : "false", (unsigned)t.handshakes,
-                 (unsigned)t.failed, t.lastErr, (unsigned)t.lastMs, (unsigned)t.maxMs, (unsigned)t.open);
+                 (unsigned)t.failed, t.lastErr, (unsigned)t.lastMs, (unsigned)t.maxMs, (unsigned)t.open, (unsigned)t.stackLeft);
         o += b;
         if (hxtls::ready()) {
             o += ",\"tlsFp\":\"";
