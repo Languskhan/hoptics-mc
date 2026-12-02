@@ -163,7 +163,10 @@ void lppLines(const uint8_t *d, int len, std::vector<std::string> &out)
             name = "Battery";
         else if (type == 103 && ch == 1)
             name = "Board temperature";
-        snprintf(b, sizeof(b), t->div >= 100 ? "%s%s: %.2f%s" : t->div > 1 ? "%s%s: %.1f%s" : "%s%s: %.0f%s", name, w, v, t->unit);
+        if (type == 103) // temperature: Fahrenheit too
+            snprintf(b, sizeof(b), "%s%s: %.1f\xC2\xB0" "C / %.0f\xC2\xB0" "F", name, w, v, v * 9 / 5 + 32);
+        else
+            snprintf(b, sizeof(b), t->div >= 100 ? "%s%s: %.2f%s" : t->div > 1 ? "%s%s: %.1f%s" : "%s%s: %.0f%s", name, w, v, t->unit);
         out.push_back(b);
     }
 }

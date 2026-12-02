@@ -1117,6 +1117,18 @@ uint32_t UITask::remoteStatus(const uint8_t key[6])
     return remoteSend(key, R_STATUS, q, 1);
 }
 
+int UITask::localTelemetry(uint8_t *out, int max)
+{
+    if (!sensors || !out || max <= 0)
+        return 0;
+    static CayenneLPP *lpp = new CayenneLPP(160); // MeshCore's own app reads its sensors the same way
+    lpp->reset();
+    sensors->querySensors(0xFF, *lpp);
+    const int n = std::min<int>(lpp->getSize(), max);
+    memcpy(out, lpp->getBuffer(), n);
+    return n;
+}
+
 uint32_t UITask::remoteTelemetry(const uint8_t key[6])
 {
     const uint8_t q[1] = {REQ_TELEMETRY}; // the reserved bytes go as 0: everything we're allowed to read

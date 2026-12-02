@@ -237,6 +237,13 @@ class Model
         (void)key;
         return 0;
     }
+    // this radio's own sensors (temperature, humidity, pressure... on its I2C bus) as Cayenne LPP, read now: bytes
+    // written to out (at most max), 0 = none. Reads the sensors, so call it now and then, not every pass
+    virtual int localTelemetry(uint8_t *out, int max)
+    {
+        (void)out, (void)max;
+        return 0;
+    }
     virtual uint32_t remoteTelemetry(const uint8_t key[6])
     {
         (void)key;

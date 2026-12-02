@@ -429,7 +429,7 @@ function seg(opts, cur, on) { const s = el("div", "seg"); for (const [v, t] of o
 const lastHour = () => S.packets.filter((p) => nowS() - p.t < 3600);
 
 V.overview = {
-  range: "30m",
+  range: "30m", envSig: "",
   build() {
     const v = $("v-overview");
     const tiles = el("div", "tiles"); tiles.id = "ovTiles";
@@ -451,10 +451,20 @@ V.overview = {
     this.noise = new Chart(noise.appendChild(el("div")), { height: 200, type: "line", unit: " dBm" });
     const rm = card("Latest messages", "c4", Object.assign(el("button", "btn sm", "Open"), { onclick: () => UI.go("messages") }));
     this.recent = rm.appendChild(el("div"));
-    grid.append(tr, mix, sig, hops, busy, noise, rm);
+    this.envCard = card("Sensors on this radio", "c4", el("span", "dim", "every 30 s"));
+    this.env = this.envCard.appendChild(el("div")); this.envCard.hidden = true;
+    grid.append(tr, mix, sig, hops, busy, noise, rm, this.envCard);
     v.append(tiles, grid);
   },
   render() {
+    { // the radio's own sensors (temperature, humidity, pressure...): text the node made, shown as text
+      const env = (S.snap && S.snap.env) || [], sig = env.join("\n");
+      if (sig !== this.envSig) {
+        this.envSig = sig; this.envCard.hidden = !env.length; this.env.replaceChildren();
+        for (const l of env) { const i = l.indexOf(": "), r = el("div"); r.style.cssText = "display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-bottom:1px solid var(--line)";
+          r.append(el("span", "muted", i > 0 ? l.slice(0, i) : l), el("b", "", i > 0 ? l.slice(i + 2) : "")); this.env.append(r); }
+      }
+    }
     const d = S.snap, now = nowS(), st = d.stats || {}, h = d.hist || {};
     const heard = [...S.nodes.values()].filter((n) => n.last && now - n.last < 86400).length;
     $("tNodesV").textContent = heard; $("tNodesS").textContent = "in 24 h · " + S.nodes.size + " known";

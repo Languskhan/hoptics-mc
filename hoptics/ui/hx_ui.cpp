@@ -848,6 +848,12 @@ void App::buildHome(lv_obj_t *p)
     lv_obj_set_style_bg_color(ca, C_CARD2, LV_STATE_PRESSED);
     lv_obj_add_event_cb(ca, [](lv_event_t *) { self->openStat(S_PACKETS); }, LV_EVENT_CLICKED, nullptr);
     stop(ca);
+    hEnvCard = card(p, "SENSORS  -  on this radio"); // shown once a sensor answers
+    hEnv = label(hEnvCard, F14, C_TEXT, "");
+    wrap(hEnv);
+    lv_obj_set_width(hEnv, LV_PCT(100));
+    stop(hEnvCard); // read-only: lets keys scroll to it
+    showEnv();
     lv_obj_t *ac = plain(p);
     lv_obj_set_size(ac, LV_PCT(100), 34);
     row(ac, PAD);
@@ -5481,9 +5487,57 @@ void App::toast(const char *text)
     toastUntil = lv_tick_get() + 3500;
 }
 
+namespace
+{
+void lppLines(const uint8_t *d, int len, std::vector<std::string> &out); // hx_ui_remote.inc: Cayenne LPP as text
+}
+
+// the radio's own sensors: read on the main loop every 30 s (the first 5 s after start, once they are set up)
+void App::envTick(void)
+{
+    const uint32_t t = lv_tick_get();
+    if (envAt ? t - envAt < 30000 : t < 5000)
+        return;
+    envAt = t ? t : 1;
+    uint8_t lpp[160];
+    const int n = m.localTelemetry(lpp, sizeof(lpp));
+    std::vector<std::string> lines;
+    lppLines(lpp, n, lines);
+    lines.erase(std::remove_if(lines.begin(), lines.end(), [](const std::string &l) { return !l.compare(0, 8, "Position"); }),
+                lines.end()); // the GPS has its own page
+    // one sensor board: its number says nothing, so it goes ("Temperature (sensor 2): ..." -> "Temperature: ...")
+    std::string tag;
+    bool one = true;
+    for (const std::string &l : lines) {
+        const size_t a = l.find(" (sensor "), b = a == std::string::npos ? a : l.find(')', a);
+        const std::string t = b == std::string::npos ? "" : l.substr(a, b - a + 1);
+        one = one && (tag.empty() || t == tag) && !t.empty();
+        tag = t;
+    }
+    if (one && !tag.empty())
+        for (std::string &l : lines)
+            l.erase(l.find(tag), tag.size());
+    if (lines != envLines) {
+        envLines.swap(lines);
+        showEnv();
+    }
+}
+
+void App::showEnv(void)
+{
+    if (!hEnvCard)
+        return;
+    std::string s;
+    for (const std::string &l : envLines)
+        s += (s.empty() ? "" : "\n") + l;
+    setText(hEnv, s.c_str());
+    lv_obj_set_flag(hEnvCard, LV_OBJ_FLAG_HIDDEN, envLines.empty());
+}
+
 void App::loop(uint32_t ms)
 {
     (void)ms;
+    envTick();
     uint32_t t = lv_tick_get();
     if (toastUntil && (int32_t)(t - toastUntil) >= 0) {
         toastUntil = 0;
@@ -5803,6 +5857,12 @@ void App::webJson(std::string &o, uint32_t contactsHave, uint32_t packetsHave, u
                 jsf(o, ",\"h\":%d", l.hops);
             o += '}';
         }
+    }
+    o += "],\"env\":["; // this radio's own sensors
+    for (size_t i = 0; i < envLines.size(); i++) {
+        if (i)
+            o += ',';
+        jsStr(o, envLines[i].c_str());
     }
     o += ']';
     m.webExtras(o, histHave);

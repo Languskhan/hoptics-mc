@@ -343,6 +343,15 @@ class Fake : public hx::Model
                          }});
         return 6000;
     }
+    // a BME280 on the I2C bus: temperature 21.4 C, humidity 48.5 %, pressure 1013.2 hPa (Cayenne LPP, channel 2)
+    int localTelemetry(uint8_t *out, int max) override
+    {
+        static const uint8_t lpp[] = {2, 103, 0x00, 0xD6, 2, 104, 97, 2, 115, 0x27, 0x94};
+        if (max < (int)sizeof(lpp))
+            return 0;
+        memcpy(out, lpp, sizeof(lpp));
+        return (int)sizeof(lpp);
+    }
     uint32_t remoteTelemetry(const uint8_t k[6]) override
     {
         auto key = K(k);
@@ -478,6 +487,8 @@ struct HarnessAccess {
     static void remote(App &a, const uint8_t *k) { a.openRemote(k); }
     static void remoteAsk(App &a, int what) { a.rmAsk(what); }
     static void remoteScroll(App &a, int dy) { lv_obj_scroll_by_bounded(a.rmBody, 0, -dy, LV_ANIM_OFF); }
+    static lv_obj_t *envCard(App &a) { return a.hEnvCard; }
+    static size_t envCount(App &a) { return a.envLines.size(); }
     static void channel(App &a, uint8_t ch)
     {
         ConvKey k;
@@ -609,6 +620,15 @@ int main(int argc, char **argv)
     app.selectTab(hx::App::T_HOME);
     pump(300);
     shot("01_home");
+    if (fakeMs < 6000) // the radio's own sensors are first read 5 s after start
+        pump(6000 - fakeMs);
+    if (hx::HarnessAccess::envCount(app) != 3 || lv_obj_has_flag(hx::HarnessAccess::envCard(app), LV_OBJ_FLAG_HIDDEN)) {
+        fprintf(stderr, "FAIL: the sensor card didn't show the three readings\n");
+        return 1;
+    }
+    lv_obj_scroll_to_view_recursive(hx::HarnessAccess::envCard(app), LV_ANIM_OFF);
+    pump(100);
+    shot("01c_home_sensors");
     { // the web page's data (checked by the run script)
         std::string js;
         app.webJson(js, 0, 0, 0, 0);

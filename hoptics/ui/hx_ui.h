@@ -130,6 +130,12 @@ class App : public Ui
     // home
     lv_obj_t *hName = nullptr, *hSub = nullptr, *hTile[4] = {}, *hTileSub[4] = {}, *hChart = nullptr;
     lv_chart_series_t *hSer = nullptr;
+    // this radio's own sensors, read every 30 s (home card and the web page)
+    lv_obj_t *hEnvCard = nullptr, *hEnv = nullptr;
+    std::vector<std::string> envLines;
+    uint32_t envAt = 0;
+    void envTick(void);
+    void showEnv(void);
     // live
     lv_obj_t *liveList = nullptr, *liveEmpty = nullptr;
     bool dirtyLive = true;
