@@ -104,4 +104,15 @@ template <class F> bool array(const char *&p, const char *end, F &&f)
         return false;
     }
 }
+
+// ---- the page's requests (whole bodies, NUL not needed: [p, end))
+// POST /api/remote: {"a":"<action>","k":"<12 hex>","pw":"..." or "x":"..."}. action: 1 login, 2 status, 3 neigh,
+// 4 acl, 5 telem, 6 cmd, 7 close (0: none of these). False: not that shape, an unknown action, a bad key, a text too
+// long for text (n bytes), or no key (only close needs none). text is wiped on false: it may hold a password
+enum RemoteAct : uint8_t { RA_NONE, RA_LOGIN, RA_STATUS, RA_NEIGH, RA_ACL, RA_TELEM, RA_CMD, RA_CLOSE };
+bool remoteBody(const char *p, const char *end, uint8_t &action, uint8_t key[6], char *text, size_t n);
+// POST /api/send: {"c":<channel 0-255>,"text":"..."} or {"r":"<room's 12 hex>","text":"..."}: exactly one of c and
+// r, c a whole number in range (256 must not wrap to 0, Public). False: bad request; tooLong: the text didn't fit or
+// is empty
+bool sendBody(const char *p, const char *end, int &channel, bool &room, uint8_t key[6], char *text, size_t n, bool &tooLong);
 } // namespace hxparse

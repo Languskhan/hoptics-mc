@@ -3,11 +3,13 @@
 #include "hx_tls.h"
 
 #if defined(ARDUINO_ARCH_ESP32)
+#include "hx_cpu.h"
 #include "hx_log.h"
 #include <Arduino.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #include <Preferences.h>
+#include <esp_heap_caps.h>
 #include <esp_http_server.h>
 #include <esp_system.h>
 #include <lwip/sockets.h>
@@ -334,6 +336,10 @@ int onOpen(void *server, int fd)
     int r = mbedtls_ssl_setup(&s->ssl, &conf);
     if (!r) {
         mbedtls_ssl_set_bio(&s->ssl, s, bioSend, bioRecv, nullptr);
+        // the key maths at 240 MHz, a third of the time it takes at 80 (the speed with the screen dark, and always on the
+        // bare boards). This server answers one browser connection at a time, so a slow handshake holds up the requests
+        // of a browser already signed in; a burst of a second or so costs next to no battery
+        hxcpu::boost(true);
         const uint32_t t0 = millis();
         // one step at a time, with a tick for other tasks between steps: a whole handshake is over a second of key maths
         // (several at 80 MHz, and a browser opens a few connections in a row), and without a break the idle task on
@@ -351,6 +357,15 @@ int onOpen(void *server, int fd)
             }
             vTaskDelay(1);
         }
+        hxcpu::boost(false);
+        // the server task's stack, measured as the other tasks' are: the handshake and the heaviest requests (backup,
+        // restore, files) all run on it, so a board close to running out says so in the log before it fails
+        const uint32_t left = uxTaskGetStackHighWaterMark(nullptr);
+        if (!st.stackLeft || left < st.stackLeft) {
+            st.stackLeft = left;
+            if (left < 1024)
+                hxlog::line("web page: its task is low on stack (%u bytes left)", (unsigned)left);
+        }
         const uint32_t ms = millis() - t0;
         if (!r) {
             st.handshakes++;
@@ -362,6 +377,15 @@ int onOpen(void *server, int fd)
     if (r) {
         st.failed++;
         st.lastErr = r;
+        // the device log says why a browser couldn't connect (at most a line every 30 s: a port scan mustn't fill it)
+        static uint32_t saidAt = 0;
+        if (!saidAt || millis() - saidAt > 30000) {
+            saidAt = millis() | 1;
+            hxlog::line("web page: a secure connection failed (-0x%04X, %u KB RAM and %u KB PSRAM free, %u MHz, %u B stack left)",
+                        (unsigned)-r, (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
+                        (unsigned)(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024), (unsigned)getCpuFrequencyMhz(),
+                        (unsigned)st.stackLeft);
+        }
         mbedtls_ssl_free(&s->ssl);
         free(s);
         return ESP_FAIL; // the server closes the socket

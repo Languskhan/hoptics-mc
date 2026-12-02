@@ -76,8 +76,8 @@ class Fake : public hx::Model
             }
             contacts.push_back(c);
         }
-        const char *ch[] = {"Public", "smf", "alerts"};
-        for (int i = 0; i < 3; i++) {
+        const char *ch[] = {"Public", "smf", "alerts", "#test"}; // #test: a #hashtag channel, named with its "#"
+        for (int i = 0; i < 4; i++) {
             hx::Channel c;
             c.index = i;
             strcpy(c.name, ch[i]);
@@ -343,6 +343,15 @@ class Fake : public hx::Model
                          }});
         return 6000;
     }
+    // a BME280 on the I2C bus: temperature 21.4 C, humidity 48.5 %, pressure 1013.2 hPa (Cayenne LPP, channel 2)
+    int localTelemetry(uint8_t *out, int max) override
+    {
+        static const uint8_t lpp[] = {2, 103, 0x00, 0xD6, 2, 104, 97, 2, 115, 0x27, 0x94};
+        if (max < (int)sizeof(lpp))
+            return 0;
+        memcpy(out, lpp, sizeof(lpp));
+        return (int)sizeof(lpp);
+    }
     uint32_t remoteTelemetry(const uint8_t k[6]) override
     {
         auto key = K(k);
@@ -478,6 +487,14 @@ struct HarnessAccess {
     static void remote(App &a, const uint8_t *k) { a.openRemote(k); }
     static void remoteAsk(App &a, int what) { a.rmAsk(what); }
     static void remoteScroll(App &a, int dy) { lv_obj_scroll_by_bounded(a.rmBody, 0, -dy, LV_ANIM_OFF); }
+    static lv_obj_t *envCard(App &a) { return a.hEnvCard; }
+    static std::string chanTitle(App &a, uint8_t ch)
+    {
+        ConvKey k;
+        k.channel = ch;
+        return a.convTitle(k);
+    }
+    static size_t envCount(App &a) { return a.envLines.size(); }
     static void channel(App &a, uint8_t ch)
     {
         ConvKey k;
@@ -609,6 +626,20 @@ int main(int argc, char **argv)
     app.selectTab(hx::App::T_HOME);
     pump(300);
     shot("01_home");
+    if (fakeMs < 6000) // the radio's own sensors are first read 5 s after start
+        pump(6000 - fakeMs);
+    if (hx::HarnessAccess::chanTitle(app, 3) != "#test" || hx::HarnessAccess::chanTitle(app, 0) != "#Public") {
+        fprintf(stderr, "FAIL: channel titles: '%s', '%s' (want #test, #Public)\n", hx::HarnessAccess::chanTitle(app, 3).c_str(),
+                hx::HarnessAccess::chanTitle(app, 0).c_str());
+        return 1;
+    }
+    if (hx::HarnessAccess::envCount(app) != 3 || lv_obj_has_flag(hx::HarnessAccess::envCard(app), LV_OBJ_FLAG_HIDDEN)) {
+        fprintf(stderr, "FAIL: the sensor card didn't show the three readings\n");
+        return 1;
+    }
+    lv_obj_scroll_to_view_recursive(hx::HarnessAccess::envCard(app), LV_ANIM_OFF);
+    pump(100);
+    shot("01c_home_sensors");
     { // the web page's data (checked by the run script)
         std::string js;
         app.webJson(js, 0, 0, 0, 0);
@@ -1193,6 +1224,23 @@ int main(int argc, char **argv)
     app.onHeard(sentId, 3);
     pump(200);
     shot("19c_chat_via_internet");
+    { // repeaters heard passing it on: the screen says so, and the web page gets the line again with the counts
+        std::string before, after, none;
+        app.webJson(before, model.contactsVersion(), 1u << 30, 0, 0);
+        const size_t at = before.rfind("{\"s\":");
+        const uint32_t had = at == std::string::npos ? 0 : strtoul(before.c_str() + at + 5, nullptr, 10);
+        app.onRepeated(sentId, 1, 1);
+        app.onRepeated(sentId, 4, 3);
+        pump(200);
+        shot("19c2_chat_repeats_heard");
+        app.webJson(after, model.contactsVersion(), 1u << 30, had, 0);
+        printf("sent message again for the page, with counts: %s\n", after.find("\"rp\":4,\"fh\":3,\"ob\":3") != std::string::npos ? "yes" : "NO");
+        if (after.find("\"rp\":4,\"fh\":3,\"ob\":3") == std::string::npos)
+            return 1;
+        app.webJson(none, model.contactsVersion(), 1u << 30, 1u << 30, 0); // a page that has it isn't sent it again
+        if (none.find("\"rp\"") != std::string::npos)
+            return 1;
+    }
     app.key(hx::K_BACK);
     app.selectTab(hx::App::T_MORE);
     hx::HarnessAccess::more(app, hx::App::M_CONNECT);

@@ -12,7 +12,13 @@
 namespace hxweb
 {
 struct Query {
-    enum Kind : uint8_t { NONE, STATE, LOG, SEND, JOIN, BACKUP, RESTORE, SITE, SITE_RUN } kind = NONE; // SITE: the site check
+    // SITE: the site check; REMOTE: an action on a repeater / room server being managed (action, key, text: its
+    // password or command); REMOTE_STATE: where that stands
+    enum Kind : uint8_t { NONE, STATE, LOG, SEND, JOIN, BACKUP, RESTORE, SITE, SITE_RUN, REMOTE, REMOTE_STATE } kind = NONE;
+    enum Action : uint8_t { A_NONE, A_LOGIN, A_STATUS, A_NEIGH, A_ACL, A_TELEM, A_CMD, A_CLOSE };
+    uint8_t action = A_NONE; // REMOTE: what to do
+    uint8_t key[6] = {}; // REMOTE: the node; SEND with dm: the room to post to
+    bool dm = false;     // SEND: to the room server in key, not to a channel
     uint8_t channel = 0; // SEND: the channel and the text (UTF-8); JOIN: text is the #channel's name
     char text[168] = "";
     uint32_t contacts = 0; // the contacts version the page has (0: none): the list only comes again when it changed

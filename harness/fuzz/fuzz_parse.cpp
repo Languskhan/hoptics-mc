@@ -21,6 +21,19 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
     hxparse::jsonText(p, out, 1);
     std::string o;
     hxparse::jsonString(o, p);
+    // the page's requests: /api/remote and /api/send, into buffers the size the server uses and a tiny one
+    {
+        uint8_t act = 0, key[6];
+        char t[168], small[2];
+        int ch = 0;
+        bool room = false, tooLong = false;
+        hxparse::remoteBody(p, end, act, key, t, sizeof(t));
+        hxparse::remoteBody(p, end, act, key, small, sizeof(small));
+        hxparse::sendBody(p, end, ch, room, key, t, sizeof(t), tooLong);
+        hxparse::sendBody(p, end, ch, room, key, small, sizeof(small), tooLong);
+        if (hxparse::sendBody(p, end, ch, room, key, t, sizeof(t), tooLong) && !room && (ch < 0 || ch > 255))
+            __builtin_trap(); // a channel out of range must never get through
+    }
     // a backup: objects inside arrays inside an object, each field read the way webRestore reads it
     const char *q = p;
     hxparse::object(q, end, [&](const hxparse::Value &k, const hxparse::Value &v) {

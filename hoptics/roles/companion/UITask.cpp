@@ -1,4 +1,5 @@
 // Hoptics-MC companion adapter. MIT licence, see LICENSE.
+#include "hx_cpu.h"
 #include "hx_log.h"
 #include "UITask.h"
 #include "MyMesh.h"
@@ -53,6 +54,13 @@ void openNvs()
 }
 } // namespace
 
+// the web page's remote-admin actions travel as numbers: both lists must agree
+static_assert(hxweb::Query::A_LOGIN == hx::App::WR_LOGIN && hxweb::Query::A_STATUS == hx::App::WR_STATUS &&
+                  hxweb::Query::A_NEIGH == hx::App::WR_NEIGH && hxweb::Query::A_ACL == hx::App::WR_ACL &&
+                  hxweb::Query::A_TELEM == hx::App::WR_TELEM && hxweb::Query::A_CMD == hx::App::WR_CMD &&
+                  hxweb::Query::A_CLOSE == hx::App::WR_CLOSE,
+              "web remote actions");
+
 // called by the patched MyMesh::logRxRaw() / logTx() for every packet heard or sent
 void hoptics_on_rx(float snr, float rssi, const uint8_t *raw, int len)
 {
@@ -63,6 +71,20 @@ void hoptics_on_tx(const uint8_t *raw, int len)
 {
     if (gTask)
         gTask->txLog(raw, len);
+}
+// called by the patched MyMesh::onSignedMessageRecv() just before the room post itself reaches onMessageRecv():
+// the first 4 bytes of its author's key
+namespace
+{
+uint8_t roomAuthor[4];
+bool roomAuthorSet = false;
+} // namespace
+void hoptics_on_room_post(const uint8_t *author_prefix)
+{
+    if (!author_prefix)
+        return;
+    memcpy(roomAuthor, author_prefix, sizeof(roomAuthor));
+    roomAuthorSet = true;
 }
 
 UITask::UITask(mesh::MainBoard *board, MultiSerialInterface *serial) : AbstractUITask(board, serial)
@@ -93,6 +115,7 @@ void tlsFree(void *p) { heap_caps_free(p); }
 void UITask::begin(DisplayDriver *display, SensorManager *s, NodePrefs *p)
 {
     (void)display;
+    hxcpu::begin(); // before the web server or anything else can ask for speed
     mbedtls_platform_set_calloc_free(tlsCalloc, tlsFree);
     hxota::bootCheck(); // a newer build flashed over USB after a web update starts instead
     hxsound::begin();   // a buzzer pin held low from the start
@@ -278,9 +301,14 @@ void UITask::loop()
             webRestore(wq.data, wq.len, wq.parts, body);
             free(wq.data); // ours once taken (hx_web.h)
         } else if (wq.kind == hxweb::Query::SEND)
-            body = app->webSend(wq.channel, wq.text);
+            body = wq.dm ? app->webPost(wq.key, wq.text) : app->webSend(wq.channel, wq.text);
         else if (wq.kind == hxweb::Query::JOIN)
             body = app->webJoin(wq.text);
+        else if (wq.kind == hxweb::Query::REMOTE) {
+            body = app->webRemote(wq.action, wq.key, wq.text);
+            memset(wq.text, 0, sizeof(wq.text)); // may hold a password
+        } else if (wq.kind == hxweb::Query::REMOTE_STATE)
+            app->webRemoteJson(body);
         else if (wq.kind == hxweb::Query::SITE)
             app->webSite(body);
         else if (wq.kind == hxweb::Query::SITE_RUN)
@@ -316,12 +344,24 @@ void UITask::onMessageRecv(mesh::Packet *pkt, const ContactInfo &from, uint8_t t
         app->onRemoteReply(from.id.pub_key, text);
         return;
     }
-    if (!ready || txt_type != TXT_TYPE_PLAIN)
+    const bool roomPost = txt_type == TXT_TYPE_SIGNED_PLAIN;
+    const bool haveAuthor = roomPost && roomAuthorSet;
+    roomAuthorSet = false; // one author per post, never carried to the next message
+    if (!ready || (txt_type != TXT_TYPE_PLAIN && !(roomPost && from.type == ADV_TYPE_ROOM)))
         return;
     hx::Message m;
     m.conv.dm = true;
     memcpy(m.conv.key, from.id.pub_key, 6);
-    strncpy(m.from, from.name, sizeof(m.from) - 1);
+    if (!roomPost)
+        strncpy(m.from, from.name, sizeof(m.from) - 1);
+    else if (!haveAuthor) // a room post goes in the room's chat, under the name of whoever wrote it
+        strncpy(m.from, "?", sizeof(m.from) - 1);
+    else if (!memcmp(roomAuthor, the_mesh.self_id.pub_key, sizeof(roomAuthor)))
+        strncpy(m.from, the_mesh.getNodeName(), sizeof(m.from) - 1); // ours, from another app on this key
+    else if (const ContactInfo *a = the_mesh.lookupContactByPubKey(roomAuthor, sizeof(roomAuthor)))
+        strncpy(m.from, a->name, sizeof(m.from) - 1);
+    else
+        snprintf(m.from, sizeof(m.from), "%02x%02x%02x%02x", roomAuthor[0], roomAuthor[1], roomAuthor[2], roomAuthor[3]);
     m.text = text;
     m.time = sender_timestamp;
     m.pathLen = pkt->isRouteFlood() ? pkt->getPathHashCount() : -1;
@@ -499,17 +539,22 @@ void UITask::rxLog(float snr, float rssi, const uint8_t *raw, int len)
 {
     if (!ready)
         return;
-    if (feedOn) {
-        Seen *sn = seenAt(raw, len, true);
-        if (sn)
-            sn->flags |= SEEN_RF;
-    }
+    Seen *sn = seenAt(raw, len, feedOn); // feed off: only looked up, to count the repeats of what we sent
+    if (sn && feedOn)
+        sn->flags |= SEEN_RF;
     hx::Packet p;
     p.time = now();
     p.snr4 = (int8_t)(snr * 4);
     p.rssi = (int16_t)rssi;
     p.len = (uint16_t)len;
     decode(raw, len, p);
+    if (sn && sn->sentId && (sn->flags & SEEN_MINE)) { // a repeater passing on a channel message we sent
+        if (sn->nRep < 255)
+            sn->nRep++;
+        if (p.pathLen > sn->far)
+            sn->far = p.pathLen;
+        app->onRepeated(sn->sentId, sn->nRep, sn->far);
+    }
     rssiSum += (int32_t)rssi;
     rssiCount++;
     app->onPacket(p);
@@ -526,7 +571,8 @@ void UITask::txLog(const uint8_t *raw, int len)
     decode(raw, len, p);
     if (!p.from[0] || p.type == hx::PktType::Advert)
         strncpy(p.from, prefs->node_name, sizeof(p.from) - 1);
-    if (feedOn) { // so its copies on the live feed can be counted ("heard by 3 observers")
+    // so its copies can be counted: on the radio ("heard 4 repeats") and on the live feed ("heard by 3 observers")
+    if (feedOn || (p.type == hx::PktType::GroupText && chanSendId)) {
         Seen *sn = seenAt(raw, len, true);
         if (sn) {
             sn->flags |= SEEN_MINE;
@@ -1071,6 +1117,18 @@ uint32_t UITask::remoteStatus(const uint8_t key[6])
 {
     const uint8_t q[1] = {REQ_STATUS};
     return remoteSend(key, R_STATUS, q, 1);
+}
+
+int UITask::localTelemetry(uint8_t *out, int max)
+{
+    if (!sensors || !out || max <= 0)
+        return 0;
+    static CayenneLPP *lpp = new CayenneLPP(160); // MeshCore's own app reads its sensors the same way
+    lpp->reset();
+    sensors->querySensors(0xFF, *lpp);
+    const int n = std::min<int>(lpp->getSize(), max);
+    memcpy(out, lpp->getBuffer(), n);
+    return n;
 }
 
 uint32_t UITask::remoteTelemetry(const uint8_t key[6])
@@ -1795,15 +1853,11 @@ void UITask::setUiPref(const char *key, int value)
     }
 }
 // The screen off means nothing to draw: the processor drops to 80 MHz (plenty for the radio, Wi-Fi and Bluetooth) and
-// comes back to its start-up speed before the screen lights again
+// comes back to its start-up speed before the screen lights again. hxcpu decides, since a web page handshake can ask
+// for speed at the same time
 void UITask::setBacklight(uint8_t level)
 {
-    static uint32_t fullMhz = 0;
-    if (!fullMhz)
-        fullMhz = getCpuFrequencyMhz();
-    const uint32_t want = level ? fullMhz : std::min<uint32_t>(fullMhz, 80);
-    if (getCpuFrequencyMhz() != want)
-        setCpuFrequencyMhz(want);
+    hxcpu::screen(level != 0);
     hxhal::setBacklight(level);
 }
 
@@ -2327,10 +2381,10 @@ void UITask::webExtras(std::string &o, uint32_t histHave) const
     o += b;
     { // memory low-water marks and the HTTPS sessions, for testing what HTTPS costs
         const hxtls::Stats t = hxtls::stats();
-        snprintf(b, sizeof(b), ",\"heapMin\":%u,\"heapBig\":%u,\"psramMin\":%u,\"tls\":{\"on\":%s,\"hs\":%u,\"fail\":%u,\"err\":%d,\"lastMs\":%u,\"maxMs\":%u,\"open\":%u}",
+        snprintf(b, sizeof(b), ",\"heapMin\":%u,\"heapBig\":%u,\"psramMin\":%u,\"tls\":{\"on\":%s,\"hs\":%u,\"fail\":%u,\"err\":%d,\"lastMs\":%u,\"maxMs\":%u,\"open\":%u,\"stack\":%u}",
                  (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL),
                  (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_SPIRAM), hxtls::ready() ? "true" : "false", (unsigned)t.handshakes,
-                 (unsigned)t.failed, t.lastErr, (unsigned)t.lastMs, (unsigned)t.maxMs, (unsigned)t.open);
+                 (unsigned)t.failed, t.lastErr, (unsigned)t.lastMs, (unsigned)t.maxMs, (unsigned)t.open, (unsigned)t.stackLeft);
         o += b;
         if (hxtls::ready()) {
             o += ",\"tlsFp\":\"";

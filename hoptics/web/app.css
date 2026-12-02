@@ -128,6 +128,7 @@ border:1px solid var(--line2);box-shadow:0 10px 30px rgba(0,0,0,.35);font-size:1
 .scroll{max-height:560px;overflow:auto;border-radius:10px}
 .pill{display:inline-block;font-size:10.5px;font-weight:700;letter-spacing:.4px;border-radius:6px;padding:2px 6px;border:1px solid var(--c);color:var(--c);background:color-mix(in srgb,var(--c) 10%,transparent)}
 .tag{display:inline-block;font-size:11px;border-radius:6px;padding:1px 6px;background:var(--card2);color:var(--muted);border:1px solid var(--line)}
+.tag.ok{color:var(--green);border-color:color-mix(in srgb,var(--green) 40%,transparent)}
 .tag.net{color:var(--violet);border-color:color-mix(in srgb,var(--violet) 40%,transparent)}
 .av{display:inline-grid;place-items:center;width:28px;height:28px;border-radius:9px;font-size:11px;font-weight:750;color:#04121a;flex:none}
 .who{display:flex;align-items:center;gap:9px;min-width:0}

@@ -237,6 +237,13 @@ class Model
         (void)key;
         return 0;
     }
+    // this radio's own sensors (temperature, humidity, pressure... on its I2C bus) as Cayenne LPP, read now: bytes
+    // written to out (at most max), 0 = none. Reads the sensors, so call it now and then, not every pass
+    virtual int localTelemetry(uint8_t *out, int max)
+    {
+        (void)out, (void)max;
+        return 0;
+    }
     virtual uint32_t remoteTelemetry(const uint8_t key[6])
     {
         (void)key;
@@ -349,6 +356,9 @@ class Ui
     virtual void onContactsChanged() = 0;
     virtual void toast(const char *text) = 0;
     virtual void onHeard(uint32_t id, uint8_t observers) { (void)id, (void)observers; } // a channel message you sent, on the live feed
+    // a channel message you sent, heard again on the radio as repeaters passed it on: copies heard so far, and the
+    // most hops one of them had travelled
+    virtual void onRepeated(uint32_t id, uint8_t repeats, uint8_t farHops) { (void)id, (void)repeats, (void)farHops; }
     // answers from a repeater or room server being managed (Model::remote...)
     virtual void onRemoteLogin(const uint8_t key[6], bool ok, uint8_t perms) { (void)key, (void)ok, (void)perms; }
     virtual void onRemoteStatus(const uint8_t key[6], const RemoteStatus &s) { (void)key, (void)s; }

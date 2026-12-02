@@ -308,4 +308,62 @@ void jsonString(std::string &o, const char *s)
     }
     o += '"';
 }
+
+bool remoteBody(const char *p, const char *end, uint8_t &action, uint8_t key[6], char *text, size_t n)
+{
+    char act[8] = "";
+    bool haveKey = false, bad = false;
+    action = RA_NONE;
+    if (n)
+        text[0] = 0;
+    const bool parsed = object(p, end, [&](const Value &k, const Value &v) {
+        if (is(k, "a"))
+            bad |= !hxparse::text(v, act, sizeof(act));
+        else if (is(k, "k"))
+            bad |= !(haveKey = hex(v, key, 6));
+        else if (is(k, "pw") || is(k, "x"))
+            bad |= !n || !hxparse::text(v, text, n);
+    });
+    static const char *const names[] = {"", "login", "status", "neigh", "acl", "telem", "cmd", "close"};
+    for (uint8_t i = 1; i < sizeof(names) / sizeof(names[0]) && !bad; i++)
+        if (!strcmp(act, names[i]))
+            action = i;
+    if (!parsed || bad || action == RA_NONE || (!haveKey && action != RA_CLOSE)) {
+        if (n)
+            memset(text, 0, n);
+        action = RA_NONE;
+        return false;
+    }
+    return true;
+}
+
+bool sendBody(const char *p, const char *end, int &channel, bool &room, uint8_t key[6], char *text, size_t n, bool &tooLong)
+{
+    long ch = -1;
+    bool haveText = false, bad = false, haveC = false;
+    room = tooLong = false;
+    channel = -1;
+    if (n)
+        text[0] = 0;
+    const bool parsed = object(p, end, [&](const Value &k, const Value &v) {
+        if (is(k, "c")) {
+            haveC = true;
+            const double d = number(v, NAN);
+            ch = v.kind == 'n' && d == floor(d) ? integer(v, 0, 255, -1) : -1; // 1.5 is no channel
+            bad |= ch < 0;
+        } else if (is(k, "r"))
+            bad |= !(room = hex(v, key, 6));
+        else if (is(k, "text")) {
+            haveText = n && hxparse::text(v, text, n);
+            tooLong = !haveText;
+        }
+    });
+    if (!parsed || bad || haveC == room)
+        return tooLong = false, false;
+    if (tooLong || !haveText || !text[0])
+        return tooLong = true, false;
+    channel = room ? -1 : (int)ch;
+    return true;
+}
 } // namespace hxparse
+

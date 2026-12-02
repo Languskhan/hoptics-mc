@@ -73,6 +73,7 @@ class UITask : public AbstractUITask, public hx::Model
     uint32_t remoteStatus(const uint8_t key[6]) override;
     uint32_t remoteNeighbours(const uint8_t key[6]) override;
     uint32_t remoteTelemetry(const uint8_t key[6]) override;
+    int localTelemetry(uint8_t *out, int max) override;
     uint32_t remoteAccessList(const uint8_t key[6]) override;
     uint32_t remoteCommand(const uint8_t key[6], const char *cmd) override;
     bool contactKeyHex(const uint8_t key[6], char out[65]) const override;
@@ -160,6 +161,7 @@ class UITask : public AbstractUITask, public hx::Model
     struct Seen {
         uint8_t hash[6];
         uint8_t flags, nObs;
+        uint8_t nRep, far; // what we sent: copies heard back on the radio, and the most hops one had travelled
         uint16_t obs[8];
         uint32_t sentId;
     };

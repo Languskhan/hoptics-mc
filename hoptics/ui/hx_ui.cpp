@@ -616,6 +616,7 @@ void App::build(void)
     lv_obj_set_style_radius(dot, 4, 0);
     lv_obj_set_style_bg_color(dot, C_CYAN, 0);
     lv_obj_set_style_bg_opa(dot, LV_OPA_COVER, 0);
+    label(status, F12, C_CYAN, "MC"); // Hoptics-MC (Hoptics MT says MT here, in Meshtastic green)
     stName = label(status, F12, C_TEXT, "Hoptics");
     lv_obj_set_flex_grow(stName, 1);
     oneLine(stName);
@@ -847,6 +848,12 @@ void App::buildHome(lv_obj_t *p)
     lv_obj_set_style_bg_color(ca, C_CARD2, LV_STATE_PRESSED);
     lv_obj_add_event_cb(ca, [](lv_event_t *) { self->openStat(S_PACKETS); }, LV_EVENT_CLICKED, nullptr);
     stop(ca);
+    hEnvCard = card(p, "SENSORS  -  on this radio"); // shown once a sensor answers
+    hEnv = label(hEnvCard, F14, C_TEXT, "");
+    wrap(hEnv);
+    lv_obj_set_width(hEnv, LV_PCT(100));
+    stop(hEnvCard); // read-only: lets keys scroll to it
+    showEnv();
     lv_obj_t *ac = plain(p);
     lv_obj_set_size(ac, LV_PCT(100), 34);
     row(ac, PAD);
@@ -1381,8 +1388,8 @@ std::string App::convTitle(const ConvKey &k) const
     }
     Channel ch;
     for (size_t i = 0; i < m.channelCount(); i++)
-        if (m.channelAt(i, ch) && ch.index == k.channel)
-            return std::string("#") + (ch.name[0] ? ch.name : "channel");
+        if (m.channelAt(i, ch) && ch.index == k.channel) // one "#": a #hashtag channel's name already has it
+            return ch.name[0] == '#' ? std::string(ch.name) : std::string("#") + (ch.name[0] ? ch.name : "channel");
     return "#channel";
 }
 
@@ -1453,7 +1460,7 @@ void App::refreshChats(void)
         std::string last = "no messages yet";
         if (cv && !cv->lines.empty()) {
             const Line &l = cv->lines.back();
-            last = (l.mine ? std::string("you: ") : (k.dm ? "" : l.from + ": ")) + l.text;
+            last = (l.mine ? std::string("you: ") : (k.dm && !isRoom(k) ? "" : l.from + ": ")) + l.text;
         }
         lv_obj_t *s = label(r, F12, C_MUTED, last.c_str());
         lv_obj_set_pos(s, 42, 22);
@@ -1602,6 +1609,11 @@ void App::openMsgMenu(uint32_t seq)
                                                      : "\nSent";
         } else {
             t += "\nSent to the channel (channels don't confirm delivery)";
+            if (l->reps) {
+                snprintf(b, sizeof(b), "\nHeard %u repeat%s on the radio, the farthest %u hop%s out", l->reps, l->reps == 1 ? "" : "s", l->far,
+                         l->far == 1 ? "" : "s");
+                t += b;
+            }
             if (l->hops > 0) {
                 snprintf(b, sizeof(b), "\nHeard by %d observer%s on the live feed", l->hops, l->hops == 1 ? "" : "s");
                 t += b;
@@ -1734,7 +1746,11 @@ void App::bubbleMeta(const Line &l, char *out, size_t n, lv_color_t &col)
         when = hm;
     } else if (l.time)
         when = ago(now, l.time);
-    if (l.mine && l.state == 4 && l.hops > 0)
+    if (l.mine && l.state == 4 && l.reps && l.hops > 0)
+        snprintf(out, n, "%s  " LV_SYMBOL_OK " %u repeat%s, %d obs", when.c_str(), l.reps, l.reps == 1 ? "" : "s", l.hops);
+    else if (l.mine && l.state == 4 && l.reps)
+        snprintf(out, n, "%s  " LV_SYMBOL_OK " heard %u repeat%s", when.c_str(), l.reps, l.reps == 1 ? "" : "s");
+    else if (l.mine && l.state == 4 && l.hops > 0)
         snprintf(out, n, "%s  " LV_SYMBOL_OK " heard by %d observer%s", when.c_str(), l.hops, l.hops == 1 ? "" : "s");
     else if (l.mine)
         snprintf(out, n, "%s  %s", when.c_str(),
@@ -1773,7 +1789,7 @@ void App::appendBubble(const Line &l)
     lv_obj_set_style_pad_ver(b, 5, 0);
     column(b, 1);
     const bool big = m.uiPref("chattext", 0) == 1; // Large chat text
-    if (!l.mine && !chatKey.dm) {
+    if (!l.mine && (!chatKey.dm || isRoom(chatKey))) { // channels and rooms: who wrote it
         lv_obj_t *w = label(b, big ? F14 : F12, C_CYAN, l.from.c_str());
         oneLine(w);
         lv_obj_set_style_max_width(w, maxW - 18, 0);
@@ -1945,6 +1961,21 @@ std::string App::webSend(uint8_t channel, const char *text)
     return id ? "{\"ok\":true}" : "{\"error\":\"The radio is busy, try again\"}";
 }
 
+// a post to a room server from the web page; only rooms: other direct messages never touch the page
+std::string App::webPost(const uint8_t key[6], const char *text)
+{
+    ConvKey k;
+    k.dm = true;
+    memcpy(k.key, key, 6);
+    if (!isRoom(k))
+        return "{\"error\":\"That isn't a room server in this radio's contacts\"}";
+    const uint32_t id = sendLine(k, text);
+    if (chatOpen && chatKey == k)
+        addLine(conv(k).lines.back()); // open on the screen too
+    dirtyChats = true;
+    return id ? "{\"ok\":true}" : "{\"error\":\"The radio is busy, try again\"}";
+}
+
 std::string App::webJoin(const char *name)
 {
     const int i = m.joinHashChannel(name);
@@ -1954,6 +1985,13 @@ std::string App::webJoin(const char *name)
     char b[48];
     snprintf(b, sizeof(b), "{\"ok\":true,\"i\":%d}", i);
     return b;
+}
+
+// a direct chat with a room server: its posts come from many people
+bool App::isRoom(const ConvKey &k) const
+{
+    Contact c;
+    return k.dm && m.findContact(k.key, c) && c.type == NodeType::Room;
 }
 
 uint32_t App::sendLine(const ConvKey &key, const char *t)
@@ -2037,6 +2075,23 @@ void App::onHeard(uint32_t id, uint8_t observers)
         for (auto &l : c.lines)
             if (l.mine && l.id == id) {
                 l.hops = (int8_t)observers;
+                l.web = ++lineSeq;
+                chatsChanged();
+                if (chatOpen && c.key == chatKey)
+                    updateLine(l);
+                return;
+            }
+}
+
+// a channel message we sent, heard again on the radio as a repeater passed it on
+void App::onRepeated(uint32_t id, uint8_t repeats, uint8_t farHops)
+{
+    for (auto &c : convs)
+        for (auto &l : c.lines)
+            if (l.mine && l.id == id) {
+                l.reps = repeats;
+                l.far = farHops;
+                l.web = ++lineSeq;
                 chatsChanged();
                 if (chatOpen && c.key == chatKey)
                     updateLine(l);
@@ -2116,7 +2171,7 @@ void App::saveChats(void)
     for (auto &c : convs)
         order.push_back(&c);
     std::sort(order.begin(), order.end(), [](const Conv *a, const Conv *b) { return a->last > b->last; }); // newest first
-    std::string o = "HXC1";
+    std::string o = "HXC2";
     for (const Conv *c : order) {
         if (o.size() > KEEP_BYTES)
             break; // the quietest conversations go first
@@ -2136,6 +2191,8 @@ void App::saveChats(void)
             putv<uint8_t>(o, l.mine);
             putv<uint8_t>(o, l.state == 1 ? 4 : l.state); // still waiting for an ACK: "sent" is all we'll know
             putv<int8_t>(o, l.hops);
+            putv<uint8_t>(o, l.reps);
+            putv<uint8_t>(o, l.far);
         }
     }
     m.saveData("chats", o);
@@ -2144,8 +2201,9 @@ void App::saveChats(void)
 void App::loadChats(void)
 {
     std::string s;
-    if (!m.loadData("chats", s) || s.compare(0, 4, "HXC1") != 0)
+    if (!m.loadData("chats", s) || (s.compare(0, 4, "HXC1") != 0 && s.compare(0, 4, "HXC2") != 0))
         return;
+    const bool v2 = s[3] == '2'; // HXC2: each line also has the repeats heard and how far
     Reader r(s);
     r.at = 4;
     std::vector<Conv> got;
@@ -2156,6 +2214,8 @@ void App::loadChats(void)
         for (auto &b : c.key.key)
             b = r.get<uint8_t>();
         c.title = r.str();
+        if (!c.key.dm && c.title.compare(0, 2, "##") == 0) // saved by a build that doubled a #hashtag's "#"
+            c.title.erase(0, 1);
         c.unread = r.get<uint16_t>();
         c.last = r.get<uint32_t>();
         uint16_t n = r.get<uint16_t>();
@@ -2167,6 +2227,10 @@ void App::loadChats(void)
             l.mine = r.get<uint8_t>() != 0;
             l.state = r.get<uint8_t>();
             l.hops = r.get<int8_t>();
+            if (v2) {
+                l.reps = r.get<uint8_t>();
+                l.far = r.get<uint8_t>();
+            }
             l.seq = ++lineSeq;
             c.lines.push_back(l);
         }
@@ -5425,9 +5489,57 @@ void App::toast(const char *text)
     toastUntil = lv_tick_get() + 3500;
 }
 
+namespace
+{
+void lppLines(const uint8_t *d, int len, std::vector<std::string> &out); // hx_ui_remote.inc: Cayenne LPP as text
+}
+
+// the radio's own sensors: read on the main loop every 30 s (the first 5 s after start, once they are set up)
+void App::envTick(void)
+{
+    const uint32_t t = lv_tick_get();
+    if (envAt ? t - envAt < 30000 : t < 5000)
+        return;
+    envAt = t ? t : 1;
+    uint8_t lpp[160];
+    const int n = m.localTelemetry(lpp, sizeof(lpp));
+    std::vector<std::string> lines;
+    lppLines(lpp, n, lines);
+    lines.erase(std::remove_if(lines.begin(), lines.end(), [](const std::string &l) { return !l.compare(0, 8, "Position"); }),
+                lines.end()); // the GPS has its own page
+    // one sensor board: its number says nothing, so it goes ("Temperature (sensor 2): ..." -> "Temperature: ...")
+    std::string tag;
+    bool one = true;
+    for (const std::string &l : lines) {
+        const size_t a = l.find(" (sensor "), b = a == std::string::npos ? a : l.find(')', a);
+        const std::string t = b == std::string::npos ? "" : l.substr(a, b - a + 1);
+        one = one && (tag.empty() || t == tag) && !t.empty();
+        tag = t;
+    }
+    if (one && !tag.empty())
+        for (std::string &l : lines)
+            l.erase(l.find(tag), tag.size());
+    if (lines != envLines) {
+        envLines.swap(lines);
+        showEnv();
+    }
+}
+
+void App::showEnv(void)
+{
+    if (!hEnvCard)
+        return;
+    std::string s;
+    for (const std::string &l : envLines)
+        s += (s.empty() ? "" : "\n") + l;
+    setText(hEnv, s.c_str());
+    lv_obj_set_flag(hEnvCard, LV_OBJ_FLAG_HIDDEN, envLines.empty());
+}
+
 void App::loop(uint32_t ms)
 {
     (void)ms;
+    envTick();
     uint32_t t = lv_tick_get();
     if (toastUntil && (int32_t)(t - toastUntil) >= 0) {
         toastUntil = 0;
@@ -5457,6 +5569,7 @@ void App::loop(uint32_t ms)
     }
     keyLightTick(t);
     rmTick(); // answers a repeater being managed never sent
+    wrTick(); // the same, for the web page
     if (chatsChangedAt && ((!awake) || t - chatsChangedAt >= 120000))
         saveChats();
     if (hxsite::due(t)) // asked by any screen or the web page, and the "Checking..." text has been drawn
@@ -5710,29 +5823,48 @@ void App::webJson(std::string &o, uint32_t contactsHave, uint32_t packetsHave, u
             jsf(o, ",\"lat\":%.6f,\"lon\":%.6f", p.lat / 1e6, p.lon / 1e6);
         o += '}';
     }
-    // channel messages only: direct messages never leave the radio
+    // channel messages and room servers' posts: other direct messages never leave the radio
     o += "],\"msgs\":[";
     first = true;
     for (const Conv &c : convs) {
-        if (c.key.dm)
+        const bool room = isRoom(c.key);
+        if (c.key.dm && !room)
             continue;
         for (const Line &l : c.lines) {
-            if (l.seq <= msgsHave)
+            const uint32_t s = l.web > l.seq ? l.web : l.seq; // a sent line goes again when its counts change
+            if (s <= msgsHave)
                 continue;
-            jsf(o, first ? "{\"s\":%lu,\"t\":%lu,\"c\":%u,\"f\":" : ",{\"s\":%lu,\"t\":%lu,\"c\":%u,\"f\":", (unsigned long)l.seq,
-                (unsigned long)l.time, c.key.channel);
+            jsf(o, first ? "{\"s\":%lu,\"t\":%lu,\"c\":%d" : ",{\"s\":%lu,\"t\":%lu,\"c\":%d", (unsigned long)s,
+                (unsigned long)l.time, room ? -1 : (int)c.key.channel);
+            if (room) { // a room's post: "r" names the room (its key), "c" is -1
+                o += ",\"r\":";
+                jsHex(o, c.key.key, 6);
+            }
+            o += ",\"f\":";
             first = false;
             jsStr(o, l.mine ? m.nodeName() : l.from.c_str());
             o += ",\"x\":";
             jsStr(o, l.text.c_str());
-            if (l.mine)
+            if (l.mine) {
                 o += ",\"me\":true";
-            else if (l.hops == -2)
+                if (l.state == 3)
+                    o += ",\"fail\":true";
+                if (l.reps)
+                    jsf(o, ",\"rp\":%u,\"fh\":%u", l.reps, l.far);
+                if (l.hops > 0)
+                    jsf(o, ",\"ob\":%d", l.hops);
+            } else if (l.hops == -2)
                 o += ",\"net\":true";
             else if (l.hops >= 0)
                 jsf(o, ",\"h\":%d", l.hops);
             o += '}';
         }
+    }
+    o += "],\"env\":["; // this radio's own sensors
+    for (size_t i = 0; i < envLines.size(); i++) {
+        if (i)
+            o += ',';
+        jsStr(o, envLines[i].c_str());
     }
     o += ']';
     m.webExtras(o, histHave);
