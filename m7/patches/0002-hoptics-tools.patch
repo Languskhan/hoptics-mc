@@ -56,6 +56,45 @@ index fbaa167..3760911 100644
    }
  #endif
  }
+diff --git a/examples/simple_room_server/MyMesh.cpp b/examples/simple_room_server/MyMesh.cpp
+index 3b4299d..803eaa8 100644
+--- a/examples/simple_room_server/MyMesh.cpp
++++ b/examples/simple_room_server/MyMesh.cpp
+@@ -377,6 +377,9 @@ bool MyMesh::allowPacketForward(const mesh::Packet *packet) {
+       && mesh::isFloodHopLimitExceeded(packet, _prefs.flood_max, _prefs.flood_max_unscoped, _prefs.flood_max_advert)) {
+     return false;
+   }
++#ifdef HOPTICS_M7
++  if (!hx::fwdAllowed(packet)) return false;   // the owner's forward filters (airtime reserve, caps, blocks)
++#endif
+   return true;
+ }
+ 
+@@ -2432,6 +2435,24 @@ void MyMesh::hopticsTick() {
+       startWebConfig(false, reply);
+       Serial.printf("Hoptics: %s\n", reply);
+     }
++    if (_webconfig && activeNetworkLink().isConnected()) hx::tlsBegin();   // HTTPS, if the owner turned it on
++  }
++#endif
++#ifdef WITH_MQTT_BRIDGE
++  if (bridge) {  // the mesh link, if the owner turned it on: send what's queued, put one verified packet on the air
++    uint8_t raw[256];
++    const size_t n = hx::linkTick(*bridge, getRTCClock()->getCurrentTime(), raw, sizeof(raw));
++    if (n) {
++      mesh::Packet* pkt = _mgr->allocNew();
++      if (pkt) {
++        if (pkt->readFrom(raw, (uint8_t)n)) {
++          hx::linkMarkInjected(pkt);
++          _mgr->queueInbound(pkt, futureMillis(200));
++        } else {
++          _mgr->free(pkt);
++        }
++      }
++    }
+   }
+ #endif
+ }
 diff --git a/src/helpers/bridges/MQTTBridge.h b/src/helpers/bridges/MQTTBridge.h
 index 4f4cab2..9b5abe6 100644
 --- a/src/helpers/bridges/MQTTBridge.h
@@ -282,3 +321,24 @@ index f636f3d..42054a8 100644
    void handleHxMetrics(AsyncWebServerRequest* req);
    void handleHxStatsToken(AsyncWebServerRequest* req);
    void hxUpload(AsyncWebServerRequest* req, size_t index, uint8_t* data, size_t len, bool final);
+diff --git a/variants/thinknode_m7/platformio.ini b/variants/thinknode_m7/platformio.ini
+index a31c4f9..606a76f 100644
+--- a/variants/thinknode_m7/platformio.ini
++++ b/variants/thinknode_m7/platformio.ini
+@@ -315,6 +315,9 @@ build_src_filter =
+   +<helpers/esp32/HopticsSafety.cpp>
+   +<helpers/esp32/HopticsDm.cpp>
+   +<helpers/esp32/HopticsHA.cpp>
++  +<helpers/esp32/HopticsFilter.cpp>
++  +<helpers/esp32/HopticsTls.cpp>
++  +<helpers/esp32/HopticsLink.cpp>
+ 
+ ; ---------------------------------------------------------------- Hoptics M7 (observer + room server, dashboard)
+ [env:Hoptics_M7_room_observer]
+@@ -333,3 +336,6 @@ build_src_filter =
+   +<helpers/esp32/HopticsSafety.cpp>
+   +<helpers/esp32/HopticsDm.cpp>
+   +<helpers/esp32/HopticsHA.cpp>
++  +<helpers/esp32/HopticsFilter.cpp>
++  +<helpers/esp32/HopticsTls.cpp>
++  +<helpers/esp32/HopticsLink.cpp>
