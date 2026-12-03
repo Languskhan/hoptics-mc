@@ -57,29 +57,66 @@ int main() {
   CHECK(!hxp::parseKey("g0112233445566778899aabbccddeeff00112233445566778899aabbccddeeff", key));
   CHECK(!hxp::parseKey("00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff0", key));
 
-  // link frames
+  // link frames (v2)
   const uint32_t now = 1790000000u;
   uint8_t pkt[40];
   for (int i = 0; i < 40; i++) pkt[i] = (uint8_t)i;
   uint8_t fr[400];
-  size_t fl = hxp::linkSeal(key, fakeHmac, now, 7, pkt, sizeof(pkt), fr, sizeof(fr));
+  hxp::LinkHdr h = {hxp::KIND_PACKET, now, 7, {1, 2, 3, 4}};
+  size_t fl = hxp::linkSeal(key, fakeHmac, h, pkt, sizeof(pkt), fr, sizeof(fr));
   CHECK(fl == hxp::kLinkHead + 40 + hxp::kLinkMac);
-  const uint8_t* op; size_t ol; uint32_t c, sent;
-  CHECK(hxp::linkOpen(key, fakeHmac, now + 30, fr, fl, &op, &ol, &c, &sent) == hxp::LINK_OK && ol == 40 && c == 7 && !memcmp(op, pkt, 40));
-  CHECK(hxp::linkOpen(key, fakeHmac, now + 500, fr, fl, &op, &ol, &c, &sent) == hxp::LINK_OLD);
-  CHECK(hxp::linkOpen(key, fakeHmac, 1000, fr, fl, &op, &ol, &c, &sent) == hxp::LINK_OLD);   // no clock yet
+  hxp::LinkHdr g; const uint8_t* op; size_t ol;
+  CHECK(hxp::linkOpen(key, fakeHmac, now + 30, fr, fl, &g, &op, &ol) == hxp::LINK_OK && ol == 40 && g.counter == 7 &&
+        g.sender[3] == 4 && g.kind == hxp::KIND_PACKET && !memcmp(op, pkt, 40));
+  CHECK(hxp::linkOpen(key, fakeHmac, now + 500, fr, fl, &g, &op, &ol) == hxp::LINK_OLD);
+  CHECK(hxp::linkOpen(key, fakeHmac, 1000, fr, fl, &g, &op, &ol) == hxp::LINK_OLD);   // no clock yet
   uint8_t key2[32]; memcpy(key2, key, 32); key2[0] ^= 1;
-  CHECK(hxp::linkOpen(key2, fakeHmac, now, fr, fl, &op, &ol, &c, &sent) == hxp::LINK_MAC);
+  CHECK(hxp::linkOpen(key2, fakeHmac, now, fr, fl, &g, &op, &ol) == hxp::LINK_MAC);
   for (size_t i = 0; i < fl; i++) {   // every single-byte change is refused
     fr[i] ^= 0x40;
-    const hxp::LinkErr e = hxp::linkOpen(key, fakeHmac, now, fr, fl, &op, &ol, &c, &sent);
-    CHECK(e != hxp::LINK_OK);
+    CHECK(hxp::linkOpen(key, fakeHmac, now, fr, fl, &g, &op, &ol) != hxp::LINK_OK);
     fr[i] ^= 0x40;
   }
-  CHECK(hxp::linkOpen(key, fakeHmac, now, fr, fl - 1, &op, &ol, &c, &sent) == hxp::LINK_LEN);
-  CHECK(hxp::linkOpen(key, fakeHmac, now, fr, 5, &op, &ol, &c, &sent) == hxp::LINK_SHORT);
-  CHECK(hxp::linkSeal(key, fakeHmac, now, 1, pkt, 0, fr, sizeof(fr)) == 0);
-  CHECK(hxp::linkSeal(key, fakeHmac, now, 1, pkt, 40, fr, 50) == 0);
+  CHECK(hxp::linkOpen(key, fakeHmac, now, fr, fl - 1, &g, &op, &ol) == hxp::LINK_LEN);
+  CHECK(hxp::linkOpen(key, fakeHmac, now, fr, 5, &g, &op, &ol) == hxp::LINK_SHORT);
+  CHECK(hxp::linkSeal(key, fakeHmac, h, pkt, 0, fr, sizeof(fr)) == 0);       // a packet frame needs data
+  CHECK(hxp::linkSeal(key, fakeHmac, h, pkt, 40, fr, 50) == 0);               // doesn't fit
+  hxp::LinkHdr hb = {hxp::KIND_HEARTBEAT, now, 8, {9, 9, 9, 9}};
+  CHECK(hxp::linkSeal(key, fakeHmac, hb, pkt, 3, fr, sizeof(fr)) == 0);       // a heartbeat carries nothing
+  fl = hxp::linkSeal(key, fakeHmac, hb, nullptr, 0, fr, sizeof(fr));
+  CHECK(fl == hxp::kLinkHead + hxp::kLinkMac);
+  CHECK(hxp::linkOpen(key, fakeHmac, now, fr, fl, &g, &op, &ol) == hxp::LINK_OK && g.kind == hxp::KIND_HEARTBEAT && ol == 0);
+  hxp::LinkHdr bad = {7, now, 1, {0}};
+  CHECK(hxp::linkSeal(key, fakeHmac, bad, nullptr, 0, fr, sizeof(fr)) == 0);  // unknown kind
+
+  // duty-cycle law by frequency and bandwidth
+  CHECK(hxp::dutyLimitPermille(869.525f, 250) == 100);   // EU narrow/standard presets: sub-band P, 10 %
+  CHECK(hxp::dutyLimitPermille(869.618f, 62.5f) == 100);
+  CHECK(hxp::dutyLimitPermille(869.6f, 250) == 1);       // spills out of P: strictest
+  CHECK(hxp::dutyLimitPermille(868.1f, 125) == 10);      // sub-band M, 1 %
+  CHECK(hxp::dutyLimitPermille(869.0f, 125) == 1);       // sub-band N, 0.1 %
+  CHECK(hxp::dutyLimitPermille(866.0f, 125) == 10);
+  CHECK(hxp::dutyLimitPermille(864.0f, 125) == 1);
+  CHECK(hxp::dutyLimitPermille(869.3f, 62.5f) == 1);     // gap between N and P
+  CHECK(hxp::dutyLimitPermille(433.875f, 250) == 100);
+  CHECK(hxp::dutyLimitPermille(910.525f, 250) == 0);     // US / AU 915: no duty-cycle rule enforced here
+  CHECK(hxp::dutyLimitPermille(0, 250) == 1);
+  CHECK(hxp::dutyLimitPermille(869.525f, 0) == 1);
+  CHECK(hxp::dutyLimitPermille(1e30f, 250) == 1);
+
+  // link server names
+  CHECK(hxp::hostOk("mqtt.example.org") && hxp::hostOk("10.0.0.5"));
+  CHECK(!hxp::hostOk("") && !hxp::hostOk("-a.com") && !hxp::hostOk("a..com") && !hxp::hostOk("A.com") && !hxp::hostOk("a b"));
+  CHECK(!hxp::hostOk("a/b") && !hxp::hostOk("x:1") && !hxp::hostOk(nullptr));
+  CHECK(hxp::publicBroker("broker.hivemq.com") && !hxp::publicBroker("mqtt.example.org"));
+  CHECK(hxp::credOk("bluffs", 1, 48) && !hxp::credOk("a b", 1, 48) && !hxp::credOk("", 1, 48) && !hxp::credOk("x\"y", 1, 48));
+  CHECK(!hxp::credOk("short", 8, 64));
+
+  hxp::Ring<4> ring;
+  ring.add(5); ring.add(0);
+  CHECK(ring.has(5) && ring.has(0) && !ring.has(6));
+  for (int i = 10; i < 14; i++) ring.add(i);
+  CHECK(!ring.has(5));
 
   // token bucket: starts full, then refills at cap a minute
   hxp::Bucket b = {0, 0};
@@ -100,15 +137,19 @@ int main() {
     const size_t len = rng() % 320;
     std::vector<uint8_t> buf(len ? len : 1);
     for (auto& x : buf) x = (uint8_t)rng();
-    if (len >= 4 && rng() % 2) memcpy(buf.data(), "HXL1", 4);
-    if (len >= 13 && rng() % 2) buf[12] = (uint8_t)(len - hxp::kLinkHead - hxp::kLinkMac);
-    hxp::linkOpen(key, fakeHmac, now, buf.data(), len, &op, &ol, &c, &sent);
+    if (len >= 4 && rng() % 2) memcpy(buf.data(), "HXL2", 4);
+    if (len >= 18 && rng() % 2) buf[17] = (uint8_t)(len - hxp::kLinkHead - hxp::kLinkMac);
+    if (len >= 5 && rng() % 2) buf[4] = (uint8_t)(rng() % 3);
+    hxp::linkOpen(key, fakeHmac, now, buf.data(), len, &g, &op, &ol);
     std::string s(len % 200, ' ');
     for (auto& ch : s) ch = "0123456789abcdefg,-x "[rng() % 21];
     hxp::parseCaps(s.c_str(), caps);
     hxp::parseBlock(s.c_str(), ids, lens, &n);
     hxp::parseKey(s.c_str(), key2);
     hxp::parseUintZ(s.c_str(), 0, 100, &v);
+    hxp::hostOk(s.c_str());
+    hxp::credOk(s.c_str(), 1, 64);
+    hxp::dutyLimitPermille((float)(rng() % 2000000) / 1000.0f, (float)(rng() % 3000) / 10.0f);
   }
   printf("pure_test: %d checks, %d failed\n", checks, fails);
   return fails ? 1 : 0;

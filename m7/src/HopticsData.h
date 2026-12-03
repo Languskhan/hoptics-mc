@@ -4,7 +4,7 @@
 #include <Arduino.h>
 #include <Packet.h>
 
-namespace mesh { class Mesh; }
+namespace mesh { class Mesh; class Radio; }
 class MQTTBridge;
 
 namespace hx {
@@ -130,6 +130,9 @@ void fwdNoteTx(uint32_t air_ms);
 bool fwdAllowed(const mesh::Packet* p);   // false: don't repeat this flood
 bool fwdConfigure(const char* reserve, const char* hash, const char* caps, const char* block, char* err, size_t err_len);
 void writeFwd(Print& out);
+uint32_t txHourMs();                                  // this node's transmitting, the last hour (ms)
+void setRadio(float freq_mhz, float bw_khz);          // for the duty-cycle law
+uint16_t dutyLimit();                                 // tenths of a percent at this frequency, 0 = none
 
 // HTTPS (HopticsTls.cpp)
 void tlsBegin();
@@ -138,12 +141,19 @@ bool tlsSet(bool on);
 void writeTls(Print& out);
 const uint8_t* tlsCert(size_t& len);
 
-// mesh link over the owner's MQTT server (HopticsLink.cpp)
+// mesh link over a private MQTT server the two owners run (HopticsLink.cpp)
+struct LinkSettings {
+  bool on;
+  const char* host; uint32_t port; const char* user; const char* pass;   // pass empty: keep the saved one
+  const char* key;                                                       // 64 hex, or empty: keep the saved one
+  uint32_t types, hops, share;                                           // share: tenths of a percent of airtime
+  const char* confirm;
+};
 void linkOnRx(const mesh::Packet* p);
-size_t linkTick(MQTTBridge& bridge, uint32_t now_utc, uint8_t* pkt_out, size_t cap);
+size_t linkTick(MQTTBridge& bridge, mesh::Radio& radio, uint32_t now_utc, uint8_t* pkt_out, size_t cap);
 void linkMarkInjected(const mesh::Packet* p);
-bool linkConfigure(bool on, int slot, bool slot_custom, const char* key_hex, uint32_t types, uint32_t max_hops, uint32_t rate,
-                   const char* confirm, char* err, size_t err_len);
+bool linkConfigure(const LinkSettings& s, char* err, size_t err_len);
+bool linkRepair();
 void writeLink(Print& out);
 
 // regions this node's neighbours carry, from "discover.scopes"

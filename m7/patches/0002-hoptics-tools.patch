@@ -1,5 +1,5 @@
 diff --git a/examples/simple_repeater/MyMesh.cpp b/examples/simple_repeater/MyMesh.cpp
-index fbaa167..3760911 100644
+index fbaa167..bb0d88b 100644
 --- a/examples/simple_repeater/MyMesh.cpp
 +++ b/examples/simple_repeater/MyMesh.cpp
 @@ -559,6 +559,9 @@ bool MyMesh::allowPacketForward(const mesh::Packet *packet) {
@@ -12,7 +12,7 @@ index fbaa167..3760911 100644
    return true;
  }
  
-@@ -2645,6 +2648,43 @@ void MyMesh::hopticsTick() {
+@@ -2645,6 +2648,44 @@ void MyMesh::hopticsTick() {
        startWebConfig(false, reply);
        Serial.printf("Hoptics: %s\n", reply);
      }
@@ -22,7 +22,8 @@ index fbaa167..3760911 100644
 +#ifdef WITH_MQTT_BRIDGE
 +  if (bridge) {  // the mesh link, if the owner turned it on: send what's queued, put one verified packet on the air
 +    uint8_t raw[256];
-+    const size_t n = hx::linkTick(*bridge, getRTCClock()->getCurrentTime(), raw, sizeof(raw));
++    hx::setRadio(_prefs.freq, _prefs.bw);   // the duty-cycle law follows the frequency
++    const size_t n = hx::linkTick(*bridge, *_radio, getRTCClock()->getCurrentTime(), raw, sizeof(raw));
 +    if (n) {
 +      mesh::Packet* pkt = _mgr->allocNew();
 +      if (pkt) {
@@ -57,7 +58,7 @@ index fbaa167..3760911 100644
  #endif
  }
 diff --git a/examples/simple_room_server/MyMesh.cpp b/examples/simple_room_server/MyMesh.cpp
-index 3b4299d..803eaa8 100644
+index 3b4299d..834799b 100644
 --- a/examples/simple_room_server/MyMesh.cpp
 +++ b/examples/simple_room_server/MyMesh.cpp
 @@ -377,6 +377,9 @@ bool MyMesh::allowPacketForward(const mesh::Packet *packet) {
@@ -70,7 +71,7 @@ index 3b4299d..803eaa8 100644
    return true;
  }
  
-@@ -2432,6 +2435,24 @@ void MyMesh::hopticsTick() {
+@@ -2432,6 +2435,25 @@ void MyMesh::hopticsTick() {
        startWebConfig(false, reply);
        Serial.printf("Hoptics: %s\n", reply);
      }
@@ -80,7 +81,8 @@ index 3b4299d..803eaa8 100644
 +#ifdef WITH_MQTT_BRIDGE
 +  if (bridge) {  // the mesh link, if the owner turned it on: send what's queued, put one verified packet on the air
 +    uint8_t raw[256];
-+    const size_t n = hx::linkTick(*bridge, getRTCClock()->getCurrentTime(), raw, sizeof(raw));
++    hx::setRadio(_prefs.freq, _prefs.bw);   // the duty-cycle law follows the frequency
++    const size_t n = hx::linkTick(*bridge, *_radio, getRTCClock()->getCurrentTime(), raw, sizeof(raw));
 +    if (n) {
 +      mesh::Packet* pkt = _mgr->allocNew();
 +      if (pkt) {
@@ -95,11 +97,43 @@ index 3b4299d..803eaa8 100644
    }
  #endif
  }
+diff --git a/src/helpers/bridges/MQTTBridge.cpp b/src/helpers/bridges/MQTTBridge.cpp
+index 840d9cf..11946a6 100644
+--- a/src/helpers/bridges/MQTTBridge.cpp
++++ b/src/helpers/bridges/MQTTBridge.cpp
+@@ -149,6 +149,27 @@ extern const uint8_t rootca_crt_bundle_end[] asm("_binary_src_certs_x509_crt_bun
+ // TLS slots are set up in sequence (each connect() launches an async task).
+ static bool s_ca_bundle_loaded = false;
+ 
++#ifdef HOPTICS_M7
++// Hoptics mesh link: its own TLS client verifies the server against the same global CA bundle, loaded once exactly
++// as the custom slots do (loading it twice frees the array under a running handshake). Loop task only.
++void MQTTBridge::hxAttachCABundle(PsychicMqttClient* client) {
++  if (!client) return;
++  if (!s_ca_bundle_loaded) {
++    size_t bundle_len = 0;
++    if (rootca_crt_bundle_start != nullptr && rootca_crt_bundle_end != nullptr &&
++        rootca_crt_bundle_end > rootca_crt_bundle_start) {
++      bundle_len = static_cast<size_t>(rootca_crt_bundle_end - rootca_crt_bundle_start);
++    }
++    if (bundle_len > 0) {
++      client->setCACertBundle(rootca_crt_bundle_start, bundle_len);
++      s_ca_bundle_loaded = true;
++    }
++  } else {
++    client->attachArduinoCACertBundle(true);
++  }
++}
++#endif
++
+ // PSRAM-aware allocation: prefer PSRAM on ESP32 when BOARD_HAS_PSRAM, fallback to internal heap or malloc.
+ // Use psram_free() for any pointer returned by psram_malloc().
+ static void* psram_malloc(size_t size) {
 diff --git a/src/helpers/bridges/MQTTBridge.h b/src/helpers/bridges/MQTTBridge.h
-index 4f4cab2..9b5abe6 100644
+index 4f4cab2..afda231 100644
 --- a/src/helpers/bridges/MQTTBridge.h
 +++ b/src/helpers/bridges/MQTTBridge.h
-@@ -735,6 +735,11 @@ public:
+@@ -735,6 +735,12 @@ public:
    bool hxSlotIsCustom(int index) const {
      return index >= 0 && index < RUNTIME_MQTT_SLOTS && _slots[index].enabled && _slots[index].preset == nullptr;
    }
@@ -108,11 +142,12 @@ index 4f4cab2..9b5abe6 100644
 +  PsychicMqttClient* hxSlotClient(int index) const {
 +    return index >= 0 && index < RUNTIME_MQTT_SLOTS && _slots[index].enabled ? _slots[index].client : nullptr;
 +  }
++  static void hxAttachCABundle(PsychicMqttClient* client);   // the mesh link's own TLS client
    const char* hxOrigin() const { return _origin; }
    const char* hxDeviceId() const { return _device_id; }
    unsigned long hxStatusIntervalMs() const { return _status_interval; }
 diff --git a/src/helpers/esp32/WebConfigServer.cpp b/src/helpers/esp32/WebConfigServer.cpp
-index b3012ad..f278ed2 100644
+index b3012ad..680dac3 100644
 --- a/src/helpers/esp32/WebConfigServer.cpp
 +++ b/src/helpers/esp32/WebConfigServer.cpp
 @@ -25,6 +25,12 @@
@@ -202,7 +237,7 @@ index b3012ad..f278ed2 100644
  }
  
  // ---- Read-only viewer login (Hoptics). A second password, set by the admin, stored only as a salted, iterated
-@@ -1961,6 +1992,82 @@ void WebConfigServer::handleHxHa(AsyncWebServerRequest* req) {
+@@ -1961,6 +1992,102 @@ void WebConfigServer::handleHxHa(AsyncWebServerRequest* req) {
    req->send(200, "application/json", "{\"ok\":true}");
  }
  
@@ -247,35 +282,55 @@ index b3012ad..f278ed2 100644
 +  req->send(r);
 +}
 +
-+// Mesh link: on=0 turns it off. on=1 needs slot (a Custom server), key (64 hex, or empty to keep the saved one),
-+// types (bit mask), hops (0-3), rate (1-30) and confirm, the owner's typed acknowledgement. Admin only.
++// Mesh link: on=0 turns it off; repair=1 forgets the pinned peer. on=1 needs host, port, user, pass (empty keeps the
++// saved one), key (64 hex, or empty to keep), types (bit mask), hops (0-3), share (tenths of a percent of airtime)
++// and confirm, the owner's typed acknowledgement. Admin only, from this page only.
 +void WebConfigServer::handleHxLink(AsyncWebServerRequest* req) {
 +  if (_mode != MODE_LAN) { req->send(503); return; }
 +  if (!checkAuth(req)) { req->send(401, "application/json", "{\"error\":\"auth\"}"); return; }
 +  if (!hxSameOrigin(req) || !req->hasHeader("X-Hoptics")) { req->send(403, "application/json", "{\"error\":\"wrong origin\"}"); return; }
++  auto str = [req](const char* n, size_t max, String& out) -> bool {
++    out = req->hasParam(n, true) ? req->getParam(n, true)->value() : String("");
++    return out.length() <= max;
++  };
 +  auto num = [req](const char* n, uint32_t lo, uint32_t hi, uint32_t* out) -> bool {
 +    if (!req->hasParam(n, true)) return false;
 +    const String v = req->getParam(n, true)->value();
 +    return hxp::parseUint(v.c_str(), v.length(), lo, hi, out);
 +  };
-+  uint32_t on = 0, slot = 0, types = 0, hops = 0, rate = 0;
++  char err[96];
++  if (req->hasParam("repair", true)) {
++    req->send(hx::linkRepair() ? 200 : 500, "application/json", "{\"ok\":true}");
++    return;
++  }
++  uint32_t on = 0;
 +  if (!num("on", 0, 1, &on)) { req->send(400, "application/json", "{\"error\":\"on: 0 or 1\"}"); return; }
-+  char err[80];
++  hx::LinkSettings s = {};
 +  if (!on) {
-+    hx::linkConfigure(false, 0, false, nullptr, 0, 0, 0, nullptr, err, sizeof(err));
++    s.on = false;
++    hx::linkConfigure(s, err, sizeof(err));
 +    req->send(200, "application/json", "{\"ok\":true}");
 +    return;
 +  }
-+  if (!num("slot", 1, MAX_MQTT_SLOTS, &slot) || !num("types", 1, 0xFFFF, &types) || !num("hops", 0, 3, &hops) ||
-+      !num("rate", 1, 30, &rate)) {
++  String host, user, pass, key, confirm;
++  if (!str("host", 63, host) || !str("user", 48, user) || !str("pass", 64, pass) || !str("key", 64, key) ||
++      !str("confirm", 64, confirm)) {
++    req->send(400, "application/json", "{\"error\":\"too long\"}");
++    return;
++  }
++  host.toLowerCase();
++  if (!num("port", 1, 65535, &s.port) || !num("types", 1, 0xFFFF, &s.types) || !num("hops", 0, 3, &s.hops) ||
++      !num("share", 1, 100, &s.share)) {
 +    req->send(400, "application/json", "{\"error\":\"bad settings\"}");
 +    return;
 +  }
-+  const bool custom = strcmp((const char*)_obs->mqtt_slot_preset[slot - 1], "custom") == 0;
-+  const String key = req->hasParam("key", true) ? req->getParam("key", true)->value() : String("");
-+  const String confirm = req->hasParam("confirm", true) ? req->getParam("confirm", true)->value() : String("");
-+  if (key.length() > 64 || confirm.length() > 64) { req->send(400, "application/json", "{\"error\":\"too long\"}"); return; }
-+  if (!hx::linkConfigure(true, (int)slot, custom, key.c_str(), types, hops, rate, confirm.c_str(), err, sizeof(err))) {
++  s.on = true;
++  s.host = host.c_str();
++  s.user = user.c_str();
++  s.pass = pass.c_str();
++  s.key = key.c_str();
++  s.confirm = confirm.c_str();
++  if (!hx::linkConfigure(s, err, sizeof(err))) {
 +    req->send(400, "application/json", String("{\"error\":\"") + err + "\"}");
 +    return;
 +  }
@@ -285,7 +340,7 @@ index b3012ad..f278ed2 100644
  // Scheduled weekly restart: day -1 (off) or 0-6, hour 0-23, both UTC. Admin only.
  void WebConfigServer::handleHxSched(AsyncWebServerRequest* req) {
    if (_mode != MODE_LAN) { req->send(503); return; }
-@@ -2013,7 +2120,8 @@ void WebConfigServer::handleHxViewLogin(AsyncWebServerRequest* req) {
+@@ -2013,7 +2140,8 @@ void WebConfigServer::handleHxViewLogin(AsyncWebServerRequest* req) {
    s_hv[slot].seen = now;
    AsyncWebServerResponse* res = req->beginResponse(200, "application/json", "{\"ok\":true}");
    char cookie[96];
@@ -295,7 +350,7 @@ index b3012ad..f278ed2 100644
    res->addHeader("Set-Cookie", cookie);
    req->send(res);
  }
-@@ -2240,6 +2348,10 @@ void WebConfigServer::handleHxData(AsyncWebServerRequest* req) {
+@@ -2240,6 +2368,10 @@ void WebConfigServer::handleHxData(AsyncWebServerRequest* req) {
    else if (k == "alerts") hx::writeAlerts(*res);
    else if (k == "statson") res->print(hx::statsOn() ? "{\"on\":true}" : "{\"on\":false}");
    else if (k == "ha") hx::writeHa(*res);
