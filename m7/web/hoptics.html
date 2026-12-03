@@ -84,27 +84,34 @@ header{padding:10px 18px 10px 8px}
 .eyebrow{display:flex;align-items:center;gap:7px;font-size:11.5px;font-weight:600;letter-spacing:.5px;text-transform:uppercase;color:var(--dim)}
 .live{width:8px;height:8px;border-radius:50%;background:#7c8794}.live.on{background:#46e08a;box-shadow:0 0 0 0 rgba(70,224,138,.6);animation:pulse 2.4s infinite}
 @keyframes pulse{70%{box-shadow:0 0 0 7px rgba(70,224,138,0)}100%{box-shadow:0 0 0 0 rgba(70,224,138,0)}}
-/* ---- the ThinkNode M7, a CSS model (75 x 75 x 30 mm, antenna up), turning on its axis */
-.m7wrap{zoom:1.3;width:76px;height:84px;perspective:460px;flex:none;position:relative;cursor:default}
-.m7wrap::after{content:"";position:absolute;left:14px;right:14px;bottom:3px;height:8px;border-radius:50%;background:radial-gradient(rgba(0,0,0,.55),transparent 70%)}
-.m7{position:absolute;left:16px;top:26px;width:44px;height:44px;transform-style:preserve-3d;animation:m7spin 16s linear infinite}
+/* ---- the ThinkNode M7, a CSS model (75 x 75 x 30 mm matte black, LoRa and WLAN/BT antennas up), turning on its axis */
+.m7wrap{width:80px;height:104px;perspective:520px;flex:none;position:relative;cursor:default}
+.m7wrap::after{content:"";position:absolute;left:16px;right:16px;bottom:2px;height:8px;border-radius:50%;background:radial-gradient(rgba(0,0,0,.6),transparent 70%)}
+.m7{position:absolute;left:20px;top:54px;width:40px;height:40px;transform-style:preserve-3d;animation:m7spin 16s linear infinite}
 .m7wrap:hover .m7{animation-play-state:paused}
-@keyframes m7spin{from{transform:rotateX(-12deg) rotateY(0)}to{transform:rotateX(-12deg) rotateY(360deg)}}
-@media(prefers-reduced-motion:reduce){.m7{animation:none;transform:rotateX(-12deg) rotateY(-32deg)}.live.on{animation:none}}
+@keyframes m7spin{from{transform:rotateX(-10deg) rotateY(0)}to{transform:rotateX(-10deg) rotateY(360deg)}}
+@media(prefers-reduced-motion:reduce){.m7{animation:none;transform:rotateX(-10deg) rotateY(-28deg)}.live.on{animation:none}}
 .m7 i{position:absolute;display:block;box-sizing:border-box}
-.m7 .fa,.m7 .ba{width:44px;height:44px;border-radius:8px;background:linear-gradient(150deg,#fbfcfd,#d9e0e7 55%,#bcc6d0);border:1px solid rgba(255,255,255,.7)}
-.m7 .fa{transform:translateZ(9px)}.m7 .ba{transform:rotateY(180deg) translateZ(9px);background:linear-gradient(150deg,#e6ebf0,#b3bdc8)}
-.m7 .le,.m7 .ri{width:18px;height:44px;left:13px;border-radius:5px;background:linear-gradient(180deg,#d3dae1,#9faab6)}
-.m7 .le{transform:rotateY(-90deg) translateZ(22px)}.m7 .ri{transform:rotateY(90deg) translateZ(22px)}
-.m7 .to,.m7 .bo{width:44px;height:18px;top:13px;border-radius:5px;background:linear-gradient(90deg,#eef2f5,#c3ccd5)}
-.m7 .to{transform:rotateX(90deg) translateZ(22px)}.m7 .bo{transform:rotateX(-90deg) translateZ(22px);background:#8e99a5}
-.m7 .fa svg{position:absolute;left:11px;top:9px;width:22px;height:22px}
-.m7 .led{position:absolute;right:6px;bottom:6px;width:4px;height:4px;border-radius:50%;background:#46e08a;box-shadow:0 0 6px #46e08a}
-.m7 .rj{position:absolute;left:3px;top:15px;width:11px;height:10px;border-radius:2px;background:#1b222a;box-shadow:inset 0 2px 0 #3a4652}
-.m7 .uc{position:absolute;left:6px;top:30px;width:6px;height:3px;border-radius:2px;background:#1b222a}
-.m7 .an,.m7 .an2{width:3px;height:26px;left:33px;top:-26px;border-radius:2px 2px 1px 1px;background:linear-gradient(90deg,#2a323b,#5a6672,#2a323b);transform:translateZ(-3px)}
-.m7 .an2{transform:translateZ(-3px) rotateY(90deg)}
-.m7 .sma{width:6px;height:3px;left:31.5px;top:-2px;border-radius:1px;background:#c9a94e;transform:translateZ(-3px)}
+.m7 .fa,.m7 .ba{width:40px;height:40px;border-radius:7px;background:linear-gradient(150deg,#3a4048,#202429 55%,#15181b);border:1px solid rgba(255,255,255,.14)}
+.m7 .fa{transform:translateZ(8px)}.m7 .ba{transform:rotateY(180deg) translateZ(8px);background:#16191c}
+.m7 .ba::after{content:"";position:absolute;inset:7px;border-radius:50%;background:radial-gradient(#2b3036,#1b1e22);border:1px solid rgba(255,255,255,.08)}
+.m7 .le,.m7 .ri{width:16px;height:40px;left:12px;border-radius:4px;background:linear-gradient(180deg,#2a2f35,#14171a)}
+.m7 .le{transform:rotateY(-90deg) translateZ(20px)}.m7 .ri{transform:rotateY(90deg) translateZ(20px)}
+.m7 .to,.m7 .bo{width:40px;height:16px;top:12px;border-radius:4px;background:linear-gradient(90deg,#33393f,#1d2125)}
+.m7 .to{transform:rotateX(90deg) translateZ(20px)}.m7 .bo{transform:rotateX(-90deg) translateZ(20px);background:#121417}
+.m7 .m7t{position:absolute;left:4px;bottom:3px;font:700 8px/1 -apple-system,"Segoe UI",sans-serif;color:#e9edf1;letter-spacing:-.2px}
+.m7 .leds{position:absolute;right:5px;top:13px;display:flex;flex-direction:column;gap:3px}
+.m7 .leds b{display:block;width:6px;height:2.5px;border-radius:1px;border:.5px solid rgba(255,255,255,.35)}
+.m7 .leds b:nth-child(1){background:#ff4d4d;box-shadow:0 0 4px #ff4d4d}.m7 .leds b:nth-child(2){background:#8b7bff;box-shadow:0 0 4px #8b7bff}
+.m7 .leds b:nth-child(3){background:#46e08a;box-shadow:0 0 4px #46e08a}
+.m7wrap.off .leds b:nth-child(3){background:#333;box-shadow:none}
+.m7 .rj{position:absolute;left:23px;top:5px;width:9px;height:7px;border-radius:1px;background:#050607;box-shadow:inset 0 1px 0 #2c333a}
+.m7 .uc{position:absolute;left:12px;top:7px;width:6px;height:2.5px;border-radius:2px;background:#050607;box-shadow:0 0 0 .5px #555}
+.m7 .an{width:4.5px;height:50px;top:-56px;border-radius:2px 2px 1px 1px;background:linear-gradient(90deg,#0c0e10,#30363c,#0c0e10)}
+.m7 .an.x{transform:rotateY(90deg)}.m7 .a1{left:6.75px}.m7 .a2{left:29.25px}
+.m7 .kn{width:5px;height:6px;top:-7px;border-radius:2px;background:linear-gradient(90deg,#0d0f11,#3a4148,#0d0f11)}
+.m7 .kn.x{transform:rotateY(90deg)}.m7 .k1{left:6.25px}.m7 .k2{left:28.75px}
+.m7 .sma{width:6px;height:2px;top:-1.5px;border-radius:1px;background:linear-gradient(90deg,#8a6d22,#e3c36a,#8a6d22)}.m7 .s1{left:6px}.m7 .s2{left:28.5px}
 /* ---- chat: bubbles, replies, mentions */
 .bub{max-width:75%;padding:8px 13px 9px;border-radius:18px;position:relative;background:rgba(255,255,255,.075);border:1px solid rgba(255,255,255,.07);box-shadow:inset 0 1px 0 rgba(255,255,255,.05)}
 .bub.them{align-self:flex-start;border-bottom-left-radius:6px}
@@ -123,7 +130,7 @@ background:rgba(30,42,54,.85);color:var(--text);cursor:pointer;opacity:0;transit
 .replybar{display:flex;align-items:center;gap:10px;margin-top:10px;padding:7px 8px 7px 12px;border-radius:12px;border-left:3px solid var(--cyan);background:rgba(63,214,224,.09)}
 .replybar .q{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dim);font-size:13px}
 #chatlog{padding:4px 44px!important}
-@media(max-width:640px){header{position:relative}.m7wrap{zoom:.85}header>div:nth-child(2){flex:1 1 180px;min-width:0}#name{font-size:18px}#chatlog{padding:4px 40px!important}}
+@media(max-width:640px){header{position:relative}.m7wrap{zoom:.8}header>div:nth-child(2){flex:1 1 180px;min-width:0}#name{font-size:18px}#chatlog{padding:4px 40px!important}}
 </style>
 </head>
 <body>
@@ -146,9 +153,10 @@ background:rgba(30,42,54,.85);color:var(--text);cursor:pointer;opacity:0;transit
 <div id="app" hidden>
 <header class="glass">
   <div class="m7wrap" title="ThinkNode M7" aria-hidden="true"><div class="m7">
-    <i class="fa"><svg viewBox="0 0 32 32"><use href="#mark"/></svg><span class="led"></span></i><i class="ba"></i>
-    <i class="le"><span class="rj"></span><span class="uc"></span></i><i class="ri"></i><i class="to"></i><i class="bo"></i>
-    <i class="sma"></i><i class="an"></i><i class="an2"></i></div></div>
+    <i class="fa"><span class="leds"><b></b><b></b><b></b></span><span class="m7t">M7</span></i><i class="ba"></i><i class="le"></i><i class="ri"></i><i class="to"></i>
+    <i class="bo"><span class="uc"></span><span class="rj"></span></i>
+    <i class="sma s1"></i><i class="sma s2"></i><i class="kn k1"></i><i class="kn k1 x"></i><i class="kn k2"></i><i class="kn k2 x"></i>
+    <i class="an a1"></i><i class="an a1 x"></i><i class="an a2"></i><i class="an a2 x"></i></div></div>
   <div><div class="eyebrow"><span class="live" id="live"></span><span id="hrole">Connecting</span></div><h1 id="name">Hoptics M7</h1><div class="sub" id="hsub"></div></div>
   <span class="sp"></span><span class="sub" id="hnet"></span><span class="pill viewer-only" id="vbadge">View only</span><button class="b viewer-only" id="vout">Sign out</button><a class="b admin-only" href="/" style="padding:6px 12px;border-radius:10px;background:rgba(255,255,255,.08);color:var(--text)">Settings</a>
 </header>
@@ -801,7 +809,7 @@ function renderOverview(){safe(renderLinks);
   const st=S.stats,sf=S.self;if(!st)return;
   $("name").textContent=sf&&sf.name?sf.name:"Hoptics M7";
   $("hsub").textContent=(sf?"Hoptics M7 v"+sf.version+" · ":"")+"up "+dur(st.uptime_s);
-  const fresh=Date.now()-(S.okAt||0)<12000;$("live").classList.toggle("on",fresh);
+  const fresh=Date.now()-(S.okAt||0)<12000;$("live").classList.toggle("on",fresh);document.querySelector(".m7wrap").classList.toggle("off",!fresh);
   $("hrole").textContent=(fresh?"Live":"Offline")+" · "+({observer:"Observer",repeater:"Repeater",room:"Room server"}[roleNow()]||"Node")+(S.viewer?" · view only":"");
   $("hnet").textContent=(st.network_medium==="ethernet"?"Ethernet":st.network_medium==="wifi"?"Wi-Fi":st.network_medium||"")+(st.ip?" · "+st.ip:"");
   const hn=healthNow();ring($("ring"),hn&&hn.score);$("hscore").textContent=hn&&hn.score!=null?hn.score:"-";$("hscore").style.color=scoreCol(hn&&hn.score);
