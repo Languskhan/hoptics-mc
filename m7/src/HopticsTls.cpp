@@ -35,6 +35,7 @@ constexpr uint32_t kIdleMs = 30000;      // a connection with nothing moving is 
 constexpr uint32_t kHandshakeMs = 10000;
 
 bool want = false, loaded = false, running = false;
+volatile bool proven = false;   // the front door reached the page once: only then is plain HTTP redirected
 mbedtls_ssl_config conf;
 mbedtls_x509_crt crt;
 mbedtls_pk_context key;
@@ -245,6 +246,19 @@ void task(void*) {
     return;
   }
   nonblock(ls);
+  {  // self-test: if this node can't reach its own page, stay off rather than redirect everyone to a dead door
+    int up = -1;
+    for (int i = 0; i < 5 && up < 0; i++) { up = openUpstream(); if (up < 0) vTaskDelay(pdMS_TO_TICKS(1000)); }
+    if (up < 0) {
+      snprintf(last_err, sizeof(last_err), "can't reach the page internally: HTTPS stays off");
+      lwip_close(ls);
+      running = false;
+      vTaskDelete(nullptr);
+      return;
+    }
+    lwip_close(up);
+    proven = true;
+  }
   for (;;) {
     fd_set rd;
     FD_ZERO(&rd);
@@ -379,7 +393,7 @@ void tlsBegin() {
   }
 }
 
-bool tlsActive() { return running; }
+bool tlsActive() { return running && proven; }
 
 bool tlsSet(bool on) {
   loadWant();
@@ -395,13 +409,13 @@ bool tlsSet(bool on) {
 void writeTls(Print& out) {
   loadWant();
   out.printf("{\"on\":%s,\"running\":%s,\"ok\":%lu,\"failed\":%lu,\"fingerprint\":\"%s\",\"err\":\"",
-             want ? "true" : "false", running ? "true" : "false", (unsigned long)n_ok, (unsigned long)n_fail, running ? fp : "");
+             want ? "true" : "false", tlsActive() ? "true" : "false", (unsigned long)n_ok, (unsigned long)n_fail, tlsActive() ? fp : "");
   for (const char* e = last_err; *e; e++) if (*e != '"' && *e != '\\') out.print(*e);
   out.print("\"}");
 }
 
 // the certificate, so a phone or computer can trust it
-const uint8_t* tlsCert(size_t& len) { len = running ? der_len : 0; return running ? der : nullptr; }
+const uint8_t* tlsCert(size_t& len) { len = tlsActive() ? der_len : 0; return tlsActive() ? der : nullptr; }
 
 }  // namespace hx
 
