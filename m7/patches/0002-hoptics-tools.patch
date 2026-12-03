@@ -1,8 +1,8 @@
 diff --git a/examples/simple_repeater/MyMesh.cpp b/examples/simple_repeater/MyMesh.cpp
-index fbaa167..bb0d88b 100644
+index d675e0d..a3f7f53 100644
 --- a/examples/simple_repeater/MyMesh.cpp
 +++ b/examples/simple_repeater/MyMesh.cpp
-@@ -559,6 +559,9 @@ bool MyMesh::allowPacketForward(const mesh::Packet *packet) {
+@@ -635,6 +635,9 @@ bool MyMesh::allowPacketForward(const mesh::Packet *packet) {
        return false;
      }
    }
@@ -12,7 +12,7 @@ index fbaa167..bb0d88b 100644
    return true;
  }
  
-@@ -2645,6 +2648,44 @@ void MyMesh::hopticsTick() {
+@@ -2722,6 +2725,44 @@ void MyMesh::hopticsTick() {
        startWebConfig(false, reply);
        Serial.printf("Hoptics: %s\n", reply);
      }
@@ -58,10 +58,10 @@ index fbaa167..bb0d88b 100644
  #endif
  }
 diff --git a/examples/simple_room_server/MyMesh.cpp b/examples/simple_room_server/MyMesh.cpp
-index 3b4299d..834799b 100644
+index c5b80ac..5ee7e1a 100644
 --- a/examples/simple_room_server/MyMesh.cpp
 +++ b/examples/simple_room_server/MyMesh.cpp
-@@ -377,6 +377,9 @@ bool MyMesh::allowPacketForward(const mesh::Packet *packet) {
+@@ -378,6 +378,9 @@ bool MyMesh::allowPacketForward(const mesh::Packet *packet) {
        && mesh::isFloodHopLimitExceeded(packet, _prefs.flood_max, _prefs.flood_max_unscoped, _prefs.flood_max_advert)) {
      return false;
    }
@@ -71,7 +71,7 @@ index 3b4299d..834799b 100644
    return true;
  }
  
-@@ -2432,6 +2435,25 @@ void MyMesh::hopticsTick() {
+@@ -2442,6 +2445,25 @@ void MyMesh::hopticsTick() {
        startWebConfig(false, reply);
        Serial.printf("Hoptics: %s\n", reply);
      }
@@ -130,10 +130,10 @@ index 840d9cf..11946a6 100644
  // Use psram_free() for any pointer returned by psram_malloc().
  static void* psram_malloc(size_t size) {
 diff --git a/src/helpers/bridges/MQTTBridge.h b/src/helpers/bridges/MQTTBridge.h
-index 4f4cab2..afda231 100644
+index cda5e13..5554d6a 100644
 --- a/src/helpers/bridges/MQTTBridge.h
 +++ b/src/helpers/bridges/MQTTBridge.h
-@@ -735,6 +735,12 @@ public:
+@@ -734,6 +734,12 @@ public:
    bool hxSlotIsCustom(int index) const {
      return index >= 0 && index < RUNTIME_MQTT_SLOTS && _slots[index].enabled && _slots[index].preset == nullptr;
    }
@@ -377,10 +377,10 @@ index f636f3d..42054a8 100644
    void handleHxStatsToken(AsyncWebServerRequest* req);
    void hxUpload(AsyncWebServerRequest* req, size_t index, uint8_t* data, size_t len, bool final);
 diff --git a/variants/thinknode_m7/platformio.ini b/variants/thinknode_m7/platformio.ini
-index a31c4f9..606a76f 100644
+index eb8dd8e..993eb2d 100644
 --- a/variants/thinknode_m7/platformio.ini
 +++ b/variants/thinknode_m7/platformio.ini
-@@ -315,6 +315,9 @@ build_src_filter =
+@@ -323,6 +323,9 @@ build_src_filter =
    +<helpers/esp32/HopticsSafety.cpp>
    +<helpers/esp32/HopticsDm.cpp>
    +<helpers/esp32/HopticsHA.cpp>
@@ -390,7 +390,7 @@ index a31c4f9..606a76f 100644
  
  ; ---------------------------------------------------------------- Hoptics M7 (observer + room server, dashboard)
  [env:Hoptics_M7_room_observer]
-@@ -333,3 +336,6 @@ build_src_filter =
+@@ -341,3 +344,6 @@ build_src_filter =
    +<helpers/esp32/HopticsSafety.cpp>
    +<helpers/esp32/HopticsDm.cpp>
    +<helpers/esp32/HopticsHA.cpp>

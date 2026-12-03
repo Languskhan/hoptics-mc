@@ -87,8 +87,9 @@ void hoptics_on_room_post(const uint8_t *author_prefix)
     roomAuthorSet = true;
 }
 
-UITask::UITask(mesh::MainBoard *board, MultiSerialInterface *serial) : AbstractUITask(board, serial)
+UITask::UITask(mesh::MainBoard *board, DisplayDriver *display) : AbstractUITask(board)
 {
+    (void)display; // the Hoptics screens drive the panel themselves (hx_hal)
     gTask = this;
 }
 
@@ -112,9 +113,15 @@ void *tlsCalloc(size_t n, size_t size)
 void tlsFree(void *p) { heap_caps_free(p); }
 } // namespace
 
-void UITask::begin(DisplayDriver *display, SensorManager *s, NodePrefs *p)
+void UITask::begin(DisplayDriver *display, SensorManager *s, NodePrefs *p, MultiSerialInterface *serial,
+                   BaseChatMesh *mesh, uint32_t ble_pin, const char *ver, const char *build_date)
 {
     (void)display;
+    (void)mesh; // the_mesh (MyMesh.h) is used directly: the screens need its full interface
+    (void)ble_pin;
+    (void)ver;
+    (void)build_date;
+    _interfaceManager = serial; // AbstractUITask's link to the app connections (Bluetooth, USB, Wi-Fi)
     hxcpu::begin(); // before the web server or anything else can ask for speed
     mbedtls_platform_set_calloc_free(tlsCalloc, tlsFree);
     hxota::bootCheck(); // a newer build flashed over USB after a web update starts instead
@@ -631,7 +638,7 @@ int UITask::gpsSatellites(bool &on, bool &fix) const
     LocationProvider *lp = sensors ? sensors->getLocationProvider() : nullptr;
     if (!lp)
         return -1;
-    on = lp->isEnabled();
+    on = lp->isActive();
     fix = lp->isValid();
     return (int)lp->satellitesCount();
 }
@@ -870,10 +877,12 @@ bool UITask::setRadio(const hx::Radio &r)
     return true;
 }
 
-bool UITask::bluetoothEnabled() const { return isBluetoothEnabled(); }
+bool UITask::bluetoothEnabled() const { return _interfaceManager && isBluetoothEnabled(); }
 uint32_t UITask::bluetoothPin() const { return the_mesh.getBLEPin(); }
 bool UITask::setBluetooth(bool on)
 {
+    if (!_interfaceManager)
+        return false;
     on ? enableBluetooth() : disableBluetooth();
     return true;
 }
@@ -1467,12 +1476,15 @@ bool UITask::gpsCanSleep() const
 // sleeps that long. The last position and the clock stay as they were. Only while the GPS setting is on.
 void UITask::gpsSchedule(LocationProvider *lp, uint32_t ms)
 {
-    const int every = gpsCanSleep() ? uiPref("gps_sleep", 0) : 0;
+    // MeshCore's own periodic mode (set from the app or CLI, 1.19+) takes over when it is on
+    const int every = gpsCanSleep() && !lp->getGpsPeriod() ? uiPref("gps_sleep", 0) : 0;
     if (!prefs->gps_enabled || !every) {
-        if (gpsAsleep) { // the schedule was turned off: back on for good
+        if (gpsAsleep) { // the schedule was turned off: back on for good, unless the GPS itself was turned off
             gpsAsleep = false;
-            sensors->setSettingValue("gps", "1");
-            gpsFresh = true;
+            if (prefs->gps_enabled) {
+                sensors->setSettingValue("gps", "1");
+                gpsFresh = true;
+            }
         }
         return;
     }
@@ -1509,7 +1521,7 @@ void UITask::gpsTick(void)
     if (!lp)
         return;
     gpsSchedule(lp, ms);
-    if (gpsAsleep || !lp->isEnabled())
+    if (gpsAsleep || !lp->isActive())
         return;
     char d[150];
     lp->formatDiagnostics(d, sizeof(d)); // "... ub:N ... ok:N ..." (MeshCore's GPS reader counts bytes and good sentences)
