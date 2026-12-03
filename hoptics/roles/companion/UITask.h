@@ -7,6 +7,7 @@
 #include <Arduino.h>
 #include <vector>
 #include <MeshCore.h>
+#include <helpers/BaseChatMesh.h>
 #include <helpers/MultiSerialInterface.h>
 #include <helpers/SensorManager.h>
 #include <helpers/ui/DisplayDriver.h>
