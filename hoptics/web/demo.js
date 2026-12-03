@@ -97,7 +97,7 @@
     return {
       v: 1, now, up: 3 * 86400 + 7 * 3600 + (now - t0),
       env: ["Temperature: 21.4\u00b0C / 71\u00b0F", "Humidity: 48.5 %", "Pressure: 1013.2 hPa"],
-      node: { name: "Demo T-Deck", key: hex(myKey).slice(0, 12), fw: "Hoptics-MC 0.2.0-beta", board: "LilyGO T-Deck Plus", lat: mePos.lat, lon: mePos.lon, posSrc: "gps",
+      node: { name: "Demo T-Deck", key: hex(myKey).slice(0, 12), fw: "Hoptics-MC 0.3.0-beta", board: "LilyGO T-Deck Plus", lat: mePos.lat, lon: mePos.lon, posSrc: "gps",
         batt: { mv: hist.batt[287], pct: 78 }, cpu: 240, heap: 148200, heapTotal: 327680, psram: 7690000, psramTotal: 8388608, rssi: -61, gps: { on: true, sats: 9, fix: true },
         sd: { totalKB: 31154688, freeKB: 30412800 }, tiles: 412, tilesKB: 13184, tilesCapKB: 1048576, tilesCard: true },
       radio: { freq: 910.525, bw: 62.5, sf: 7, cr: 5, tx: 22 },

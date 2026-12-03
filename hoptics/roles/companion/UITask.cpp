@@ -1476,12 +1476,15 @@ bool UITask::gpsCanSleep() const
 // sleeps that long. The last position and the clock stay as they were. Only while the GPS setting is on.
 void UITask::gpsSchedule(LocationProvider *lp, uint32_t ms)
 {
-    const int every = gpsCanSleep() ? uiPref("gps_sleep", 0) : 0;
+    // MeshCore's own periodic mode (set from the app or CLI, 1.19+) takes over when it is on
+    const int every = gpsCanSleep() && !lp->getGpsPeriod() ? uiPref("gps_sleep", 0) : 0;
     if (!prefs->gps_enabled || !every) {
-        if (gpsAsleep) { // the schedule was turned off: back on for good
+        if (gpsAsleep) { // the schedule was turned off: back on for good, unless the GPS itself was turned off
             gpsAsleep = false;
-            sensors->setSettingValue("gps", "1");
-            gpsFresh = true;
+            if (prefs->gps_enabled) {
+                sensors->setSettingValue("gps", "1");
+                gpsFresh = true;
+            }
         }
         return;
     }
