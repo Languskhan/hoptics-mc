@@ -79,11 +79,26 @@ input:focus,select:focus{outline:none;border-color:rgba(63,214,224,.55);box-shad
 .tile .s{position:relative;z-index:1}.spark{display:block;width:calc(100% + 32px);height:30px;margin:8px -16px -14px}
 .gh{margin:4px 2px 8px;font-size:12px;font-weight:650;letter-spacing:.6px;text-transform:uppercase;color:var(--dim)}
 /* ---- header: the node, live */
-header{padding:10px 18px 10px 8px}
+header{padding:14px 18px 10px 8px}
 #name{font-size:22px;font-weight:680;letter-spacing:-.3px;background:linear-gradient(100deg,#fff 30%,#9eeaf0 70%,#c6b6ff);-webkit-background-clip:text;background-clip:text;color:transparent}
 .eyebrow{display:flex;align-items:center;gap:7px;font-size:11.5px;font-weight:600;letter-spacing:.5px;text-transform:uppercase;color:var(--dim)}
 .live{width:8px;height:8px;border-radius:50%;background:#7c8794}.live.on{background:#46e08a;box-shadow:0 0 0 0 rgba(70,224,138,.6);animation:pulse 2.4s infinite}
 @keyframes pulse{70%{box-shadow:0 0 0 7px rgba(70,224,138,0)}100%{box-shadow:0 0 0 0 rgba(70,224,138,0)}}
+/* ---- Hoptics branding: wordmark, firmware (MC), device, and the role this node runs */
+.brandcol{min-width:0}.brand{display:flex;align-items:center;gap:8px;margin-bottom:1px}
+.wm{font:800 12px/1 -apple-system,BlinkMacSystemFont,"SF Pro Display","Segoe UI",sans-serif;letter-spacing:3.2px;background:linear-gradient(90deg,#3fd6e0,#a78bfa);-webkit-background-clip:text;background-clip:text;color:transparent}
+.fw{font:800 10px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:1px;padding:3px 6px;border-radius:5px;color:#04161a;background:linear-gradient(180deg,#6ae9f1,#25b6c4);box-shadow:0 0 12px rgba(63,214,224,.35)}
+.dev{font-size:11px;font-weight:600;letter-spacing:.8px;text-transform:uppercase;color:var(--dim)}
+.eyebrow{flex-wrap:wrap;margin-top:3px;text-transform:none;letter-spacing:.2px;font-size:12.5px}.eyebrow .sub{font-weight:500}
+.rolepill{font-size:11.5px;font-weight:700;letter-spacing:.3px;padding:3px 9px;border-radius:999px;color:#eafcff;background:linear-gradient(90deg,rgba(63,214,224,.32),rgba(70,224,138,.28));box-shadow:inset 0 0 0 1px rgba(120,230,220,.35)}
+.rolepill[data-r=observer]{background:linear-gradient(90deg,rgba(167,139,250,.35),rgba(91,157,255,.28));box-shadow:inset 0 0 0 1px rgba(167,139,250,.45)}
+.rolepill[data-r=room]{background:linear-gradient(90deg,rgba(244,183,64,.32),rgba(240,136,62,.26));box-shadow:inset 0 0 0 1px rgba(244,183,64,.45)}
+.hxart{position:absolute;inset:0;width:100%;height:100%;z-index:0;pointer-events:none;
+-webkit-mask-image:linear-gradient(90deg,rgba(0,0,0,.75),rgba(0,0,0,.6) 30%,#000 55%,rgba(0,0,0,.7));mask-image:linear-gradient(90deg,rgba(0,0,0,.75),rgba(0,0,0,.6) 30%,#000 55%,rgba(0,0,0,.7))}
+.brandcol .brand,.brandcol .eyebrow{text-shadow:0 1px 8px rgba(5,12,18,.95)}#name{filter:drop-shadow(0 1px 8px rgba(5,12,18,.9))}
+.hxpk{filter:drop-shadow(0 0 5px #3fd6e0)}@media(max-width:640px){.hxart{opacity:.4}.dev{display:none}}@media(prefers-reduced-motion:reduce){.hxpk{display:none}}
+header{overflow:hidden}header>*:not(.hxart){position:relative;z-index:1}
+
 /* ---- the ThinkNode M7, a CSS model (75 x 75 x 30 mm matte black, LoRa and WLAN/BT antennas up), turning on its axis */
 .m7wrap{width:80px;height:104px;perspective:520px;flex:none;position:relative;cursor:default}
 .m7wrap::after{content:"";position:absolute;left:16px;right:16px;bottom:2px;height:8px;border-radius:50%;background:radial-gradient(rgba(0,0,0,.6),transparent 70%)}
@@ -181,7 +196,224 @@ background:rgba(30,42,54,.85);color:var(--text);cursor:pointer;opacity:0;transit
     <i class="bo"><span class="uc"></span><span class="rj"></span></i>
     <i class="sma s1"></i><i class="sma s2"></i><i class="kn k1"></i><i class="kn k1 x"></i><i class="kn k2"></i><i class="kn k2 x"></i>
     <i class="an a1"></i><i class="an a1 x"></i><i class="an a2"></i><i class="an a2 x"></i></div></div>
-  <div><div class="eyebrow"><span class="live" id="live"></span><span id="hrole">Connecting</span></div><h1 id="name">Hoptics M7</h1><div class="sub" id="hsub"></div></div>
+  <div class="brandcol"><div class="brand"><span class="wm">HOPTICS</span><span class="fw">MC</span><span class="dev">ThinkNode M7</span></div>
+    <h1 id="name">Hoptics M7</h1>
+    <div class="eyebrow"><span class="live" id="live"></span><span id="hlive">Connecting</span><span class="rolepill" id="hrole" data-r="">…</span><span class="sub" id="hsub"></span></div></div>
+  <svg class="hxart" viewBox="0 0 1400 180" preserveAspectRatio="xMaxYMid slice" aria-hidden="true">
+<defs><linearGradient id="hxg" x1="0" x2="1"><stop offset="0" stop-color="#3fd6e0" stop-opacity=".3"/><stop offset=".45" stop-color="#3fd6e0" stop-opacity=".32"/><stop offset="1" stop-color="#a78bfa" stop-opacity=".42"/></linearGradient><radialGradient id="hxn"><stop offset="0" stop-color="#fff"/><stop offset=".4" stop-color="#9eeaf0"/><stop offset="1" stop-color="#3fd6e0" stop-opacity="0"/></radialGradient></defs>
+<path d="M944.8 69.6L1012.2 97.4L943.6 103.7z" fill="#46e08a" fill-opacity="0.055"/>
+<path d="M943.9 149.4L1038.3 142.5L1013.8 180.0z" fill="#a78bfa" fill-opacity="0.062"/>
+<path d="M1144.0 107.5L1165.5 140.2L1101.0 157.7z" fill="#3fd6e0" fill-opacity="0.049"/>
+<path d="M1212.5 0.0L1220.7 38.0L1125.2 40.7z" fill="#a78bfa" fill-opacity="0.064"/>
+<path d="M746.1 104.2L806.4 118.5L820.9 130.8z" fill="#a78bfa" fill-opacity="0.052"/>
+<path d="M1101.0 157.7L1155.3 180.0L1101.5 180.0z" fill="#46e08a" fill-opacity="0.033"/>
+<path d="M629.3 95.5L678.0 98.2L714.0 150.7z" fill="#3fd6e0" fill-opacity="0.053"/>
+<path d="M1102.0 62.2L1097.2 121.8L1012.2 97.4z" fill="#5b9dff" fill-opacity="0.05"/>
+<path d="M1144.0 107.5L1190.9 96.9L1196.8 136.4z" fill="#46e08a" fill-opacity="0.056"/>
+<path d="M78.6 84.5L83.6 113.3L0.0 109.9z" fill="#3fd6e0" fill-opacity="0.06"/>
+<path d="M1212.5 0.0L1289.2 30.8L1220.7 38.0z" fill="#3fd6e0" fill-opacity="0.065"/>
+<path d="M272.1 115.8L334.7 116.3L307.7 140.3z" fill="#5b9dff" fill-opacity="0.036"/>
+<path d="M1038.3 142.5L1101.0 157.7L1013.8 180.0z" fill="#3fd6e0" fill-opacity="0.027"/>
+<path d="M1087.4 0.0L1066.5 35.7L1014.6 43.2z" fill="#3fd6e0" fill-opacity="0.048"/>
+<path d="M197.6 0.0L182.5 44.9L111.6 25.3z" fill="#3fd6e0" fill-opacity="0.059"/>
+<path d="M55.9 0.0L111.6 25.3L79.4 30.1z" fill="#a78bfa" fill-opacity="0.045"/>
+<path d="M307.7 140.3L325.2 180.0L236.3 180.0z" fill="#46e08a" fill-opacity="0.056"/>
+<path d="M1097.2 121.8L1144.0 107.5L1101.0 157.7z" fill="#46e08a" fill-opacity="0.048"/>
+<path d="M824.0 0.0L905.3 0.0L901.0 30.1z" fill="#a78bfa" fill-opacity="0.048"/>
+<path d="M83.6 113.3L128.0 111.3L64.9 134.1z" fill="#5b9dff" fill-opacity="0.056"/>
+<path d="M446.9 151.8L520.1 180.0L457.9 180.0z" fill="#a78bfa" fill-opacity="0.067"/>
+<path d="M1087.4 0.0L1125.2 40.7L1066.5 35.7z" fill="#a78bfa" fill-opacity="0.063"/>
+<path d="M695.2 82.4L746.1 104.2L678.0 98.2z" fill="#46e08a" fill-opacity="0.044"/>
+<path d="M111.6 25.3L171.6 77.6L126.1 76.6z" fill="#3fd6e0" fill-opacity="0.045"/>
+<path d="M324.3 32.4L383.9 23.8L332.3 66.0z" fill="#46e08a" fill-opacity="0.055"/>
+<path d="M197.6 0.0L240.5 38.3L182.5 44.9z" fill="#5b9dff" fill-opacity="0.028"/>
+<path d="M634.3 30.4L713.0 41.6L695.2 82.4z" fill="#a78bfa" fill-opacity="0.06"/>
+<path d="M586.4 157.6L622.2 180.0L571.8 180.0z" fill="#5b9dff" fill-opacity="0.067"/>
+<path d="M975.7 25.3L1014.6 43.2L944.8 69.6z" fill="#a78bfa" fill-opacity="0.031"/>
+<path d="M1276.6 65.4L1314.5 69.7L1265.8 101.4z" fill="#a78bfa" fill-opacity="0.069"/>
+<path d="M517.0 34.0L553.3 79.5L494.5 61.3z" fill="#3fd6e0" fill-opacity="0.059"/>
+<path d="M559.9 98.5L629.3 95.5L586.4 157.6z" fill="#46e08a" fill-opacity="0.043"/>
+<path d="M1289.2 30.8L1276.6 65.4L1197.4 71.6z" fill="#a78bfa" fill-opacity="0.032"/>
+<path d="M713.0 41.6L752.4 38.1L695.2 82.4z" fill="#46e08a" fill-opacity="0.032"/>
+<path d="M272.1 115.8L270.5 149.5L192.1 157.4z" fill="#46e08a" fill-opacity="0.07"/>
+<path d="M553.3 79.5L629.3 95.5L559.9 98.5z" fill="#a78bfa" fill-opacity="0.04"/>
+<path d="M1341.8 155.2L1400.0 153.5L1400.0 180.0z" fill="#3fd6e0" fill-opacity="0.041"/>
+<path d="M426.0 0.0L517.0 34.0L426.1 27.8z" fill="#3fd6e0" fill-opacity="0.057"/>
+<path d="M78.6 84.5L126.1 76.6L128.0 111.3z" fill="#46e08a" fill-opacity="0.04"/>
+<path d="M944.8 69.6L943.6 103.7L895.9 98.2z" fill="#3fd6e0" fill-opacity="0.045"/>
+<path stroke="url(#hxg)" stroke-width="1" fill="none" d="M0.0 0.0L0.0 23.3M0.0 0.0L55.9 0.0M0.0 23.3L0.0 70.8M0.0 23.3L55.9 0.0M0.0 23.3L79.4 30.1M0.0 23.3L78.6 84.5M0.0 70.8L0.0 109.9M0.0 70.8L78.6 84.5M0.0 109.9L0.0 156.6M0.0 109.9L78.6 84.5M0.0 109.9L83.6 113.3M0.0 109.9L64.9 134.1M0.0 156.6L0.0 180.0M0.0 156.6L64.9 134.1M0.0 180.0L64.9 134.1M0.0 180.0L62.7 180.0M55.9 0.0L79.4 30.1M55.9 0.0L111.9 0.0M55.9 0.0L111.6 25.3M79.4 30.1L78.6 84.5M79.4 30.1L111.6 25.3M78.6 84.5L83.6 113.3M78.6 84.5L111.6 25.3M78.6 84.5L126.1 76.6M78.6 84.5L128.0 111.3M83.6 113.3L64.9 134.1M83.6 113.3L128.0 111.3M64.9 134.1L62.7 180.0M64.9 134.1L128.0 111.3M64.9 134.1L129.2 130.8M64.9 134.1L134.0 180.0M62.7 180.0L134.0 180.0M111.9 0.0L111.6 25.3M111.9 0.0L197.6 0.0M111.6 25.3L126.1 76.6M111.6 25.3L197.6 0.0M111.6 25.3L182.5 44.9M111.6 25.3L171.6 77.6M126.1 76.6L128.0 111.3M126.1 76.6L171.6 77.6M128.0 111.3L129.2 130.8M128.0 111.3L171.6 77.6M128.0 111.3L198.7 95.5M128.0 111.3L192.1 157.4M129.2 130.8L134.0 180.0M129.2 130.8L192.1 157.4M134.0 180.0L192.1 157.4M134.0 180.0L204.1 180.0M197.6 0.0L182.5 44.9M197.6 0.0L235.7 0.0M197.6 0.0L240.5 38.3M182.5 44.9L171.6 77.6M182.5 44.9L240.5 38.3M171.6 77.6L198.7 95.5M171.6 77.6L240.5 38.3M171.6 77.6L261.0 85.8M171.6 77.6L272.1 115.8M198.7 95.5L192.1 157.4M198.7 95.5L272.1 115.8M192.1 157.4L204.1 180.0M192.1 157.4L272.1 115.8M192.1 157.4L270.5 149.5M192.1 157.4L236.3 180.0M204.1 180.0L236.3 180.0M235.7 0.0L240.5 38.3M235.7 0.0L319.8 0.0M240.5 38.3L261.0 85.8M240.5 38.3L319.8 0.0M240.5 38.3L324.3 32.4M240.5 38.3L332.3 66.0M261.0 85.8L272.1 115.8M261.0 85.8L332.3 66.0M272.1 115.8L270.5 149.5M272.1 115.8L332.3 66.0M272.1 115.8L334.7 116.3M272.1 115.8L307.7 140.3M270.5 149.5L236.3 180.0M270.5 149.5L307.7 140.3M236.3 180.0L307.7 140.3M236.3 180.0L325.2 180.0M319.8 0.0L324.3 32.4M319.8 0.0L375.9 0.0M319.8 0.0L383.9 23.8M324.3 32.4L332.3 66.0M324.3 32.4L383.9 23.8M332.3 66.0L334.7 116.3M332.3 66.0L383.9 23.8M332.3 66.0L376.8 76.7M332.3 66.0L377.1 105.2M334.7 116.3L307.7 140.3M334.7 116.3L377.1 105.2M307.7 140.3L325.2 180.0M307.7 140.3L377.1 105.2M307.7 140.3L367.2 151.6M307.7 140.3L399.8 180.0M325.2 180.0L399.8 180.0M375.9 0.0L383.9 23.8M375.9 0.0L426.0 0.0M383.9 23.8L376.8 76.7M383.9 23.8L426.0 0.0M383.9 23.8L426.1 27.8M383.9 23.8L424.4 70.9M376.8 76.7L377.1 105.2M376.8 76.7L424.4 70.9M377.1 105.2L367.2 151.6M377.1 105.2L424.4 70.9M377.1 105.2L428.0 111.8M377.1 105.2L446.9 151.8M367.2 151.6L399.8 180.0M367.2 151.6L446.9 151.8M399.8 180.0L446.9 151.8M399.8 180.0L457.9 180.0M426.0 0.0L426.1 27.8M426.0 0.0L509.4 0.0M426.0 0.0L517.0 34.0M426.1 27.8L424.4 70.9M426.1 27.8L517.0 34.0M424.4 70.9L428.0 111.8M424.4 70.9L517.0 34.0M424.4 70.9L494.5 61.3M424.4 70.9L489.8 95.9M428.0 111.8L446.9 151.8M428.0 111.8L489.8 95.9M446.9 151.8L457.9 180.0M446.9 151.8L489.8 95.9M446.9 151.8L501.6 136.2M446.9 151.8L520.1 180.0M457.9 180.0L520.1 180.0M509.4 0.0L517.0 34.0M509.4 0.0L552.4 0.0M517.0 34.0L494.5 61.3M517.0 34.0L552.4 0.0M517.0 34.0L564.5 38.4M517.0 34.0L553.3 79.5M494.5 61.3L489.8 95.9M494.5 61.3L553.3 79.5M489.8 95.9L501.6 136.2M489.8 95.9L553.3 79.5M489.8 95.9L559.9 98.5M489.8 95.9L586.4 157.6M501.6 136.2L520.1 180.0M501.6 136.2L586.4 157.6M520.1 180.0L586.4 157.6M520.1 180.0L571.8 180.0M552.4 0.0L564.5 38.4M552.4 0.0L633.4 0.0M552.4 0.0L634.3 30.4M564.5 38.4L553.3 79.5M564.5 38.4L634.3 30.4M553.3 79.5L559.9 98.5M553.3 79.5L634.3 30.4M553.3 79.5L620.1 64.9M553.3 79.5L629.3 95.5M559.9 98.5L586.4 157.6M559.9 98.5L629.3 95.5M586.4 157.6L571.8 180.0M586.4 157.6L629.3 95.5M586.4 157.6L651.9 152.6M586.4 157.6L622.2 180.0M571.8 180.0L622.2 180.0M633.4 0.0L634.3 30.4M633.4 0.0L681.1 0.0M634.3 30.4L620.1 64.9M634.3 30.4L681.1 0.0M634.3 30.4L713.0 41.6M634.3 30.4L695.2 82.4M620.1 64.9L629.3 95.5M620.1 64.9L695.2 82.4M629.3 95.5L651.9 152.6M629.3 95.5L695.2 82.4M629.3 95.5L678.0 98.2M629.3 95.5L714.0 150.7M651.9 152.6L622.2 180.0M651.9 152.6L714.0 150.7M622.2 180.0L714.0 150.7M622.2 180.0L712.7 180.0M681.1 0.0L713.0 41.6M681.1 0.0L745.6 0.0M681.1 0.0L752.4 38.1M713.0 41.6L695.2 82.4M713.0 41.6L752.4 38.1M695.2 82.4L678.0 98.2M695.2 82.4L752.4 38.1M695.2 82.4L745.2 70.6M695.2 82.4L746.1 104.2M678.0 98.2L714.0 150.7M678.0 98.2L746.1 104.2M714.0 150.7L712.7 180.0M714.0 150.7L746.1 104.2M714.0 150.7L751.6 144.5M714.0 150.7L756.3 180.0M712.7 180.0L756.3 180.0M745.6 0.0L752.4 38.1M745.6 0.0L824.0 0.0M752.4 38.1L745.2 70.6M752.4 38.1L824.0 0.0M752.4 38.1L828.4 46.5M752.4 38.1L829.4 82.7M745.2 70.6L746.1 104.2M745.2 70.6L829.4 82.7M746.1 104.2L751.6 144.5M746.1 104.2L829.4 82.7M746.1 104.2L806.4 118.5M746.1 104.2L820.9 130.8M751.6 144.5L756.3 180.0M751.6 144.5L820.9 130.8M756.3 180.0L820.9 130.8M756.3 180.0L840.5 180.0M824.0 0.0L828.4 46.5M824.0 0.0L905.3 0.0M824.0 0.0L901.0 30.1M828.4 46.5L829.4 82.7M828.4 46.5L901.0 30.1M829.4 82.7L806.4 118.5M829.4 82.7L901.0 30.1M829.4 82.7L905.0 82.2M829.4 82.7L895.9 98.2M806.4 118.5L820.9 130.8M806.4 118.5L895.9 98.2M820.9 130.8L840.5 180.0M820.9 130.8L895.9 98.2M820.9 130.8L870.1 137.8M820.9 130.8L911.7 180.0M840.5 180.0L911.7 180.0M905.3 0.0L901.0 30.1M905.3 0.0L938.0 0.0M901.0 30.1L905.0 82.2M901.0 30.1L938.0 0.0M901.0 30.1L975.7 25.3M901.0 30.1L944.8 69.6M905.0 82.2L895.9 98.2M905.0 82.2L944.8 69.6M895.9 98.2L870.1 137.8M895.9 98.2L944.8 69.6M895.9 98.2L943.6 103.7M895.9 98.2L943.9 149.4M870.1 137.8L911.7 180.0M870.1 137.8L943.9 149.4M911.7 180.0L943.9 149.4M911.7 180.0L950.0 180.0M938.0 0.0L975.7 25.3M938.0 0.0L1006.0 0.0M938.0 0.0L1014.6 43.2M975.7 25.3L944.8 69.6M975.7 25.3L1014.6 43.2M944.8 69.6L943.6 103.7M944.8 69.6L1014.6 43.2M944.8 69.6L1012.0 82.8M944.8 69.6L1012.2 97.4M943.6 103.7L943.9 149.4M943.6 103.7L1012.2 97.4M943.9 149.4L950.0 180.0M943.9 149.4L1012.2 97.4M943.9 149.4L1038.3 142.5M943.9 149.4L1013.8 180.0M950.0 180.0L1013.8 180.0M1006.0 0.0L1014.6 43.2M1006.0 0.0L1087.4 0.0M1014.6 43.2L1012.0 82.8M1014.6 43.2L1087.4 0.0M1014.6 43.2L1066.5 35.7M1014.6 43.2L1102.0 62.2M1012.0 82.8L1012.2 97.4M1012.0 82.8L1102.0 62.2M1012.2 97.4L1038.3 142.5M1012.2 97.4L1102.0 62.2M1012.2 97.4L1097.2 121.8M1012.2 97.4L1101.0 157.7M1038.3 142.5L1013.8 180.0M1038.3 142.5L1101.0 157.7M1013.8 180.0L1101.0 157.7M1013.8 180.0L1101.5 180.0M1087.4 0.0L1066.5 35.7M1087.4 0.0L1165.2 0.0M1087.4 0.0L1125.2 40.7M1066.5 35.7L1102.0 62.2M1066.5 35.7L1125.2 40.7M1102.0 62.2L1097.2 121.8M1102.0 62.2L1125.2 40.7M1102.0 62.2L1131.2 64.5M1102.0 62.2L1144.0 107.5M1097.2 121.8L1101.0 157.7M1097.2 121.8L1144.0 107.5M1101.0 157.7L1101.5 180.0M1101.0 157.7L1144.0 107.5M1101.0 157.7L1165.5 140.2M1101.0 157.7L1155.3 180.0M1101.5 180.0L1155.3 180.0M1165.2 0.0L1125.2 40.7M1165.2 0.0L1212.5 0.0M1125.2 40.7L1131.2 64.5M1125.2 40.7L1212.5 0.0M1125.2 40.7L1220.7 38.0M1125.2 40.7L1197.4 71.6M1131.2 64.5L1144.0 107.5M1131.2 64.5L1197.4 71.6M1144.0 107.5L1165.5 140.2M1144.0 107.5L1197.4 71.6M1144.0 107.5L1190.9 96.9M1144.0 107.5L1196.8 136.4M1165.5 140.2L1155.3 180.0M1165.5 140.2L1196.8 136.4M1155.3 180.0L1196.8 136.4M1155.3 180.0L1194.6 180.0M1212.5 0.0L1220.7 38.0M1212.5 0.0L1268.2 0.0M1212.5 0.0L1289.2 30.8M1220.7 38.0L1197.4 71.6M1220.7 38.0L1289.2 30.8M1197.4 71.6L1190.9 96.9M1197.4 71.6L1289.2 30.8M1197.4 71.6L1276.6 65.4M1197.4 71.6L1265.8 101.4M1190.9 96.9L1196.8 136.4M1190.9 96.9L1265.8 101.4M1196.8 136.4L1194.6 180.0M1196.8 136.4L1265.8 101.4M1196.8 136.4L1259.4 135.7M1196.8 136.4L1256.3 180.0M1194.6 180.0L1256.3 180.0M1268.2 0.0L1289.2 30.8M1268.2 0.0L1357.3 0.0M1289.2 30.8L1276.6 65.4M1289.2 30.8L1357.3 0.0M1289.2 30.8L1345.0 38.6M1289.2 30.8L1314.5 69.7M1276.6 65.4L1265.8 101.4M1276.6 65.4L1314.5 69.7M1265.8 101.4L1259.4 135.7M1265.8 101.4L1314.5 69.7M1265.8 101.4L1350.8 98.5M1265.8 101.4L1341.8 155.2M1259.4 135.7L1256.3 180.0M1259.4 135.7L1341.8 155.2M1256.3 180.0L1341.8 155.2M1256.3 180.0L1321.0 180.0M1357.3 0.0L1345.0 38.6M1357.3 0.0L1400.0 0.0M1357.3 0.0L1400.0 38.2M1345.0 38.6L1314.5 69.7M1345.0 38.6L1400.0 38.2M1314.5 69.7L1350.8 98.5M1314.5 69.7L1400.0 38.2M1314.5 69.7L1400.0 68.3M1314.5 69.7L1400.0 94.6M1350.8 98.5L1341.8 155.2M1350.8 98.5L1400.0 94.6M1341.8 155.2L1321.0 180.0M1341.8 155.2L1400.0 94.6M1341.8 155.2L1400.0 153.5M1341.8 155.2L1400.0 180.0M1321.0 180.0L1400.0 180.0M1400.0 0.0L1400.0 38.2M1400.0 38.2L1400.0 68.3M1400.0 68.3L1400.0 94.6M1400.0 94.6L1400.0 153.5M1400.0 153.5L1400.0 180.0"/>
+<circle cx="0.0" cy="0.0" r="1.5" fill="#a78bfa" fill-opacity="0.55"/>
+<circle cx="0.0" cy="23.3" r="1.5" fill="#3fd6e0" fill-opacity="0.55"/>
+<circle cx="0.0" cy="70.8" r="2.6" fill="#46e08a" fill-opacity="0.55"/>
+<circle cx="0.0" cy="70.8" r="7" fill="none" stroke="#46e08a" stroke-opacity="0.12"/>
+<circle cx="0.0" cy="109.9" r="1.5" fill="#3fd6e0" fill-opacity="0.55"/>
+<circle cx="0.0" cy="156.6" r="2.6" fill="#a78bfa" fill-opacity="0.55"/>
+<circle cx="0.0" cy="156.6" r="7" fill="none" stroke="#a78bfa" stroke-opacity="0.12"/>
+<circle cx="0.0" cy="180.0" r="2.6" fill="#46e08a" fill-opacity="0.55"/>
+<circle cx="0.0" cy="180.0" r="7" fill="none" stroke="#46e08a" stroke-opacity="0.12"/>
+<circle cx="55.9" cy="0.0" r="1.5" fill="#46e08a" fill-opacity="0.57"/>
+<circle cx="79.4" cy="30.1" r="1.5" fill="#a78bfa" fill-opacity="0.57"/>
+<circle cx="78.6" cy="84.5" r="1.5" fill="#5b9dff" fill-opacity="0.57"/>
+<circle cx="83.6" cy="113.3" r="1.5" fill="#3fd6e0" fill-opacity="0.57"/>
+<circle cx="64.9" cy="134.1" r="1.5" fill="#46e08a" fill-opacity="0.57"/>
+<circle cx="62.7" cy="180.0" r="1.5" fill="#3fd6e0" fill-opacity="0.57"/>
+<circle cx="111.9" cy="0.0" r="1.5" fill="#3fd6e0" fill-opacity="0.58"/>
+<circle cx="111.6" cy="25.3" r="1.5" fill="#a78bfa" fill-opacity="0.58"/>
+<circle cx="126.1" cy="76.6" r="2.6" fill="#46e08a" fill-opacity="0.59"/>
+<circle cx="126.1" cy="76.6" r="7" fill="none" stroke="#46e08a" stroke-opacity="0.13"/>
+<circle cx="128.0" cy="111.3" r="2.6" fill="#3fd6e0" fill-opacity="0.59"/>
+<circle cx="128.0" cy="111.3" r="7" fill="none" stroke="#3fd6e0" stroke-opacity="0.13"/>
+<circle cx="129.2" cy="130.8" r="1.5" fill="#a78bfa" fill-opacity="0.59"/>
+<circle cx="134.0" cy="180.0" r="1.5" fill="#5b9dff" fill-opacity="0.59"/>
+<circle cx="197.6" cy="0.0" r="1.5" fill="#a78bfa" fill-opacity="0.61"/>
+<circle cx="182.5" cy="44.9" r="1.5" fill="#3fd6e0" fill-opacity="0.6"/>
+<circle cx="171.6" cy="77.6" r="1.5" fill="#46e08a" fill-opacity="0.6"/>
+<circle cx="198.7" cy="95.5" r="1.5" fill="#46e08a" fill-opacity="0.61"/>
+<circle cx="192.1" cy="157.4" r="1.5" fill="#46e08a" fill-opacity="0.6"/>
+<circle cx="204.1" cy="180.0" r="1.5" fill="#a78bfa" fill-opacity="0.61"/>
+<circle cx="235.7" cy="0.0" r="1.5" fill="#46e08a" fill-opacity="0.62"/>
+<circle cx="240.5" cy="38.3" r="1.5" fill="#46e08a" fill-opacity="0.62"/>
+<circle cx="261.0" cy="85.8" r="1.5" fill="#3fd6e0" fill-opacity="0.62"/>
+<circle cx="272.1" cy="115.8" r="1.5" fill="#3fd6e0" fill-opacity="0.63"/>
+<circle cx="270.5" cy="149.5" r="2.6" fill="#46e08a" fill-opacity="0.63"/>
+<circle cx="270.5" cy="149.5" r="7" fill="none" stroke="#46e08a" stroke-opacity="0.15"/>
+<circle cx="236.3" cy="180.0" r="1.5" fill="#46e08a" fill-opacity="0.62"/>
+<circle cx="319.8" cy="0.0" r="1.5" fill="#3fd6e0" fill-opacity="0.64"/>
+<circle cx="324.3" cy="32.4" r="1.5" fill="#5b9dff" fill-opacity="0.64"/>
+<circle cx="332.3" cy="66.0" r="1.5" fill="#5b9dff" fill-opacity="0.64"/>
+<circle cx="334.7" cy="116.3" r="1.5" fill="#a78bfa" fill-opacity="0.65"/>
+<circle cx="307.7" cy="140.3" r="1.5" fill="#46e08a" fill-opacity="0.64"/>
+<circle cx="325.2" cy="180.0" r="1.5" fill="#46e08a" fill-opacity="0.64"/>
+<circle cx="375.9" cy="0.0" r="1.5" fill="#a78bfa" fill-opacity="0.66"/>
+<circle cx="383.9" cy="23.8" r="1.5" fill="#46e08a" fill-opacity="0.66"/>
+<circle cx="376.8" cy="76.7" r="2.6" fill="#a78bfa" fill-opacity="0.66"/>
+<circle cx="376.8" cy="76.7" r="7" fill="none" stroke="#a78bfa" stroke-opacity="0.16"/>
+<circle cx="377.1" cy="105.2" r="1.5" fill="#3fd6e0" fill-opacity="0.66"/>
+<circle cx="367.2" cy="151.6" r="2.6" fill="#5b9dff" fill-opacity="0.65"/>
+<circle cx="367.2" cy="151.6" r="7" fill="none" stroke="#5b9dff" stroke-opacity="0.16"/>
+<circle cx="399.8" cy="180.0" r="1.5" fill="#a78bfa" fill-opacity="0.66"/>
+<circle cx="426.0" cy="0.0" r="1.5" fill="#a78bfa" fill-opacity="0.67"/>
+<circle cx="426.1" cy="27.8" r="2.6" fill="#46e08a" fill-opacity="0.67"/>
+<circle cx="426.1" cy="27.8" r="7" fill="none" stroke="#46e08a" stroke-opacity="0.17"/>
+<circle cx="424.4" cy="70.9" r="1.5" fill="#5b9dff" fill-opacity="0.67"/>
+<circle cx="428.0" cy="111.8" r="2.6" fill="#a78bfa" fill-opacity="0.67"/>
+<circle cx="428.0" cy="111.8" r="7" fill="none" stroke="#a78bfa" stroke-opacity="0.17"/>
+<circle cx="446.9" cy="151.8" r="1.5" fill="#a78bfa" fill-opacity="0.68"/>
+<circle cx="457.9" cy="180.0" r="1.5" fill="#a78bfa" fill-opacity="0.68"/>
+<circle cx="509.4" cy="0.0" r="1.5" fill="#46e08a" fill-opacity="0.7"/>
+<circle cx="517.0" cy="34.0" r="2.6" fill="#5b9dff" fill-opacity="0.7"/>
+<circle cx="517.0" cy="34.0" r="7" fill="none" stroke="#5b9dff" stroke-opacity="0.18"/>
+<circle cx="494.5" cy="61.3" r="2.6" fill="#a78bfa" fill-opacity="0.69"/>
+<circle cx="494.5" cy="61.3" r="7" fill="none" stroke="#a78bfa" stroke-opacity="0.17"/>
+<circle cx="489.8" cy="95.9" r="1.5" fill="#46e08a" fill-opacity="0.69"/>
+<circle cx="501.6" cy="136.2" r="1.5" fill="#3fd6e0" fill-opacity="0.69"/>
+<circle cx="520.1" cy="180.0" r="2.6" fill="#3fd6e0" fill-opacity="0.7"/>
+<circle cx="520.1" cy="180.0" r="7" fill="none" stroke="#3fd6e0" stroke-opacity="0.18"/>
+<circle cx="552.4" cy="0.0" r="2.6" fill="#3fd6e0" fill-opacity="0.71"/>
+<circle cx="552.4" cy="0.0" r="7" fill="none" stroke="#3fd6e0" stroke-opacity="0.18"/>
+<circle cx="564.5" cy="38.4" r="1.5" fill="#a78bfa" fill-opacity="0.71"/>
+<circle cx="553.3" cy="79.5" r="1.5" fill="#46e08a" fill-opacity="0.71"/>
+<circle cx="559.9" cy="98.5" r="2.6" fill="#46e08a" fill-opacity="0.71"/>
+<circle cx="559.9" cy="98.5" r="7" fill="none" stroke="#46e08a" stroke-opacity="0.18"/>
+<circle cx="586.4" cy="157.6" r="1.5" fill="#5b9dff" fill-opacity="0.72"/>
+<circle cx="571.8" cy="180.0" r="1.5" fill="#5b9dff" fill-opacity="0.71"/>
+<circle cx="633.4" cy="0.0" r="2.6" fill="#46e08a" fill-opacity="0.73"/>
+<circle cx="633.4" cy="0.0" r="7" fill="none" stroke="#46e08a" stroke-opacity="0.19"/>
+<circle cx="634.3" cy="30.4" r="2.6" fill="#5b9dff" fill-opacity="0.73"/>
+<circle cx="634.3" cy="30.4" r="7" fill="none" stroke="#5b9dff" stroke-opacity="0.19"/>
+<circle cx="620.1" cy="64.9" r="1.5" fill="#46e08a" fill-opacity="0.73"/>
+<circle cx="629.3" cy="95.5" r="1.5" fill="#3fd6e0" fill-opacity="0.73"/>
+<circle cx="651.9" cy="152.6" r="1.5" fill="#46e08a" fill-opacity="0.74"/>
+<circle cx="622.2" cy="180.0" r="2.6" fill="#3fd6e0" fill-opacity="0.73"/>
+<circle cx="622.2" cy="180.0" r="7" fill="none" stroke="#3fd6e0" stroke-opacity="0.19"/>
+<circle cx="681.1" cy="0.0" r="2.6" fill="#a78bfa" fill-opacity="0.74"/>
+<circle cx="681.1" cy="0.0" r="7" fill="none" stroke="#a78bfa" stroke-opacity="0.19"/>
+<circle cx="713.0" cy="41.6" r="1.5" fill="#5b9dff" fill-opacity="0.75"/>
+<circle cx="695.2" cy="82.4" r="1.5" fill="#3fd6e0" fill-opacity="0.75"/>
+<circle cx="678.0" cy="98.2" r="1.5" fill="#46e08a" fill-opacity="0.74"/>
+<circle cx="714.0" cy="150.7" r="1.5" fill="#3fd6e0" fill-opacity="0.75"/>
+<circle cx="712.7" cy="180.0" r="1.5" fill="#3fd6e0" fill-opacity="0.75"/>
+<circle cx="745.6" cy="0.0" r="1.5" fill="#3fd6e0" fill-opacity="0.76"/>
+<circle cx="752.4" cy="38.1" r="1.5" fill="#3fd6e0" fill-opacity="0.76"/>
+<circle cx="745.2" cy="70.6" r="1.5" fill="#5b9dff" fill-opacity="0.76"/>
+<circle cx="746.1" cy="104.2" r="1.5" fill="#3fd6e0" fill-opacity="0.76"/>
+<circle cx="751.6" cy="144.5" r="1.5" fill="#46e08a" fill-opacity="0.76"/>
+<circle cx="756.3" cy="180.0" r="1.5" fill="#46e08a" fill-opacity="0.77"/>
+<circle cx="824.0" cy="0.0" r="1.5" fill="#5b9dff" fill-opacity="0.79"/>
+<circle cx="828.4" cy="46.5" r="1.5" fill="#5b9dff" fill-opacity="0.79"/>
+<circle cx="829.4" cy="82.7" r="2.6" fill="#a78bfa" fill-opacity="0.79"/>
+<circle cx="829.4" cy="82.7" r="7" fill="none" stroke="#a78bfa" stroke-opacity="0.21"/>
+<circle cx="806.4" cy="118.5" r="1.5" fill="#46e08a" fill-opacity="0.78"/>
+<circle cx="820.9" cy="130.8" r="2.6" fill="#46e08a" fill-opacity="0.78"/>
+<circle cx="820.9" cy="130.8" r="7" fill="none" stroke="#46e08a" stroke-opacity="0.21"/>
+<circle cx="840.5" cy="180.0" r="1.5" fill="#a78bfa" fill-opacity="0.79"/>
+<circle cx="905.3" cy="0.0" r="1.5" fill="#46e08a" fill-opacity="0.81"/>
+<circle cx="901.0" cy="30.1" r="2.6" fill="#3fd6e0" fill-opacity="0.81"/>
+<circle cx="901.0" cy="30.1" r="7" fill="none" stroke="#3fd6e0" stroke-opacity="0.22"/>
+<circle cx="905.0" cy="82.2" r="1.5" fill="#3fd6e0" fill-opacity="0.81"/>
+<circle cx="895.9" cy="98.2" r="1.5" fill="#5b9dff" fill-opacity="0.81"/>
+<circle cx="870.1" cy="137.8" r="1.5" fill="#a78bfa" fill-opacity="0.8"/>
+<circle cx="911.7" cy="180.0" r="1.5" fill="#5b9dff" fill-opacity="0.81"/>
+<circle cx="938.0" cy="0.0" r="1.5" fill="#46e08a" fill-opacity="0.82"/>
+<circle cx="975.7" cy="25.3" r="1.5" fill="#3fd6e0" fill-opacity="0.83"/>
+<circle cx="944.8" cy="69.6" r="1.5" fill="#3fd6e0" fill-opacity="0.82"/>
+<circle cx="943.6" cy="103.7" r="1.5" fill="#3fd6e0" fill-opacity="0.82"/>
+<circle cx="943.9" cy="149.4" r="1.5" fill="#5b9dff" fill-opacity="0.82"/>
+<circle cx="950.0" cy="180.0" r="1.5" fill="#5b9dff" fill-opacity="0.82"/>
+<circle cx="1006.0" cy="0.0" r="1.5" fill="#46e08a" fill-opacity="0.84"/>
+<circle cx="1014.6" cy="43.2" r="2.6" fill="#3fd6e0" fill-opacity="0.84"/>
+<circle cx="1014.6" cy="43.2" r="7" fill="none" stroke="#3fd6e0" stroke-opacity="0.23"/>
+<circle cx="1012.0" cy="82.8" r="2.6" fill="#a78bfa" fill-opacity="0.84"/>
+<circle cx="1012.0" cy="82.8" r="7" fill="none" stroke="#a78bfa" stroke-opacity="0.23"/>
+<circle cx="1012.2" cy="97.4" r="1.5" fill="#46e08a" fill-opacity="0.84"/>
+<circle cx="1038.3" cy="142.5" r="1.5" fill="#a78bfa" fill-opacity="0.85"/>
+<circle cx="1013.8" cy="180.0" r="1.5" fill="#a78bfa" fill-opacity="0.84"/>
+<circle cx="1087.4" cy="0.0" r="1.5" fill="#5b9dff" fill-opacity="0.86"/>
+<circle cx="1066.5" cy="35.7" r="1.5" fill="#46e08a" fill-opacity="0.85"/>
+<circle cx="1102.0" cy="62.2" r="2.6" fill="#5b9dff" fill-opacity="0.86"/>
+<circle cx="1102.0" cy="62.2" r="7" fill="none" stroke="#5b9dff" stroke-opacity="0.24"/>
+<circle cx="1097.2" cy="121.8" r="1.5" fill="#5b9dff" fill-opacity="0.86"/>
+<circle cx="1101.0" cy="157.7" r="1.5" fill="#46e08a" fill-opacity="0.86"/>
+<circle cx="1101.5" cy="180.0" r="1.5" fill="#5b9dff" fill-opacity="0.86"/>
+<circle cx="1165.2" cy="0.0" r="1.5" fill="#a78bfa" fill-opacity="0.88"/>
+<circle cx="1125.2" cy="40.7" r="2.6" fill="#a78bfa" fill-opacity="0.87"/>
+<circle cx="1125.2" cy="40.7" r="7" fill="none" stroke="#a78bfa" stroke-opacity="0.24"/>
+<circle cx="1131.2" cy="64.5" r="1.5" fill="#3fd6e0" fill-opacity="0.87"/>
+<circle cx="1144.0" cy="107.5" r="1.5" fill="#46e08a" fill-opacity="0.88"/>
+<circle cx="1165.5" cy="140.2" r="1.5" fill="#a78bfa" fill-opacity="0.88"/>
+<circle cx="1155.3" cy="180.0" r="1.5" fill="#3fd6e0" fill-opacity="0.88"/>
+<circle cx="1212.5" cy="0.0" r="1.5" fill="#3fd6e0" fill-opacity="0.9"/>
+<circle cx="1220.7" cy="38.0" r="1.5" fill="#5b9dff" fill-opacity="0.9"/>
+<circle cx="1197.4" cy="71.6" r="1.5" fill="#3fd6e0" fill-opacity="0.89"/>
+<circle cx="1190.9" cy="96.9" r="1.5" fill="#3fd6e0" fill-opacity="0.89"/>
+<circle cx="1196.8" cy="136.4" r="1.5" fill="#a78bfa" fill-opacity="0.89"/>
+<circle cx="1194.6" cy="180.0" r="1.5" fill="#46e08a" fill-opacity="0.89"/>
+<circle cx="1268.2" cy="0.0" r="1.5" fill="#a78bfa" fill-opacity="0.91"/>
+<circle cx="1289.2" cy="30.8" r="1.5" fill="#a78bfa" fill-opacity="0.92"/>
+<circle cx="1276.6" cy="65.4" r="1.5" fill="#a78bfa" fill-opacity="0.91"/>
+<circle cx="1265.8" cy="101.4" r="1.5" fill="#5b9dff" fill-opacity="0.91"/>
+<circle cx="1259.4" cy="135.7" r="1.5" fill="#5b9dff" fill-opacity="0.91"/>
+<circle cx="1256.3" cy="180.0" r="1.5" fill="#46e08a" fill-opacity="0.91"/>
+<circle cx="1357.3" cy="0.0" r="1.5" fill="#3fd6e0" fill-opacity="0.94"/>
+<circle cx="1345.0" cy="38.6" r="1.5" fill="#5b9dff" fill-opacity="0.93"/>
+<circle cx="1314.5" cy="69.7" r="1.5" fill="#46e08a" fill-opacity="0.93"/>
+<circle cx="1350.8" cy="98.5" r="1.5" fill="#a78bfa" fill-opacity="0.94"/>
+<circle cx="1341.8" cy="155.2" r="1.5" fill="#46e08a" fill-opacity="0.93"/>
+<circle cx="1321.0" cy="180.0" r="1.5" fill="#5b9dff" fill-opacity="0.93"/>
+<circle cx="1400.0" cy="0.0" r="1.5" fill="#a78bfa" fill-opacity="0.95"/>
+<circle cx="1400.0" cy="38.2" r="1.5" fill="#a78bfa" fill-opacity="0.95"/>
+<circle cx="1400.0" cy="68.3" r="1.5" fill="#46e08a" fill-opacity="0.95"/>
+<circle cx="1400.0" cy="94.6" r="1.5" fill="#5b9dff" fill-opacity="0.95"/>
+<circle cx="1400.0" cy="153.5" r="2.6" fill="#46e08a" fill-opacity="0.95"/>
+<circle cx="1400.0" cy="153.5" r="7" fill="none" stroke="#46e08a" stroke-opacity="0.27"/>
+<circle cx="1400.0" cy="180.0" r="2.6" fill="#5b9dff" fill-opacity="0.95"/>
+<circle cx="1400.0" cy="180.0" r="7" fill="none" stroke="#5b9dff" stroke-opacity="0.27"/>
+<g transform="translate(919.2 29.200000000000003) scale(3.8)" opacity=".3"><circle cx="16" cy="16" r="14" fill="none" stroke="url(#lg)" stroke-width="1.2"/><path d="M8 20l5-8 5 6 6-9" fill="none" stroke="url(#lg)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="8" cy="20" r="1.6" fill="#3fd6e0"/><circle cx="13" cy="12" r="1.6" fill="#46e08a"/><circle cx="18" cy="18" r="1.6" fill="#5b9dff"/><circle cx="24" cy="9" r="1.6" fill="#a78bfa"/></g>
+<circle class="hxpk" r="3" fill="#9eeaf0"><animateMotion dur="7s" begin="0.0s" repeatCount="indefinite" path="M553.3 79.5L620.1 64.9L634.3 30.4L713.0 41.6L752.4 38.1L828.4 46.5L901.0 30.1L938.0 0.0L1014.6 43.2L1066.5 35.7"/></circle>
+<circle class="hxpk" r="3" fill="#c6b6ff"><animateMotion dur="9s" begin="1.7s" repeatCount="indefinite" path="M714.0 150.7L678.0 98.2L695.2 82.4L746.1 104.2L829.4 82.7L828.4 46.5L824.0 0.0L905.3 0.0L938.0 0.0L975.7 25.3"/></circle>
+<circle class="hxpk" r="3" fill="#8ff0b8"><animateMotion dur="8s" begin="3.4s" repeatCount="indefinite" path="M828.4 46.5L901.0 30.1L905.3 0.0L938.0 0.0L1006.0 0.0L1087.4 0.0L1066.5 35.7L1102.0 62.2L1144.0 107.5L1131.2 64.5"/></circle>
+<circle class="hxpk" r="3" fill="#9eeaf0"><animateMotion dur="11s" begin="5.1s" repeatCount="indefinite" path="M629.3 95.5L651.9 152.6L714.0 150.7L751.6 144.5L820.9 130.8L806.4 118.5L829.4 82.7L895.9 98.2L943.9 149.4L943.6 103.7"/></circle>
+</svg>
   <span class="sp"></span><span class="sub" id="hnet"></span><span class="pill viewer-only" id="vbadge">View only</span><button class="b viewer-only" id="vout">Sign out</button><a class="b admin-only" href="/" style="padding:6px 12px;border-radius:10px;background:rgba(255,255,255,.08);color:var(--text)">Settings</a>
 </header>
 <nav id="tabs" class="glass"></nav>
@@ -225,6 +457,10 @@ background:rgba(30,42,54,.85);color:var(--text);cursor:pointer;opacity:0;transit
     <div class="card glass"><h3>Repeaters heard well, and their SNR</h3><div class="chart"><canvas id="g-nb"></canvas><div class="tip"></div></div></div>
     <div class="card glass"><h3>MQTT uploads per 5 minutes</h3><div class="chart"><canvas id="g-mq"></canvas><div class="tip"></div></div></div>
   </div>
+  <div class="card glass"><div class="row" style="margin-bottom:4px"><h3 style="margin:0">Packet types, recent packets</h3><span class="sp"></span><select id="ptbin"><option value="60">per minute</option><option value="300" selected>per 5 minutes</option><option value="900">per 15 minutes</option></select></div>
+    <div id="ptpick" style="display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12.5px;margin-bottom:6px"></div>
+    <div class="chart"><canvas id="g-pt"></canvas><div class="tip"></div></div>
+    <p class="dim" style="font-size:12px;margin:6px 0 0">From the last packets this page has seen (up to 3,000), heard and sent. Tick the kinds to compare.</p></div>
 </section>
 <section id="t-map">
   <div class="row glass" style="padding:10px 14px;border-radius:14px"><select id="mapsel" title="Map style"></select><label><input type="checkbox" id="showreg" checked> Region nodes</label><span id="areas" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center"></span><span class="dim" id="mapnote"></span></div>
@@ -246,7 +482,7 @@ background:rgba(30,42,54,.85);color:var(--text);cursor:pointer;opacity:0;transit
   <div class="card glass admin-only"><h3>Trace route</h3>
     <div class="row"><input id="trpath" maxlength="64" placeholder="Repeater IDs, e.g. a1 or a1,b2" style="flex:1" class="mono"><label><input type="checkbox" id="trback" checked> and back</label><button class="b p" id="trgo">Trace</button></div>
     <div id="trout" style="margin-top:8px"><span class="dim" style="font-size:12px">Sends a trace out through the repeaters you list; each one adds the signal it heard. "And back" returns it the same way so you see both directions. Or press Trace on a neighbour below.</span></div></div>
-  <div class="card glass"><h3>Neighbours</h3><div class="scroll"><table><thead><tr><th>Name</th><th>ID</th><th>SNR (dB)</th><th>Signal</th><th>Distance</th><th>Last heard</th><th></th></tr></thead><tbody id="nbody"></tbody></table></div></div>
+  <div class="card glass"><div class="row" style="margin-bottom:8px"><h3 style="margin:0">Neighbours</h3><span class="sp"></span><input id="nbfilter" maxlength="30" placeholder="Filter by name or ID" style="width:200px"><select id="nbsig"><option value="">Any signal</option><option value="5">Strong only</option><option value="0">Good or better</option></select></div><div class="scroll"><table><thead><tr><th>Name</th><th>ID</th><th>SNR (dB)</th><th>Signal</th><th>Distance</th><th>Last heard</th><th></th></tr></thead><tbody id="nbody"></tbody></table></div></div>
   <div class="card glass"><h3>All nodes heard (adverts)</h3><div class="scroll"><table><thead><tr><th>Name</th><th>Type</th><th>ID</th><th>Hops</th><th>SNR (dB)</th><th>Distance</th><th>Seen</th></tr></thead><tbody id="allbody"></tbody></table></div></div>
 </section>
 <section id="t-packets">
@@ -305,6 +541,24 @@ background:rgba(30,42,54,.85);color:var(--text);cursor:pointer;opacity:0;transit
 <section id="t-mqtt">
   <div class="card glass"><h3>Servers this node uploads to</h3><table><thead><tr><th>Slot</th><th>Server</th><th>State</th><th>Uploads</th><th>Errors</th><th>Success</th></tr></thead><tbody id="mbody"></tbody></table>
   <p class="dim">Add or change servers on the <a href="/">Settings</a> page (up to 6).</p></div>
+  <div class="card glass admin-only"><h3>Per-server options</h3>
+    <p class="dim" style="margin-top:0">Pick which kinds of packet each server receives (an analyzer usually wants them all; your own Home Assistant may want only adverts), how often this node posts its status, and the area code analyzers file it under.</p>
+    <div class="row"><select id="mqslot"></select><span class="dim" id="mqslotnote"></span></div>
+    <div id="mqtypes" style="display:flex;flex-wrap:wrap;gap:6px 14px;margin:6px 0 10px;font-size:13px"></div>
+    <div class="row"><button class="b" id="mqall">All</button><button class="b" id="mqsave">Save for this server</button><span id="mqmsg" class="dim" style="font-size:13px"></span></div>
+    <div class="row" style="margin-top:10px"><label>Status every <input type="number" id="mqint" min="1" max="60" style="width:70px"> minutes</label><label>Area code (IATA) <input id="mqiata" maxlength="8" style="width:90px" class="mono" placeholder="SMF"></label><button class="b" id="mqsave2">Apply</button><span id="mqmsg2" class="dim" style="font-size:13px"></span></div>
+    <p class="dim" style="font-size:12px;margin-bottom:0">Changing the status interval or area code reconnects the servers.</p></div>
+  <div class="card glass admin-only" id="lkcard"><h3>Mesh link <span class="pill bad" style="vertical-align:2px">Advanced</span></h3>
+    <div class="msg bad"><b>This can flood your mesh.</b><div class="why">A link carries packets from another mesh, maybe in another city, onto your radio channel, and yours onto theirs. Every packet it brings in uses airtime that local people need, and every repeater that hears it repeats it. Only set this up with another mesh's owner, on a server you both control, for a reason both meshes agreed on.</div></div>
+    <p class="dim">How it works: both owners pick one of their own MQTT servers (a <b>Custom</b> slot, never a shared analyzer) and the same 64-character link key. This node sends the kinds of packet you pick that it hears within a few hops; the other node puts them on its air, and the other way round. Every frame is signed with the key, so nobody else on the server can inject packets, and old or repeated frames are dropped. It switches itself off if the far end keeps sending more than the limit.</p>
+    <div class="row"><span id="lkstate" class="pill">…</span><span id="lkstats" class="dim" style="font-size:12.5px"></span></div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px;margin-top:10px">
+      <label>Server <select id="lkslot"></select></label>
+      <label>Most packets a minute, each way <input type="number" id="lkrate" min="1" max="30" value="6" style="width:70px"></label>
+      <label>Only packets heard within <select id="lkhops"><option value="0">0 hops (direct)</option><option value="1">1 hop</option><option value="2" selected>2 hops</option><option value="3">3 hops</option></select></label></div>
+    <div class="row" style="margin-top:8px"><b>Carry</b><label><input type="checkbox" id="lkt5" checked> Channel messages</label><label><input type="checkbox" id="lkt2"> Direct messages (with their acks and paths)</label><label><input type="checkbox" id="lkt4"> Adverts</label></div>
+    <div class="row"><input id="lkkey" maxlength="64" placeholder="Link key: 64 hex characters, the same on both ends (blank keeps the saved one)" style="flex:1" class="mono" autocomplete="off"><button class="b" id="lkgen">Make a key</button></div>
+    <div class="row"><button class="b" id="lkon">Turn on…</button><button class="b" id="lkoff">Turn off</button><span id="lkmsg" class="dim" style="font-size:13px"></span></div></div>
   <div class="card glass"><h3>Regional feed</h3>
     <div class="row"><span class="dim" id="fdnote">What every observer in your area uploaded, from your regional analyzer.</span><span class="sp"></span><label><input type="checkbox" id="fdmine"> Only packets this node also heard</label></div>
     <div class="scroll" style="max-height:480px;margin-top:8px"><table><thead><tr><th>Time</th><th>Heard by</th><th>Area</th><th>Type</th><th>Route</th><th>SNR</th><th>RSSI</th><th>Observers</th><th>Hops</th><th>Here</th></tr></thead><tbody id="fdbody"></tbody></table></div></div>
@@ -347,6 +601,56 @@ background:rgba(30,42,54,.85);color:var(--text);cursor:pointer;opacity:0;transit
       <p class="dim">New builds: <a href="https://github.com/Languskhan/hoptics-mc/tree/m7-builds/Hoptics_M7_repeater_observer" target="_blank" rel="noopener">Hoptics M7 downloads ↗</a></p>
       <p class="dim">Something wrong? Post what happened (and the Console's output) in #bug-reports on the <a href="https://discord.gg/sPsYFkdVFq" target="_blank" rel="noopener noreferrer">Hoptics Discord ↗</a>.</p></div>
   </div>
+  <div class="card glass" id="regcard"><h3>Regions (scopes)</h3>
+    <p class="dim" style="margin-top:0">A <b>region</b> is a name for part of the mesh, like your county or city. Phones can send a channel message <i>scoped</i> to a region, and only repeaters that carry that region pass it on, so a local chat stays local instead of crossing the whole state. Messages with no scope (most of today's traffic) belong to <b>*</b>, the wildcard. Regions can sit inside each other (a city inside a county).</p>
+    <div class="two">
+      <div><div class="row" style="justify-content:space-between"><b>This repeater's regions</b><button class="b" id="rgread">Refresh</button></div>
+        <pre id="rgtree" style="min-height:90px">Loading…</pre>
+        <div class="dim" style="font-size:12px;margin-top:6px"><b>F</b> = floods allowed (passed on) · <b>^</b> = home region · no F = carried but not passed on</div>
+        <div class="row" style="margin-top:8px"><span>Default scope <b id="rgdef">…</b></span><span class="dim">· home <b id="rghome">…</b></span></div></div>
+      <div><b>Change</b>
+        <div class="row" style="margin-top:8px"><input id="rgname" maxlength="30" placeholder="Region name, e.g. sac-county" style="flex:1"><input id="rgparent" maxlength="30" placeholder="Inside (optional)" style="width:150px"></div>
+        <div class="row" style="flex-wrap:wrap;gap:6px"><button class="b" data-rg="put">Add</button><button class="b" data-rg="allowf">Pass on floods</button><button class="b" data-rg="denyf">Stop passing on</button><button class="b" data-rg="home">Make home</button><button class="b" data-rg="default">Make default scope</button><button class="b" data-rg="nodefault">Clear default scope</button><button class="b" data-rg="remove">Remove</button></div>
+        <div id="rgmsg" class="dim" style="font-size:13px;min-height:18px"></div>
+        <details><summary>What each button does</summary><div class="dim" style="font-size:12.5px;line-height:1.55;margin-top:6px">
+          <b>Add</b> creates the region (inside another one if you fill that in) with floods passed on.<br>
+          <b>Pass on / Stop passing on</b>: whether this repeater resends floods scoped to that region. Stopping <b>*</b> means unscoped messages, almost everything on most meshes today, are no longer repeated here: only do that if your whole area has moved to regions.<br>
+          <b>Home</b>: the region this node belongs to.<br>
+          <b>Default scope</b>: the region this repeater puts on what it sends itself (its adverts; a room server's posts too). Needs MeshCore 1.15 or newer nodes around it to mean anything.<br>
+          <b>Remove</b> deletes a region with nothing inside it. Changes are saved as you make them.</div></details>
+      </div></div>
+    <div style="margin-top:12px"><div class="row"><b>What the neighbours carry</b><span class="sp"></span><button class="b" id="rgdisc">Ask neighbours</button></div>
+      <p class="dim" style="margin:4px 0 8px;font-size:12.5px">Asks each repeater heard directly which regions it carries (one short direct request each, not a flood). Use the same names as your neighbours so scoped messages make it through.</p>
+      <div id="rgnb" class="dim">Not asked yet.</div></div></div>
+  <div class="card glass" id="fwdcard"><h3>Forward rules</h3>
+    <p class="dim" style="margin-top:0">Extra rules this repeater checks before it resends a <b>flood</b> packet. Direct-routed packets are never held back by these: someone picked this node as their route. All are off until you set them. Too strict and messages stop getting through, so change one thing at a time and watch the numbers below.</p>
+    <div class="two">
+      <div>
+        <b>Airtime reserve</b><p class="dim" style="margin:4px 0;font-size:12.5px">Stop repeating floods while this node has spent more than this share of the last minute transmitting. Keeps one busy repeater from hogging the channel. 0 = off; 10 % is a reasonable ceiling for a busy spot.</p>
+        <div class="row"><input type="range" id="fwres" min="0" max="50" step="1" style="flex:1"><b id="fwresv" style="min-width:52px;text-align:right">off</b></div>
+        <b>Path ID sizes to repeat</b><p class="dim" style="margin:4px 0;font-size:12.5px">Floods carry 1, 2 or 3-byte repeater IDs in their path. Nodes older than MeshCore 1.14 may mishandle the longer ones; untick a size to stop repeating it. Keep all three unless your mesh agreed otherwise.</p>
+        <div class="row"><label><input type="checkbox" id="fwh1"> 1 byte</label><label><input type="checkbox" id="fwh2"> 2 bytes</label><label><input type="checkbox" id="fwh3"> 3 bytes</label></div>
+        <b>Block list</b><p class="dim" style="margin:4px 0;font-size:12.5px">Repeater IDs (as shown on the Neighbours tab, 2 to 6 hex characters, commas between) whose floods this node won't pass on, and whose adverts it won't repeat. For a misbehaving node that floods the mesh. 16 at most.</p>
+        <div class="row"><input id="fwblock" maxlength="150" placeholder="e.g. a1, 3f9c" style="flex:1" class="mono"></div>
+      </div>
+      <div>
+        <b>Caps per kind of packet</b><p class="dim" style="margin:4px 0;font-size:12.5px">At most this many floods of a kind passed on each minute (0 = no cap). Adverts are the usual one to cap: they repeat across the whole mesh.</p>
+        <div id="fwcaps" style="display:grid;grid-template-columns:1fr 70px;gap:4px 10px;align-items:center;font-size:13px"></div>
+      </div></div>
+    <div class="row" style="margin-top:10px"><button class="b p" id="fwsave">Save rules</button><span id="fwmsg" class="dim" style="font-size:13px"></span></div>
+    <div id="fwstats" class="dim" style="font-size:12.5px"></div>
+    <details style="margin-top:10px"><summary>Hop limits and loop detection (MeshCore's own)</summary>
+      <p class="dim" style="font-size:12.5px">Floods that have already crossed this many repeaters are not passed on. Lower numbers keep traffic local; too low and far nodes can't reach each other. MeshCore's defaults are 64.</p>
+      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px">
+        <label>Any flood <input type="number" id="hlmax" min="1" max="64" style="width:70px"></label>
+        <label>Unscoped floods <input type="number" id="hlun" min="1" max="64" style="width:70px"></label>
+        <label>Adverts <input type="number" id="hladv" min="1" max="64" style="width:70px"></label>
+        <label>Loop detection <select id="hlloop"><option>off</option><option>minimal</option><option>moderate</option><option>strict</option></select></label></div>
+      <div class="row" style="margin-top:8px"><button class="b" id="hlsave">Apply</button><span id="hlmsg" class="dim" style="font-size:13px"></span></div></details></div>
+  <div class="card glass" id="tlscard"><h3>Secure web page (HTTPS)</h3>
+    <p class="dim" style="margin-top:0">Encrypts this page, so your password, the sign-in cookie and settings can't be read by anything else on your network. The node makes its own certificate, so the browser warns the first time: check the fingerprint below matches, then accept it (or download the certificate and trust it on your phone or computer). Plain <code>http://</code> then forwards to <code>https://</code>. Needs a restart to switch.</p>
+    <div class="row"><span id="tlsstate" class="pill">…</span><button class="b" id="tlson">Turn on</button><button class="b" id="tlsoff">Turn off</button><a class="b" id="tlscert" href="/api/hx/cert" hidden>Download certificate</a></div>
+    <div id="tlsinfo" class="dim mono" style="font-size:12px;margin-top:8px;word-break:break-all"></div></div>
   <div class="card glass"><h3>Role</h3><div id="rolecard"><span class="dim">Loading...</span></div></div>
   <div class="card glass"><h3>Updates</h3><div class="row"><select id="chan"><option value="stable">Stable</option><option value="beta">Beta</option></select><button class="b" id="chk">Check for updates</button><span class="dim" id="chkmsg"></span></div></div>
   <div class="card glass"><h3>Alerts (Discord or ntfy)</h3><div id="alertcard"><span class="dim">Loading...</span></div></div>
@@ -905,9 +1209,10 @@ function renderLinks(){const el=$("nlinks"),id=S.self&&S.self.id,src=regSrc();if
 function renderOverview(){safe(renderLinks);
   const st=S.stats,sf=S.self;if(!st)return;
   $("name").textContent=sf&&sf.name?sf.name:"Hoptics M7";
-  $("hsub").textContent=(sf?"Hoptics M7 v"+sf.version+" · ":"")+"up "+dur(st.uptime_s);
+  $("hsub").textContent=(sf?"v"+sf.version+" · ":"")+"up "+dur(st.uptime_s);
   const fresh=Date.now()-(S.okAt||0)<12000;$("live").classList.toggle("on",fresh);$("onair").classList.toggle("off",!fresh);$("onair").textContent=fresh?"MESH LIVE":"OFFLINE";document.querySelector(".m7wrap").classList.toggle("off",!fresh);
-  $("hrole").textContent=(fresh?"Live":"Offline")+" · "+({observer:"Observer",repeater:"Repeater",room:"Room server"}[roleNow()]||"Node")+(S.viewer?" · view only":"");
+  const rn=roleNow();$("hlive").textContent=(fresh?"Live":"Offline")+(S.viewer?" · view only":"");
+  $("hrole").textContent={repeater:"Repeater + Observer",observer:"Observer only",room:"Room server + Observer"}[rn]||"Node";$("hrole").dataset.r=rn||"";
   $("hnet").textContent=(st.network_medium==="ethernet"?"Ethernet":st.network_medium==="wifi"?"Wi-Fi":st.network_medium||"")+(st.ip?" · "+st.ip:"");
   const hn=healthNow();ring($("ring"),hn&&hn.score);$("hscore").textContent=hn&&hn.score!=null?hn.score:"-";$("hscore").style.color=scoreCol(hn&&hn.score);
   if(hn){const worst=Object.keys(hn.c).filter(k=>hn.c[k]!=null).sort((a,b)=>hn.c[a]-hn.c[b])[0];$("hsum").textContent="Last hour. "+(hn.c[worst]<80?"Weakest: "+HNAME[worst].toLowerCase()+" ("+Math.round(hn.c[worst])+").":"All parts look good.")}
@@ -1004,10 +1309,11 @@ function drawPath(path){if(!mapReady)return;const pts=path.map(h=>nodeByPrefix(h
 
 // ================================================================ neighbours
 function sigPill(snr){return snr>=5?'<span class="pill ok">strong</span>':snr>=0?'<span class="pill mid">good</span>':'<span class="pill bad">weak</span>'}
-function renderNbrs(){const now=nowEpoch();
-  $("nbody").innerHTML=S.nbrs.slice().sort((a,b)=>b.snr-a.snr).map(n=>{const nd=nodeById(n.id)||nodeByPrefix(n.id.slice(0,2))||{};
-    return`<tr><td>${esc(nd.name||"(unknown)")}</td><td class="mono">${n.id.slice(0,2).toUpperCase()}</td><td>${n.snr.toFixed(1)}</td><td>${sigPill(n.snr)}</td><td>${fmtKm(distTo(nd))}</td><td>${ago(now-n.heard)} ago</td><td><button class="b" data-tr="${esc(n.id.slice(0,2))}">Trace</button></td></tr>`}).join("")||'<tr><td colspan="7" class="dim">No neighbours heard yet. Press Scan now, or wait for adverts.</td></tr>';
-  $("allbody").innerHTML=S.nodes.slice().sort((a,b)=>b.seen-a.seen).map(n=>`<tr><td>${esc(n.name||"-")}</td><td>${ADV[n.type]||n.type}</td><td class="mono">${n.id.slice(0,2).toUpperCase()}</td><td>${n.hops}</td><td>${n.snr}</td><td>${fmtKm(distTo(n))}</td><td>${ago(now-n.seen)} ago</td></tr>`).join("")||'<tr><td colspan="7" class="dim">No adverts heard yet.</td></tr>'}
+function nbMatch(name,id){const q=$("nbfilter").value.trim().toLowerCase();return!q||String(name||"").toLowerCase().includes(q)||String(id).toLowerCase().startsWith(q)}
+function renderNbrs(){const now=nowEpoch(),sig=$("nbsig").value;
+  $("nbody").innerHTML=S.nbrs.slice().sort((a,b)=>b.snr-a.snr).filter(n=>{const nd=nodeById(n.id)||nodeByPrefix(n.id.slice(0,2))||{};return nbMatch(nd.name,n.id)&&(sig===""||n.snr>=+sig)}).map(n=>{const nd=nodeById(n.id)||nodeByPrefix(n.id.slice(0,2))||{};
+    return`<tr><td>${esc(nd.name||"(unknown)")}</td><td class="mono">${n.id.slice(0,2).toUpperCase()}</td><td>${n.snr.toFixed(1)}</td><td>${sigPill(n.snr)}</td><td>${fmtKm(distTo(nd))}</td><td>${ago(now-n.heard)} ago</td><td><button class="b" data-tr="${esc(n.id.slice(0,2))}" title="Ping: a trace there and back, with the signal each way">Ping</button></td></tr>`}).join("")||'<tr><td colspan="7" class="dim">No neighbours heard yet. Press Scan now, or wait for adverts.</td></tr>';
+  $("allbody").innerHTML=S.nodes.slice().sort((a,b)=>b.seen-a.seen).filter(n=>nbMatch(n.name,n.id)).map(n=>`<tr><td>${esc(n.name||"-")}</td><td>${ADV[n.type]||n.type}</td><td class="mono">${n.id.slice(0,2).toUpperCase()}</td><td>${n.hops}</td><td>${n.snr}</td><td>${fmtKm(distTo(n))}</td><td>${ago(now-n.seen)} ago</td></tr>`).join("")||'<tr><td colspan="7" class="dim">No adverts heard yet.</td></tr>'}
 // remote admin (chat identity signs in to another repeater or room)
 S.adm={state:0,lines:[]};const ADMQ=["ver","clock","neighbors","stats-core","stats-radio","stats-packets","get radio","get repeat","get txdelay","get af"];
 const ADM_RISKY=/^\s*(erase|reboot|clkreboot|poweroff|shutdown|password|set |clock sync|advert)/i;
@@ -1049,6 +1355,7 @@ async function trace(){const p=trPath();if(!p){$("trout").textContent="List 1 to
     else if(!t.busy||Date.now()-t0>32000){$("trout").textContent="No answer. A repeater on the path may be out of range, or an ID is wrong.";$("trgo").disabled=false}
     else setTimeout(poll,1500)};setTimeout(poll,1500)}
 $("trgo").onclick=trace;$("trpath").onkeydown=e=>{if(e.key==="Enter")trace()};
+$("nbfilter").oninput=$("nbsig").onchange=()=>safe(renderNbrs);
 $("nbody").onclick=e=>{const b=e.target.closest("[data-tr]");if(!b)return;$("trpath").value=b.dataset.tr;trace()};
 $("scan").onclick=async()=>{$("scanmsg").textContent="Scanning, about 30 seconds...";
   try{const r=await cli(["discover.neighbors"]);$("scanmsg").textContent=val(r[0])||"Scan sent.";setTimeout(pollNodes,30000)}catch(e){$("scanmsg").textContent="Scan failed: "+e.message}};
@@ -1379,9 +1686,123 @@ async function runCmd(){const c=$("cmd").value.trim();if(!c)return;$("cmd").valu
   try{const r=await cli([c]);$("cout").textContent+=(r[0]||"(no reply)")+"\n"}catch(e){$("cout").textContent+="Error: "+e.message+"\n"}$("cout").scrollTop=1e9}
 $("run").onclick=runCmd;$("cmd").onkeydown=e=>{if(e.key==="Enter")runCmd()};
 
+// ================================================================ mesh tools: regions, forward rules, HTTPS, per-server MQTT options, mesh link
+async function hxPost(path,o){const r=await fetch(path,{method:"POST",headers:{"X-Hoptics":"1"},body:new URLSearchParams(o)});
+  if(r.status===401){showLogin();return"sign in again"}const j=await r.json().catch(()=>({}));return r.ok?null:(j.error||String(r.status))}
+// a step in a confirmation: resolves with the button index pressed, -1 if closed
+let askDone=null;
+function ask(html,buttons){if(askDone)askDone(-1);return new Promise(res=>{askDone=v=>{askDone=null;$("modal").classList.remove("on");$("mbody2").onclick=null;res(v)};
+  modal(html+`<div class="row" style="margin-top:16px;justify-content:flex-end">${buttons.map((b,i)=>`<button class="b ${b[1]||""}" data-ask="${i}">${esc(b[0])}</button>`).join("")}</div>`);
+  $("mbody2").onclick=e=>{const b=e.target.closest("[data-ask]");if(b&&askDone)askDone(+b.dataset.ask)}})}
+new MutationObserver(()=>{if(!$("modal").classList.contains("on")&&askDone)askDone(-1)}).observe($("modal"),{attributes:true,attributeFilter:["class"]});
+const RGNAME=/^[#A-Za-z0-9_.-]{1,30}$/;
+
+// ---- regions: everything through the node's own region commands
+async function rgRead(){$("rgtree").textContent="Reading…";
+  try{const r=await cli(["region","region default","region home"]);
+    $("rgtree").textContent=(r[0]||"").replace(/\s+$/,"")||"(none)";if((r[0]||"").length>=158)$("rgtree").textContent+="\n… (more than fits in one reply)";
+    $("rgdef").textContent=val(r[1]).replace(/^default scope is\s*/,"")||"?";$("rghome").textContent=val(r[2]).replace(/^home is\s*/,"")||"?"}
+  catch(e){$("rgtree").textContent="Couldn't read the regions."}}
+$("rgread").onclick=rgRead;
+document.querySelectorAll("[data-rg]").forEach(b=>b.onclick=async()=>{const op=b.dataset.rg,name=$("rgname").value.trim(),par=$("rgparent").value.trim();
+  if(op!=="nodefault"&&!RGNAME.test(name)){$("rgmsg").textContent="Type a region name first: letters, numbers, - _ . or #, up to 30.";return}
+  if(par&&!RGNAME.test(par)){$("rgmsg").textContent="The 'inside' name has characters regions can't use.";return}
+  if(op==="denyf"&&(name==="*"||name==="#*")){$("rgmsg").textContent="Use the console to stop * on purpose.";return}
+  if(op==="denyf"&&await ask(`<h3 style="margin-top:0">Stop passing on floods for ${esc(name)}?</h3><p>Messages scoped to <b>${esc(name)}</b> will no longer be repeated by this node. People who rely on it to reach the rest of that region won't get through.</p>`,[["Cancel"],["Stop passing on","p"]])!==1)return;
+  if(op==="remove"&&await ask(`<h3 style="margin-top:0">Remove ${esc(name)}?</h3><p>Floods scoped to it will be treated as unknown here and not repeated.</p>`,[["Cancel"],["Remove","p"]])!==1)return;
+  if(op==="default"&&await ask(`<h3 style="margin-top:0">Make ${esc(name)} the default scope?</h3><p>This repeater's own adverts will be scoped to <b>${esc(name)}</b>. Repeaters that don't carry that region won't pass them on, so nodes outside it may stop seeing this repeater. Only do this once your neighbours carry the same region.</p>`,[["Cancel"],["Make default","p"]])!==1)return;
+  const c=op==="put"?["region put "+name+(par?" "+par:""),"region save"]:op==="nodefault"?["region default <null>"]:op==="default"?["region default "+name]:["region "+op+" "+name,"region save"];
+  $("rgmsg").textContent="Working…";try{const r=await cli(c);$("rgmsg").textContent=r.map(val).filter(Boolean).join(" · ")||"Done.";rgRead()}catch(e){$("rgmsg").textContent="Not done."}});
+$("rgdisc").onclick=async()=>{$("rgnb").textContent="Asking… replies come in over the next minute.";try{const r=await cli(["discover.scopes"]);$("rgnb").textContent=val(r[0])||"Asked."}catch(e){$("rgnb").textContent="Couldn't ask.";return}
+  let n=0;const t=setInterval(async()=>{n++;await rgScopes();if(n>=12)clearInterval(t)},6000)};
+async function rgScopes(){let j;try{j=await api("/api/hx?k=scopes")}catch(e){return}if(!j.n||!j.n.length)return;
+  const el=$("rgnb");el.textContent="";const t=document.createElement("table");t.innerHTML="<thead><tr><th>Repeater</th><th>SNR</th><th>Regions it carries</th></tr></thead>";const tb=document.createElement("tbody");
+  j.n.forEach(x=>{const tr=document.createElement("tr"),nd=nodeByPrefix(x.id.slice(0,2));[(nd&&nd.name?nd.name+" ":"")+x.id.slice(0,4).toUpperCase(),(x.snr/4).toFixed(1),x.scopes||"(none)"].forEach(v=>{const td=document.createElement("td");td.textContent=v;tr.appendChild(td)});tb.appendChild(tr)});
+  t.appendChild(tb);el.appendChild(t)}
+
+// ---- forward rules
+const CAPT=[[4,"Adverts"],[5,"Channel messages"],[2,"Direct messages"],[3,"Acks"],[8,"Paths"],[0,"Requests"],[1,"Responses"],[7,"Anonymous requests"],[6,"Channel data"],[9,"Traces"],[10,"Multipart"],[11,"Control"],[15,"Custom"]];
+$("fwcaps").innerHTML=CAPT.map(([i,n])=>`<span>${n}</span><input type="number" min="0" max="250" data-cap="${i}" style="width:70px">`).join("");
+$("fwres").oninput=()=>$("fwresv").textContent=+$("fwres").value?$("fwres").value+" %":"off";
+let fwRead=false;async function readFwd(force){if(fwRead&&!force)return;fwRead=true;let f;try{f=await api("/api/hx?k=fwd")}catch(e){fwRead=false;return}
+  $("fwres").value=f.reserve;$("fwres").oninput();[1,2,3].forEach(i=>$("fwh"+i).checked=!!(f.hash&(1<<(i-1))));$("fwblock").value=(f.block||[]).join(", ");
+  document.querySelectorAll("[data-cap]").forEach(x=>x.value=f.caps[+x.dataset.cap]||0);fwStats(f)}
+function fwStats(f){const d=f.dropped;$("fwstats").textContent=`Since restart: ${f.passed.toLocaleString()} floods passed the rules · held back: ${d.reserve} airtime, ${d.cap} caps, ${d.hash} path size, ${d.block} blocked · transmitting ${(f.tx_permille/10).toFixed(1)} % of the last minute`}
+$("fwsave").onclick=async()=>{const hash=[1,2,3].reduce((a,i)=>a|($("fwh"+i).checked?1<<(i-1):0),0);if(!hash){$("fwmsg").textContent="Keep at least one path ID size.";return}
+  const caps=Array(16).fill(0);for(const x of document.querySelectorAll("[data-cap]")){const v=+x.value||0;if(v<0||v>250||!Number.isInteger(v)){$("fwmsg").textContent="Caps are whole numbers, 0 to 250.";return}caps[+x.dataset.cap]=v}
+  const block=$("fwblock").value.toLowerCase().split(/[\s,]+/).filter(Boolean);if(block.some(b=>!/^([0-9a-f]{2}){1,3}$/.test(b))||block.length>16){$("fwmsg").textContent="Block list: up to 16 IDs of 2, 4 or 6 hex characters.";return}
+  const res=+$("fwres").value;if(res&&res<5&&await ask(`<h3 style="margin-top:0">An airtime reserve of ${res} %?</h3><p>That is very tight: on a normal mesh this repeater would stop passing on most floods. 8 to 15 % is usual for a busy spot.</p>`,[["Cancel"],["Save anyway","p"]])!==1)return;
+  const e=await hxPost("/api/hx/fwd",{reserve:res,hash,caps:caps.join(","),block:block.join(",")});$("fwmsg").textContent=e?"Not saved: "+e:"Saved. Changes apply right away.";readFwd(true)};
+let hlRead=false;async function readHl(){if(hlRead)return;hlRead=true;try{const r=await cli(["get flood.max","get flood.max.unscoped","get flood.max.advert","get loop.detect"]);
+  $("hlmax").value=parseInt(val(r[0]))||"";$("hlun").value=parseInt(val(r[1]))||"";$("hladv").value=parseInt(val(r[2]))||"";const l=val(r[3]);if(/^(off|minimal|moderate|strict)$/.test(l))$("hlloop").value=l}catch(e){hlRead=false}}
+$("hlsave").onclick=async()=>{const v=[$("hlmax"),$("hlun"),$("hladv")].map(x=>+x.value);if(v.some(x=>!Number.isInteger(x)||x<1||x>64)){$("hlmsg").textContent="Hop limits are 1 to 64.";return}
+  if(Math.min(...v)<4&&await ask(`<h3 style="margin-top:0">A hop limit under 4?</h3><p>Floods that have crossed more than ${Math.min(...v)} repeaters won't be passed on here. On a spread-out mesh that cuts off people who are further away.</p>`,[["Cancel"],["Apply anyway","p"]])!==1)return;
+  try{const r=await cli(["set flood.max "+v[0],"set flood.max.unscoped "+v[1],"set flood.max.advert "+v[2],"set loop.detect "+$("hlloop").value]);$("hlmsg").textContent=r.map(val).join(" · ")}catch(e){$("hlmsg").textContent="Not applied."}};
+
+// ---- HTTPS
+async function readTls(){let t;try{t=await api("/api/hx?k=tls")}catch(e){return}
+  const st=$("tlsstate");st.className="pill "+(t.running?"ok":t.on?"mid":"");st.textContent=t.running?"On":t.on?"On after a restart":"Off";
+  $("tlscert").hidden=!t.running;$("tlsinfo").textContent=(t.running?"Certificate fingerprint (SHA-256): "+t.fingerprint+"  ·  "+t.ok+" secure connections, "+t.failed+" failed":"")+(t.err?"  ·  Last problem: "+t.err:"")+(location.protocol==="http:"&&t.running?"  ·  You're on plain http: open https://"+location.host+"/hoptics":"")}
+$("tlson").onclick=async()=>{if(await ask(`<h3 style="margin-top:0">Turn on HTTPS?</h3><p>After the restart, open <b>https://${esc(location.hostname)}/hoptics</b>. Your browser will warn that the certificate isn't trusted, because the node signed it itself. Check the fingerprint on this card matches what the browser shows, then continue. Anything that uses plain http (bookmarks, scripts reading /metrics) moves to https too.</p>`,[["Cancel"],["Turn on and restart","p"]])!==1)return;
+  const e=await hxPost("/api/hx/tls",{on:1});if(e){$("tlsinfo").textContent="Not done: "+e;return}hxRestart("https://"+location.host+"/hoptics")};
+$("tlsoff").onclick=async()=>{if(await ask(`<h3 style="margin-top:0">Turn off HTTPS?</h3><p>The page goes back to plain http, and the node forgets its certificate (turning it on again makes a new one your browser will ask about again).</p>`,[["Cancel"],["Turn off and restart","p"]])!==1)return;
+  const e=await hxPost("/api/hx/tls",{on:0});if(e){$("tlsinfo").textContent="Not done: "+e;return}hxRestart("http://"+location.host+"/hoptics")};
+async function hxRestart(to){try{await api("/api/reboot",{method:"POST"})}catch(e){}modal("<h3>Restarting…</h3><p class='dim'>The page reloads in about 25 seconds.</p>");setTimeout(()=>location.href=to,25000)}
+
+// ---- per-server MQTT options
+const MQT=[[4,"Adverts"],[5,"Channel messages"],[2,"Direct messages"],[3,"Acks"],[8,"Paths"],[9,"Traces"],[0,"Requests"],[1,"Responses"],[7,"Anonymous requests"],[6,"Channel data"],[10,"Multipart"],[11,"Control"],[15,"Custom"]];
+$("mqtypes").innerHTML=MQT.map(([i,n])=>`<label><input type="checkbox" data-mq="${i}" checked> ${n}</label>`).join("");
+function mqFill(){const sel=$("mqslot"),sl=(S.stats&&S.stats.slots)||[];if(sel.options.length!==sl.length){sel.innerHTML=sl.map(x=>`<option value="${x.n}">${x.n}. ${esc(x.name||"server")}</option>`).join("");if(sl.length)mqLoad()}
+  const ls=$("lkslot");if(ls.options.length!==sl.length)ls.innerHTML=sl.map(x=>`<option value="${x.n}">${x.n}. ${esc(x.name||"server")}</option>`).join("")}
+async function mqLoad(){const n=+$("mqslot").value;if(!(n>=1&&n<=6))return;$("mqmsg").textContent="Reading…";
+  try{const r=await cli(["get mqtt"+n+".filter","get mqtt.interval","get mqtt.iata"]);const f=val(r[0]);
+    const set=f==="all"?null:f==="none"?[]:f.split(",").map(x=>{const m={req:0,response:1,txt_msg:2,ack:3,advert:4,grp_txt:5,grp_data:6,anon_req:7,path:8,trace:9,multipart:10,control:11,raw_custom:15};return x in m?m[x]:+x});
+    document.querySelectorAll("[data-mq]").forEach(c=>c.checked=!set||set.includes(+c.dataset.mq));$("mqmsg").textContent="Now: "+f;
+    const iv=parseInt(val(r[1]));if(iv)$("mqint").value=iv>=60000?Math.round(iv/60000):iv;$("mqiata").value=val(r[2]).replace(/[^A-Za-z0-9]/g,"").slice(0,8)}catch(e){$("mqmsg").textContent="Couldn't read it."}}
+$("mqslot").onchange=mqLoad;$("mqall").onclick=()=>document.querySelectorAll("[data-mq]").forEach(c=>c.checked=true);
+$("mqsave").onclick=async()=>{const n=+$("mqslot").value;if(!(n>=1&&n<=6))return;const on=[...document.querySelectorAll("[data-mq]")].filter(c=>c.checked).map(c=>+c.dataset.mq);
+  const v=on.length===MQT.length?"all":on.length?on.join(","):"none";if(v==="none"&&await ask(`<h3 style="margin-top:0">Send no packets to server ${n}?</h3><p>It will still get this node's status, but no packets.</p>`,[["Cancel"],["Save","p"]])!==1)return;
+  try{const r=await cli(["set mqtt"+n+".filter "+v]);$("mqmsg").textContent=val(r[0])}catch(e){$("mqmsg").textContent="Not saved."}};
+$("mqsave2").onclick=async()=>{const i=+$("mqint").value,ia=$("mqiata").value.trim().toUpperCase();if(!Number.isInteger(i)||i<1||i>60){$("mqmsg2").textContent="Every 1 to 60 minutes.";return}
+  if(ia&&!/^[A-Z0-9]{3,8}$/.test(ia)){$("mqmsg2").textContent="Area code: 3 to 8 letters or numbers.";return}
+  try{const r=await cli(["set mqtt.interval "+i,...(ia?["set mqtt.iata "+ia]:[])]);$("mqmsg2").textContent=r.map(val).join(" · ")}catch(e){$("mqmsg2").textContent="Not applied."}};
+
+// ---- mesh link
+async function readLink(){let l;try{l=await api("/api/hx?k=link")}catch(e){return}S.link=l;
+  const st=$("lkstate");st.className="pill "+(l.on?"mid":"");st.textContent=l.on?"On":"Off";
+  $("lkstats").textContent=(l.state&&l.state!=="off"?l.state[0].toUpperCase()+l.state.slice(1):"")+(l.on||l.out||l.in?` · sent ${l.out}, brought in ${l.in}, held back by the limit ${l.limited_in} in / ${l.limited_out} out, refused ${l.bad} bad and ${l.old} old or repeated`:"");
+  if(l.slot&&!$("lkslot").dataset.set){$("lkslot").value=l.slot;$("lkrate").value=l.rate;$("lkhops").value=l.hops;$("lkt5").checked=!!(l.types&32);$("lkt2").checked=!!(l.types&4);$("lkt4").checked=!!(l.types&16);$("lkslot").dataset.set=1}
+  $("lkkey").placeholder=l.key_set?"Link key is saved (blank keeps it), or paste a new one":"Link key: 64 hex characters, the same on both ends"}
+$("lkgen").onclick=()=>{$("lkkey").value=hex(crypto.getRandomValues(new Uint8Array(32)));$("lkmsg").textContent="New key made. Send it to the other owner privately (not on the mesh or a public chat); both ends need the same one."};
+$("lkoff").onclick=async()=>{const e=await hxPost("/api/hx/link",{on:0});$("lkmsg").textContent=e?"Not done: "+e:"Turned off.";readLink()};
+$("lkon").onclick=async()=>{const slot=+$("lkslot").value,rate=+$("lkrate").value,hops=+$("lkhops").value,key=$("lkkey").value.trim().toLowerCase();
+  const types=($("lkt5").checked?32:0)|($("lkt2").checked?(4|8|256):0)|($("lkt4").checked?16:0);
+  if(!(slot>=1&&slot<=6)){$("lkmsg").textContent="Pick the server (one of your own Custom ones).";return}
+  if(!types){$("lkmsg").textContent="Pick at least one kind of packet to carry.";return}
+  if(!Number.isInteger(rate)||rate<1||rate>30){$("lkmsg").textContent="Rate: 1 to 30 a minute.";return}
+  if(key&&!/^[0-9a-f]{64}$/.test(key)){$("lkmsg").textContent="The link key is 64 hex characters (or press Make a key).";return}
+  if(!key&&!(S.link&&S.link.key_set)){$("lkmsg").textContent="Set a link key first.";return}
+  const sl=((S.stats&&S.stats.slots)||[]).find(x=>x.n===slot);
+  // three warnings, then the typed confirmation the node itself checks
+  if(await ask(`<h3 style="margin-top:0">1 of 3 · This puts another mesh on your air</h3><div class="msg bad"><b>Everything the far end sends uses your channel's airtime.</b><div class="why">Up to ${rate} packets a minute will come out of this node's radio, and every repeater around you that hears them repeats them. On a busy mesh that means collisions and lost messages for local people. If you're not sure your mesh has room for it, stop here.</div></div>`,[["Stop here"],["I understand, next","p"]])!==1)return;
+  if(await ask(`<h3 style="margin-top:0">2 of 3 · Agreed with everyone it affects?</h3><div class="msg bad"><b>A link changes both meshes, not just yours.</b><div class="why">The other mesh's owners and your local mesh community should agree to it first. ${$("lkt4").checked?"<b>You picked adverts:</b> every node on the far mesh will appear in contact lists here, and adverts are repeated across the whole mesh. That is the quickest way to flood it. ":""}${hops>1?"Packets heard up to "+hops+" hops away will be sent, so a lot of local traffic crosses over. ":""}Server ${slot}${sl&&sl.name?" ("+esc(sl.name)+")":""} must be one you control.</div></div>`,[["Stop here"],["We agreed, next","p"]])!==1)return;
+  const ok=await ask(`<h3 style="margin-top:0">3 of 3 · Last check</h3><p>You can turn it off here at any time, and it switches itself off if the far end keeps sending more than ${rate} a minute. To turn it on, type <b>I understand this can flood the mesh</b> below.</p><input id="lkconfirm" maxlength="64" style="width:100%" autocomplete="off">`,[["Cancel"],["Turn on the link","p"]]);
+  if(ok!==1)return;const confirm=(document.getElementById("lkconfirm")||{}).value||"";
+  if(confirm!=="I understand this can flood the mesh"){$("lkmsg").textContent="Not turned on: the confirmation didn't match.";return}
+  const e=await hxPost("/api/hx/link",{on:1,slot,rate,hops,types,key,confirm});$("lkmsg").textContent=e?"Not turned on: "+e:"Turned on. Watch the numbers here for the first hour.";if(!e)$("lkkey").value="";readLink()};
+
+// ---- packet types over time, from the packets this page has seen
+const PTON=new Set([4,5,2,3]);
+function ptPick(){$("ptpick").innerHTML=TYPES.map((t,i)=>t?`<label><input type="checkbox" data-pt="${i}" ${PTON.has(i)?"checked":""}> <span style="color:${TCOL[i]}">●</span> ${t}</label>`:"").join("")}
+ptPick();$("ptpick").onchange=e=>{const c=e.target.closest("[data-pt]");if(!c)return;c.checked?PTON.add(+c.dataset.pt):PTON.delete(+c.dataset.pt);drawPt()};$("ptbin").onchange=()=>drawPt();
+function drawPt(){const bin=+$("ptbin").value||300,cnt=new Map();let lo=Infinity,hi=-Infinity;
+  for(const p of S.pk){if(!PTON.has(p[3]))continue;const t=Math.floor((S.upAt+p[1])/bin)*bin;lo=Math.min(lo,t);hi=Math.max(hi,t);const k=p[3]+"|"+t;cnt.set(k,(cnt.get(k)||0)+1)}
+  const series=[...PTON].sort((a,b)=>a-b).map(ty=>{const d=[];if(isFinite(lo))for(let t=lo;t<=hi;t+=bin)d.push([t,cnt.get(ty+"|"+t)||0]);return{n:TYPES[ty],c:/^#[0-9a-f]{6}$/i.test(TCOL[ty])?TCOL[ty]:"#9aa7b4",d}});
+  chart($("g-pt"),series,{min:0,dp:0})}
 // ================================================================ loop
 function safe(f){try{f()}catch(e){console.error("Hoptics:",e)}}
-function render(){safe(renderOverview);if(tab==="system"){safe(renderRegSrc);readPhm();readSched();renderHa()}if(tab==="graphs")safe(drawGraphs);if(tab==="nbrs"){safe(renderNbrs);safe(renderAdm)}if(tab==="packets")safe(renderPk);if(tab==="chat"){safe(renderChat);safe(renderDm);safe(renderRoom)}if(tab==="insights")safe(renderInsights);if(tab==="mqtt"){safe(renderMqtt);safe(renderFeed)};if(tab==="system"){safe(renderSystem);if(!S.roleDrawn){safe(renderRole);renderAlerts();renderStats();S.roleDrawn=1}}}
+function render(){safe(renderOverview);if(tab==="system"){safe(renderRegSrc);readPhm();readSched();renderHa()}if(tab==="graphs")safe(drawGraphs);if(tab==="nbrs"){safe(renderNbrs);safe(renderAdm)}if(tab==="packets")safe(renderPk);if(tab==="chat"){safe(renderChat);safe(renderDm);safe(renderRoom)}if(tab==="insights")safe(renderInsights);if(tab==="mqtt"){safe(renderMqtt);safe(renderFeed)};if(tab==="system"){safe(renderSystem);if(!S.roleDrawn){safe(renderRole);renderAlerts();renderStats();rgRead();readFwd();readHl();readTls();S.roleDrawn=1}}
+  if(tab==="mqtt"&&!S.viewer){safe(mqFill);if(!S.lkRead){S.lkRead=1;readLink()}}if(tab==="graphs")safe(drawPt)}
 let started=false;
 async function start(){if(started)return;started=true;
   await Promise.all([pollStats(),pollSelf(),pollNodes(),pollHist(),pollPk()]);

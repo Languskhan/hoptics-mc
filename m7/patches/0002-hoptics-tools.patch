@@ -1,0 +1,344 @@
+diff --git a/examples/simple_repeater/MyMesh.cpp b/examples/simple_repeater/MyMesh.cpp
+index fbaa167..3760911 100644
+--- a/examples/simple_repeater/MyMesh.cpp
++++ b/examples/simple_repeater/MyMesh.cpp
+@@ -559,6 +559,9 @@ bool MyMesh::allowPacketForward(const mesh::Packet *packet) {
+       return false;
+     }
+   }
++#ifdef HOPTICS_M7
++  if (!hx::fwdAllowed(packet)) return false;   // the owner's forward filters (airtime reserve, caps, blocks)
++#endif
+   return true;
+ }
+ 
+@@ -2645,6 +2648,43 @@ void MyMesh::hopticsTick() {
+       startWebConfig(false, reply);
+       Serial.printf("Hoptics: %s\n", reply);
+     }
++    if (_webconfig && activeNetworkLink().isConnected()) hx::tlsBegin();   // HTTPS, if the owner turned it on
++  }
++#endif
++#ifdef WITH_MQTT_BRIDGE
++  if (bridge) {  // the mesh link, if the owner turned it on: send what's queued, put one verified packet on the air
++    uint8_t raw[256];
++    const size_t n = hx::linkTick(*bridge, getRTCClock()->getCurrentTime(), raw, sizeof(raw));
++    if (n) {
++      mesh::Packet* pkt = _mgr->allocNew();
++      if (pkt) {
++        if (pkt->readFrom(raw, (uint8_t)n)) {
++          hx::linkMarkInjected(pkt);
++          _mgr->queueInbound(pkt, futureMillis(200));
++        } else {
++          _mgr->free(pkt);
++        }
++      }
++    }
++  }
++#endif
++#if defined(WITH_MQTT_NEIGHBORS) && MAX_NEIGHBOURS
++  {  // neighbours' regions from the last discover.scopes, for the Regions card
++    static uint32_t next_scopes = 0;
++    if ((int32_t)(now - next_scopes) >= 0) {
++      next_scopes = now + 5000UL;
++      static hx::Scope sc[24];
++      int n = 0;
++      for (int i = 0; i < neighbor_discover_count && i < MAX_NEIGHBOURS && n < 24; i++) {
++        const NeighborDiscoverEntry& e = neighbor_discover[i];
++        if (!e.scopes[0]) continue;
++        memcpy(sc[n].pub, e.id.pub_key, 4);
++        sc[n].snr4 = e.snr;
++        strlcpy(sc[n].scopes, e.scopes, sizeof(sc[n].scopes));
++        n++;
++      }
++      if (n) hx::setScopes(sc, n);
++    }
+   }
+ #endif
+ }
+diff --git a/examples/simple_room_server/MyMesh.cpp b/examples/simple_room_server/MyMesh.cpp
+index 3b4299d..803eaa8 100644
+--- a/examples/simple_room_server/MyMesh.cpp
++++ b/examples/simple_room_server/MyMesh.cpp
+@@ -377,6 +377,9 @@ bool MyMesh::allowPacketForward(const mesh::Packet *packet) {
+       && mesh::isFloodHopLimitExceeded(packet, _prefs.flood_max, _prefs.flood_max_unscoped, _prefs.flood_max_advert)) {
+     return false;
+   }
++#ifdef HOPTICS_M7
++  if (!hx::fwdAllowed(packet)) return false;   // the owner's forward filters (airtime reserve, caps, blocks)
++#endif
+   return true;
+ }
+ 
+@@ -2432,6 +2435,24 @@ void MyMesh::hopticsTick() {
+       startWebConfig(false, reply);
+       Serial.printf("Hoptics: %s\n", reply);
+     }
++    if (_webconfig && activeNetworkLink().isConnected()) hx::tlsBegin();   // HTTPS, if the owner turned it on
++  }
++#endif
++#ifdef WITH_MQTT_BRIDGE
++  if (bridge) {  // the mesh link, if the owner turned it on: send what's queued, put one verified packet on the air
++    uint8_t raw[256];
++    const size_t n = hx::linkTick(*bridge, getRTCClock()->getCurrentTime(), raw, sizeof(raw));
++    if (n) {
++      mesh::Packet* pkt = _mgr->allocNew();
++      if (pkt) {
++        if (pkt->readFrom(raw, (uint8_t)n)) {
++          hx::linkMarkInjected(pkt);
++          _mgr->queueInbound(pkt, futureMillis(200));
++        } else {
++          _mgr->free(pkt);
++        }
++      }
++    }
+   }
+ #endif
+ }
+diff --git a/src/helpers/bridges/MQTTBridge.h b/src/helpers/bridges/MQTTBridge.h
+index 4f4cab2..9b5abe6 100644
+--- a/src/helpers/bridges/MQTTBridge.h
++++ b/src/helpers/bridges/MQTTBridge.h
+@@ -735,6 +735,11 @@ public:
+   bool hxSlotIsCustom(int index) const {
+     return index >= 0 && index < RUNTIME_MQTT_SLOTS && _slots[index].enabled && _slots[index].preset == nullptr;
+   }
++  // the mesh link subscribes on the owner's own slot; the client can be replaced on a reconfigure, so callers keep
++  // the pointer and subscribe again when it changes
++  PsychicMqttClient* hxSlotClient(int index) const {
++    return index >= 0 && index < RUNTIME_MQTT_SLOTS && _slots[index].enabled ? _slots[index].client : nullptr;
++  }
+   const char* hxOrigin() const { return _origin; }
+   const char* hxDeviceId() const { return _device_id; }
+   unsigned long hxStatusIntervalMs() const { return _status_interval; }
+diff --git a/src/helpers/esp32/WebConfigServer.cpp b/src/helpers/esp32/WebConfigServer.cpp
+index b3012ad..f278ed2 100644
+--- a/src/helpers/esp32/WebConfigServer.cpp
++++ b/src/helpers/esp32/WebConfigServer.cpp
+@@ -25,6 +25,12 @@
+ #include "HttpPort80Lease.h"
+ 
+ #include "WebConfigHtml.h"
++#ifdef HOPTICS_M7
++#include "HopticsData.h"
++#include "HopticsPure.h"
++#endif
++#ifdef HOPTICS_M7
++#endif
+ 
+ // Placeholder sent instead of stored secrets; POSTs carrying it are dropped
+ // so an untouched password field never overwrites the stored value.
+@@ -692,6 +698,12 @@ uint32_t WebConfigServer::handlerRefCount() const {
+ }
+ 
+ #ifdef HOPTICS_M7
++// the HTTPS front door (HopticsTls.cpp) connects from this node itself
++static bool hxFromProxy(AsyncWebServerRequest* req) {
++  AsyncClient* c = req->client();
++  return c && c->remoteIP() == IPAddress(127, 0, 0, 1);
++}
++
+ // A web page on another site can point its own domain name at this node's IP (DNS rebinding). Browsers always
+ // send the name they used in Host, so in LAN mode anything that isn't an IPv4 address or a meshcore-* local
+ // name is refused.
+@@ -726,6 +738,16 @@ void WebConfigServer::dispatchRequest(AsyncWebServerRequest* req, RequestHandler
+   wcLogReq(req);
+ #ifdef HOPTICS_M7
+   if (_active && _active->_mode == MODE_LAN && !hxHostOk(req)) { req->send(421, "text/plain", "wrong host"); return; }
++  // HTTPS on: only the TLS front door (on this node, 127.0.0.1) may use plain HTTP; anyone else is sent to https://
++  if (_active && _active->_mode == MODE_LAN && hx::tlsActive() && !hxFromProxy(req)) {
++    String host = req->hasHeader("Host") ? req->header("Host") : String("");
++    const int colon = host.indexOf(':');
++    if (colon >= 0) host = host.substring(0, colon);
++    AsyncWebServerResponse* r = req->beginResponse(308, "text/plain", "Use https://");
++    r->addHeader("Location", String("https://") + host + (req->method() == HTTP_GET ? req->url() : String("/hoptics")));
++    req->send(r);
++    return;
++  }
+ #endif
+   WebConfigServer* target = NULL;
+   portENTER_CRITICAL(&s_wc_route_mux);
+@@ -786,6 +808,10 @@ void WebConfigServer::registerRoutes() {
+   _server->on("/api/hx/view-logout", HTTP_POST, [](AsyncWebServerRequest* r) { dispatchRequest(r, &WebConfigServer::handleHxViewLogout); });
+   _server->on("/api/hx/sched", HTTP_POST, [](AsyncWebServerRequest* r) { dispatchRequest(r, &WebConfigServer::handleHxSched); });
+   _server->on("/api/hx/ha", HTTP_POST, [](AsyncWebServerRequest* r) { dispatchRequest(r, &WebConfigServer::handleHxHa); });
++  _server->on("/api/hx/fwd", HTTP_POST, [](AsyncWebServerRequest* r) { dispatchRequest(r, &WebConfigServer::handleHxFwd); });
++  _server->on("/api/hx/tls", HTTP_POST, [](AsyncWebServerRequest* r) { dispatchRequest(r, &WebConfigServer::handleHxTls); });
++  _server->on("/api/hx/link", HTTP_POST, [](AsyncWebServerRequest* r) { dispatchRequest(r, &WebConfigServer::handleHxLink); });
++  _server->on("/api/hx/cert", HTTP_GET, [](AsyncWebServerRequest* r) { dispatchRequest(r, &WebConfigServer::handleHxCert); });
+   _server->on("/api/hx/alerts", HTTP_POST, [](AsyncWebServerRequest* r) { dispatchRequest(r, &WebConfigServer::handleHxAlerts); });
+   _server->on("/api/hx/update", HTTP_POST,
+       [](AsyncWebServerRequest* r) { dispatchRequest(r, &WebConfigServer::handleHxUpdateDone); },
+@@ -985,7 +1011,11 @@ void WebConfigServer::handleLogin(AsyncWebServerRequest* req) {
+ 
+   AsyncWebServerResponse* res = req->beginResponse(200, "application/json", "{\"ok\":true}");
+   char cookie[80];
++#ifdef HOPTICS_M7
++  sprintf(cookie, "wcs=%s; HttpOnly; SameSite=Lax; Path=/%s", session_token, hx::tlsActive() ? "; Secure" : "");
++#else
+   sprintf(cookie, "wcs=%s; HttpOnly; SameSite=Lax; Path=/", session_token);
++#endif
+   res->addHeader("Set-Cookie", cookie);
+   req->send(res);
+ }
+@@ -1741,17 +1771,18 @@ void WebConfigServer::handleNotFound(AsyncWebServerRequest* req) {
+ #endif  // ESP_PLATFORM && WITH_MQTT_BRIDGE
+ 
+ #ifdef HOPTICS_M7
+-#include "HopticsData.h"
+ #include "HopticsPage.h"  // HX_PAGE_GZ / HX_PAGE_GZ_LEN: the dashboard, gzipped at build time
+ #include <Update.h>
+ 
+ // Same-origin check for state-changing requests: a browser always sends Origin on a cross-site POST, so a page
+ // on another site can't drive the update even if the admin is signed in here.
+ static bool hxSameOrigin(AsyncWebServerRequest* req) {
++  const bool tls = hx::tlsActive();
++  if (tls && !hxFromProxy(req)) return false;   // HTTPS is on: nothing that changes the node over plain HTTP
+   if (!req->hasHeader("Origin")) return true;  // not a browser cross-site request
+   const String o = req->header("Origin");
+   const String h = req->header("Host");
+-  return h.length() > 0 && (o == String("http://") + h);
++  return h.length() > 0 && (o == String(tls ? "https://" : "http://") + h);
+ }
+ 
+ // ---- Read-only viewer login (Hoptics). A second password, set by the admin, stored only as a salted, iterated
+@@ -1961,6 +1992,82 @@ void WebConfigServer::handleHxHa(AsyncWebServerRequest* req) {
+   req->send(200, "application/json", "{\"ok\":true}");
+ }
+ 
++// Forward filters: reserve (0-50), hash (1-7), caps ("n,n,..." 16 at most), block ("a1,b2c3"). Admin only.
++void WebConfigServer::handleHxFwd(AsyncWebServerRequest* req) {
++  if (_mode != MODE_LAN) { req->send(503); return; }
++  if (!checkAuth(req)) { req->send(401, "application/json", "{\"error\":\"auth\"}"); return; }
++  if (!hxSameOrigin(req) || !req->hasHeader("X-Hoptics")) { req->send(403, "application/json", "{\"error\":\"wrong origin\"}"); return; }
++  auto p = [req](const char* n) -> const char* { return req->hasParam(n, true) ? req->getParam(n, true)->value().c_str() : nullptr; };
++  String r = p("reserve") ? p("reserve") : "", h = p("hash") ? p("hash") : "", c = p("caps") ? p("caps") : "",
++         b = p("block") ? p("block") : "";
++  char err[80];
++  if (!hx::fwdConfigure(req->hasParam("reserve", true) ? r.c_str() : nullptr, req->hasParam("hash", true) ? h.c_str() : nullptr,
++                        req->hasParam("caps", true) ? c.c_str() : nullptr, req->hasParam("block", true) ? b.c_str() : nullptr,
++                        err, sizeof(err))) {
++    req->send(400, "application/json", String("{\"error\":\"") + err + "\"}");
++    return;
++  }
++  req->send(200, "application/json", "{\"ok\":true}");
++}
++
++// HTTPS on (1) or off (0); takes effect after a restart, which the page asks for. Admin only.
++void WebConfigServer::handleHxTls(AsyncWebServerRequest* req) {
++  if (_mode != MODE_LAN) { req->send(503); return; }
++  if (!checkAuth(req)) { req->send(401, "application/json", "{\"error\":\"auth\"}"); return; }
++  if (!hxSameOrigin(req) || !req->hasHeader("X-Hoptics")) { req->send(403, "application/json", "{\"error\":\"wrong origin\"}"); return; }
++  const String on = req->hasParam("on", true) ? req->getParam("on", true)->value() : String("");
++  if (on != "0" && on != "1") { req->send(400, "application/json", "{\"error\":\"on: 0 or 1\"}"); return; }
++  if (!hx::tlsSet(on == "1")) { req->send(500, "application/json", "{\"error\":\"can't save\"}"); return; }
++  req->send(200, "application/json", "{\"ok\":true}");
++}
++
++// the node's certificate (public), to trust on a phone or computer. Admin only.
++void WebConfigServer::handleHxCert(AsyncWebServerRequest* req) {
++  if (_mode != MODE_LAN) { req->send(503); return; }
++  if (!checkAuth(req)) { req->send(401, "application/json", "{\"error\":\"auth\"}"); return; }
++  size_t n = 0;
++  const uint8_t* d = hx::tlsCert(n);
++  if (!d || !n) { req->send(404, "application/json", "{\"error\":\"HTTPS is off\"}"); return; }
++  AsyncWebServerResponse* r = req->beginResponse(200, "application/x-x509-ca-cert", d, n);
++  r->addHeader("Content-Disposition", "attachment; filename=hoptics-m7.crt");
++  req->send(r);
++}
++
++// Mesh link: on=0 turns it off. on=1 needs slot (a Custom server), key (64 hex, or empty to keep the saved one),
++// types (bit mask), hops (0-3), rate (1-30) and confirm, the owner's typed acknowledgement. Admin only.
++void WebConfigServer::handleHxLink(AsyncWebServerRequest* req) {
++  if (_mode != MODE_LAN) { req->send(503); return; }
++  if (!checkAuth(req)) { req->send(401, "application/json", "{\"error\":\"auth\"}"); return; }
++  if (!hxSameOrigin(req) || !req->hasHeader("X-Hoptics")) { req->send(403, "application/json", "{\"error\":\"wrong origin\"}"); return; }
++  auto num = [req](const char* n, uint32_t lo, uint32_t hi, uint32_t* out) -> bool {
++    if (!req->hasParam(n, true)) return false;
++    const String v = req->getParam(n, true)->value();
++    return hxp::parseUint(v.c_str(), v.length(), lo, hi, out);
++  };
++  uint32_t on = 0, slot = 0, types = 0, hops = 0, rate = 0;
++  if (!num("on", 0, 1, &on)) { req->send(400, "application/json", "{\"error\":\"on: 0 or 1\"}"); return; }
++  char err[80];
++  if (!on) {
++    hx::linkConfigure(false, 0, false, nullptr, 0, 0, 0, nullptr, err, sizeof(err));
++    req->send(200, "application/json", "{\"ok\":true}");
++    return;
++  }
++  if (!num("slot", 1, MAX_MQTT_SLOTS, &slot) || !num("types", 1, 0xFFFF, &types) || !num("hops", 0, 3, &hops) ||
++      !num("rate", 1, 30, &rate)) {
++    req->send(400, "application/json", "{\"error\":\"bad settings\"}");
++    return;
++  }
++  const bool custom = strcmp((const char*)_obs->mqtt_slot_preset[slot - 1], "custom") == 0;
++  const String key = req->hasParam("key", true) ? req->getParam("key", true)->value() : String("");
++  const String confirm = req->hasParam("confirm", true) ? req->getParam("confirm", true)->value() : String("");
++  if (key.length() > 64 || confirm.length() > 64) { req->send(400, "application/json", "{\"error\":\"too long\"}"); return; }
++  if (!hx::linkConfigure(true, (int)slot, custom, key.c_str(), types, hops, rate, confirm.c_str(), err, sizeof(err))) {
++    req->send(400, "application/json", String("{\"error\":\"") + err + "\"}");
++    return;
++  }
++  req->send(200, "application/json", "{\"ok\":true}");
++}
++
+ // Scheduled weekly restart: day -1 (off) or 0-6, hour 0-23, both UTC. Admin only.
+ void WebConfigServer::handleHxSched(AsyncWebServerRequest* req) {
+   if (_mode != MODE_LAN) { req->send(503); return; }
+@@ -2013,7 +2120,8 @@ void WebConfigServer::handleHxViewLogin(AsyncWebServerRequest* req) {
+   s_hv[slot].seen = now;
+   AsyncWebServerResponse* res = req->beginResponse(200, "application/json", "{\"ok\":true}");
+   char cookie[96];
+-  snprintf(cookie, sizeof(cookie), "hxv=%s; HttpOnly; SameSite=Strict; Path=/; Max-Age=43200", s_hv[slot].tok);
++  snprintf(cookie, sizeof(cookie), "hxv=%s; HttpOnly; SameSite=Strict; Path=/; Max-Age=43200%s", s_hv[slot].tok,
++           hx::tlsActive() ? "; Secure" : "");
+   res->addHeader("Set-Cookie", cookie);
+   req->send(res);
+ }
+@@ -2240,6 +2348,10 @@ void WebConfigServer::handleHxData(AsyncWebServerRequest* req) {
+   else if (k == "alerts") hx::writeAlerts(*res);
+   else if (k == "statson") res->print(hx::statsOn() ? "{\"on\":true}" : "{\"on\":false}");
+   else if (k == "ha") hx::writeHa(*res);
++  else if (k == "fwd") hx::writeFwd(*res);
++  else if (k == "tls") hx::writeTls(*res);
++  else if (k == "link") hx::writeLink(*res);
++  else if (k == "scopes") hx::writeScopes(*res);
+   else if (k == "feed") hx::writeFeed(*res);
+   else if (k == "sched") hx::writeSched(*res);
+   else if (k == "admin") hx::writeAdmin(*res);
+diff --git a/src/helpers/esp32/WebConfigServer.h b/src/helpers/esp32/WebConfigServer.h
+index f636f3d..42054a8 100644
+--- a/src/helpers/esp32/WebConfigServer.h
++++ b/src/helpers/esp32/WebConfigServer.h
+@@ -255,6 +255,10 @@ private:
+   void handleHxViewLogout(AsyncWebServerRequest* req);
+   void handleHxSched(AsyncWebServerRequest* req);
+   void handleHxHa(AsyncWebServerRequest* req);
++  void handleHxFwd(AsyncWebServerRequest* req);
++  void handleHxTls(AsyncWebServerRequest* req);
++  void handleHxLink(AsyncWebServerRequest* req);
++  void handleHxCert(AsyncWebServerRequest* req);
+   void handleHxMetrics(AsyncWebServerRequest* req);
+   void handleHxStatsToken(AsyncWebServerRequest* req);
+   void hxUpload(AsyncWebServerRequest* req, size_t index, uint8_t* data, size_t len, bool final);
+diff --git a/variants/thinknode_m7/platformio.ini b/variants/thinknode_m7/platformio.ini
+index a31c4f9..606a76f 100644
+--- a/variants/thinknode_m7/platformio.ini
++++ b/variants/thinknode_m7/platformio.ini
+@@ -315,6 +315,9 @@ build_src_filter =
+   +<helpers/esp32/HopticsSafety.cpp>
+   +<helpers/esp32/HopticsDm.cpp>
+   +<helpers/esp32/HopticsHA.cpp>
++  +<helpers/esp32/HopticsFilter.cpp>
++  +<helpers/esp32/HopticsTls.cpp>
++  +<helpers/esp32/HopticsLink.cpp>
+ 
+ ; ---------------------------------------------------------------- Hoptics M7 (observer + room server, dashboard)
+ [env:Hoptics_M7_room_observer]
+@@ -333,3 +336,6 @@ build_src_filter =
+   +<helpers/esp32/HopticsSafety.cpp>
+   +<helpers/esp32/HopticsDm.cpp>
+   +<helpers/esp32/HopticsHA.cpp>
++  +<helpers/esp32/HopticsFilter.cpp>
++  +<helpers/esp32/HopticsTls.cpp>
++  +<helpers/esp32/HopticsLink.cpp>
