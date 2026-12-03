@@ -112,6 +112,24 @@ header{padding:10px 18px 10px 8px}
 .m7 .kn{width:5px;height:6px;top:-7px;border-radius:2px;background:linear-gradient(90deg,#0d0f11,#3a4148,#0d0f11)}
 .m7 .kn.x{transform:rotateY(90deg)}.m7 .k1{left:6.25px}.m7 .k2{left:28.75px}
 .m7 .sma{width:6px;height:2px;top:-1.5px;border-radius:1px;background:linear-gradient(90deg,#8a6d22,#e3c36a,#8a6d22)}.m7 .s1{left:6px}.m7 .s2{left:28.5px}
+/* ---- control strip: alert lamps, live ticker, clock */
+#ctrl{display:flex;align-items:center;gap:12px;margin:0 12px 12px;padding:7px 10px;border-radius:14px;overflow:hidden}
+#ctrl .panel{display:flex;gap:4px;flex:none;padding:3px;border-radius:10px;background:rgba(0,0,0,.28);box-shadow:inset 0 1px 3px rgba(0,0,0,.5)}
+.lamp{display:flex;align-items:center;gap:5px;border:0;background:transparent;color:var(--dim);font:600 10.5px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.6px;padding:5px 7px;border-radius:7px;cursor:pointer}
+.lamp:hover{background:rgba(255,255,255,.06);color:var(--text)}
+.lamp i{width:9px;height:9px;border-radius:50%;background:color-mix(in srgb,var(--c) 22%,#0b1117);box-shadow:inset 0 1px 1px rgba(255,255,255,.15),inset 0 -1px 2px rgba(0,0,0,.6);transition:background .35s,box-shadow .35s}
+.lamp.on i{background:var(--c);box-shadow:0 0 6px var(--c),0 0 14px var(--c),inset 0 1px 1px rgba(255,255,255,.6);transition:none}
+.lamp.on{color:var(--text)}.lamp.latch i{animation:blink 1s steps(2,jump-none) infinite}.lamp.latch{color:var(--text)}
+@keyframes blink{0%{background:var(--c);box-shadow:0 0 6px var(--c),0 0 14px var(--c)}100%{background:color-mix(in srgb,var(--c) 30%,#0b1117);box-shadow:none}}
+.onair{flex:none;font:700 11px/1 -apple-system,"Segoe UI",sans-serif;letter-spacing:1px;padding:5px 9px;border-radius:6px;color:#fff;background:linear-gradient(180deg,#ff5f5f,#d62f3a);box-shadow:0 0 14px rgba(255,80,80,.45)}
+.onair.off{background:#3a4450;box-shadow:none;color:var(--dim)}
+.ticker{flex:1;min-width:0;overflow:hidden;position:relative;height:24px;-webkit-mask-image:linear-gradient(90deg,transparent,#000 4%,#000 96%,transparent);mask-image:linear-gradient(90deg,transparent,#000 4%,#000 96%,transparent)}
+#tick{position:absolute;left:0;top:0;height:24px;display:flex;align-items:center;white-space:nowrap;will-change:transform}
+.ti{display:inline-flex;align-items:center;gap:7px;margin-right:30px;font-size:13px;color:#d6dee6}.ti::after{content:"◆";margin-left:30px;color:rgba(63,214,224,.35);font-size:9px}
+.ti b{font:700 10.5px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.6px;padding:4px 6px;border-radius:5px;color:#061015;background:var(--c,#3fd6e0)}
+.clock{flex:none;font-size:13px;color:#9eeaf0;letter-spacing:.5px;text-shadow:0 0 8px rgba(63,214,224,.5)}
+@media(max-width:900px){.clock{display:none}.lamp{padding:5px 4px}}
+@media(max-width:640px){#ctrl{flex-wrap:wrap}.ticker{flex-basis:100%}.onair{display:none}}
 /* ---- chat: bubbles, replies, mentions */
 .bub{max-width:75%;padding:8px 13px 9px;border-radius:18px;position:relative;background:rgba(255,255,255,.075);border:1px solid rgba(255,255,255,.07);box-shadow:inset 0 1px 0 rgba(255,255,255,.05)}
 .bub.them{align-self:flex-start;border-bottom-left-radius:6px}
@@ -167,6 +185,19 @@ background:rgba(30,42,54,.85);color:var(--text);cursor:pointer;opacity:0;transit
   <span class="sp"></span><span class="sub" id="hnet"></span><span class="pill viewer-only" id="vbadge">View only</span><button class="b viewer-only" id="vout">Sign out</button><a class="b admin-only" href="/" style="padding:6px 12px;border-radius:10px;background:rgba(255,255,255,.08);color:var(--text)">Settings</a>
 </header>
 <nav id="tabs" class="glass"></nav>
+<div id="ctrl" class="glass">
+  <div class="panel" id="leds">
+    <button class="lamp" data-l="rx" data-go="packets" style="--c:#46e08a" title="A packet was heard"><i></i>RX</button>
+    <button class="lamp" data-l="tx" data-go="packets" style="--c:#f4b740" title="This node sent a packet"><i></i>TX</button>
+    <button class="lamp" data-l="adv" data-go="nbrs" style="--c:#a78bfa" title="An advert was heard"><i></i>ADV</button>
+    <button class="lamp" data-l="msg" data-go="chat" style="--c:#3fd6e0" title="A channel message came in"><i></i>MSG</button>
+    <button class="lamp admin-only" data-l="dm" data-go="chat" style="--c:#f778ba" title="A direct message came in"><i></i>DM</button>
+    <button class="lamp" data-l="mq" data-go="mqtt" style="--c:#5b9dff" title="Uploaded to an MQTT server"><i></i>MQTT</button>
+    <button class="lamp" data-l="al" data-go="chat" style="--c:#ff5b5b" title="Someone mentioned this node, or an upload failed"><i></i>ALERT</button></div>
+  <div class="onair" id="onair">MESH LIVE</div>
+  <div class="ticker" id="ticker"><div id="tick"></div></div>
+  <div class="clock mono" id="clock"></div>
+</div>
 <main>
 <section id="t-overview">
   <div class="two">
@@ -502,8 +533,38 @@ function makeMesh(cv,o){const c=cv.getContext("2d"),still=matchMedia("(prefers-r
     if(show&&t-last>33&&size()){draw(t);last=t;if(t-idle>(o.bg?2600:3400)){idle=t;send(1+Math.random()*3|0,cols[Math.random()*4|0],Math.random()<.35,false)}}requestAnimationFrame(loop)}
   addEventListener("resize",()=>{W=H=0;if(size())draw(performance.now())});
   if(still){const f=()=>{if(size())draw(0);else setTimeout(f,500)};f()}else requestAnimationFrame(loop);
-  return{ping:(hops,col)=>send(hops,col,true,true),tx:()=>{if(!still&&W)rip.push({x:me.x,y:me.y,r:3,a:.9,col:"#9eeaf0"},{x:me.x,y:me.y,r:-10,a:.6,col:"#3fd6e0"})}}}
+  return{ping:(hops,col)=>send(hops,col,true,true),tx:()=>{if(!still&&W)rip.push({x:me.x,y:me.y,r:3,a:.9,col:"#9eeaf0"},{x:me.x,y:me.y,r:.5,a:.6,col:"#3fd6e0"})}}}
 const SKY=makeMesh($("sky"),{bg:1});
+// ================================================================ control strip: lamps that flash with mesh traffic, a news-style ticker
+const LAMP={};document.querySelectorAll(".lamp").forEach(b=>LAMP[b.dataset.l]=b);
+function flash(l){const b=LAMP[l];if(!b)return;b.classList.add("on");clearTimeout(b._t);b._t=setTimeout(()=>b.classList.remove("on"),160)}
+function latch(l,on){const b=LAMP[l];if(b)b.classList.toggle("latch",on!==false)}
+$("leds").onclick=e=>{const b=e.target.closest(".lamp");if(!b)return;latch(b.dataset.l,false);setTab(b.dataset.go)};
+// the ticker: items queue up and scroll past at a steady speed (faster when busy); text goes in with textContent only
+const TK={q:[],x:0,last:0,idle:0,hover:false},TKstill=matchMedia("(prefers-reduced-motion: reduce)").matches;
+function tick(tag,text,col){text=String(text).replace(/\s+/g," ").trim();if(!text)return;if(TK.q.length>40)TK.q.shift();TK.q.push({tag,text:text.length>110?text.slice(0,108)+"…":text,col})}
+function tickEl(it){const e=document.createElement("span"),b=document.createElement("b"),t=document.createElement("span");e.className="ti";b.textContent=it.tag;
+  if(/^#[0-9a-f]{6}$/i.test(it.col||""))b.style.setProperty("--c",it.col);t.textContent=it.text;e.append(b,t);return e}
+function tickFill(){const st=S.stats;if(!st)return null;const air=airLastHour(),hn=healthNow(),day=S.nodes.filter(n=>nowEpoch()-n.seen<86400).length;
+  const f=[["STATUS",`Health ${hn&&hn.score!=null?hn.score:"-"} · noise ${st.noise} dBm · airtime ${air==null?"-":air.toFixed(1)+" %"} · ${day} nodes heard today`,"#46e08a"],
+    ["RADIO",`Last packet ${st.snr.toFixed(1)} dB SNR, ${st.rssi} dBm · ${st.recv.toLocaleString()} heard, ${st.sent.toLocaleString()} sent since start`,"#5b9dff"]];
+  return f[(TK.idle++)%f.length]}
+(()=>{const box=$("ticker"),tr=$("tick");box.onmouseenter=()=>TK.hover=true;box.onmouseleave=()=>TK.hover=false;
+  function frame(t){const dt=Math.min(100,t-(TK.last||t));TK.last=t;
+    if(!document.hidden){if(TKstill){if(TK.q.length){tr.replaceChildren(tickEl(TK.q.pop()));TK.q.length=0}}
+      else{if(!TK.hover)TK.x-=dt*(0.055+Math.min(TK.q.length,15)*.012);
+        const f=tr.firstElementChild;if(f&&TK.x+f.offsetWidth<0){TK.x+=f.offsetWidth;f.remove()}
+        if(TK.x+tr.scrollWidth<box.clientWidth+40){const it=TK.q.shift()||tickFill();if(it){if(!tr.firstElementChild)TK.x=box.clientWidth;tr.append(tickEl(it))}}
+        tr.style.transform=`translate3d(${TK.x.toFixed(1)}px,0,0)`}}
+    requestAnimationFrame(frame)}requestAnimationFrame(frame)})();
+setInterval(()=>{$("clock").textContent=new Date().toLocaleTimeString([],{hour:"2-digit",minute:"2-digit",second:"2-digit"})},1000);
+function fromText(p){if(!p[7])return"";if(p[3]===5||p[3]===6)return chanName(p[7]);const n=nodeByPrefix(pfx(p[7]));return n&&n.name?n.name:pfx(p[7]).toUpperCase()}
+// new packets: lamps, the background mesh, and the ticker (adverts, sent floods and anything unusual; channel messages come from the chat)
+function onPackets(list){list.forEach(p=>{if(p[2])flash("tx");else{flash("rx");if(p[3]===4)flash("adv")}});
+  list.slice(-4).forEach(p=>p[2]?SKY.tx():SKY.ping(p[5],TCOL[p[3]]||"#3fd6e0"));
+  list.slice(-6).forEach(p=>{if(p[3]===5)return;const who=fromText(p),ty=TYPES[p[3]]||"Packet "+p[3];
+    if(p[2])tick("TX",`${ty} · ${ROUTE[p[4]]||""}`,"#f4b740");
+    else tick(p[3]===4?"ADVERT":"RX",`${ty}${who?" from "+who:""} · ${p[5]?p[5]+" hop"+(p[5]===1?"":"s"):"direct"} · ${(p[8]/4).toFixed(1)} dB`,p[3]===4?"#a78bfa":"#46e08a")})}
 // ================================================================ login
 function showLogin(){$("app").hidden=true;$("login").hidden=false;$("pw").focus()}
 async function login(){
@@ -614,7 +675,7 @@ const TABS=[["overview","Overview"],["graphs","Graphs"],["map","Live map"],["nbr
 let tab="overview";
 TABS.forEach(([id,label])=>{const b=document.createElement("button");b.textContent=label;b.onclick=()=>setTab(id);b.id="b-"+id;$("tabs").appendChild(b)});
 function setTab(id){if(!TABS.some(t=>t[0]===id)||(S.viewer&&!VIEW_TABS.includes(id)))id="overview";tab=id;TABS.forEach(([t])=>{$("t-"+t).classList.toggle("on",t===id);$("b-"+t).classList.toggle("on",t===id)});
-  if(id==="map"){initMap();if(mapReady)setTimeout(()=>{map.invalidateSize();renderMapNodes(!S.mapFit);S.mapFit=1},60)}if(id==="advisor")loadAdvisor();history.replaceState(null,"","#"+id);render()}
+  if(id==="map"){initMap();if(mapReady)setTimeout(()=>{map.invalidateSize();renderMapNodes(!S.mapFit);S.mapFit=1},60)}if(id==="advisor")loadAdvisor();history.replaceState(null,"","#"+id);if(id==="chat")["msg","dm","al"].forEach(l=>latch(l,false));render()}
 TYPES.forEach((t,i)=>{if(t){const o=document.createElement("option");o.value=i;o.textContent=t;$("pf").appendChild(o)}});
 
 // ================================================================ data
@@ -622,9 +683,12 @@ const nodeById=id=>S.nodes.find(n=>n.id===id);
 function nodeByPrefix(h2){const heard=S.nodes.filter(n=>n.id.startsWith(h2)).sort((a,b)=>(b.type===2)-(a.type===2)||b.seen-a.seen)[0];if(heard)return heard;
   return S.region.filter(n=>n.id.startsWith(h2)).sort((a,b)=>(b.type===2)-(a.type===2)||b.relays-a.relays)[0]}
 const pfx=b=>b.toString(16).padStart(2,"0");
-async function pollStats(){try{const j=await api("/api/stats");if(j.uptime_s!==undefined){S.stats=j;S.okAt=Date.now()}}catch(e){}}
+async function pollStats(){try{const j=await api("/api/stats");if(j.uptime_s!==undefined){const ok=(j.slots||[]).reduce((a,x)=>a+(x.ok||0),0),er=(j.slots||[]).reduce((a,x)=>a+(x.err||0),0);
+    if(S.stats){if(ok>S.mqOk)flash("mq");if(er>S.mqErr){flash("al");tick("MQTT","An upload to an MQTT server failed","#ff5b5b")}}S.mqOk=ok;S.mqErr=er;S.stats=j;S.okAt=Date.now()}}catch(e){}}
 async function pollSelf(){try{S.self=await api("/api/hx?k=self")}catch(e){}}
-async function pollNodes(){try{const j=await api("/api/hx?k=nodes");S.nodes=j.nodes;S.nbrs=j.nbrs}catch(e){}}
+async function pollNodes(){try{const j=await api("/api/hx?k=nodes");
+  if(S.nodeIds){for(const n of j.nodes)if(!S.nodeIds.has(n.id)){flash("adv");tick("NEW NODE",`${n.name||n.id.slice(0,8)} · ${TYPE_NAME[n.type]||"node"} · ${n.hops?n.hops+" hops":"direct"}`,"#a78bfa")}}
+  S.nodeIds=new Set(j.nodes.map(n=>n.id));S.nodes=j.nodes;S.nbrs=j.nbrs}catch(e){}}
 // Areas from the regional analyzer: each region node goes to the nearest area centre (within 150 km), and the map
 // shows only the areas ticked. Remembered in this browser.
 S.areas=[];let areaOff=new Set();try{areaOff=new Set(JSON.parse(localStorage.getItem("hx.areaoff")||"[]").filter(x=>typeof x==="string"&&/^[A-Z0-9?]{1,4}$/.test(x)))}catch(e){}
@@ -643,7 +707,7 @@ async function pollRegion(){try{let all=[],from=0,info=null,areas=null;for(let n
 async function pollHist(){try{let all=[],from=0;for(let n=0;n<40;n++){const j=await api("/api/hx?k=history&from="+from);all.push(...j.s);from+=j.s.length;if(!j.s.length||from>=j.count)break}S.hist=all;S.rows=deltas(all)}catch(e){}}
 async function pollPk(){if(S.paused)return;
   try{for(let n=0;n<8;n++){const j=await api("/api/hx?k=packets&since="+S.seq);if(j.seq<S.seq){S.pk=[];S.seq=0;continue}
-    S.upAt=Date.now()/1000-j.now;S.pk.push(...j.p);if(S.seq&&n===0)j.p.slice(-4).forEach(p=>p[2]?SKY.tx():SKY.ping(p[5],TCOL[p[3]]||"#3fd6e0"));S.seq=j.p.length?j.p[j.p.length-1][0]:j.seq;
+    S.upAt=Date.now()/1000-j.now;S.pk.push(...j.p);if(S.seq&&j.p.length)safe(()=>onPackets(j.p));S.seq=j.p.length?j.p[j.p.length-1][0]:j.seq;
     if(S.pk.length>3000)S.pk.splice(0,S.pk.length-3000);if(j.p.length&&mapReady&&n===0)addMapLines(j.p);if(S.seq>=j.seq)break}}catch(e){}}
 
 // ================================================================ numbers per 5-minute interval, and health
@@ -842,7 +906,7 @@ function renderOverview(){safe(renderLinks);
   const st=S.stats,sf=S.self;if(!st)return;
   $("name").textContent=sf&&sf.name?sf.name:"Hoptics M7";
   $("hsub").textContent=(sf?"Hoptics M7 v"+sf.version+" · ":"")+"up "+dur(st.uptime_s);
-  const fresh=Date.now()-(S.okAt||0)<12000;$("live").classList.toggle("on",fresh);document.querySelector(".m7wrap").classList.toggle("off",!fresh);
+  const fresh=Date.now()-(S.okAt||0)<12000;$("live").classList.toggle("on",fresh);$("onair").classList.toggle("off",!fresh);$("onair").textContent=fresh?"MESH LIVE":"OFFLINE";document.querySelector(".m7wrap").classList.toggle("off",!fresh);
   $("hrole").textContent=(fresh?"Live":"Offline")+" · "+({observer:"Observer",repeater:"Repeater",room:"Room server"}[roleNow()]||"Node")+(S.viewer?" · view only":"");
   $("hnet").textContent=(st.network_medium==="ethernet"?"Ethernet":st.network_medium==="wifi"?"Wi-Fi":st.network_medium||"")+(st.ip?" · "+st.ip:"");
   const hn=healthNow();ring($("ring"),hn&&hn.score);$("hscore").textContent=hn&&hn.score!=null?hn.score:"-";$("hscore").style.color=scoreCol(hn&&hn.score);
@@ -1008,7 +1072,7 @@ async function pollChat(){try{for(let n=0;n<6;n++){const j=await api("/api/hx?k=
     const up=Date.now()/1000-j.now;
     for(const g of j.g){const d=decode(unhex(g[5]));if(!d.msg)continue;const key=d.msg.ch+"|"+d.msg.t+"|"+d.msg.from+"|"+d.msg.text;
       const m=S.chat.get(key);if(m){if(!g[2]){m.copies++;m.snr=m.snr==null?g[3]/4:Math.max(m.snr,g[3]/4);m.far=Math.max(m.far||0,g[4])}}
-      else{if(S.gseq&&!g[2])CHATSKY.ping(g[4],"#a78bfa");S.chat.set(key,{ch:d.msg.ch,t:d.msg.t||Math.floor(up+g[1]),from:d.msg.from,text:d.msg.text,tx:!!g[2],snr:g[2]?null:g[3]/4,hops:g[4],far:g[2]?0:g[4],copies:g[2]?0:1})}}
+      else{if(S.gseq&&!g[2])safe(()=>chatEvent(d.msg,g[4]));S.chat.set(key,{ch:d.msg.ch,t:d.msg.t||Math.floor(up+g[1]),from:d.msg.from,text:d.msg.text,tx:!!g[2],snr:g[2]?null:g[3]/4,hops:g[4],far:g[2]?0:g[4],copies:g[2]?0:1})}}
     S.gseq=j.next;if(j.next>=j.seq)break}
   if(S.chat.size>800){const k=[...S.chat.keys()].slice(0,S.chat.size-800);k.forEach(x=>S.chat.delete(x))}}catch(e){}}
 function renderChat(){const sel=$("chsel"),names=chanKeys().map(c=>c.name);
@@ -1023,6 +1087,9 @@ function renderChat(){const sel=$("chsel"),names=chanKeys().map(c=>c.name);
   if(atEnd)log.scrollTop=1e9}
 // the route a message took, drawn as sender ● repeaters ● this node (up to 8 repeaters shown)
 function hopChain(h){h=Math.max(0,Math.min(8,h|0));return`<span class="hops" title="${h?h+" repeater"+(h===1?"":"s")+" carried it here":"heard directly"}">${"<i></i>".repeat(h+2)}</span>`}
+function chatEvent(m,hops){CHATSKY.ping(hops,"#a78bfa");flash("msg");const me=S.self?S.self.name:"",r=splitReply(m.text);
+  if(tab!=="chat")latch("msg");const ping=me&&m.text.includes("@["+me+"]");if(ping){latch("al");tick("MENTION",m.from+" mentioned you on "+m.ch,"#ff5b5b")}
+  tick(m.ch.startsWith("#")?m.ch:"#"+m.ch,(m.from||"?")+": "+(r.to?"↩ "+r.to+" · ":"")+r.body.replace(/@\[([^\]\n]{1,40})\]/g,"@$1"),"#3fd6e0")}
 // replies, written the way the MeshCore apps do: "@[Name]\n>first ten characters..\n" then the reply
 function splitReply(t){const r=/^@\[([^\]\n]{1,40})\]\n>([^\n]{0,40})\n([\s\S]*)$/.exec(t||"");return r?{to:r[1],quote:r[2],body:r[3]}:{to:null,quote:null,body:t||""}}
 function replyHead(m){const q=[...splitReply(m.text).body.replace(/\s+/g," ").trim()];return"@["+String(m.from).replace(/[\]\n]/g,"")+"]\n>"+q.slice(0,10).join("")+(q.length>10?"..":"")+"\n"}
@@ -1062,6 +1129,8 @@ S.dm={on:false,contacts:[],msgs:new Map(),seq:0,sel:null,read:{}};
 async function pollDm(){try{const j=await api("/api/hx?k=dm&since="+Math.max(0,S.dm.seq-24));
   if(j.seq<S.dm.seq)S.dm.msgs.clear();
   Object.assign(S.dm,{on:j.on,name:j.name,pub:j.pub,busy:j.busy,contacts:j.contacts,seq:j.seq});
+  for(const m of j.msgs){if(!m[3]&&S.dm.inSeq!=null&&m[0]>S.dm.inSeq){flash("dm");if(tab!=="chat")latch("dm");tick("DM","Direct message from "+dmName(m[2]),"#f778ba")}}
+  S.dm.inSeq=Math.max(S.dm.inSeq||0,...j.msgs.filter(m=>!m[3]).map(m=>m[0]));
   for(const m of j.msgs)S.dm.msgs.set(m[0],{seq:m[0],t:m[1],pub:m[2],out:!!m[3],st:m[4],hops:m[5],text:m[6]})}catch(e){}}
 function dmName(pub){const c=S.dm.contacts.find(x=>x[0]===pub);return c&&c[1]?c[1]:pub.slice(0,8)}
 function renderDm(){const D=S.dm;$("dmoff").hidden=D.on;$("dmon").hidden=!D.on;if(!D.on)return;
