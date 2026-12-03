@@ -895,7 +895,7 @@ index 167e5cd..4e70691 100644
 +}
 +
 +// Send a channel message: key (32 hex chars, the channel's 16-byte key) and text (1-140 bytes, no control
-+// characters). Signed-in admin from this page only; one at a time, 5 s apart.
++// characters but newline, for app-style replies). Signed-in admin from this page only; one at a time, 5 s apart.
 +void WebConfigServer::handleHxChat(AsyncWebServerRequest* req) {
 +  if (_mode != MODE_LAN) { req->send(503); return; }
 +  if (!checkAuth(req)) { req->send(401, "application/json", "{\"error\":\"auth\"}"); return; }
@@ -911,7 +911,7 @@ index 167e5cd..4e70691 100644
 +    key[i] = (uint8_t)(a << 4 | b);
 +  }
 +  for (size_t i = 0; i < t.length(); i++) {
-+    if ((uint8_t)t[i] < 0x20) { req->send(400, "application/json", "{\"error\":\"no control characters\"}"); return; }
++    if ((uint8_t)t[i] < 0x20 && t[i] != '\n') { req->send(400, "application/json", "{\"error\":\"no control characters\"}"); return; }
 +  }
 +  if (!hx::queueChannelMsg(key, t.c_str())) { req->send(429, "application/json", "{\"error\":\"wait a few seconds between messages\"}"); return; }
 +  req->send(200, "application/json", "{\"ok\":true}");

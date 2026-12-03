@@ -63,6 +63,67 @@ details{margin-top:6px}summary{cursor:pointer;color:var(--cyan);font-size:13px}
 .heat{display:grid;grid-template-columns:repeat(24,1fr);gap:3px}.heat i{height:22px;border-radius:4px;display:block}
 .legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--dim);margin-top:6px}.legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px}
 .leaflet-container{background:#0a1118}.leaflet-tooltip{background:rgba(10,16,24,.9);color:var(--text);border:1px solid var(--edge);border-radius:8px}
+/* ---- glass, refined: layered sheen, hairline edges, deeper soft shadows */
+.glass{background:linear-gradient(180deg,rgba(255,255,255,.085),rgba(255,255,255,.025) 38%,rgba(255,255,255,.012)),var(--glass);
+-webkit-backdrop-filter:blur(30px) saturate(185%);backdrop-filter:blur(30px) saturate(185%);border:1px solid rgba(255,255,255,.11);border-radius:20px;
+box-shadow:inset 0 1px 0 rgba(255,255,255,.14),inset 0 -1px 0 rgba(0,0,0,.22),0 22px 50px -18px rgba(0,0,0,.6),0 2px 8px rgba(0,0,0,.22)}
+h1,h2,h3,.tile .v,.score{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","Segoe UI Variable Display","Segoe UI",Inter,Roboto,sans-serif}
+.card h3{letter-spacing:-.1px}
+nav button{border-radius:11px}nav button.on{background:linear-gradient(180deg,rgba(255,255,255,.2),rgba(255,255,255,.08));color:#fff;
+box-shadow:inset 0 1px 0 rgba(255,255,255,.25),inset 0 0 0 1px rgba(255,255,255,.06),0 6px 16px -6px rgba(0,0,0,.5)}
+button.b,a.b{transition:background .15s,transform .1s,box-shadow .15s}button.b:active{transform:scale(.97)}
+button.p{background:linear-gradient(180deg,#6ae9f1,#22b2c2);box-shadow:inset 0 1px 0 rgba(255,255,255,.45),0 6px 18px -6px rgba(63,214,224,.6)}
+input:focus,select:focus{outline:none;border-color:rgba(63,214,224,.55);box-shadow:0 0 0 3px rgba(63,214,224,.18)}
+.tile{position:relative;overflow:hidden;transition:transform .2s ease,box-shadow .2s ease}.tile:hover{transform:translateY(-2px)}
+.tile .v{letter-spacing:-.5px;background:linear-gradient(180deg,#fff,#b6c3d0);-webkit-background-clip:text;background-clip:text;color:transparent}
+.tile .s{position:relative;z-index:1}.spark{display:block;width:calc(100% + 32px);height:30px;margin:8px -16px -14px}
+.gh{margin:4px 2px 8px;font-size:12px;font-weight:650;letter-spacing:.6px;text-transform:uppercase;color:var(--dim)}
+/* ---- header: the node, live */
+header{padding:10px 18px 10px 8px}
+#name{font-size:22px;font-weight:680;letter-spacing:-.3px;background:linear-gradient(100deg,#fff 30%,#9eeaf0 70%,#c6b6ff);-webkit-background-clip:text;background-clip:text;color:transparent}
+.eyebrow{display:flex;align-items:center;gap:7px;font-size:11.5px;font-weight:600;letter-spacing:.5px;text-transform:uppercase;color:var(--dim)}
+.live{width:8px;height:8px;border-radius:50%;background:#7c8794}.live.on{background:#46e08a;box-shadow:0 0 0 0 rgba(70,224,138,.6);animation:pulse 2.4s infinite}
+@keyframes pulse{70%{box-shadow:0 0 0 7px rgba(70,224,138,0)}100%{box-shadow:0 0 0 0 rgba(70,224,138,0)}}
+/* ---- the ThinkNode M7, a CSS model (75 x 75 x 30 mm, antenna up), turning on its axis */
+.m7wrap{zoom:1.3;width:76px;height:84px;perspective:460px;flex:none;position:relative;cursor:default}
+.m7wrap::after{content:"";position:absolute;left:14px;right:14px;bottom:3px;height:8px;border-radius:50%;background:radial-gradient(rgba(0,0,0,.55),transparent 70%)}
+.m7{position:absolute;left:16px;top:26px;width:44px;height:44px;transform-style:preserve-3d;animation:m7spin 16s linear infinite}
+.m7wrap:hover .m7{animation-play-state:paused}
+@keyframes m7spin{from{transform:rotateX(-12deg) rotateY(0)}to{transform:rotateX(-12deg) rotateY(360deg)}}
+@media(prefers-reduced-motion:reduce){.m7{animation:none;transform:rotateX(-12deg) rotateY(-32deg)}.live.on{animation:none}}
+.m7 i{position:absolute;display:block;box-sizing:border-box}
+.m7 .fa,.m7 .ba{width:44px;height:44px;border-radius:8px;background:linear-gradient(150deg,#fbfcfd,#d9e0e7 55%,#bcc6d0);border:1px solid rgba(255,255,255,.7)}
+.m7 .fa{transform:translateZ(9px)}.m7 .ba{transform:rotateY(180deg) translateZ(9px);background:linear-gradient(150deg,#e6ebf0,#b3bdc8)}
+.m7 .le,.m7 .ri{width:18px;height:44px;left:13px;border-radius:5px;background:linear-gradient(180deg,#d3dae1,#9faab6)}
+.m7 .le{transform:rotateY(-90deg) translateZ(22px)}.m7 .ri{transform:rotateY(90deg) translateZ(22px)}
+.m7 .to,.m7 .bo{width:44px;height:18px;top:13px;border-radius:5px;background:linear-gradient(90deg,#eef2f5,#c3ccd5)}
+.m7 .to{transform:rotateX(90deg) translateZ(22px)}.m7 .bo{transform:rotateX(-90deg) translateZ(22px);background:#8e99a5}
+.m7 .fa svg{position:absolute;left:11px;top:9px;width:22px;height:22px}
+.m7 .led{position:absolute;right:6px;bottom:6px;width:4px;height:4px;border-radius:50%;background:#46e08a;box-shadow:0 0 6px #46e08a}
+.m7 .rj{position:absolute;left:3px;top:15px;width:11px;height:10px;border-radius:2px;background:#1b222a;box-shadow:inset 0 2px 0 #3a4652}
+.m7 .uc{position:absolute;left:6px;top:30px;width:6px;height:3px;border-radius:2px;background:#1b222a}
+.m7 .an,.m7 .an2{width:3px;height:26px;left:33px;top:-26px;border-radius:2px 2px 1px 1px;background:linear-gradient(90deg,#2a323b,#5a6672,#2a323b);transform:translateZ(-3px)}
+.m7 .an2{transform:translateZ(-3px) rotateY(90deg)}
+.m7 .sma{width:6px;height:3px;left:31.5px;top:-2px;border-radius:1px;background:#c9a94e;transform:translateZ(-3px)}
+/* ---- chat: bubbles, replies, mentions */
+.bub{max-width:75%;padding:8px 13px 9px;border-radius:18px;position:relative;background:rgba(255,255,255,.075);border:1px solid rgba(255,255,255,.07);box-shadow:inset 0 1px 0 rgba(255,255,255,.05)}
+.bub.them{align-self:flex-start;border-bottom-left-radius:6px}
+.bub.me{align-self:flex-end;border-bottom-right-radius:6px;background:linear-gradient(155deg,rgba(63,214,224,.36),rgba(91,157,255,.28));border-color:rgba(130,225,240,.22)}
+.bub.ping{border-color:rgba(244,183,64,.75);box-shadow:0 0 0 1px rgba(244,183,64,.25),0 0 22px -4px rgba(244,183,64,.35)}
+.bub .meta{font-size:11.5px;color:var(--dim);margin-bottom:2px}.bub .meta b{color:var(--text);cursor:pointer}
+.bub .txt{white-space:pre-wrap;word-break:break-word}
+.rbtn{position:absolute;top:50%;right:-38px;transform:translateY(-50%) scale(.9);width:30px;height:30px;border-radius:50%;border:1px solid var(--edge);
+background:rgba(30,42,54,.85);color:var(--text);cursor:pointer;opacity:0;transition:opacity .15s,transform .15s;font-size:15px;line-height:1;padding:0}
+.bub.me .rbtn{right:auto;left:-38px}.bub:hover .rbtn,.rbtn:focus-visible{opacity:1;transform:translateY(-50%) scale(1)}.rbtn:hover{background:rgba(63,214,224,.3)}
+@media(hover:none){.rbtn{opacity:.8;transform:translateY(-50%) scale(1)}}
+.quote{display:block;border-left:3px solid var(--cyan);background:rgba(0,0,0,.2);border-radius:8px;padding:3px 8px;margin:3px 0 5px;font-size:12.5px;color:#c9d3dc;cursor:pointer}
+.quote b{color:#7ee8f0;font-weight:600}
+.mention{color:#8ff0f6;background:rgba(63,214,224,.16);border-radius:6px;padding:0 4px;font-weight:600}
+.flash{animation:flash 1.4s ease}@keyframes flash{0%,40%{box-shadow:0 0 0 2px var(--cyan),0 0 24px rgba(63,214,224,.5)}}
+.replybar{display:flex;align-items:center;gap:10px;margin-top:10px;padding:7px 8px 7px 12px;border-radius:12px;border-left:3px solid var(--cyan);background:rgba(63,214,224,.09)}
+.replybar .q{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dim);font-size:13px}
+#chatlog{padding:4px 44px!important}
+@media(max-width:640px){header{position:relative}.m7wrap{zoom:.85}header>div:nth-child(2){flex:1 1 180px;min-width:0}#name{font-size:18px}#chatlog{padding:4px 40px!important}}
 </style>
 </head>
 <body>
@@ -84,8 +145,11 @@ details{margin-top:6px}summary{cursor:pointer;color:var(--cyan);font-size:13px}
 </defs></svg>
 <div id="app" hidden>
 <header class="glass">
-  <svg class="logo"><use href="#mark"/></svg>
-  <div><h1 id="name">Hoptics M7</h1><div class="sub" id="hsub"></div></div>
+  <div class="m7wrap" title="ThinkNode M7" aria-hidden="true"><div class="m7">
+    <i class="fa"><svg viewBox="0 0 32 32"><use href="#mark"/></svg><span class="led"></span></i><i class="ba"></i>
+    <i class="le"><span class="rj"></span><span class="uc"></span></i><i class="ri"></i><i class="to"></i><i class="bo"></i>
+    <i class="sma"></i><i class="an"></i><i class="an2"></i></div></div>
+  <div><div class="eyebrow"><span class="live" id="live"></span><span id="hrole">Connecting</span></div><h1 id="name">Hoptics M7</h1><div class="sub" id="hsub"></div></div>
   <span class="sp"></span><span class="sub" id="hnet"></span><span class="pill viewer-only" id="vbadge">View only</span><button class="b viewer-only" id="vout">Sign out</button><a class="b admin-only" href="/" style="padding:6px 12px;border-radius:10px;background:rgba(255,255,255,.08);color:var(--text)">Settings</a>
 </header>
 <nav id="tabs" class="glass"></nav>
@@ -98,7 +162,8 @@ details{margin-top:6px}summary{cursor:pointer;color:var(--cyan);font-size:13px}
     </div>
     <div class="card glass"><h3>Health over time</h3><div class="chart"><canvas id="g-health" style="height:120px"></canvas><div class="tip"></div></div></div>
   </div>
-  <div class="grid" id="tiles"></div>
+  <div class="gh">Radio</div><div class="grid" id="tiles"></div>
+  <div class="gh">Node and mesh</div><div class="grid" id="tiles2"></div>
   <div class="card glass"><h3>Mesh check for this spot</h3><div id="warns"><span class="dim">Collecting data...</span></div></div>
   <div class="card glass"><h3>This node elsewhere</h3><div class="row" id="nlinks"><span class="dim">Loading…</span></div></div>
 </section>
@@ -152,7 +217,8 @@ details{margin-top:6px}summary{cursor:pointer;color:var(--cyan);font-size:13px}
   <div class="card glass"><div class="row"><select id="chsel"></select><span class="dim">Channels you can read: Public, plus hashtags added in Insights.</span></div>
     <div id="chatlog" class="scroll" style="height:460px;display:flex;flex-direction:column;gap:6px;padding:4px"></div>
     <div id="chatat" class="glass" hidden style="margin-top:8px;padding:6px;border-radius:12px;display:flex;flex-wrap:wrap;gap:6px"></div>
-    <div class="row admin-only" style="margin-top:10px"><input id="chatin" maxlength="140" placeholder="Message as this node. Type @ to mention someone" style="flex:1"><button class="b p" id="chatsend">Send</button></div>
+    <div class="replybar admin-only" id="chatreply" hidden><span>↩ Replying to <b id="rpname"></b></span><span class="q" id="rpq"></span><button class="b" id="rpx" title="Cancel reply" style="padding:4px 10px">✕</button></div>
+    <div class="row admin-only" style="margin-top:10px"><input id="chatin" maxlength="140" placeholder="Message as this node. Type @ to mention someone" style="flex:1"><span class="dim mono" id="chatleft" style="min-width:34px;text-align:right" title="Bytes left">140</span><button class="b p" id="chatsend">Send</button></div>
     <p class="dim admin-only" style="font-size:12px" id="chatnote">Messages go out under this node's name. Each one is a flood that every repeater resends, so keep it to what's needed.</p></div>
   <div class="card glass admin-only"><h3>Direct messages</h3>
     <div id="dmoff"><p class="dim" style="margin-top:0">Gives this node a second identity, a chat contact like a phone running MeshCore. People add it from its advert and message it; you read and reply here. The repeater keeps working exactly as before. Off by default.</p>
@@ -387,6 +453,7 @@ async function api(path,opt){const r=await fetch(path,opt);if(r.status===401){if
       vx:(Math.random()-.5)*.06,vy:(Math.random()-.5)*.06,p:Math.random()*6.28}))}
   function draw(t){c.clearRect(0,0,W,H);
     const g=c.createRadialGradient(W*.5,H*.42,0,W*.5,H*.42,Math.max(W,H)*.75);g.addColorStop(0,"#0f2a33");g.addColorStop(.55,"#0a1820");g.addColorStop(1,"#060c11");c.fillStyle=g;c.fillRect(0,0,W,H);
+    for(const[x,y,r,col]of[[.85,.08,.55,"rgba(167,139,250,.16)"],[.08,.92,.6,"rgba(63,214,224,.12)"],[.5,1.05,.5,"rgba(91,157,255,.08)"]]){const a=c.createRadialGradient(W*x,H*y,0,W*x,H*y,Math.max(W,H)*r);a.addColorStop(0,col);a.addColorStop(1,"rgba(0,0,0,0)");c.fillStyle=a;c.fillRect(0,0,W,H)}
     c.strokeStyle="rgba(63,214,224,.06)";c.lineWidth=1;for(let i=1;i<=4;i++){c.beginPath();c.arc(W*.5,H*.42,Math.min(W,H)*.16*i,0,6.283);c.stroke()}
     for(const p of pts){p.x+=p.vx;p.y+=p.vy;if(p.x<0)p.x+=W;if(p.x>W)p.x-=W;if(p.y<0)p.y+=H;if(p.y>H)p.y-=H}
     for(let i=0;i<pts.length;i++)for(let j=i+1;j<pts.length;j++){const a=pts[i],b=pts[j],dx=a.x-b.x,dy=a.y-b.y,d=dx*dx+dy*dy;
@@ -514,7 +581,7 @@ const nodeById=id=>S.nodes.find(n=>n.id===id);
 function nodeByPrefix(h2){const heard=S.nodes.filter(n=>n.id.startsWith(h2)).sort((a,b)=>(b.type===2)-(a.type===2)||b.seen-a.seen)[0];if(heard)return heard;
   return S.region.filter(n=>n.id.startsWith(h2)).sort((a,b)=>(b.type===2)-(a.type===2)||b.relays-a.relays)[0]}
 const pfx=b=>b.toString(16).padStart(2,"0");
-async function pollStats(){try{const j=await api("/api/stats");if(j.uptime_s!==undefined)S.stats=j}catch(e){}}
+async function pollStats(){try{const j=await api("/api/stats");if(j.uptime_s!==undefined){S.stats=j;S.okAt=Date.now()}}catch(e){}}
 async function pollSelf(){try{S.self=await api("/api/hx?k=self")}catch(e){}}
 async function pollNodes(){try{const j=await api("/api/hx?k=nodes");S.nodes=j.nodes;S.nbrs=j.nbrs}catch(e){}}
 // Areas from the regional analyzer: each region node goes to the nearest area centre (within 150 km), and the map
@@ -715,7 +782,12 @@ async function openPacket(p){
   if($("showpath"))$("showpath").onclick=()=>{$("modal").classList.remove("on");setTab("map");setTimeout(()=>drawPath(d.path),300)}}
 
 // ================================================================ overview
-function tile(k,v,s,col){return`<div class="tile glass"><div class="k">${k}</div><div class="v" style="${col?"color:"+col:""}">${v}</div><div class="s">${s||""}</div></div>`}
+function tile(k,v,s,col,sp){return`<div class="tile glass"><div class="k">${k}</div><div class="v" style="${col?"color:"+col:""}">${v}</div><div class="s">${s||""}</div>${sp||""}</div>`}
+// a 24 h sparkline for a tile, as SVG so it stays sharp at any zoom; vals are numbers (null = gap)
+function spark(vals,col){vals=vals.filter(v=>v!=null&&isFinite(v));if(vals.length<3)return"";const lo=Math.min(...vals),hi=Math.max(...vals),r=hi-lo||1,n=vals.length-1;
+  const pts=vals.map((v,i)=>(i*100/n).toFixed(1)+","+(27-(v-lo)/r*24).toFixed(1)).join(" ");col=/^#[0-9a-f]{6}$/i.test(col||"")?col:"#3fd6e0";
+  return`<svg class="spark" viewBox="0 0 100 30" preserveAspectRatio="none"><polygon points="0,30 ${pts} 100,30" fill="${col}" fill-opacity=".14"/><polyline points="${pts}" fill="none" stroke="${col}" stroke-width="1.6" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg>`}
+const TYPE_NAME={1:"chat",2:"repeater",3:"room",4:"sensor"};
 function ring(cv,v){const dpr=Math.min(devicePixelRatio||1,3),w=cv.clientWidth,h=cv.clientHeight;if(w<20||h<20)return;cv.width=w*dpr;cv.height=h*dpr;const c=cv.getContext("2d");c.setTransform(dpr,0,0,dpr,0,0);
   const r=Math.min(w,h)/2-8;c.lineWidth=10;c.lineCap="round";c.strokeStyle="rgba(255,255,255,.08)";c.beginPath();c.arc(w/2,h/2,r,0,6.283);c.stroke();
   if(v!=null){const g=c.createLinearGradient(0,0,w,h);g.addColorStop(0,scoreCol(v));g.addColorStop(1,"#3fd6e0");c.strokeStyle=g;c.beginPath();c.arc(w/2,h/2,r,-1.571,-1.571+6.283*v/100);c.stroke()}}
@@ -729,21 +801,43 @@ function renderOverview(){safe(renderLinks);
   const st=S.stats,sf=S.self;if(!st)return;
   $("name").textContent=sf&&sf.name?sf.name:"Hoptics M7";
   $("hsub").textContent=(sf?"Hoptics M7 v"+sf.version+" · ":"")+"up "+dur(st.uptime_s);
+  const fresh=Date.now()-(S.okAt||0)<12000;$("live").classList.toggle("on",fresh);
+  $("hrole").textContent=(fresh?"Live":"Offline")+" · "+({observer:"Observer",repeater:"Repeater",room:"Room server"}[roleNow()]||"Node")+(S.viewer?" · view only":"");
   $("hnet").textContent=(st.network_medium==="ethernet"?"Ethernet":st.network_medium==="wifi"?"Wi-Fi":st.network_medium||"")+(st.ip?" · "+st.ip:"");
   const hn=healthNow();ring($("ring"),hn&&hn.score);$("hscore").textContent=hn&&hn.score!=null?hn.score:"-";$("hscore").style.color=scoreCol(hn&&hn.score);
   if(hn){const worst=Object.keys(hn.c).filter(k=>hn.c[k]!=null).sort((a,b)=>hn.c[a]-hn.c[b])[0];$("hsum").textContent="Last hour. "+(hn.c[worst]<80?"Weakest: "+HNAME[worst].toLowerCase()+" ("+Math.round(hn.c[worst])+").":"All parts look good.")}
-  const rows=windowRows(86400);chart($("g-health"),[{n:"health, 24 h",c:"#46e08a",fill:1,d:rows.map(r=>[r.t,r.h.score])}],{min:0,max:100,dp:0});
+  const rows=windowRows(86400),sp=(f,c)=>spark(rows.map(f),c);chart($("g-health"),[{n:"health, 24 h",c:"#46e08a",fill:1,d:rows.map(r=>[r.t,r.h.score])}],{min:0,max:100,dp:0});
   const air=airLastHour(),cp=copiesNow(),nb=strongNbrs().length,okSlots=(st.slots||[]).filter(s=>/ok/i.test(s.state)).length;
   $("tiles").innerHTML=
-    tile("Noise floor",st.noise+" dBm",st.noise<=-110?"quiet":st.noise<=-100?"some noise":"noisy",st.noise<=-110?"#46e08a":st.noise<=-100?"#f4b740":"#ff6b6b")+
-    tile("Airtime, last hour",air==null?"-":air.toFixed(1)+" %","transmit + receive",air==null?"":air<10?"#46e08a":air<25?"#f4b740":"#ff6b6b")+
-    tile("Packets heard",st.recv.toLocaleString(),`${st.recv_flood} flood · ${st.recv_direct} direct`)+
-    tile("Packets sent",st.sent.toLocaleString(),`${st.sent_flood} flood · ${st.sent_direct} direct`)+
-    tile("Repeaters heard well",nb,"SNR 0 dB or better, last 24 h")+
-    tile("Copies per flood",cp?cp.per.toFixed(1):"-",cp?"last 3 h, "+cp.uniq+" floods":"needs more data")+
-    tile("MQTT servers",okSlots+" / "+(st.slots||[]).length,"connected",okSlots===(st.slots||[]).length?"#46e08a":"#f4b740")+
+    tile("Noise floor",st.noise+" dBm",st.noise<=-110?"quiet":st.noise<=-100?"some noise":"noisy",st.noise<=-110?"#46e08a":st.noise<=-100?"#f4b740":"#ff6b6b",sp(r=>r.noise<0?r.noise:null,"#5b9dff"))+
+    tile("Airtime, last hour",air==null?"-":air.toFixed(1)+" %","transmit + receive",air==null?"":air<10?"#46e08a":air<25?"#f4b740":"#ff6b6b",sp(r=>r.tx+r.rx,"#f4b740"))+
+    tile("Packets heard",st.recv.toLocaleString(),`${st.recv_flood} flood · ${st.recv_direct} direct`,"",sp(r=>r.recv,"#3fd6e0"))+
+    tile("Packets sent",st.sent.toLocaleString(),`${st.sent_flood} flood · ${st.sent_direct} direct`,"",sp(r=>r.sent,"#a78bfa"))+
+    tile("Repeaters heard well",nb,"SNR 0 dB or better, last 24 h","",sp(r=>r.nb,"#46e08a"))+
+    tile("Copies per flood",cp?cp.per.toFixed(1):"-",cp?"last 3 h, "+cp.uniq+" floods":"needs more data","",sp(r=>r.copies,"#f778ba"))+
+    tile("MQTT servers",okSlots+" / "+(st.slots||[]).length,"connected",okSlots===(st.slots||[]).length?"#46e08a":"#f4b740",sp(r=>r.mok,"#46e08a"))+
     tile("Last packet",st.snr.toFixed(1)+" dB",st.rssi+" dBm RSSI");
+  safe(()=>renderMore(st,rows,sp));
   renderWarnings()}
+function renderMore(st,rows,sp){const now=nowEpoch(),hr=windowRows(3600),last=S.hist[S.hist.length-1],sum=(a,f)=>a.reduce((s,r)=>s+(f(r)||0),0);
+  const day=S.nodes.filter(n=>now-n.seen<86400),byType={};day.forEach(n=>{const t=TYPE_NAME[n.type]||"other";byType[t]=(byType[t]||0)+1});
+  let far=null;for(const n of S.nodes){const d=distTo(n);if(d!=null&&d<2000&&(!far||d>far.d))far={d,n}}
+  const best=S.nbrs.filter(n=>now-n.heard<86400).sort((a,b)=>b.snr-a.snr)[0],bn=best&&(nodeById(best.id)||{}).name;
+  const recv=sum(hr,r=>r.recv),err=sum(hr,r=>r.err),mok=sum(hr,r=>r.mok),merr=sum(hr,r=>r.merr),tx=avg(hr.map(r=>r.tx)),rx=avg(hr.map(r=>r.rx));
+  const chat=[...S.chat.values()].filter(m=>!m.tx&&m.t>Date.now()/1000-86400),ppl=new Set(chat.map(m=>m.from)).size;
+  const temp=last&&last[19]>-40&&last[19]<150?last[19]:null,heap=last&&last[18]>0?last[18]:null;
+  $("tiles2").innerHTML=
+    tile("Nodes heard, 24 h",day.length,Object.entries(byType).sort((a,b)=>b[1]-a[1]).map(([t,c])=>c+" "+t+(c===1?"":"s")).join(" · ")||"none yet")+
+    tile("Farthest node heard",far?fmtKm(far.d):"-",far?esc(far.n.name||far.n.id.slice(0,8)):hasLoc()?"no positions heard yet":"set this node's location")+
+    tile("Best neighbour",best?(best.snr>0?"+":"")+best.snr.toFixed(1)+" dB":"-",best?esc(bn||best.id.slice(0,8).toUpperCase()):"none heard in 24 h",best?(best.snr>=5?"#46e08a":best.snr>=0?"#f4b740":"#ff6b6b"):"")+
+    tile("Packets a minute",hr.length?(recv/60).toFixed(1):"-","heard, last hour","",sp(r=>r.dt?r.recv*60/r.dt:null,"#3fd6e0"))+
+    tile("Receive errors",recv+err>=5?(100*err/(recv+err)).toFixed(1)+" %":"-",(err||0)+" damaged, last hour",recv+err<5?"":err/(recv+err)<.05?"#46e08a":err/(recv+err)<.2?"#f4b740":"#ff6b6b",sp(r=>r.err,"#ff6b6b"))+
+    tile("Transmit / receive",tx==null?"-":tx.toFixed(1)+" / "+rx.toFixed(1)+" %","share of airtime, last hour","",sp(r=>r.tx,"#a78bfa"))+
+    tile("MQTT uploads",mok.toLocaleString(),mok+merr?(100*mok/(mok+merr)).toFixed(1)+" % succeeded, last hour":"none in the last hour",merr?"#f4b740":"",sp(r=>r.mok,"#46e08a"))+
+    tile("Chat heard, 24 h",chat.length,ppl+" "+(ppl===1?"person":"people")+" on channels you read")+
+    tile("Chip temperature",temp==null?"-":temp+" °C",temp==null?"":Math.round(temp*9/5+32)+" °F",temp==null?"":temp<60?"#46e08a":temp<75?"#f4b740":"#ff6b6b",sp(r=>r.temp>-40&&r.temp<150?r.temp:null,"#f0883e"))+
+    tile("Free memory",heap==null?"-":(heap/1024).toFixed(0)+" KB","internal RAM"+(S.self&&S.self.psram?" · "+(S.self.psram/1048576).toFixed(1)+" MB PSRAM free":""),"",sp(r=>r.heap||null,"#5b9dff"))+
+    tile("Uptime",dur(st.uptime_s),S.hist.length?"history: "+histHours().toFixed(0)+" h kept":"")}
 function renderWarnings(){
   const W=[],nb=strongNbrs(),air=airLastHour(),cp=copiesNow(),hrs=histHours(),rep=S.repeat;
   if(!hasLoc())W.push(["info","Set this node's location","The map, distances and the too-close check need it. In Console: set lat &lt;latitude&gt; then set lon &lt;longitude&gt;, or use Settings."]);
@@ -880,28 +974,46 @@ function renderChat(){const sel=$("chsel"),names=chanKeys().map(c=>c.name);
   if(sel.options.length!==names.length){const cur=sel.value;sel.innerHTML=names.map(n=>`<option>${esc(n)}</option>`).join("");if(names.includes(cur))sel.value=cur}
   const ch=sel.value,me=S.self?S.self.name:"",msgs=[...S.chat.values()].filter(m=>m.ch===ch).sort((a,b)=>a.t-b.t).slice(-300);
   const log=$("chatlog"),atEnd=log.scrollTop+log.clientHeight>=log.scrollHeight-20;
-  log.innerHTML=msgs.map(m=>{const mine=m.tx||m.from===me;return`<div style="align-self:${mine?"flex-end":"flex-start"};max-width:75%;padding:8px 12px;border-radius:14px;background:${mine?"rgba(63,214,224,.18)":"rgba(255,255,255,.07)"};border:1px solid ${!mine&&me&&m.text.includes("@["+me+"]")?"#f4b740":"var(--faint)"}">
-    <div style="font-size:12px;color:var(--dim)"><b data-at="${esc(m.from||"")}" title="Reply to ${esc(m.from||"")}" style="color:var(--text);cursor:pointer">${esc(m.from||"?")}</b> · ${new Date(m.t*1000).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})}${m.tx?(m.copies?` · sent · heard ${m.copies} repeat${m.copies===1?"":"s"}, as far as ${m.far} hop${m.far===1?"":"s"}${m.snr!=null?", best "+m.snr.toFixed(1)+" dB":""}`:" · sent · no repeats heard yet"):` · ${m.hops?m.hops+" hop"+(m.hops===1?"":"s"):"direct"}${m.snr!=null?", "+m.snr.toFixed(1)+" dB":""}${m.copies>1?`, heard ${m.copies}×`:""}`}</div>
-    <div style="white-space:pre-wrap;word-break:break-word">${esc(m.text)}</div></div>`}).join("")||'<p class="dim">No messages heard on this channel yet.</p>';
+  S.chatShown=msgs;
+  log.innerHTML=msgs.map((m,i)=>{const mine=m.tx||m.from===me,ping=!mine&&me&&m.text.includes("@["+me+"]");return`<div class="bub ${mine?"me":"them"}${ping?" ping":""}" data-i="${i}">
+    ${m.from?`<button class="rbtn admin-only" data-r="${i}" title="Reply to ${esc(m.from)}" aria-label="Reply to ${esc(m.from)}">↩</button>`:""}
+    <div class="meta"><b data-at="${esc(m.from||"")}" title="Mention ${esc(m.from||"")}">${esc(m.from||"?")}</b> · ${new Date(m.t*1000).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})}${m.tx?(m.copies?` · sent · heard ${m.copies} repeat${m.copies===1?"":"s"}, as far as ${m.far} hop${m.far===1?"":"s"}${m.snr!=null?", best "+m.snr.toFixed(1)+" dB":""}`:" · sent · no repeats heard yet"):` · ${m.hops?m.hops+" hop"+(m.hops===1?"":"s"):"direct"}${m.snr!=null?", "+m.snr.toFixed(1)+" dB":""}${m.copies>1?`, heard ${m.copies}×`:""}`}</div>
+    ${msgHtml(m.text)}</div>`}).join("")||'<p class="dim">No messages heard on this channel yet.</p>';
   if(atEnd)log.scrollTop=1e9}
-$("chsel").onchange=()=>{renderChat();$("chatlog").scrollTop=1e9};
-async function sendChat(){const t=$("chatin").value.trim();if(!t)return;const c=chanKeys().find(x=>x.name===$("chsel").value);if(!c)return;
-  if(new TextEncoder().encode(t).length>140){$("chatnote").textContent="Too long: 140 bytes at most.";return}
+// replies, written the way the MeshCore apps do: "@[Name]\n>first ten characters..\n" then the reply
+function splitReply(t){const r=/^@\[([^\]\n]{1,40})\]\n>([^\n]{0,40})\n([\s\S]*)$/.exec(t||"");return r?{to:r[1],quote:r[2],body:r[3]}:{to:null,quote:null,body:t||""}}
+function replyHead(m){const q=[...splitReply(m.text).body.replace(/\s+/g," ").trim()];return"@["+String(m.from).replace(/[\]\n]/g,"")+"]\n>"+q.slice(0,10).join("")+(q.length>10?"..":"")+"\n"}
+// message text as HTML: every piece escaped; @[Name] shown as a mention, a reply's quote as a block you can click to find the original
+function mentions(t){return t.split(/(@\[[^\]\n]{1,40}\])/).map((p,i)=>i%2?`<span class="mention">@${esc(p.slice(2,-1))}</span>`:esc(p)).join("")}
+function msgHtml(t){const r=splitReply(t);return(r.to!=null?`<span class="quote" data-q="${esc(r.to)}" data-qt="${esc(r.quote)}" title="Show the message this replies to"><b>↩ ${esc(r.to)}</b> ${esc(r.quote)}</span>`:"")+`<div class="txt">${mentions(r.body)}</div>`}
+function setReply(m){S.reply=m||null;$("chatreply").hidden=!m;if(m){$("rpname").textContent=m.from;$("rpq").textContent=splitReply(m.text).body.replace(/\s+/g," ")}chatLeft();if(m)$("chatin").focus()}
+function chatBytes(){const t=$("chatin").value.replace(/[\r\n]+/g," ").trim();return new TextEncoder().encode((S.reply?replyHead(S.reply):"")+t).length}
+function chatLeft(){const left=140-chatBytes(),el=$("chatleft");el.textContent=left;el.style.color=left<0?"#ff6b6b":left<20?"#f4b740":""}
+function jumpTo(to,qt){const q=qt.replace(/\.\.$/,""),list=S.chatShown||[];for(let i=list.length-1;i>=0;i--){const m=list[i];
+    if(m.from===to&&splitReply(m.text).body.replace(/\s+/g," ").trim().startsWith(q)){const el=$("chatlog").querySelector(`[data-i="${i}"]`);
+      if(el){el.scrollIntoView({block:"center",behavior:"smooth"});el.classList.remove("flash");void el.offsetWidth;el.classList.add("flash")}return}}}
+$("chsel").onchange=()=>{setReply(null);renderChat();$("chatlog").scrollTop=1e9};
+async function sendChat(){const typed=$("chatin").value.replace(/[\r\n]+/g," ").trim();if(!typed)return;const c=chanKeys().find(x=>x.name===$("chsel").value);if(!c)return;
+  const t=(S.reply?replyHead(S.reply):"")+typed;
+  if(new TextEncoder().encode(t).length>140){$("chatnote").textContent="Too long: 140 bytes at most"+(S.reply?", counting the reply heading.":".");return}
   $("chatsend").disabled=true;try{const r=await fetch("/api/hx/chat",{method:"POST",body:new URLSearchParams({key:hex(c.key),text:t})});const j=await r.json().catch(()=>({}));
-    if(r.ok){$("chatin").value="";$("chatnote").textContent="Sent to "+c.name+".";setTimeout(async()=>{await pollChat();renderChat()},1500)}else $("chatnote").textContent="Not sent: "+(j.error||r.status)}
+    if(r.ok){$("chatin").value="";$("chatnote").textContent=(S.reply?"Reply to "+S.reply.from+" sent to ":"Sent to ")+c.name+".";setReply(null);setTimeout(async()=>{await pollChat();renderChat()},1500)}else $("chatnote").textContent="Not sent: "+(j.error||r.status)}
   finally{setTimeout(()=>$("chatsend").disabled=false,5000)}}
-$("chatsend").onclick=sendChat;$("chatin").onkeydown=e=>{if(e.key==="Enter"){$("chatat").hidden=true;sendChat()}else if(e.key==="Escape")$("chatat").hidden=true};
+$("chatsend").onclick=sendChat;$("chatin").onkeydown=e=>{if(e.key==="Enter"){$("chatat").hidden=true;sendChat()}else if(e.key==="Escape"){if($("chatat").hidden)setReply(null);$("chatat").hidden=true}};
 // @mentions, written the way the MeshCore apps do: @[Name]
 function chatPeople(){const ch=$("chsel").value,me=S.self?S.self.name:"",cut=Date.now()/1000-86400,seen=new Map();
   for(const m of S.chat.values())if(m.ch===ch&&m.from&&m.from!==me&&!m.tx&&m.t>cut)seen.set(m.from,Math.max(seen.get(m.from)||0,m.t));
   return[...seen.entries()].sort((a,b)=>b[1]-a[1]).map(x=>x[0])}
 function insertAt(name,replaceTail){const i=$("chatin");let v=i.value;if(replaceTail)v=v.replace(/@[^\s@\[]*$/,"");
-  i.value=(v&&!/\s$/.test(v)?v+" ":v)+"@["+name+"] ";$("chatat").hidden=true;i.focus()}
-$("chatin").oninput=()=>{const m=$("chatin").value.match(/@([^\s@\[]*)$/),box=$("chatat");
+  i.value=(v&&!/\s$/.test(v)?v+" ":v)+"@["+name+"] ";$("chatat").hidden=true;chatLeft();i.focus()}
+$("chatin").oninput=()=>{chatLeft();const m=$("chatin").value.match(/@([^\s@\[]*)$/),box=$("chatat");
   if(!m){box.hidden=true;return}const q=m[1].toLowerCase(),ppl=chatPeople().filter(n=>n.toLowerCase().includes(q)).slice(0,12);
   box.innerHTML=ppl.map(n=>`<button class="b" data-at="${esc(n)}">@${esc(n)}</button>`).join("")||'<span class="dim" style="padding:4px 6px">No one has posted on this channel in the last day.</span>';box.hidden=false};
 $("chatat").onclick=e=>{const b=e.target.closest("[data-at]");if(b)insertAt(b.dataset.at,true)};
-$("chatlog").onclick=e=>{const b=e.target.closest("[data-at]");if(b&&b.dataset.at)insertAt(b.dataset.at,false)};
+$("chatlog").onclick=e=>{const r=e.target.closest("[data-r]");if(r){const m=(S.chatShown||[])[+r.dataset.r];if(m&&!S.viewer)setReply(m);return}
+  const q=e.target.closest("[data-q]");if(q){jumpTo(q.dataset.q,q.dataset.qt);return}
+  const b=e.target.closest("[data-at]");if(b&&b.dataset.at)insertAt(b.dataset.at,false)};
+$("rpx").onclick=()=>setReply(null);
 // ================================================================ direct messages (the chat identity on this node)
 S.dm={on:false,contacts:[],msgs:new Map(),seq:0,sel:null,read:{}};
 async function pollDm(){try{const j=await api("/api/hx?k=dm&since="+Math.max(0,S.dm.seq-24));
