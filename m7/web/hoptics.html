@@ -130,6 +130,12 @@ background:rgba(30,42,54,.85);color:var(--text);cursor:pointer;opacity:0;transit
 .replybar{display:flex;align-items:center;gap:10px;margin-top:10px;padding:7px 8px 7px 12px;border-radius:12px;border-left:3px solid var(--cyan);background:rgba(63,214,224,.09)}
 .replybar .q{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dim);font-size:13px}
 #chatlog{padding:4px 44px!important}
+.meshbox{position:relative;border-radius:16px;overflow:hidden;background:radial-gradient(120% 90% at 50% 60%,rgba(15,42,51,.55),rgba(6,12,17,.35));border:1px solid rgba(255,255,255,.06)}
+#chatsky{position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none}#chatlog{position:relative;z-index:1}
+.bub{-webkit-backdrop-filter:blur(8px) saturate(150%);backdrop-filter:blur(8px) saturate(150%)}.bub.them{background:rgba(22,32,44,.72)}
+.hops{display:inline-flex;align-items:center;vertical-align:middle;margin:0 7px 1px 3px}.hops i{width:5px;height:5px;border-radius:50%;background:var(--cyan);box-shadow:0 0 5px var(--cyan)}
+.hops i+i{margin-left:6px;position:relative}.hops i+i::before{content:"";position:absolute;right:5px;top:2px;width:6px;height:1px;background:rgba(63,214,224,.55)}
+.hops i:first-child{background:#a78bfa;box-shadow:0 0 5px #a78bfa}.hops i:last-child{background:#46e08a;box-shadow:0 0 5px #46e08a}
 @media(max-width:640px){header{position:relative}.m7wrap{zoom:.8}header>div:nth-child(2){flex:1 1 180px;min-width:0}#name{font-size:18px}#chatlog{padding:4px 40px!important}}
 </style>
 </head>
@@ -223,7 +229,8 @@ background:rgba(30,42,54,.85);color:var(--text);cursor:pointer;opacity:0;transit
 </section>
 <section id="t-chat">
   <div class="card glass"><div class="row"><select id="chsel"></select><span class="dim">Channels you can read: Public, plus hashtags added in Insights.</span></div>
-    <div id="chatlog" class="scroll" style="height:460px;display:flex;flex-direction:column;gap:6px;padding:4px"></div>
+    <div class="meshbox"><canvas id="chatsky" aria-hidden="true"></canvas>
+    <div id="chatlog" class="scroll" style="height:460px;display:flex;flex-direction:column;gap:6px;padding:4px"></div></div>
     <div id="chatat" class="glass" hidden style="margin-top:8px;padding:6px;border-radius:12px;display:flex;flex-wrap:wrap;gap:6px"></div>
     <div class="replybar admin-only" id="chatreply" hidden><span>↩ Replying to <b id="rpname"></b></span><span class="q" id="rpq"></span><button class="b" id="rpx" title="Cancel reply" style="padding:4px 10px">✕</button></div>
     <div class="row admin-only" style="margin-top:10px"><input id="chatin" maxlength="140" placeholder="Message as this node. Type @ to mention someone" style="flex:1"><span class="dim mono" id="chatleft" style="min-width:34px;text-align:right" title="Bytes left">140</span><button class="b p" id="chatsend">Send</button></div>
@@ -453,24 +460,50 @@ function dur(s){const d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.fl
 const fmtT=t=>new Date(t*1000).toLocaleString([],{month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"});
 async function api(path,opt){const r=await fetch(path,opt);if(r.status===401){if(!S.viewer)showLogin();throw new Error("auth")}if(!r.ok)throw new Error(path+" "+r.status);return r.json()}
 
-// ================================================================ background: the Hoptics constellation, drawn at screen resolution
-(()=>{const cv=$("sky"),c=cv.getContext("2d");let W,H,dpr,pts=[],last=0;
-  const cols=["#3fd6e0","#46e08a","#a78bfa","#5b9dff","#3fd6e0"],still=matchMedia("(prefers-reduced-motion: reduce)").matches;
-  function size(){dpr=Math.min(devicePixelRatio||1,3);W=innerWidth;H=innerHeight;cv.width=W*dpr;cv.height=H*dpr;c.setTransform(dpr,0,0,dpr,0,0);
-    const n=Math.round(W*H/16000);pts=Array.from({length:n},()=>({x:Math.random()*W,y:Math.random()*H,r:.8+Math.random()*1.9,c:cols[Math.random()*cols.length|0],
-      vx:(Math.random()-.5)*.06,vy:(Math.random()-.5)*.06,p:Math.random()*6.28}))}
+// ================================================================ mesh graphics: drifting nodes and links, packets hopping along them, LoRa ripples
+// makeMesh(canvas,{bg,me}) draws on a canvas; .ping(hops,colour) sends one packet hop by hop into "me" (this node).
+function makeMesh(cv,o){const c=cv.getContext("2d"),still=matchMedia("(prefers-reduced-motion: reduce)").matches,cols=["#3fd6e0","#46e08a","#a78bfa","#5b9dff"];
+  let W=0,H=0,dpr=1,pts=[],pk=[],rip=[],last=0,idle=0,me=null;
+  function size(){const w=o.bg?innerWidth:cv.clientWidth,h=o.bg?innerHeight:cv.clientHeight;if(w<20||h<20)return false;if(w===W&&h===H)return true;
+    W=w;H=h;dpr=Math.min(devicePixelRatio||1,3);cv.width=W*dpr;cv.height=H*dpr;c.setTransform(dpr,0,0,dpr,0,0);
+    const n=Math.max(14,Math.min(170,Math.round(W*H/(o.bg?16000:9000))));pts=Array.from({length:n},()=>({x:Math.random()*W,y:Math.random()*H,r:.8+Math.random()*1.9,c:cols[Math.random()*4|0],
+      vx:(Math.random()-.5)*.08,vy:(Math.random()-.5)*.08,p:Math.random()*6.28}));
+    me={x:W*(o.me?o.me[0]:.5),y:H*(o.me?o.me[1]:.42),r:3.2,c:"#3fd6e0",fix:1,p:0};pts.push(me);return true}
+  const LINK=o.bg?26000:15000,near=(a,b)=>{const dx=a.x-b.x,dy=a.y-b.y;return dx*dx+dy*dy<LINK};
+  // a route of `hops` repeaters, walking from the far edge toward this node over links that exist right now
+  function route(hops,toMe){hops=Math.max(0,Math.min(12,hops|0));let cur=pts[Math.random()*(pts.length-1)|0];const path=[cur];
+    for(let i=0;i<hops+1&&path.length<14;i++){const tgt=toMe?me:pts[Math.random()*pts.length|0];
+      const nb=pts.filter(q=>q!==cur&&!path.includes(q)&&near(q,cur)).sort((a,b)=>Math.hypot(a.x-tgt.x,a.y-tgt.y)-Math.hypot(b.x-tgt.x,b.y-tgt.y));
+      const nx=nb[Math.min(nb.length-1,Math.random()*2|0)];if(!nx)break;path.push(nx);cur=nx;if(nx===me)break}
+    if(toMe&&path[path.length-1]!==me)path.push(me);return path}
+  function send(hops,col,toMe,bright){if(still||!W||pk.length>40)return;const path=route(hops,toMe);if(path.length<2)return;
+    pk.push({path,i:0,t:0,col:col||"#3fd6e0",a:bright?1:.45,sp:bright?.05:.03});rip.push({x:path[0].x,y:path[0].y,r:2,a:bright?.7:.3,col:col||"#3fd6e0"})}
   function draw(t){c.clearRect(0,0,W,H);
-    const g=c.createRadialGradient(W*.5,H*.42,0,W*.5,H*.42,Math.max(W,H)*.75);g.addColorStop(0,"#0f2a33");g.addColorStop(.55,"#0a1820");g.addColorStop(1,"#060c11");c.fillStyle=g;c.fillRect(0,0,W,H);
-    for(const[x,y,r,col]of[[.85,.08,.55,"rgba(167,139,250,.16)"],[.08,.92,.6,"rgba(63,214,224,.12)"],[.5,1.05,.5,"rgba(91,157,255,.08)"]]){const a=c.createRadialGradient(W*x,H*y,0,W*x,H*y,Math.max(W,H)*r);a.addColorStop(0,col);a.addColorStop(1,"rgba(0,0,0,0)");c.fillStyle=a;c.fillRect(0,0,W,H)}
-    c.strokeStyle="rgba(63,214,224,.06)";c.lineWidth=1;for(let i=1;i<=4;i++){c.beginPath();c.arc(W*.5,H*.42,Math.min(W,H)*.16*i,0,6.283);c.stroke()}
-    for(const p of pts){p.x+=p.vx;p.y+=p.vy;if(p.x<0)p.x+=W;if(p.x>W)p.x-=W;if(p.y<0)p.y+=H;if(p.y>H)p.y-=H}
+    if(o.bg){const cx=me.x,cy=me.y,g=c.createRadialGradient(cx,cy,0,cx,cy,Math.max(W,H)*.75);g.addColorStop(0,"#0f2a33");g.addColorStop(.55,"#0a1820");g.addColorStop(1,"#060c11");c.fillStyle=g;c.fillRect(0,0,W,H);
+      for(const[x,y,r,col]of[[.85,.08,.55,"rgba(167,139,250,.16)"],[.08,.92,.6,"rgba(63,214,224,.12)"],[.5,1.05,.5,"rgba(91,157,255,.08)"]]){const a=c.createRadialGradient(W*x,H*y,0,W*x,H*y,Math.max(W,H)*r);a.addColorStop(0,col);a.addColorStop(1,"rgba(0,0,0,0)");c.fillStyle=a;c.fillRect(0,0,W,H)}}
+    // range rings around this node, slowly breathing out
+    c.lineWidth=1;const R=Math.min(W,H)*(o.bg?.16:.22);for(let i=1;i<=4;i++){c.strokeStyle=`rgba(63,214,224,${o.bg?.06:.08})`;c.beginPath();c.arc(me.x,me.y,R*i,0,6.283);c.stroke()}
+    if(!still){const k=(t/5200)%1;c.strokeStyle=`rgba(63,214,224,${.14*(1-k)})`;c.beginPath();c.arc(me.x,me.y,R*4*k,0,6.283);c.stroke()}
+    for(const p of pts){if(p.fix)continue;p.x+=p.vx;p.y+=p.vy;if(p.x<0)p.x+=W;if(p.x>W)p.x-=W;if(p.y<0)p.y+=H;if(p.y>H)p.y-=H}
     for(let i=0;i<pts.length;i++)for(let j=i+1;j<pts.length;j++){const a=pts[i],b=pts[j],dx=a.x-b.x,dy=a.y-b.y,d=dx*dx+dy*dy;
-      if(d<26000){c.strokeStyle=`rgba(120,200,220,${.16*(1-d/26000)})`;c.beginPath();c.moveTo(a.x,a.y);c.lineTo(b.x,b.y);c.stroke()}}
-    for(const p of pts){const tw=.65+.35*Math.sin(t/900+p.p);c.globalAlpha=tw;c.shadowColor=p.c;c.shadowBlur=10;c.fillStyle=p.c;c.beginPath();c.arc(p.x,p.y,p.r,0,6.283);c.fill()}
-    c.globalAlpha=1;c.shadowBlur=0}
-  function loop(t){if(!document.hidden&&t-last>66){draw(t);last=t}if(!still)requestAnimationFrame(loop)}
-  addEventListener("resize",()=>{size();draw(performance.now())});size();draw(0);if(!still)requestAnimationFrame(loop)})();
-
+      if(d<LINK){c.strokeStyle=`rgba(120,200,220,${(o.bg?.16:.2)*(1-d/LINK)})`;c.beginPath();c.moveTo(a.x,a.y);c.lineTo(b.x,b.y);c.stroke()}}
+    // packets: a lit trail along the hop they are on, a ripple at each repeater they reach
+    for(let i=pk.length-1;i>=0;i--){const q=pk[i],a=q.path[q.i],b=q.path[q.i+1];q.t+=q.sp;
+      if(q.t>=1){rip.push({x:b.x,y:b.y,r:2,a:.6*q.a,col:q.col});q.i++;q.t=0;if(q.i>=q.path.length-1){pk.splice(i,1);continue}continue}
+      const x=a.x+(b.x-a.x)*q.t,y=a.y+(b.y-a.y)*q.t,tg=c.createLinearGradient(a.x,a.y,x,y);tg.addColorStop(0,"rgba(0,0,0,0)");tg.addColorStop(1,q.col);
+      c.globalAlpha=.55*q.a;c.strokeStyle=tg;c.lineWidth=2;c.beginPath();c.moveTo(a.x,a.y);c.lineTo(x,y);c.stroke();
+      c.globalAlpha=q.a;c.shadowColor=q.col;c.shadowBlur=14;c.fillStyle="#fff";c.beginPath();c.arc(x,y,2.3,0,6.283);c.fill();c.shadowBlur=0}
+    c.lineWidth=1.2;for(let i=rip.length-1;i>=0;i--){const r=rip[i];r.r+=1.1;r.a*=.94;if(r.a<.02){rip.splice(i,1);continue}c.globalAlpha=r.a;c.strokeStyle=r.col;c.beginPath();c.arc(r.x,r.y,r.r,0,6.283);c.stroke()}
+    c.globalAlpha=1;c.lineWidth=1;
+    for(const p of pts){const tw=p.fix?1:.65+.35*Math.sin(t/900+p.p);c.globalAlpha=tw;c.shadowColor=p.c;c.shadowBlur=p.fix?18:10;c.fillStyle=p.c;c.beginPath();c.arc(p.x,p.y,p.r,0,6.283);c.fill()}
+    c.globalAlpha=1;c.shadowBlur=0;const hg=c.createRadialGradient(me.x,me.y,0,me.x,me.y,16);hg.addColorStop(0,"rgba(63,214,224,.35)");hg.addColorStop(1,"rgba(63,214,224,0)");
+    c.fillStyle=hg;c.beginPath();c.arc(me.x,me.y,16,0,6.283);c.fill();c.strokeStyle="rgba(158,234,240,.6)";c.beginPath();c.arc(me.x,me.y,7,0,6.283);c.stroke()}
+  function loop(t){const show=o.bg?!document.hidden:!document.hidden&&cv.offsetParent!==null;
+    if(show&&t-last>33&&size()){draw(t);last=t;if(t-idle>(o.bg?2600:3400)){idle=t;send(1+Math.random()*3|0,cols[Math.random()*4|0],Math.random()<.35,false)}}requestAnimationFrame(loop)}
+  addEventListener("resize",()=>{W=H=0;if(size())draw(performance.now())});
+  if(still){const f=()=>{if(size())draw(0);else setTimeout(f,500)};f()}else requestAnimationFrame(loop);
+  return{ping:(hops,col)=>send(hops,col,true,true),tx:()=>{if(!still&&W)rip.push({x:me.x,y:me.y,r:3,a:.9,col:"#9eeaf0"},{x:me.x,y:me.y,r:-10,a:.6,col:"#3fd6e0"})}}}
+const SKY=makeMesh($("sky"),{bg:1});
 // ================================================================ login
 function showLogin(){$("app").hidden=true;$("login").hidden=false;$("pw").focus()}
 async function login(){
@@ -610,7 +643,7 @@ async function pollRegion(){try{let all=[],from=0,info=null,areas=null;for(let n
 async function pollHist(){try{let all=[],from=0;for(let n=0;n<40;n++){const j=await api("/api/hx?k=history&from="+from);all.push(...j.s);from+=j.s.length;if(!j.s.length||from>=j.count)break}S.hist=all;S.rows=deltas(all)}catch(e){}}
 async function pollPk(){if(S.paused)return;
   try{for(let n=0;n<8;n++){const j=await api("/api/hx?k=packets&since="+S.seq);if(j.seq<S.seq){S.pk=[];S.seq=0;continue}
-    S.upAt=Date.now()/1000-j.now;S.pk.push(...j.p);S.seq=j.p.length?j.p[j.p.length-1][0]:j.seq;
+    S.upAt=Date.now()/1000-j.now;S.pk.push(...j.p);if(S.seq&&n===0)j.p.slice(-4).forEach(p=>p[2]?SKY.tx():SKY.ping(p[5],TCOL[p[3]]||"#3fd6e0"));S.seq=j.p.length?j.p[j.p.length-1][0]:j.seq;
     if(S.pk.length>3000)S.pk.splice(0,S.pk.length-3000);if(j.p.length&&mapReady&&n===0)addMapLines(j.p);if(S.seq>=j.seq)break}}catch(e){}}
 
 // ================================================================ numbers per 5-minute interval, and health
@@ -970,12 +1003,12 @@ $("pcsv").onclick=()=>{const head="time,dir,type,route,hops,path,from,snr,rssi,l
   const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([head+body],{type:"text/csv"}));a.download="hoptics-m7-packets.csv";a.click()};
 
 // ================================================================ chat (channels this page has keys for)
-S.chat=new Map();S.gseq=0;
+S.chat=new Map();S.gseq=0;const CHATSKY=makeMesh($("chatsky"),{me:[.5,.62]});
 async function pollChat(){try{for(let n=0;n<6;n++){const j=await api("/api/hx?k=grp&since="+S.gseq);if(j.seq<S.gseq){S.gseq=0;continue}
     const up=Date.now()/1000-j.now;
     for(const g of j.g){const d=decode(unhex(g[5]));if(!d.msg)continue;const key=d.msg.ch+"|"+d.msg.t+"|"+d.msg.from+"|"+d.msg.text;
       const m=S.chat.get(key);if(m){if(!g[2]){m.copies++;m.snr=m.snr==null?g[3]/4:Math.max(m.snr,g[3]/4);m.far=Math.max(m.far||0,g[4])}}
-      else S.chat.set(key,{ch:d.msg.ch,t:d.msg.t||Math.floor(up+g[1]),from:d.msg.from,text:d.msg.text,tx:!!g[2],snr:g[2]?null:g[3]/4,hops:g[4],far:g[2]?0:g[4],copies:g[2]?0:1})}
+      else{if(S.gseq&&!g[2])CHATSKY.ping(g[4],"#a78bfa");S.chat.set(key,{ch:d.msg.ch,t:d.msg.t||Math.floor(up+g[1]),from:d.msg.from,text:d.msg.text,tx:!!g[2],snr:g[2]?null:g[3]/4,hops:g[4],far:g[2]?0:g[4],copies:g[2]?0:1})}}
     S.gseq=j.next;if(j.next>=j.seq)break}
   if(S.chat.size>800){const k=[...S.chat.keys()].slice(0,S.chat.size-800);k.forEach(x=>S.chat.delete(x))}}catch(e){}}
 function renderChat(){const sel=$("chsel"),names=chanKeys().map(c=>c.name);
@@ -985,9 +1018,11 @@ function renderChat(){const sel=$("chsel"),names=chanKeys().map(c=>c.name);
   S.chatShown=msgs;
   log.innerHTML=msgs.map((m,i)=>{const mine=m.tx||m.from===me,ping=!mine&&me&&m.text.includes("@["+me+"]");return`<div class="bub ${mine?"me":"them"}${ping?" ping":""}" data-i="${i}">
     ${m.from?`<button class="rbtn admin-only" data-r="${i}" title="Reply to ${esc(m.from)}" aria-label="Reply to ${esc(m.from)}">↩</button>`:""}
-    <div class="meta"><b data-at="${esc(m.from||"")}" title="Mention ${esc(m.from||"")}">${esc(m.from||"?")}</b> · ${new Date(m.t*1000).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})}${m.tx?(m.copies?` · sent · heard ${m.copies} repeat${m.copies===1?"":"s"}, as far as ${m.far} hop${m.far===1?"":"s"}${m.snr!=null?", best "+m.snr.toFixed(1)+" dB":""}`:" · sent · no repeats heard yet"):` · ${m.hops?m.hops+" hop"+(m.hops===1?"":"s"):"direct"}${m.snr!=null?", "+m.snr.toFixed(1)+" dB":""}${m.copies>1?`, heard ${m.copies}×`:""}`}</div>
+    <div class="meta"><b data-at="${esc(m.from||"")}" title="Mention ${esc(m.from||"")}">${esc(m.from||"?")}</b> · ${new Date(m.t*1000).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})}${m.tx?(m.copies?` · sent · heard ${m.copies} repeat${m.copies===1?"":"s"}, as far as ${m.far} hop${m.far===1?"":"s"}${m.snr!=null?", best "+m.snr.toFixed(1)+" dB":""}`:" · sent · no repeats heard yet"):` · ${hopChain(m.hops)}${m.hops?m.hops+" hop"+(m.hops===1?"":"s"):"direct"}${m.snr!=null?", "+m.snr.toFixed(1)+" dB":""}${m.copies>1?`, heard ${m.copies}×`:""}`}</div>
     ${msgHtml(m.text)}</div>`}).join("")||'<p class="dim">No messages heard on this channel yet.</p>';
   if(atEnd)log.scrollTop=1e9}
+// the route a message took, drawn as sender ● repeaters ● this node (up to 8 repeaters shown)
+function hopChain(h){h=Math.max(0,Math.min(8,h|0));return`<span class="hops" title="${h?h+" repeater"+(h===1?"":"s")+" carried it here":"heard directly"}">${"<i></i>".repeat(h+2)}</span>`}
 // replies, written the way the MeshCore apps do: "@[Name]\n>first ten characters..\n" then the reply
 function splitReply(t){const r=/^@\[([^\]\n]{1,40})\]\n>([^\n]{0,40})\n([\s\S]*)$/.exec(t||"");return r?{to:r[1],quote:r[2],body:r[3]}:{to:null,quote:null,body:t||""}}
 function replyHead(m){const q=[...splitReply(m.text).body.replace(/\s+/g," ").trim()];return"@["+String(m.from).replace(/[\]\n]/g,"")+"]\n>"+q.slice(0,10).join("")+(q.length>10?"..":"")+"\n"}
@@ -1005,7 +1040,7 @@ async function sendChat(){const typed=$("chatin").value.replace(/[\r\n]+/g," ").
   const t=(S.reply?replyHead(S.reply):"")+typed;
   if(new TextEncoder().encode(t).length>140){$("chatnote").textContent="Too long: 140 bytes at most"+(S.reply?", counting the reply heading.":".");return}
   $("chatsend").disabled=true;try{const r=await fetch("/api/hx/chat",{method:"POST",body:new URLSearchParams({key:hex(c.key),text:t})});const j=await r.json().catch(()=>({}));
-    if(r.ok){$("chatin").value="";$("chatnote").textContent=(S.reply?"Reply to "+S.reply.from+" sent to ":"Sent to ")+c.name+".";setReply(null);setTimeout(async()=>{await pollChat();renderChat()},1500)}else $("chatnote").textContent="Not sent: "+(j.error||r.status)}
+    if(r.ok){CHATSKY.tx();$("chatin").value="";$("chatnote").textContent=(S.reply?"Reply to "+S.reply.from+" sent to ":"Sent to ")+c.name+".";setReply(null);setTimeout(async()=>{await pollChat();renderChat()},1500)}else $("chatnote").textContent="Not sent: "+(j.error||r.status)}
   finally{setTimeout(()=>$("chatsend").disabled=false,5000)}}
 $("chatsend").onclick=sendChat;$("chatin").onkeydown=e=>{if(e.key==="Enter"){$("chatat").hidden=true;sendChat()}else if(e.key==="Escape"){if($("chatat").hidden)setReply(null);$("chatat").hidden=true}};
 // @mentions, written the way the MeshCore apps do: @[Name]
