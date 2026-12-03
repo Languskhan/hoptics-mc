@@ -87,8 +87,9 @@ void hoptics_on_room_post(const uint8_t *author_prefix)
     roomAuthorSet = true;
 }
 
-UITask::UITask(mesh::MainBoard *board, MultiSerialInterface *serial) : AbstractUITask(board, serial)
+UITask::UITask(mesh::MainBoard *board, DisplayDriver *display) : AbstractUITask(board)
 {
+    (void)display; // the Hoptics screens drive the panel themselves (hx_hal)
     gTask = this;
 }
 
@@ -112,9 +113,15 @@ void *tlsCalloc(size_t n, size_t size)
 void tlsFree(void *p) { heap_caps_free(p); }
 } // namespace
 
-void UITask::begin(DisplayDriver *display, SensorManager *s, NodePrefs *p)
+void UITask::begin(DisplayDriver *display, SensorManager *s, NodePrefs *p, MultiSerialInterface *serial,
+                   BaseChatMesh *mesh, uint32_t ble_pin, const char *ver, const char *build_date)
 {
     (void)display;
+    (void)mesh; // the_mesh (MyMesh.h) is used directly: the screens need its full interface
+    (void)ble_pin;
+    (void)ver;
+    (void)build_date;
+    _interfaceManager = serial; // AbstractUITask's link to the app connections (Bluetooth, USB, Wi-Fi)
     hxcpu::begin(); // before the web server or anything else can ask for speed
     mbedtls_platform_set_calloc_free(tlsCalloc, tlsFree);
     hxota::bootCheck(); // a newer build flashed over USB after a web update starts instead
@@ -870,10 +877,12 @@ bool UITask::setRadio(const hx::Radio &r)
     return true;
 }
 
-bool UITask::bluetoothEnabled() const { return isBluetoothEnabled(); }
+bool UITask::bluetoothEnabled() const { return _interfaceManager && isBluetoothEnabled(); }
 uint32_t UITask::bluetoothPin() const { return the_mesh.getBLEPin(); }
 bool UITask::setBluetooth(bool on)
 {
+    if (!_interfaceManager)
+        return false;
     on ? enableBluetooth() : disableBluetooth();
     return true;
 }
