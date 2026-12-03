@@ -79,11 +79,24 @@ input:focus,select:focus{outline:none;border-color:rgba(63,214,224,.55);box-shad
 .tile .s{position:relative;z-index:1}.spark{display:block;width:calc(100% + 32px);height:30px;margin:8px -16px -14px}
 .gh{margin:4px 2px 8px;font-size:12px;font-weight:650;letter-spacing:.6px;text-transform:uppercase;color:var(--dim)}
 /* ---- header: the node, live */
-header{padding:10px 18px 10px 8px}
+header{padding:14px 18px 10px 8px}
 #name{font-size:22px;font-weight:680;letter-spacing:-.3px;background:linear-gradient(100deg,#fff 30%,#9eeaf0 70%,#c6b6ff);-webkit-background-clip:text;background-clip:text;color:transparent}
 .eyebrow{display:flex;align-items:center;gap:7px;font-size:11.5px;font-weight:600;letter-spacing:.5px;text-transform:uppercase;color:var(--dim)}
 .live{width:8px;height:8px;border-radius:50%;background:#7c8794}.live.on{background:#46e08a;box-shadow:0 0 0 0 rgba(70,224,138,.6);animation:pulse 2.4s infinite}
 @keyframes pulse{70%{box-shadow:0 0 0 7px rgba(70,224,138,0)}100%{box-shadow:0 0 0 0 rgba(70,224,138,0)}}
+/* ---- Hoptics branding: wordmark, firmware (MC), device, and the role this node runs */
+.brandcol{min-width:0}.brand{display:flex;align-items:center;gap:8px;margin-bottom:1px}
+.wm{font:800 12px/1 -apple-system,BlinkMacSystemFont,"SF Pro Display","Segoe UI",sans-serif;letter-spacing:3.2px;background:linear-gradient(90deg,#3fd6e0,#a78bfa);-webkit-background-clip:text;background-clip:text;color:transparent}
+.fw{font:800 10px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:1px;padding:3px 6px;border-radius:5px;color:#04161a;background:linear-gradient(180deg,#6ae9f1,#25b6c4);box-shadow:0 0 12px rgba(63,214,224,.35)}
+.dev{font-size:11px;font-weight:600;letter-spacing:.8px;text-transform:uppercase;color:var(--dim)}
+.eyebrow{flex-wrap:wrap;margin-top:3px;text-transform:none;letter-spacing:.2px;font-size:12.5px}.eyebrow .sub{font-weight:500}
+.rolepill{font-size:11.5px;font-weight:700;letter-spacing:.3px;padding:3px 9px;border-radius:999px;color:#eafcff;background:linear-gradient(90deg,rgba(63,214,224,.32),rgba(70,224,138,.28));box-shadow:inset 0 0 0 1px rgba(120,230,220,.35)}
+.rolepill[data-r=observer]{background:linear-gradient(90deg,rgba(167,139,250,.35),rgba(91,157,255,.28));box-shadow:inset 0 0 0 1px rgba(167,139,250,.45)}
+.rolepill[data-r=room]{background:linear-gradient(90deg,rgba(244,183,64,.32),rgba(240,136,62,.26));box-shadow:inset 0 0 0 1px rgba(244,183,64,.45)}
+.wmbg{position:absolute;right:330px;top:50%;transform:translateY(-50%);font:900 92px/1 -apple-system,BlinkMacSystemFont,"SF Pro Display","Segoe UI",sans-serif;letter-spacing:10px;
+color:transparent;-webkit-text-stroke:1px rgba(120,220,235,.13);background:linear-gradient(90deg,rgba(63,214,224,.07),rgba(167,139,250,.07));-webkit-background-clip:text;background-clip:text;pointer-events:none;z-index:0;white-space:nowrap}
+header{overflow:hidden}header>*:not(.wmbg){position:relative;z-index:1}
+@media(max-width:900px){.wmbg{display:none}}
 /* ---- the ThinkNode M7, a CSS model (75 x 75 x 30 mm matte black, LoRa and WLAN/BT antennas up), turning on its axis */
 .m7wrap{width:80px;height:104px;perspective:520px;flex:none;position:relative;cursor:default}
 .m7wrap::after{content:"";position:absolute;left:16px;right:16px;bottom:2px;height:8px;border-radius:50%;background:radial-gradient(rgba(0,0,0,.6),transparent 70%)}
@@ -181,7 +194,10 @@ background:rgba(30,42,54,.85);color:var(--text);cursor:pointer;opacity:0;transit
     <i class="bo"><span class="uc"></span><span class="rj"></span></i>
     <i class="sma s1"></i><i class="sma s2"></i><i class="kn k1"></i><i class="kn k1 x"></i><i class="kn k2"></i><i class="kn k2 x"></i>
     <i class="an a1"></i><i class="an a1 x"></i><i class="an a2"></i><i class="an a2 x"></i></div></div>
-  <div><div class="eyebrow"><span class="live" id="live"></span><span id="hrole">Connecting</span></div><h1 id="name">Hoptics M7</h1><div class="sub" id="hsub"></div></div>
+  <div class="brandcol"><div class="brand"><span class="wm">HOPTICS</span><span class="fw">MC</span><span class="dev">ThinkNode M7</span></div>
+    <h1 id="name">Hoptics M7</h1>
+    <div class="eyebrow"><span class="live" id="live"></span><span id="hlive">Connecting</span><span class="rolepill" id="hrole" data-r="">…</span><span class="sub" id="hsub"></span></div></div>
+  <span class="wmbg" aria-hidden="true">HOPTICS</span>
   <span class="sp"></span><span class="sub" id="hnet"></span><span class="pill viewer-only" id="vbadge">View only</span><button class="b viewer-only" id="vout">Sign out</button><a class="b admin-only" href="/" style="padding:6px 12px;border-radius:10px;background:rgba(255,255,255,.08);color:var(--text)">Settings</a>
 </header>
 <nav id="tabs" class="glass"></nav>
@@ -905,9 +921,10 @@ function renderLinks(){const el=$("nlinks"),id=S.self&&S.self.id,src=regSrc();if
 function renderOverview(){safe(renderLinks);
   const st=S.stats,sf=S.self;if(!st)return;
   $("name").textContent=sf&&sf.name?sf.name:"Hoptics M7";
-  $("hsub").textContent=(sf?"Hoptics M7 v"+sf.version+" · ":"")+"up "+dur(st.uptime_s);
+  $("hsub").textContent=(sf?"v"+sf.version+" · ":"")+"up "+dur(st.uptime_s);
   const fresh=Date.now()-(S.okAt||0)<12000;$("live").classList.toggle("on",fresh);$("onair").classList.toggle("off",!fresh);$("onair").textContent=fresh?"MESH LIVE":"OFFLINE";document.querySelector(".m7wrap").classList.toggle("off",!fresh);
-  $("hrole").textContent=(fresh?"Live":"Offline")+" · "+({observer:"Observer",repeater:"Repeater",room:"Room server"}[roleNow()]||"Node")+(S.viewer?" · view only":"");
+  const rn=roleNow();$("hlive").textContent=(fresh?"Live":"Offline")+(S.viewer?" · view only":"");
+  $("hrole").textContent={repeater:"Repeater + Observer",observer:"Observer only",room:"Room server + Observer"}[rn]||"Node";$("hrole").dataset.r=rn||"";
   $("hnet").textContent=(st.network_medium==="ethernet"?"Ethernet":st.network_medium==="wifi"?"Wi-Fi":st.network_medium||"")+(st.ip?" · "+st.ip:"");
   const hn=healthNow();ring($("ring"),hn&&hn.score);$("hscore").textContent=hn&&hn.score!=null?hn.score:"-";$("hscore").style.color=scoreCol(hn&&hn.score);
   if(hn){const worst=Object.keys(hn.c).filter(k=>hn.c[k]!=null).sort((a,b)=>hn.c[a]-hn.c[b])[0];$("hsum").textContent="Last hour. "+(hn.c[worst]<80?"Weakest: "+HNAME[worst].toLowerCase()+" ("+Math.round(hn.c[worst])+").":"All parts look good.")}
