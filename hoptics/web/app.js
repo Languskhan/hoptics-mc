@@ -26,11 +26,19 @@ const API = DEMO ? DEMO.api : {
       await new Promise((ok) => setTimeout(ok, 600));
     }
   },
-  async send(c, text) {
-    const r = await fetch("/api/send", { method: "POST", headers: { "Content-Type": "application/json", "X-Hoptics": "1" }, body: JSON.stringify({ c, text }) });
+  async send(c, text) { // c: a channel number, or "r:<key>" for a room server
+    const room = typeof c === "string" && c.startsWith("r:");
+    const r = await fetch("/api/send", { method: "POST", headers: { "Content-Type": "application/json", "X-Hoptics": "1" }, body: JSON.stringify(room ? { r: c.slice(2), text } : { c, text }) });
     const j = await r.json().catch(() => ({}));
     return r.ok ? { ok: true } : { ok: false, error: j.error || "No answer (" + r.status + ")" };
   },
+  // managing a repeater or room server: a = login|status|neigh|acl|telem|cmd|close; the answers come with remoteState()
+  async remote(a, k, extra) {
+    const r = await fetch("/api/remote", { method: "POST", headers: { "Content-Type": "application/json", "X-Hoptics": "1" }, body: JSON.stringify(Object.assign({ a, k }, extra || {})) });
+    const j = await r.json().catch(() => ({}));
+    return r.ok ? Object.assign({ ok: true }, j) : { ok: false, error: j.error || "No answer (" + r.status + ")" };
+  },
+  async remoteState() { const r = await fetch("/api/remote", { cache: "no-store" }); if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); },
   async join(name) {
     const r = await fetch("/api/channel", { method: "POST", headers: { "Content-Type": "application/json", "X-Hoptics": "1" }, body: JSON.stringify({ name }) });
     const j = await r.json().catch(() => ({}));
@@ -50,8 +58,8 @@ const API = DEMO ? DEMO.api : {
     const j = await r.json().catch(() => ({}));
     return r.ok ? { ok: true } : { ok: false, error: j.error || "No answer (" + r.status + ")" };
   },
-  async backup() {
-    const r = await fetch("/api/backup", { method: "POST", headers: { "X-Hoptics": "1" } });
+  async backup(keys) {
+    const r = await fetch("/api/backup" + (keys ? "?keys=1" : ""), { method: "POST", headers: { "X-Hoptics": "1" } });
     const j = await r.json().catch(() => ({}));
     return r.ok && j.backup ? j : { error: j.error || "No answer (" + r.status + ")" };
   },
@@ -60,6 +68,17 @@ const API = DEMO ? DEMO.api : {
     const r = await fetch("/api/restore?" + q, { method: "POST", headers: { "Content-Type": "application/json", "X-Hoptics": "1" }, body: blob });
     const j = await r.json().catch(() => ({}));
     return r.ok ? j : { error: j.error || "No answer (" + r.status + ")" };
+  },
+  async site() { // the site check's latest report
+    const r = await fetch("/api/site", { cache: "no-store" });
+    if (r.status === 401) return null;
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    return r.json();
+  },
+  async siteRun() {
+    const r = await fetch("/api/site/run", { method: "POST", headers: { "X-Hoptics": "1" } });
+    const j = await r.json().catch(() => ({}));
+    return r.ok ? { ok: true } : { ok: false, wait: j.wait || 0, error: j.error || "No answer (" + r.status + ")" };
   },
   update(file, progress) { return this.upload("/api/update", file, progress); },
   upload(url, file, progress) { // XHR: fetch has no upload progress
@@ -81,7 +100,7 @@ const S = {
   snap: null, chKeys: [], chKeySig: "", cv: 0, histEnd: 0, hist: null, lastUp: 0,
   packets: [], seenPk: new Map(), // newest first; seen: packet id -> entry (merges the internet's copies)
   rfSeq: 0, msgSeq: 0,
-  msgs: [], seenMsg: new Set(),
+  msgs: [], seenMsg: new Map(), // id -> the message, so a sent one can take new counts
   nodes: new Map(), // 12-hex key -> {key, name, type, lat, lon, last, hops, contact, fav}
   observers: new Map(), // observer name -> {key, n}
   netMin: new Map(), rfMin: new Map(), // unix minute -> count
@@ -104,6 +123,27 @@ function upsertNode(key, patch) {
   return n;
 }
 
+// An advert the node passes on was heard by its radio and its signature checked there. One from the internet feed
+// comes straight from the CoreScope server to this browser, so anyone feeding that server could make one up: the page
+// checks its signature itself (#8). A forged one makes no node at all. One this browser can't check (no Ed25519 here)
+// is marked "unverified". Either way an internet advert never changes the name or place of a node this radio heard
+// or has as a contact, and an older one never replaces a newer, so a genuine advert replayed can't move a node back
+function advertNode(p, src, t) {
+  if (src !== "net") return putAdvert(p, "radio", t);
+  advertCheck(p.pay).then((ok) => {
+    if (ok === false) return; // forged, or not an advert at all
+    putAdvert(p, ok ? "signed" : "unverified", t);
+    UI.soon();
+  });
+}
+function putAdvert(p, how, t) {
+  const n = S.nodes.get(p.key.slice(0, 12)), vouched = n && (n.contact || n.signed === "radio");
+  const stale = n && n.advTs && p.advTs <= n.advTs;
+  if (how !== "radio" && (vouched || stale)) { if (!n.last || t > n.last) n.last = t; return; }
+  upsertNode(p.key, { name: p.name, type: p.nodeType, lat: p.lat, lon: p.lon, last: t, advert: true, advTs: how === "radio" ? 0 : p.advTs,
+    signed: how === "unverified" ? false : how, unverified: how === "unverified" });
+}
+
 function bump(map, t) { const m = Math.floor(t / 60); map.set(m, (map.get(m) || 0) + 1); if (map.size > 180) map.delete(Math.min(...map.keys())); }
 
 function addPacket(p, src, extra) {
@@ -111,7 +151,7 @@ function addPacket(p, src, extra) {
   const old = S.seenPk.get(p.id);
   if (old) {
     if (src === "net" && extra.obs && !old.obs.has(extra.obs)) { old.obs.add(extra.obs); old.fresh = Date.now(); }
-    if (src === "rf" && old.src === "net") { old.src = "both"; Object.assign(old, extra); }
+    if (src === "rf" && old.src === "net") { old.src = "both"; Object.assign(old, extra); if (p.type === "ADVERT" && p.key) advertNode(p, "rf", old.t); }
     return old;
   }
   const { obs: oname, ...rest } = extra;
@@ -121,16 +161,20 @@ function addPacket(p, src, extra) {
   S.seenPk.set(p.id, e);
   if (S.packets.length > 600) S.seenPk.delete(S.packets.pop().id);
   bump(src === "rf" ? S.rfMin : S.netMin, e.t);
-  if (p.type === "ADVERT" && p.key) upsertNode(p.key, { name: p.name, type: p.nodeType, lat: p.lat, lon: p.lon, last: e.t, advert: true });
+  if (p.type === "ADVERT" && p.key) advertNode(p, src, e.t);
   queueBeam(e);
   return e;
 }
 function addMsg(m) {
   const id = m.c + "|" + m.f + "|" + m.x + "|" + Math.round(m.t / 30);
-  if (S.seenMsg.has(id)) return;
-  S.seenMsg.add(id);
+  const had = S.seenMsg.get(id);
+  if (had) { // the node sends a message of ours again when repeaters or observers heard it: only the counts are new
+    if (m.me) { had.rp = m.rp; had.fh = m.fh; had.ob = m.ob; had.fail = m.fail; }
+    return;
+  }
+  m.id = id; S.seenMsg.set(id, m);
   S.msgs.push(m);
-  if (S.msgs.length > 800) S.msgs.shift();
+  if (S.msgs.length > 800) S.seenMsg.delete(S.msgs.shift().id);
   if (!(UI.view === "messages" && UI.chan === m.c) && !m.old) S.unread.set(m.c, (S.unread.get(m.c) || 0) + 1);
 }
 
@@ -145,7 +189,7 @@ function takeSnapshot(d) {
   S.snap = d;
   const sig = (d.channels || []).map((c) => c.i + c.k).join(",");
   if (sig !== S.chKeySig) { S.chKeySig = sig; S.chKeys = channelKeys(d.channels || []); }
-  for (const c of d.contacts || []) upsertNode(c.k, { name: c.n, type: c.t, hops: c.h, last: c.last, lat: c.lat, lon: c.lon, fav: c.fav, contact: true });
+  for (const c of d.contacts || []) upsertNode(c.k, { name: c.n, type: c.t, hops: c.h, last: c.last, lat: c.lat, lon: c.lon, fav: c.fav, contact: true, unverified: false });
   const first = !S.rfSeq;
   for (const r of (d.packets || []).slice().sort((a, b) => a.s - b.s)) {
     if (r.s <= S.rfSeq) continue;
@@ -156,7 +200,7 @@ function takeSnapshot(d) {
   for (const m of (d.msgs || []).slice().sort((a, b) => a.s - b.s)) {
     if (m.s <= S.msgSeq) continue;
     S.msgSeq = m.s;
-    addMsg({ c: m.c, f: m.f, x: m.x, t: m.t, h: m.h, snr: m.snr, me: m.me, net: m.net, old: first });
+    addMsg({ c: m.r ? "r:" + m.r : m.c, f: m.f, x: m.x, t: m.t, h: m.h, snr: m.snr, me: m.me, net: m.net, rp: m.rp, fh: m.fh, ob: m.ob, fail: m.fail, old: first });
   }
 }
 
@@ -333,8 +377,10 @@ const ICON = {
   nodes: "M12 3a3 3 0 1 1 0 6 3 3 0 0 1 0-6zM5 15a3 3 0 1 1 0 6 3 3 0 0 1 0-6zm14 0a3 3 0 1 1 0 6 3 3 0 0 1 0-6zM12 9v3m0 0-5 4m5-4 5 4",
   device: "M7 3h10v18H7zM10 18h4",
   files: "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z",
+  site: "M3 12h3l2-5 3 10 2-7 2 4h6M4 20h16",
+  manage: "M12 8a4 4 0 1 1 0 8 4 4 0 0 1 0-8zm0-6v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2",
 };
-const VIEWS = [["overview", "Overview"], ["live", "Live"], ["map", "Map"], ["messages", "Messages"], ["los", "Line of sight"], ["nodes", "Nodes"], ["device", "Device"], ["files", "Files"]];
+const VIEWS = [["overview", "Overview"], ["live", "Live"], ["map", "Map"], ["messages", "Messages"], ["los", "Line of sight"], ["nodes", "Nodes"], ["manage", "Manage"], ["device", "Device"], ["site", "Site check"], ["files", "Files"]];
 function svgIcon(d) {
   const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("fill", "none"); s.setAttribute("stroke", "currentColor"); s.setAttribute("stroke-width", "1.8"); s.setAttribute("stroke-linecap", "round"); s.setAttribute("stroke-linejoin", "round");
@@ -348,7 +394,7 @@ const UI = {
   go(v) {
     if (!VIEWS.some((x) => x[0] === v)) v = "overview";
     this.view = v;
-    document.querySelectorAll("nav button").forEach((b) => b.classList.toggle("on", b.dataset.v === v));
+    document.querySelectorAll("nav button").forEach((b) => { b.classList.toggle("on", b.dataset.v === v); if (b.dataset.v === v && b.scrollIntoView) b.scrollIntoView({ block: "nearest", inline: "nearest" }); }); // a phone's tab bar scrolls: keep this tab in sight
     document.querySelectorAll(".view").forEach((s) => s.classList.toggle("on", s.id === "v-" + v));
     if (location.hash !== "#" + v) history.replaceState(null, "", "#" + v);
     if (!this.built.has(v)) { this.built.add(v); V[v].build(); }
@@ -383,7 +429,7 @@ function seg(opts, cur, on) { const s = el("div", "seg"); for (const [v, t] of o
 const lastHour = () => S.packets.filter((p) => nowS() - p.t < 3600);
 
 V.overview = {
-  range: "30m",
+  range: "30m", envSig: "",
   build() {
     const v = $("v-overview");
     const tiles = el("div", "tiles"); tiles.id = "ovTiles";
@@ -405,10 +451,20 @@ V.overview = {
     this.noise = new Chart(noise.appendChild(el("div")), { height: 200, type: "line", unit: " dBm" });
     const rm = card("Latest messages", "c4", Object.assign(el("button", "btn sm", "Open"), { onclick: () => UI.go("messages") }));
     this.recent = rm.appendChild(el("div"));
-    grid.append(tr, mix, sig, hops, busy, noise, rm);
+    this.envCard = card("Sensors on this radio", "c4", el("span", "dim", "every 30 s"));
+    this.env = this.envCard.appendChild(el("div")); this.envCard.hidden = true;
+    grid.append(tr, mix, sig, hops, busy, noise, rm, this.envCard);
     v.append(tiles, grid);
   },
   render() {
+    { // the radio's own sensors (temperature, humidity, pressure...): text the node made, shown as text
+      const env = (S.snap && S.snap.env) || [], sig = env.join("\n");
+      if (sig !== this.envSig) {
+        this.envSig = sig; this.envCard.hidden = !env.length; this.env.replaceChildren();
+        for (const l of env) { const i = l.indexOf(": "), r = el("div"); r.style.cssText = "display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-bottom:1px solid var(--line)";
+          r.append(el("span", "muted", i > 0 ? l.slice(0, i) : l), el("b", "", i > 0 ? l.slice(i + 2) : "")); this.env.append(r); }
+      }
+    }
     const d = S.snap, now = nowS(), st = d.stats || {}, h = d.hist || {};
     const heard = [...S.nodes.values()].filter((n) => n.last && now - n.last < 86400).length;
     $("tNodesV").textContent = heard; $("tNodesS").textContent = "in 24 h · " + S.nodes.size + " known";
@@ -467,7 +523,17 @@ V.overview = {
     }
   },
 };
-function chanName(i) { const c = (S.snap.channels || []).find((x) => x.i === i); return c ? c.n : "Channel " + i; }
+function chanName(i) {
+  if (typeof i === "string" && i.startsWith("r:")) { const n = S.nodes.get(i.slice(2)); return (n && n.name) || "Room " + i.slice(2, 8).toUpperCase(); }
+  const c = (S.snap.channels || []).find((x) => x.i === i); return c ? c.n : "Channel " + i;
+}
+// room servers to list with the channels: ones with posts here, and the one logged in to on the Manage page
+function roomChats() {
+  const keys = new Set(S.msgs.filter((m) => typeof m.c === "string").map((m) => m.c));
+  const rs = V.manage && V.manage.rs;
+  if (rs && rs.on && rs.type === "room" && rs.state === "in") keys.add("r:" + rs.k);
+  return [...keys].map((k) => ({ i: k, n: chanName(k), room: true }));
+}
 
 V.live = {
   src: "all", type: "", q: "", open: null,
@@ -639,7 +705,7 @@ V.map = {
     this.sel = best;
     if (!best) { this.cardEl.classList.add("hidden"); this.m.render(); return; }
     const c = this.cardEl; c.replaceChildren(); c.classList.remove("hidden");
-    const hd = el("div", "who"); hd.append(avatar(best.key, best.name)); const tt = el("div"); tt.append(el("h4", "", best.name || best.key.toUpperCase()), el("div", "muted", NT[best.type] || "Node")); hd.append(tt);
+    const hd = el("div", "who"); hd.append(avatar(best.key, best.name)); const tt = el("div"); tt.append(el("h4", "", best.name || best.key.toUpperCase()), el("div", "muted", (NT[best.type] || "Node") + (best.unverified ? " · unverified (internet only)" : ""))); hd.append(tt);
     const kv = el("div", "kv"), add = (k, v) => kv.append(el("span", "", k), el("span", "", v));
     add("Heard", best.last ? ago(best.last) + " ago" : "-"); if (best.hops !== undefined && best.hops !== null) add("Route", best.hops < 0 ? "flood" : best.hops === 0 ? "direct" : best.hops + " hops");
     const p = myPos(); if (p) { add("Distance", km(distKm(p, best))); add("Bearing", Math.round(bearing(p, best)) + "° " + compass(bearing(p, best))); }
@@ -657,7 +723,7 @@ V.map = {
 
 V.messages = {
   build() {
-    const v = $("v-messages"), c = card("Channel messages", "", el("span", "dim hide-s", "Channels this node shares with the page; sent from here, a message goes out from the node. Direct messages stay on the radio."));
+    const v = $("v-messages"), c = card("Channel messages", "", el("span", "dim hide-s", "Channels and room servers; sent from here, a message goes out from the node. Other direct messages stay on the radio."));
     const wrap = el("div", "chat"); this.list = el("div", "chans"); this.box = el("div", "msgs");
     const right = el("div"); right.style.cssText = "display:flex;flex-direction:column;min-width:0;min-height:0";
     const form = el("form"); form.style.cssText = "display:flex;gap:8px;padding:10px 0 0";
@@ -676,6 +742,11 @@ V.messages = {
     };
     form.append(this.input, go);
     this.box.style.flex = "1"; right.append(this.box, form);
+    // Reply on a message: the box starts with their @[Name] (one listener, so a re-drawn list can't lose the click)
+    this.box.addEventListener("click", (e) => {
+      const b = e.target.closest(".rep"); if (!b || !b.dataset.name) return;
+      const v = withMention(this.input.value, b.dataset.name); this.input.value = v; this.input.focus(); this.input.setSelectionRange(v.length, v.length);
+    });
     // joining a #hashtag channel (anyone who knows its name can read it, as in the MeshCore apps)
     const jf = el("form"); jf.style.cssText = "display:flex;gap:6px;padding:8px 0 0";
     const jn = el("input"); jn.placeholder = "#channel"; jn.maxLength = 30; jn.autocomplete = "off";
@@ -688,19 +759,52 @@ V.messages = {
       jb.disabled = true; const r = await API.join(name); jb.disabled = false;
       if (r.ok) { jn.value = ""; UI.chan = r.i; toast("Joined " + (name.startsWith("#") ? name : "#" + name)); Poll.tick(); } else toast("Not joined: " + r.error);
     };
-    jf.append(jn, jb);
+    const rb = el("button", "btn sm", "Rooms"); rb.type = "button"; rb.title = "Log in to a room server to read and post";
+    rb.onclick = () => V.manage.open(null, "room");
+    jf.append(jn, jb, rb);
     const left = el("div"); left.style.cssText = "display:flex;flex-direction:column;min-width:0;min-height:0"; left.append(this.list, jf);
     wrap.append(left, right); c.append(wrap); v.append(c);
+    // the reach log (as on Hoptics MT): every channel message sent from this node, how far it got, as a table and a CSV
+    const csv = el("button", "btn sm", "Download CSV"); csv.onclick = () => this.csv();
+    const rc = card("Reach log", "", csv);
+    rc.append(el("p", "muted", "Your channel messages: how many times this radio heard a repeater pass each one on, the most hops a copy had travelled, and the observers on the live feed that logged it. Repeaters out of this radio's earshot aren't counted."));
+    const sc = el("div", "scroll"); sc.style.maxHeight = "320px";
+    const t = el("table", "tbl"), th = el("thead"), hr = el("tr");
+    for (const [n, cls] of [["Sent", ""], ["Channel", "hide-s"], ["Message", ""], ["Repeats", ""], ["Farthest", ""], ["Observers", "hide-s"]]) hr.append(el("th", cls, n));
+    th.append(hr); this.rtb = el("tbody"); t.append(th, this.rtb); sc.append(t); rc.append(sc); v.append(rc);
+  },
+  sent() { return S.msgs.filter((m) => m.me).sort((a, b) => b.t - a.t); },
+  renderReach() {
+    const ms = this.sent();
+    const sig = ms.length + ":" + ms.map((m) => m.t + "." + (m.rp || 0) + "." + (m.fh || 0) + "." + (m.ob || 0)).join(",");
+    if (sig === this.rsig) return;
+    this.rsig = sig; this.rtb.replaceChildren();
+    if (!ms.length) { const r = el("tr"), d = el("td", "dim", "Nothing sent yet: send a channel message and its reach shows here."); d.colSpan = 6; r.append(d); this.rtb.append(r); return; }
+    for (const m of ms.slice(0, 200)) {
+      const r = el("tr");
+      r.append(el("td", "", ago(m.t)), el("td", "hide-s", chanName(m.c)), el("td", "", m.x.length > 60 ? m.x.slice(0, 60) + "…" : m.x),
+        el("td", "", m.fail ? "not sent" : String(m.rp || 0)), el("td", "", m.rp ? m.fh + " hop" + (m.fh === 1 ? "" : "s") : "-"), el("td", "hide-s", String(m.ob || 0)));
+      this.rtb.append(r);
+    }
+  },
+  // a spreadsheet of the log; a cell that starts like a formula is quoted so a spreadsheet won't run it
+  csv() {
+    const cell = (v) => { let s = String(v ?? ""); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return '"' + s.replace(/"/g, '""') + '"'; };
+    const rows = [["sent_utc", "channel", "message", "repeats", "farthest_hops", "observers", "not_sent"]];
+    for (const m of this.sent()) rows.push([new Date(m.t * 1000).toISOString(), chanName(m.c), m.x, m.rp || 0, m.fh || 0, m.ob || 0, m.fail ? 1 : 0]);
+    const a = el("a"); a.href = URL.createObjectURL(new Blob([rows.map((r) => r.map(cell).join(",")).join("\r\n") + "\r\n"], { type: "text/csv" }));
+    a.download = "hoptics-mc-reach-" + new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-") + ".csv"; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
   },
   render() {
-    const chans = (S.snap.channels || []);
+    const chans = (S.snap.channels || []).concat(roomChats());
     if (!chans.some((x) => x.i === UI.chan) && chans.length) UI.chan = chans[0].i;
     this.list.replaceChildren();
     for (const ch of chans) {
       const b = el("button", ch.i === UI.chan ? "on" : ""), u = S.unread.get(ch.i);
       const last = S.msgs.filter((m) => m.c === ch.i).slice(-1)[0];
-      const t = el("div"); t.style.minWidth = "0"; t.append(el("div", "", ch.n)); const sub = el("div", "dim", last ? (last.f ? last.f + ": " : "") + last.x : ch.k ? "no messages yet" : "private: stays on the radio"); sub.style.cssText = "font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:150px"; t.append(sub);
-      b.append(el("span", "hash", ch.n.startsWith("#") ? "#" : ch.n[0] || "?"), t);
+      const t = el("div"); t.style.minWidth = "0"; t.append(el("div", "", ch.n)); const sub = el("div", "dim", last ? (last.f ? last.f + ": " : "") + last.x : ch.room ? "room server" : ch.k ? "no messages yet" : "private: stays on the radio"); sub.style.cssText = "font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:150px"; t.append(sub);
+      b.append(el("span", "hash", ch.room ? "▣" : ch.n.startsWith("#") ? "#" : ch.n[0] || "?"), t);
       if (u) b.append(el("span", "u", String(u)));
       b.onclick = () => { UI.chan = ch.i; S.unread.delete(ch.i); UI.badges(); this.render(); };
       this.list.append(b);
@@ -708,9 +812,15 @@ V.messages = {
     const cur = chans.find((x) => x.i === UI.chan);
     this.input.placeholder = cur ? "Message " + cur.n : "Message";
     const ms = S.msgs.filter((m) => m.c === UI.chan).sort((a, b) => a.t - b.t);
+    // the list is only re-drawn when what's in it changes: a button under the pointer stays put
+    const sig = UI.chan + ":" + ms.length + ":" + (ms.length ? ms[ms.length - 1].s + "/" + ms[ms.length - 1].t : "") + ":" + (me().name || "") +
+      ":" + ms.filter((m) => m.me).map((m) => (m.rp || 0) + "." + (m.fh || 0) + "." + (m.ob || 0)).join(",");
+    this.renderReach();
+    if (sig === this.sig && this.box.childElementCount) return;
+    this.sig = sig;
     const atEnd = this.box.scrollHeight - this.box.scrollTop - this.box.clientHeight < 60;
     this.box.replaceChildren();
-    if (!ms.length) this.box.append(el("div", "empty", "No messages on this channel yet."));
+    if (!ms.length) this.box.append(el("div", "empty", typeof UI.chan === "string" ? "No posts yet. The room sends them while this radio is logged in to it (Manage page)." : "No messages on this channel yet."));
     let day = "";
     for (const m of ms) {
       const d = new Date(m.t * 1000).toDateString();
@@ -718,8 +828,21 @@ V.messages = {
       const r = el("div", "m" + (m.me ? " mine" : "")), bub = el("div", "bub"), meta = el("div", "meta");
       const nm = el("b", "", m.me ? "You" : m.f || "?"); nm.style.color = keyColor(m.f || "?");
       meta.append(nm, el("span", "", clock(m.t)));
-      if (m.net) meta.append(el("span", "tag net", "via internet"));
+      if (m.me) { // what came back: repeaters heard passing it on (radio), observers that logged it (live feed)
+        if (m.fail) meta.append(el("span", "tag", "not sent"));
+        else if (m.rp) {
+          const t = el("span", "tag ok", "heard " + m.rp + " repeat" + (m.rp > 1 ? "s" : "") + " · up to " + m.fh + " hop" + (m.fh > 1 ? "s" : ""));
+          t.title = "This radio heard your message passed on " + m.rp + " time" + (m.rp > 1 ? "s" : "") + "; the farthest copy had travelled " + m.fh + " hop" + (m.fh > 1 ? "s" : "") + ". Repeaters out of earshot aren't counted.";
+          meta.append(t);
+        } else { const t = el("span", "tag", "sent"); t.title = "No repeater heard passing it on yet"; meta.append(t); }
+        if (m.ob) { const t = el("span", "tag net", m.ob + " observer" + (m.ob > 1 ? "s" : "")); t.title = "Observers on the live feed that heard it"; meta.append(t); }
+      } else if (m.net) meta.append(el("span", "tag net", "via internet"));
       else if (m.h !== undefined && m.h !== null && m.h >= 0) meta.append(el("span", "tag", m.h === 0 ? "direct" : m.h + " hop" + (m.h > 1 ? "s" : "")));
+      if (!m.me && m.f) { // reply: the box starts with their @[Name], as in the MeshCore apps
+        const rb = el("button", "rep", "Reply"); rb.type = "button"; rb.title = "Reply to " + m.f; rb.dataset.name = m.f;
+        meta.append(rb);
+      }
+      if (!m.me && mentions(m.x, me().name)) { r.classList.add("mention"); meta.append(el("span", "tag at", "@ you")); }
       bub.append(meta, el("div", "txt", m.x));
       r.append(avatar(m.f, m.me ? me().name : m.f), bub); this.box.append(r);
     }
@@ -943,7 +1066,13 @@ V.nodes = {
     this.tb.replaceChildren();
     for (const n of list.slice(0, 400)) {
       const tr = el("tr"), who = el("div", "who"); who.append(avatar(n.key, n.name), el("b", "", n.name || "(no name)")); if (n.fav) who.append(el("span", "", "★"));
+      if (n.unverified) { const u = el("span", "tag", "unverified"); u.title = "Only heard from the internet feed: its advert's signature wasn't checked"; who.append(u); }
       const td1 = el("td"); td1.append(who);
+      if (n.contact && (n.type === 2 || n.type === 3 || n.type === 4)) {
+        const mb = el("button", "btn sm", n.type === 3 ? "Log in" : "Manage"); mb.type = "button"; mb.style.marginLeft = "8px";
+        mb.onclick = (e) => { e.stopPropagation(); V.manage.open(n.key); };
+        who.append(mb);
+      }
       const pill = el("span", "pill", NT[n.type] || "Node"); pill.style.setProperty("--c", css(NT_COLOR[n.type] || "--muted"));
       const td2 = el("td"); td2.append(pill);
       tr.append(td1, td2, el("td", "hide-s muted", n.hops === undefined || n.hops === null ? "-" : n.hops < 0 ? "flood" : n.hops === 0 ? "direct" : n.hops + " hops"),
@@ -953,6 +1082,171 @@ V.nodes = {
       this.tb.append(tr);
     }
     if (!list.length) { const tr = el("tr"), td = el("td", "empty", "No nodes yet"); td.colSpan = 6; tr.append(td); this.tb.append(tr); }
+  },
+};
+
+// managing a repeater, room server or sensor this node has in its contacts (MeshCore's remote admin), over the radio.
+// Everything it sends back is shown with textContent. The password is sent once to the node and not kept here.
+V.manage = {
+  rs: null, key: "", filter: "", tab: "status", vals: {}, drafts: {}, q: [], pend: null, timer: 0, sig: "",
+  manageable() { return [...S.nodes.values()].filter((n) => n.contact && (n.type === 2 || n.type === 3 || n.type === 4) && (!this.filter || (this.filter === "room" ? n.type === 3 : n.type !== 3))).sort((a, b) => (a.name || "").localeCompare(b.name || "")); },
+  open(key, filter) {
+    this.filter = key ? "" : filter || ""; if (key) this.key = key;
+    UI.go("manage");
+    if (this.sel) { this.fill(); if (this.key) this.sel.value = this.key; }
+    this.pw && this.pw.focus();
+  },
+  build() {
+    const v = $("v-manage"), c = card("Manage a repeater or room", "", el("span", "dim hide-s", "Over the radio, as the MeshCore apps do: answers can take a few seconds"));
+    const f = el("form"); f.style.cssText = "display:flex;flex-wrap:wrap;gap:8px;align-items:center";
+    this.sel = el("select"); this.sel.style.minWidth = "200px"; this.sel.onchange = () => { this.key = this.sel.value; this.render(); };
+    this.pw = el("input"); this.pw.type = "password"; this.pw.autocomplete = "off"; this.pw.maxLength = 15; this.pw.placeholder = "password";
+    this.pw.style.cssText = "background:var(--card2);border:1px solid var(--line);border-radius:10px;color:var(--text);padding:8px 10px;font:inherit;width:170px";
+    this.go = el("button", "btn primary", "Log in"); this.go.type = "submit";
+    f.onsubmit = (e) => { e.preventDefault(); this.login(); };
+    f.append(this.sel, this.pw, this.go);
+    this.note = el("p", "muted"); this.note.style.cssText = "margin:10px 0 0;font-size:12.5px";
+    c.append(f, this.note);
+    this.panel = el("div"); this.panel.style.marginTop = "14px"; c.append(this.panel);
+    v.append(c);
+    this.fill();
+    this.timer = setInterval(() => this.poll(), 1200);
+  },
+  fill() {
+    const list = this.manageable(), sig = this.filter + list.map((n) => n.key + n.name).join();
+    if (sig === this.sig) return; this.sig = sig;
+    this.sel.replaceChildren();
+    if (!list.length) { const o = el("option", "", this.filter === "room" ? "No room servers in the contacts" : "No repeaters or rooms in the contacts"); o.value = ""; this.sel.append(o); }
+    for (const n of list) { const o = el("option", "", (n.name || n.key.toUpperCase()) + "  ·  " + (NT[n.type] || "Node")); o.value = n.key; this.sel.append(o); }
+    if (this.key && list.some((n) => n.key === this.key)) this.sel.value = this.key; else this.key = this.sel.value;
+  },
+  async login() {
+    if (DEMO) return toast("Not in the demo");
+    if (!/^[0-9a-f]{12}$/.test(this.key)) return toast("Pick a node first");
+    this.go.disabled = true;
+    const r = await API.remote("login", this.key, { pw: this.pw.value });
+    this.pw.value = ""; this.go.disabled = false; this.vals = {}; this.drafts = {}; this.q = []; this.pend = null;
+    if (!r.ok) return toast(r.error);
+    this.note.textContent = "Logging in... (up to " + Math.ceil((r.wait || 10000) / 1000) + " s)";
+    this.poll();
+  },
+  async act(a, extra) {
+    const r = await API.remote(a, this.rs.k, extra);
+    if (!r.ok) toast(r.error); else this.poll();
+    return r.ok;
+  },
+  // one command at a time; its answer is the line after it in the console
+  cmd(text, done) { this.q.push({ text, done }); this.pump(); },
+  async pump() {
+    if (this.pend || !this.q.length || !this.rs || this.rs.busy || this.rs.state !== "in") return;
+    const c = this.q.shift(); this.pend = { c, from: this.rs.ls };
+    const ok = await this.act("cmd", { x: c.text });
+    if (!ok) { this.pend = null; c.done && c.done(null); this.pump(); }
+  },
+  async poll() {
+    if (DEMO || UI.view !== "manage" || document.hidden) return;
+    let rs; try { rs = await API.remoteState(); } catch (e) { return; }
+    this.rs = rs;
+    if (this.pend && !rs.busy && rs.ls >= this.pend.from + 2) { // its "> command" line, then the answer
+      const p = this.pend, a = rs.log[rs.log.length - 1]; this.pend = null; p.c.done && p.c.done(/^! /.test(a || "") ? null : a);
+    } else if (this.pend && !rs.busy && rs.ls >= this.pend.from + 1 && /^! /.test(rs.log[rs.log.length - 1] || "")) {
+      const p = this.pend; this.pend = null; p.c.done && p.c.done(null);
+    }
+    this.pump();
+    this.render();
+  },
+  render() {
+    if (!this.sel) return;
+    this.fill();
+    const rs = this.rs, on = rs && rs.on && rs.k === this.key;
+    this.note.textContent = !on ? "Pick a node and log in with its admin password, or its guest password (status only). Leave it blank to use the password kept on this radio." :
+      rs.state === "wait" ? "Logging in..." : rs.state === "login" ? (rs.note || "Not logged in." ) + (rs.kept ? " (This radio keeps a password for it: leave the box blank.)" : "") :
+      "Logged in to " + rs.name + " as " + ["guest", "read-only", "read-write", "admin"][rs.perms & 3] + (rs.hops >= 0 ? ", " + (rs.hops ? rs.hops + " hops" : "direct") : ", flood route") + ".";
+    const sig = on ? JSON.stringify([rs.state, rs.asking, rs.busy, rs.ls, rs.st, rs.neigh, rs.acl, rs.telem, this.tab, this.vals]) : "off";
+    if (sig === this.psig) return; this.psig = sig;
+    const p = this.panel; p.replaceChildren();
+    if (!on || rs.state !== "in") return;
+    const tabs = [["status", "Status"], ["heard", "Heard"], ["access", "Access"], ["settings", "Settings"], ["console", "Console"]];
+    if (rs.type === "room") tabs.splice(1, 0, ["chat", "Posts"]);
+    p.append(seg(tabs, this.tab, (t) => { if (t === "chat") { UI.chan = "r:" + rs.k; UI.go("messages"); return; } this.tab = t; this.psig = ""; this.render(); }));
+    const box = el("div"); box.style.marginTop = "12px"; p.append(box);
+    const btn = (t, f, cls) => { const b = el("button", "btn sm " + (cls || ""), t); b.type = "button"; b.onclick = f; return b; };
+    const bar = (...b) => { const d = el("div"); d.style.cssText = "display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px"; d.append(...b); return d; };
+    const wait = (what) => rs.asking === what ? el("p", "dim", "Asking...") : null;
+    const table = (heads, rows) => {
+      const t = el("table", "tbl"), th = el("thead"), hr = el("tr"); heads.forEach((h) => hr.append(el("th", "", h))); th.append(hr);
+      const tb = el("tbody"); rows.forEach((r) => { const tr = el("tr"); r.forEach((x) => tr.append(el("td", "", x))); tb.append(tr); }); t.append(th, tb); return t;
+    };
+    const name = (x) => x.n || x.k.toUpperCase();
+    if (this.tab === "status") {
+      box.append(bar(btn("Refresh", () => this.act("status")), btn("Telemetry", () => this.act("telem")),
+        btn("Flood advert", () => this.cmd("advert")), btn("Local advert", () => this.cmd("advert.zerohop")),
+        btn("Sync its clock", () => this.cmd("clock sync")), btn("Reset counters", () => this.cmd("clear stats")),
+        btn("Restart", () => { if (confirm("Restart " + rs.name + "? It is off the air for a few seconds.")) this.cmd("reboot"); }, "warn")));
+      const w = wait("status"); if (w) box.append(w);
+      const s = rs.st;
+      if (s) {
+        const dur = (x) => x >= 86400 ? Math.floor(x / 86400) + " d " + Math.floor(x % 86400 / 3600) + " h" : x >= 3600 ? Math.floor(x / 3600) + " h " + Math.floor(x % 3600 / 60) + " m" : Math.floor(x / 60) + " m";
+        const rows = [["Battery", (s.batt / 1000).toFixed(2) + " V"], ["Up", dur(s.up)], ["Noise floor", s.noise + " dBm"], ["Last packet", s.rssi + " dBm, SNR " + s.snr.toFixed(1) + " dB"],
+          ["Packets", s.rx + " heard, " + s.tx + " sent"], ["Airtime", dur(s.air) + " sending" + (s.rxair !== undefined ? ", " + dur(s.rxair) + " receiving" : "")],
+          ["Floods", s.rf + " heard, " + s.sf + " sent, " + s.df + " duplicates"], ["Direct", s.rd + " heard, " + s.sd + " sent, " + s.dd + " duplicates"],
+          ["Queue", s.txq + " waiting"]];
+        if (s.rxerr !== undefined) rows.push(["Receive errors", String(s.rxerr)]);
+        if (s.err) rows.push(["Error flags", "0x" + s.err.toString(16)]);
+        box.append(table(["", ""], rows));
+      } else if (!w) box.append(el("p", "dim", "No status yet: Refresh."));
+      if (rs.telem && rs.telem.length) { box.append(el("h4", "", "Telemetry")); rs.telem.forEach((l) => box.append(el("div", "", l))); }
+    } else if (this.tab === "heard") {
+      box.append(bar(btn("Refresh", () => this.act("neigh"))));
+      const w = wait("neigh"); if (w) box.append(w);
+      if (rs.neigh) box.append(el("p", "dim", rs.nTotal + " nodes heard directly" + (rs.neigh.length < rs.nTotal ? " (strongest " + rs.neigh.length + " shown)" : "")),
+        table(["Node", "Heard", "SNR"], rs.neigh.map((n) => [name(n), ago(nowS() - n.ago), n.snr.toFixed(1) + " dB"])));
+      else if (!w) box.append(el("p", "dim", "Refresh to ask it which nodes it hears directly."));
+    } else if (this.tab === "access") {
+      box.append(bar(btn("Refresh", () => this.act("acl"))));
+      const w = wait("acl"); if (w) box.append(w);
+      if (rs.acl) {
+        const t = table(["Who", "Can", ""], []), tb = t.querySelector("tbody");
+        for (const a of rs.acl) {
+          const tr = el("tr"), td = el("td");
+          if ((rs.perms & 3) === 3) td.append(btn("Remove", () => { if (confirm("Take " + name(a) + " off its access list?")) this.cmd("setperm " + a.k + " 0", () => this.act("acl")); }));
+          tr.append(el("td", "", name(a)), el("td", "", ["guest", "read-only", "read-write", "admin"][a.p & 3]), td); tb.append(tr);
+        }
+        box.append(t);
+      } else if (!w) box.append(el("p", "dim", "Refresh to read who can log in to it (admin only)."));
+    } else if (this.tab === "settings") {
+      const readAll = () => { for (const st of rs.sets) this.cmd("get " + st.k, (a) => { this.vals[st.k] = a === null ? "" : /^> /.test(a) ? a.slice(2) : "\u0001"; this.psig = ""; this.render(); }); };
+      box.append(bar(btn("Read all", readAll), el("span", "dim", this.q.length ? this.q.length + " to go" : "")));
+      for (const st of rs.sets) {
+        if (st.g) box.append(el("h4", "", st.g));
+        const v = this.vals[st.k], row = el("div", "field");
+        row.append(el("label", "", st.l));
+        let inp;
+        if (st.t === 2) { inp = el("select"); for (const o of ["", "on", "off"]) { const e = el("option", "", o || "-"); e.value = o; inp.append(e); } }
+        else if (st.t === 3) { inp = el("select"); const os = st.o.split("\n"), vs = (st.v || st.o).split("\n"); inp.append(Object.assign(el("option", "", "-"), { value: "" })); os.forEach((o, i) => { const e = el("option", "", o); e.value = vs[i]; inp.append(e); }); }
+        else { inp = el("input"); inp.maxLength = 100; if (st.t === 1) inp.inputMode = "decimal"; }
+        inp.value = this.drafts[st.k] !== undefined ? this.drafts[st.k] : v && v !== "\u0001" ? v : "";
+        inp.oninput = inp.onchange = () => { this.drafts[st.k] = inp.value; };
+        if (v === "\u0001") { inp.disabled = true; inp.title = "Its firmware doesn't have this setting"; }
+        const save = btn("Save", () => {
+          const val = inp.value.trim(); if (!val) return toast("Nothing to save");
+          if (/[\u0000-\u001f]/.test(val)) return toast("One line of text only");
+          this.cmd("set " + st.k + " " + val, (a) => { toast(st.l + ": " + (a || "no answer")); if (a && !/^(\?\?|err|unknown)/i.test(a)) { this.vals[st.k] = val; delete this.drafts[st.k]; } this.psig = ""; this.render(); });
+        });
+        const line = el("div"); line.style.cssText = "display:flex;gap:6px"; inp.style.flex = "1"; line.append(inp, save);
+        row.append(line); if (st.h) row.append(el("div", "dim", st.h)); box.append(row);
+      }
+    } else if (this.tab === "console") {
+      const log = el("pre"); log.style.cssText = "background:var(--card2);border-radius:10px;padding:10px;max-height:340px;overflow:auto;white-space:pre-wrap;margin:0 0 8px";
+      log.textContent = (rs.log || []).join("\n") || "Its command line: type a command, e.g. ver, clock, neighbors, get radio.";
+      const f = el("form"), inp = el("input"); inp.maxLength = 150; inp.autocomplete = "off"; inp.placeholder = "command";
+      inp.value = this.drafts["\u0000con"] || ""; inp.oninput = () => { this.drafts["\u0000con"] = inp.value; };
+      inp.style.cssText = "flex:1;min-width:0;background:var(--card2);border:1px solid var(--line);border-radius:10px;color:var(--text);padding:8px 10px;font:inherit";
+      f.style.cssText = "display:flex;gap:6px"; f.append(inp, Object.assign(el("button", "btn primary", "Send"), { type: "submit" }));
+      f.onsubmit = (e) => { e.preventDefault(); const t = inp.value.trim(); if (t) { this.cmd(t); inp.value = ""; delete this.drafts["\u0000con"]; } };
+      box.append(log, f, bar(...["ver", "clock", "neighbors", "get radio", "get tx", "board"].map((q) => btn(q, () => this.cmd(q)))));
+      setTimeout(() => { log.scrollTop = log.scrollHeight; inp.focus(); }, 0);
+    }
   },
 };
 
@@ -971,10 +1265,13 @@ V.device = {
     const logBtn = el("button", "btn sm", "Download the device log"); logBtn.onclick = async () => {
       try { const t = await API.log(); const a = el("a"); a.href = URL.createObjectURL(new Blob([t], { type: "text/plain" })); a.download = "hoptics-mc-log-" + new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-") + ".txt"; a.click(); toast("Log downloaded" + (me().sd ? " (a copy is on the card too)" : "") + ". It holds no messages, names or positions."); } catch (e) { toast("Couldn't get the log: " + e.message); }
     };
-    sw.append(this.feedBtn, logBtn); net.append(sw);
+    // where a log goes: the Hoptics Discord's #bug-reports (a link the owner follows; nothing is sent from the page)
+    const dc = el("a", "btn sm", "Report a problem on Discord"); dc.href = "https://discord.gg/sPsYFkdVFq"; dc.target = "_blank"; dc.rel = "noopener noreferrer";
+    dc.title = "Download the log first, then post it with what happened in #bug-reports";
+    sw.append(this.feedBtn, logBtn, dc); net.append(sw);
     const fw = card("Firmware update", "c6", el("span", "dim", "over Wi-Fi, on trial"));
     this.fwInfo = fw.appendChild(el("div", "kvlist"));
-    const note = el("p", "muted", "Choose the file ending in .update.bin for this board. The node checks it, then asks on its own screen before installing, so someone has to be at the node to tap Install. It then restarts into the update and keeps it after a healthy minute; if it doesn't start properly, the node goes back to the build it has now by itself.");
+    const note = el("p", "muted", "Choose the file ending in .update.bin for this board. The node checks it, then asks on its own screen before installing, so someone has to be at the node to tap Install (on a bare Heltec board: to click its button twice). It then restarts into the update and keeps it after a healthy minute; if it doesn't start properly, the node goes back to the build it has now by itself.");
     note.style.cssText = "margin:10px 0;font-size:12.5px";
     const row = el("div"); row.style.cssText = "display:flex;gap:8px;flex-wrap:wrap;align-items:center";
     const pick = el("input"); pick.type = "file"; pick.accept = ".bin"; pick.style.cssText = "flex:1;min-width:0;font-size:12.5px;color:var(--muted)";
@@ -995,7 +1292,7 @@ V.device = {
       Poll.hold = Date.now() + 600000;
       const r = await API.update(f, (p) => { bi.style.width = Math.round(p * 100) + "%"; this.fwMsg.textContent = "Sending " + Math.round(p * 100) + "%"; });
       go.textContent = "Install"; pick.disabled = false;
-      if (r.ok && r.confirm) { this.fwMsg.textContent = "Checked. Tap Install on the node's screen within two minutes; the node then restarts into it and this page reconnects by itself."; Poll.hold = 0; this.fwAsked = Date.now(); this.fwSlot = me().slot || ""; toast("Confirm the update on the node"); }
+      if (r.ok && r.confirm) { this.fwMsg.textContent = "Checked. Tap Install on the node's screen (a bare Heltec board: click its button twice) within two minutes; the node then restarts into it and this page reconnects by itself."; Poll.hold = 0; this.fwAsked = Date.now(); this.fwSlot = me().slot || ""; toast("Confirm the update on the node"); }
       else if (r.ok) { this.fwMsg.textContent = "Checked and installed. The node is restarting into it; this page reconnects by itself."; Poll.hold = Date.now() + 12000; toast("Update installed, restarting"); }
       else { Poll.hold = 0; go.disabled = false; bar.style.display = "none"; this.fwMsg.textContent = "Not installed: " + r.error; }
     };
@@ -1038,23 +1335,25 @@ V.device = {
     };
     trow.append(dir, send, clear); tl.append(tnote, trow, tbar, this.tlMsg);
     const bk = card("Backup", "c6", el("span", "dim", "settings, channels and contacts"));
-    const bnote = el("p", "muted", "A backup holds the node's name, position and radio settings, its channels with their keys, and its contacts. It never holds the node's own private key. Keep it private: with it, anyone can read your private channels. With a card in, each backup is also kept on the card (hoptics/backup).");
+    const bnote = el("p", "muted", "A backup holds the node's name, position and radio settings, its channels, and its contacts. It never holds the node's own private key. Private channels' keys are left out unless you tick the box, so a backup file that gets passed around can't open them. Restoring a backup without keys keeps the keys already on the node. With a card in, each backup is also kept on the card (hoptics/backup).");
     bnote.style.cssText = "margin:10px 0;font-size:12.5px";
     const brow = el("div"); brow.style.cssText = "display:flex;gap:8px;flex-wrap:wrap;align-items:center";
     const make = el("button", "btn sm", "Back up now");
+    const keysL = el("label", "muted"), keysB = el("input"); keysB.type = "checkbox"; keysL.style.fontSize = "12.5px";
+    keysL.append(keysB, " Include private channel keys (only on a network you trust)");
     this.bkMsg = el("p", "muted"); this.bkMsg.style.cssText = "margin:8px 0 0;font-size:12.5px";
     make.onclick = async () => {
       if (DEMO) { toast("Not in the demo"); return; }
       make.disabled = true;
-      const r = await API.backup();
-      make.disabled = false;
+      const r = await API.backup(keysB.checked);
+      make.disabled = false; keysB.checked = false; // asked for each time
       if (r.error) { this.bkMsg.textContent = "No backup: " + r.error; return; }
       const a = el("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(r.backup, null, 1)], { type: "application/json" }));
       a.download = "hoptics-mc-backup-" + new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-") + ".json"; a.click();
-      this.bkMsg.textContent = "Backup downloaded" + (r.file ? " and saved on the card as " + r.file : "") + ": " + (r.backup.contacts || []).length + " contacts, " + (r.backup.channels || []).length + " channels.";
+      this.bkMsg.textContent = "Backup downloaded" + (r.file ? " and saved on the card as " + r.file : "") + ": " + (r.backup.contacts || []).length + " contacts, " + (r.backup.channels || []).length + " channels" + (r.noKey ? " (" + r.noKey + " private without their keys)." : ".");
       this.bkList = null; this.render();
     };
-    brow.append(make);
+    brow.append(make, keysL);
     // restore: a file from this computer, or one of the backups on the card
     const rrow = el("div"); rrow.style.cssText = "display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:12px";
     const from = el("input"); from.type = "file"; from.accept = ".json,application/json"; from.style.cssText = "flex:1;min-width:0;font-size:12.5px;color:var(--muted)";
@@ -1077,7 +1376,7 @@ V.device = {
       if (r.error) { this.bkMsg.textContent = "Not restored: " + r.error; return; }
       const c = r.contacts, ch = r.channels;
       this.bkMsg.textContent = "Restored: " + c.added + " contacts added (" + c.had + " already there" + (c.full ? ", " + c.full + " didn't fit" : "") + "), " +
-        ch.added + " channels added (" + ch.had + " already there" + (ch.full ? ", " + ch.full + " didn't fit" : "") + ")" +
+        ch.added + " channels added (" + ch.had + " already there" + (ch.full ? ", " + ch.full + " didn't fit" : "") + (ch.noKey ? ", " + ch.noKey + " saved without a key, left as they are" : "") + ")" +
         (r.settings ? (r.radio ? ", settings and radio." : ", settings (the radio settings in it weren't valid, so the radio is unchanged).") : ".");
     };
     rrow.append(from, this.bkSel, restore);
@@ -1231,15 +1530,138 @@ V.files = {
 };
 
 // ------------------------------------------------------------------ sign in, and the loop that keeps the page fresh
+// ------------------------------------------------------------------ the site check: "do I need a filter?"
+// The node measures (hx_sitecheck.h); this page shows the same report as its screen, the numbers behind it and a longer
+// explanation. Every string from the node goes in with textContent.
+const SITE_TONE = { nofilter: "--green", wideband: "--amber", cavity: "--amber", notch: "--amber", wonthelp: "--red", maybe: "--muted", needdata: "--muted" };
+const SITE_HELP = [
+  ["What it measures", [
+    "The node only listens: nothing is transmitted for the test, and its radio settings are put back when it is done. It takes about two seconds.",
+    "1. The noise floor over the last day. It is the level the radio hears when nobody is talking. Quiet sites read about -115 to -120 dBm; at -105 dBm or higher a site is noisy and weak signals get lost in it.",
+    "2. A gain test. The radio reads the noise floor in its normal (boosted) receive gain and again with less gain. The reading is the level at the antenna, so outside noise reads the same both ways. If it reads lower with less gain, the radio's front end is being overloaded by a strong signal, which is the problem a filter fixes.",
+    "3. A scan from 860 to 960 MHz, 1 MHz at a time, compared with the level inside the 902-928 MHz band. Strong signals just outside the band (cell towers at 869-894 MHz, pagers around 929-932 MHz) are what desense a LoRa receiver.",
+  ]],
+  ["Which filter, and why", [
+    "Whole-band filter: a small board that passes all of 902-928 MHz. Fine against strong signals far from the band. Close to the band edges these boards only cut a few dB (measured: 2-7 dB at 894 and 930 MHz).",
+    "Cavity filter tuned to your channel: much sharper (measured: 48-71 dB at the same frequencies). It's the answer when strong signals sit right next to the band. It is tuned for one channel, so it has to be retuned if your mesh moves channel.",
+    "Notch filter: removes one strong signal and little else. Good for a single pager or a nearby transmitter.",
+    "No filter: at a quiet site a filter only costs a little signal (its insertion loss, typically 0.5-2 dB). Leave it off.",
+  ]],
+  ["When a filter won't help", [
+    "A bandpass filter lets through everything inside 902-928 MHz, so noise in the band passes it too. If the noise is in the band, look closer to home: the antenna, the coax and connectors (corroded joints make their own noise), the node's own power supply and USB cables, and other 915 MHz gear nearby.",
+    "The periodic AGC reset (on the node's Radio settings) is free to try first. The MeshCore FAQ suggests it for a radio that goes deaf near strong transmitters.",
+  ]],
+  ["Getting a good answer", [
+    "Run it on the radio where it lives, with its own antenna and coax, after it has been switched on for a day so the noise history is full.",
+    "To prove a filter works: fit it, leave the node a day, and run the check again. The noise floor and the gain test should both improve.",
+    "The rejection figure is a rough tier. The node's level readings are coarse, so treat it as a minimum to look for, not a measurement.",
+  ]],
+  ["Experimental", [
+    "This is a first version. Its thresholds come from published testing (CSRA's MeshCore noise-floor figures, measured filter sweeps) and will be tuned from the community's before-and-after results. It is a guide to act on, not a lab measurement.",
+  ]],
+];
+V.site = {
+  rep: null, polling: 0,
+  build() {
+    const v = $("v-site"), grid = el("div", "grid");
+    const pill = el("span", "pill", "EXPERIMENTAL"); pill.style.setProperty("--c", css("--amber"));
+    const top = card("Site check: do I need a filter?", "c12", pill);
+    this.head = top.appendChild(el("div", "sitehead"));
+    this.verdict = this.head.appendChild(el("div", "siteverdict"));
+    this.sub = this.head.appendChild(el("div", "muted sitesub"));
+    const row = el("div", "siterow");
+    this.btn = el("button", "btn primary", "Run the check");
+    this.btn.onclick = () => this.run();
+    this.note = el("span", "muted", "Listens for about 2 seconds. Nothing is sent.");
+    row.append(this.btn, this.note); top.append(row);
+    const sc = card("Scan, 860-960 MHz", "c8", el("span", "dim", "level in each 1 MHz step"));
+    this.chart = new Chart(sc.appendChild(el("div")), { height: 230, type: "line", unit: " dBm", xTime: false, xFmt: (x) => Math.round(x) + " MHz", empty: "Run the check to see the scan" });
+    const mc = card("Measurements", "c4"); this.meas = mc.appendChild(el("div", "kvlist"));
+    const tc = card("What the node says", "c6"); this.text = tc.appendChild(el("div", "sitetext"));
+    const fc = card("Measured filters that pass your channel", "c6"); this.filters = fc.appendChild(el("div"));
+    const hc = card("How the check works", "c12"); this.help = hc.appendChild(el("div", "sitehelp"));
+    for (const [h, ps] of SITE_HELP) {
+      const d = el("details"); d.append(el("summary", "", h));
+      for (const p of ps) d.append(el("p", "", p));
+      this.help.append(d);
+    }
+    grid.append(top, sc, mc, tc, fc, hc); v.append(grid);
+    this.load();
+  },
+  async load() {
+    try { const r = await API.site(); if (r) { this.rep = r; this.show(); } } catch (e) { /* the next look tries again */ }
+  },
+  async run() {
+    if (this.polling) return;
+    const r = await API.siteRun();
+    if (!r.ok) { toast(r.error); return; }
+    const was = this.rep ? this.rep.ver : 0, t0 = Date.now();
+    this.btn.disabled = true; this.btn.textContent = "Checking...";
+    this.polling = setInterval(async () => { // the node is off the air for ~2 s, then the report is new
+      let r2 = null;
+      try { r2 = await API.site(); } catch (e) { }
+      if ((r2 && r2.ver !== was && !r2.running) || Date.now() - t0 > 20000) {
+        clearInterval(this.polling); this.polling = 0; this.btn.disabled = false;
+        if (r2) { this.rep = r2; this.show(); }
+        if (!r2 || r2.ver === was) { this.btn.textContent = "Run the check"; toast("No answer from the node, try again"); }
+      }
+    }, 1200);
+  },
+  show() {
+    const r = this.rep;
+    if (!r) return;
+    this.btn.textContent = r.done ? "Run it again" : "Run the check";
+    if (!r.done) {
+      this.verdict.textContent = r.running ? "Checking..." : "Not run yet";
+      this.verdict.style.color = css("--muted");
+      this.sub.textContent = "Best after the node has been on for a day, on its own antenna.";
+      return;
+    }
+    this.verdict.textContent = r.head;
+    this.verdict.style.color = css(SITE_TONE[r.verdict] || "--text");
+    const when = r.at ? new Date(r.at * 1000).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" }) : "";
+    this.sub.textContent = "Confidence: " + r.conf + (when ? "  ·  checked " + when : "") + (r.busy ? "  ·  the radio was busy, run it again" : "");
+    // the measurements, in words
+    const kv = [], n = r.noise, g = r.gain, s = r.scan;
+    if (n.median) kv.push(["Noise floor", n.median + " dBm typical, " + n.p95 + " worst"], ["Noise level", n.level + (n.n ? " (" + n.n + " readings)" : "")]);
+    if (g.has) kv.push(["Gain test", g.boosted + " / " + g.saving + " dBm"], ["Means", g.kind === "overload" ? "front end overloaded" : g.kind === "external" ? "noise from outside" : g.kind === "receiver" ? "quiet: the radio's own noise" : "-"]);
+    if (s.pts && s.pts.length) kv.push(["In-band level", s.base + " dBm"], ["Strongest outside", s.excess > 0 ? s.peak.toFixed(0) + " MHz, +" + s.excess + " dB" + (s.isolated ? " (one signal)" : "") : "nothing strong"]);
+    if (r.rejection) kv.push(["Rejection needed", "about " + r.rejection + " dB"]);
+    if (r.tune && ["cavity", "notch", "wideband"].includes(r.verdict)) kv.push(["Must pass", r.tune.toFixed(3) + " MHz"], ["Power rating", r.ratingW + " W or more"]);
+    this.meas.replaceChildren();
+    for (const [k, val] of kv) this.meas.append(el("span", "", k), el("span", "", String(val)));
+    this.text.textContent = r.text;
+    // the scan, with the in-band level and the "strong" line (15 dB above it) to read it against
+    if (s.pts && s.pts.length) {
+      const pts = s.pts.map((y, i) => [s.start + i * s.step, y]);
+      const flat = (dy) => [[pts[0][0], s.base + dy], [pts[pts.length - 1][0], s.base + dy]];
+      this.chart.set([{ name: "Level", color: "--cyan", data: pts }, { name: "In-band level", color: "--green", data: flat(0) }, { name: "Strong (+15 dB)", color: "--amber", data: flat(15) }]);
+    } else this.chart.set([], { empty: "The scan didn't run (the radio was busy)" });
+    this.filters.replaceChildren();
+    if (!["cavity", "notch", "wideband"].includes(r.verdict)) this.filters.append(el("p", "muted", "None needed for this result."));
+    else if (!r.filters.length) this.filters.append(el("p", "muted", "None of the measured filters pass " + r.tune.toFixed(3) + " MHz with room to spare. Ask a reputable local filter builder for one tuned to it."));
+    else for (const f of r.filters) { const d = el("div", "sitefilter"); d.append(el("b", "", f.name), el("span", "muted", "  " + f.lo.toFixed(1) + "-" + f.hi.toFixed(1) + " MHz, " + (f.cavity ? "cavity" : "whole-band board"))); this.filters.append(d); }
+  },
+  render() { // a check started on the node's own screen shows up here too
+    if (this.polling || Date.now() - (this.looked || 0) < 10000) return;
+    this.looked = Date.now(); this.load();
+  },
+};
+
 const Poll = {
   t: 0, fails: 0,
+  justIn: 0, // set by a PIN the node accepted: if the first data doesn't follow, the sign-in screen says why
   hold: 0, // until then: an update is going up, or the node is restarting into it
   async tick() {
     clearTimeout(this.t);
     if (Date.now() < this.hold) { this.t = setTimeout(() => this.tick(), 1000); return; }
     try {
       const d = await API.state();
-      if (!d) { showLogin(); return; }
+      if (!d) {
+        if (this.justIn) loginNote("The node took the PIN, but this browser didn't send its sign-in back. Allow cookies for this address, and open the page by https:// and the node's own name or address.");
+        this.justIn = 0; showLogin(); return;
+      }
+      this.justIn = 0;
       const was = this.fails;
       this.fails = 0;
       if (was > 3) UI.chips();
@@ -1252,6 +1674,8 @@ const Poll = {
     } catch (e) {
       this.fails++; // a missed answer now and then is normal on Wi-Fi: only a run of them shows (in the header chips)
       if (this.fails === 4) UI.chips();
+      // the PIN was right but the node's data isn't coming: say so, with the reason, where the owner is looking
+      if (this.justIn && !S.snap && this.fails >= 2) loginNote("Signed in, but the node isn't sending its data yet (" + ((e && e.message) || "no answer") + "). Still trying...");
     }
     this.t = setTimeout(() => this.tick(), document.hidden ? 10000 : 2000);
   },
@@ -1293,6 +1717,7 @@ const Mesh = {
   },
   stop() { cancelAnimationFrame(this.raf); this.raf = 0; },
 };
+function loginNote(t) { const e = $("loginErr"); if (e) e.textContent = t; }
 function buildLogin() {
   const boxes = [...document.querySelectorAll(".pin input")], err = $("loginErr"), btn = $("loginBtn");
   const pin = () => boxes.map((b) => b.value).join("");
@@ -1306,7 +1731,7 @@ function buildLogin() {
     btn.disabled = true; btn.textContent = "Signing in..."; err.textContent = "";
     try {
       const r = await API.login(pin());
-      if (r.ok) { boxes.forEach((b) => (b.value = "")); Poll.tick(); }
+      if (r.ok) { boxes.forEach((b) => (b.value = "")); Poll.justIn = 1; Poll.fails = 0; Poll.tick(); }
       else { err.textContent = r.error || "That PIN didn't work"; if (r.wait) err.textContent += " Try again in " + r.wait + " s."; boxes.forEach((b) => (b.value = "")); boxes[0].focus(); }
     } catch (e) { err.textContent = "Couldn't reach the node."; }
     btn.disabled = false; btn.textContent = "Sign in";

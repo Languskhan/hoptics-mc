@@ -26,7 +26,7 @@
     </div>
     <button class="btn primary wide" id="loginBtn">Sign in</button>
     <div class="err" id="loginErr"></div>
-    <div class="hint" id="loginHint">This page comes from the node itself, over your own Wi-Fi. A new PIN can be made on the node at any time; it signs everyone out.</div>
+    <div class="hint" id="loginHint">This page comes from the node itself, over your own Wi-Fi, encrypted (HTTPS) with a certificate the node made for itself. The first visit shows a browser warning: to be sure it's your node, compare the certificate's fingerprint with the one under More &rarr; Web page, or trust the node's certificate once (download it from /hoptics.crt). A new PIN can be made on the node at any time; it signs everyone out.</div>
   </div>
 </div>
 <div id="app" class="hidden">
@@ -45,7 +45,9 @@
     <section class="view" id="v-messages"></section>
     <section class="view" id="v-los"></section>
     <section class="view" id="v-nodes"></section>
+    <section class="view" id="v-manage"></section>
     <section class="view" id="v-device"></section>
+    <section class="view" id="v-site"></section>
     <section class="view" id="v-files"></section>
   </main>
   <footer>Hoptics-MC is free and open source. Like it? <a href="https://buymeacoffee.com/Bluffs" target="_blank" rel="noopener noreferrer">Buy me a coffee &#9749;</a> &middot; <a href="https://github.com/Languskhan/hoptics-mc" target="_blank" rel="noopener noreferrer">Project page</a></footer>

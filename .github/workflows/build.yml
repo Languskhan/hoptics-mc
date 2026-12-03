@@ -14,8 +14,8 @@ permissions:
 
 jobs:
   # quick checks on a PC, beside the firmware builds: static analysis, the web page's crypto and decoder, the web
-  # server's path and JSON checks and the feed parser under ASan/UBSan, and every screen rendered (the screenshots
-  # are kept for review)
+  # server's path and JSON checks and the feed parser under ASan/UBSan, the same parsers fuzzed, and every screen
+  # rendered (the screenshots are kept for review)
   checks:
     runs-on: ubuntu-latest
     steps:
@@ -41,6 +41,15 @@ jobs:
         timeout-minutes: 5
         run: bash harness/feed/run.sh
 
+      - name: Site check analysis, hostile readings included (ASan/UBSan)
+        run: bash harness/sitecheck/run.sh
+
+      - name: Fuzz the parsers that read strangers' input (libFuzzer, ASan/UBSan)
+        timeout-minutes: 8
+        run: |
+          sudo apt-get install -y -qq clang libclang-rt-18-dev > /dev/null
+          bash harness/fuzz/run.sh 90
+
       - uses: actions/cache@v4
         with:
           path: harness/build
@@ -50,7 +59,7 @@ jobs:
         run: |
           pip install -q pillow
           bash harness/build_and_run.sh
-          for f in harness/shots/web*.json; do python3 -c "import json,sys; json.load(open(sys.argv[1]))" "$f"; done
+          for f in harness/shots/*.json; do python3 -c "import json,sys; json.load(open(sys.argv[1]))" "$f"; done
 
       - uses: actions/upload-artifact@v4
         with:
@@ -79,6 +88,14 @@ jobs:
             art: "" # portrait panel (240x320)
           - env: hoptics_heltec_v4_r8_companion
             board: heltec-v4-r8-expansion-kit-v2
+            role: companion
+            art: ""
+          - env: hoptics_heltec_v4_bare_companion # the board alone, 0.96" screen or none (Hoptics-MC Lite)
+            board: heltec-v4
+            role: companion
+            art: ""
+          - env: hoptics_heltec_v4_r8_bare_companion
+            board: heltec-v4-r8
             role: companion
             art: ""
     steps:
@@ -154,22 +171,36 @@ jobs:
 
   # every main build also lands on the "builds" branch (one commit, replaced each time), so tools and the
   # website can fetch the latest test firmware over plain git
+  # and every pull request from this repo lands on "builds-test" (replaced each time), for testers and the test kit
   publish-builds:
     needs: build
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
+    env:
+      DEST: ${{ github.event_name == 'pull_request' && 'builds-test' || 'builds' }}
+      SRC: ${{ github.event.pull_request.head.sha || github.sha }}
+      HEAD_REF: ${{ github.event.pull_request.head.ref || 'main' }}
+    concurrency: { group: "publish-${{ github.event_name == 'pull_request' && 'builds-test' || 'builds' }}", cancel-in-progress: false }
     steps:
+      # an older run finishing last must not overwrite a newer build
+      - name: Skip if the branch has moved on
+        id: fresh
+        run: |
+          now=$(git ls-remote "https://github.com/${{ github.repository }}.git" "refs/heads/$HEAD_REF" | cut -f1)
+          if [ "$now" = "$SRC" ]; then echo "go=1" >> "$GITHUB_OUTPUT"; else echo "A newer commit ($now) will publish instead"; fi
       - uses: actions/download-artifact@v4
+        if: steps.fresh.outputs.go == '1'
         with:
           path: builds
           pattern: hoptics-mc-* # firmware only, not the screenshots
       - name: Push to the builds branch
+        if: steps.fresh.outputs.go == '1'
         run: |
           cd builds
-          git init -q -b builds
+          git init -q -b "$DEST"
           git config user.name "hoptics-mc build"
           git config user.email "actions@users.noreply.github.com"
-          echo "${{ github.sha }}" > SOURCE_COMMIT
+          echo "$SRC" > SOURCE_COMMIT
           git add -A
-          git commit -qm "Firmware built from ${{ github.sha }}"
-          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" builds
+          git commit -qm "Firmware built from $SRC"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" "$DEST"

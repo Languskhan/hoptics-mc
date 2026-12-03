@@ -1,5 +1,6 @@
 // Hoptics-MC screens. MIT licence, see LICENSE.
 #include "hx_ui.h"
+#include "hx_sitecheck.h"
 #include "map/hx_tiles.h"
 #include "src/misc/cache/instance/lv_image_cache.h" // lv_image_cache_drop: the wallpaper reuses its buffer
 #include <algorithm>
@@ -615,6 +616,7 @@ void App::build(void)
     lv_obj_set_style_radius(dot, 4, 0);
     lv_obj_set_style_bg_color(dot, C_CYAN, 0);
     lv_obj_set_style_bg_opa(dot, LV_OPA_COVER, 0);
+    label(status, F12, C_CYAN, "MC"); // Hoptics-MC (Hoptics MT says MT here, in Meshtastic green)
     stName = label(status, F12, C_TEXT, "Hoptics");
     lv_obj_set_flex_grow(stName, 1);
     oneLine(stName);
@@ -846,6 +848,12 @@ void App::buildHome(lv_obj_t *p)
     lv_obj_set_style_bg_color(ca, C_CARD2, LV_STATE_PRESSED);
     lv_obj_add_event_cb(ca, [](lv_event_t *) { self->openStat(S_PACKETS); }, LV_EVENT_CLICKED, nullptr);
     stop(ca);
+    hEnvCard = card(p, "SENSORS  -  on this radio"); // shown once a sensor answers
+    hEnv = label(hEnvCard, F14, C_TEXT, "");
+    wrap(hEnv);
+    lv_obj_set_width(hEnv, LV_PCT(100));
+    stop(hEnvCard); // read-only: lets keys scroll to it
+    showEnv();
     lv_obj_t *ac = plain(p);
     lv_obj_set_size(ac, LV_PCT(100), 34);
     row(ac, PAD);
@@ -941,6 +949,31 @@ void App::refreshStatus(void)
 }
 
 // ================================================================= live
+namespace
+{
+// Live rows are made once and reused: each refresh only rewrites what changed (rebuilding every row each refresh was
+// about 9x the work). The pool empties with the screen (theme change), see buildLive.
+struct LiveRow {
+    lv_obj_t *row, *type, *who, *route, *sig;
+};
+std::vector<LiveRow> liveRows;
+int liveShown = 0;
+// a row's edge: a thick cyan left edge for packets this radio sent, otherwise the theme's own edge (rowEdge)
+void liveEdge(lv_obj_t *r, bool mine)
+{
+    if (mine) {
+        lv_obj_set_style_border_side(r, LV_BORDER_SIDE_LEFT, 0);
+        lv_obj_set_style_border_width(r, 3, 0);
+        lv_obj_set_style_border_color(r, C_CYAN, 0);
+    } else {
+        lv_obj_set_style_border_side(r, LV_BORDER_SIDE_FULL, 0);
+        lv_obj_set_style_border_width(r, T_GLASS ? 1 : 0, 0);
+        if (T_GLASS)
+            lv_obj_set_style_border_color(r, edgeColor((int)lv_obj_get_index(r)), 0);
+    }
+}
+} // namespace
+
 void App::buildLive(lv_obj_t *p)
 {
     lv_obj_set_style_pad_row(p, 4, 0);
@@ -949,6 +982,9 @@ void App::buildLive(lv_obj_t *p)
     lv_obj_set_style_text_align(liveEmpty, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_set_style_pad_top(liveEmpty, 50, 0);
     liveList = p;
+    liveRows.clear(); // the old rows went with the old screen
+    liveShown = 0;
+    dirtyLive = true;
 }
 
 void App::onPacket(const Packet &pk)
@@ -976,37 +1012,56 @@ void App::refreshLive(void)
 {
     busy = "live list";
     dirtyLive = false;
-    // rows are rebuilt from the ring (cheap: at most kLive small rows, only while the tab is open)
     lv_obj_t *keepFocus = lv_group_get_focused(group);
     bool hadFocus = keepFocus && lv_obj_get_parent(keepFocus) == liveList;
-    while (lv_obj_get_child_count(liveList) > 1)
-        lv_obj_delete(lv_obj_get_child(liveList, 1));
-    if (!liveCount) {
+    const int shownBefore = liveShown;
+    if (!liveCount)
         lv_obj_remove_flag(liveEmpty, LV_OBJ_FLAG_HIDDEN);
-        return;
-    }
-    lv_obj_add_flag(liveEmpty, LV_OBJ_FLAG_HIDDEN);
+    else
+        lv_obj_add_flag(liveEmpty, LV_OBJ_FLAG_HIDDEN);
     uint32_t now = m.now();
     char b[64];
+    const int32_t textW = W() - RAIL_W - 2 * PAD;
     for (int i = 0; i < liveCount; i++) {
         const Packet &pk = live[(liveHead + kLive - 1 - i) % kLive];
-        lv_obj_t *r = plain(liveList);
-        lv_obj_set_size(r, LV_PCT(100), 38);
-        lv_obj_set_style_bg_color(r, C_CARD, 0);
-        lv_obj_set_style_bg_opa(r, LV_OPA_COVER, 0);
-        lv_obj_set_style_radius(r, 8, 0);
-        rowEdge(r);
-        if (pk.mine) {
-            lv_obj_set_style_border_side(r, LV_BORDER_SIDE_LEFT, 0);
-            lv_obj_set_style_border_width(r, 3, 0);
-            lv_obj_set_style_border_color(r, C_CYAN, 0);
+        if (i == (int)liveRows.size()) { // a new row, made once
+            LiveRow lr;
+            lr.row = plain(liveList);
+            lv_obj_set_size(lr.row, LV_PCT(100), 38);
+            lv_obj_set_style_bg_color(lr.row, C_CARD, 0);
+            lv_obj_set_style_bg_opa(lr.row, LV_OPA_COVER, 0);
+            lv_obj_set_style_radius(lr.row, 8, 0);
+            rowEdge(lr.row);
+            lr.type = pill(lr.row, "", C_BLUE);
+            lv_obj_set_pos(lr.type, 6, 4);
+            lr.who = label(lr.row, F12, C_TEXT);
+            lv_obj_set_pos(lr.who, 58, 3);
+            lv_obj_set_width(lr.who, textW - 58 - 70);
+            oneLine(lr.who);
+            lr.route = label(lr.row, F10, C_MUTED);
+            lv_obj_set_pos(lr.route, 6, 21);
+            lv_obj_set_width(lr.route, textW - 6 - 70);
+            oneLine(lr.route);
+            lr.sig = label(lr.row, F10, C_MUTED);
+            lv_obj_set_style_text_align(lr.sig, LV_TEXT_ALIGN_RIGHT, 0);
+            lv_obj_align(lr.sig, LV_ALIGN_RIGHT_MID, -6, 0);
+            stop(lr.row); // keys scroll through the list
+            lv_obj_set_user_data(lr.row, (void *)(intptr_t)-1); // "mine" not set yet
+            liveRows.push_back(lr);
         }
-        lv_obj_t *t = pill(r, pktTypeName(pk.type), pktColor(pk.type));
-        lv_obj_set_pos(t, 6, 4);
-        lv_obj_t *who = label(r, F12, C_TEXT, pk.from[0] ? pk.from : (pk.mine ? "this radio" : ""));
-        lv_obj_set_pos(who, 58, 3);
-        lv_obj_set_width(who, W() - RAIL_W - 2 * PAD - 58 - 70);
-        oneLine(who);
+        LiveRow &lr = liveRows[i];
+        lv_obj_remove_flag(lr.row, LV_OBJ_FLAG_HIDDEN);
+        const intptr_t mine = pk.mine ? 1 : 0;
+        if ((intptr_t)lv_obj_get_user_data(lr.row) != mine) {
+            liveEdge(lr.row, pk.mine);
+            lv_obj_set_user_data(lr.row, (void *)mine);
+        }
+        const lv_color_t tc = pktColor(pk.type);
+        setText(lr.type, pktTypeName(pk.type));
+        setColor(lr.type, tc);
+        if (!lv_color_eq(lv_obj_get_style_bg_color(lr.type, LV_PART_MAIN), tc))
+            lv_obj_set_style_bg_color(lr.type, tc, 0);
+        setText(lr.who, pk.from[0] ? pk.from : (pk.mine ? "this radio" : ""));
         // route: F/D, hops, and the path hashes it came through
         size_t n = snprintf(b, sizeof(b), "%s  %u hop%s", pk.direct ? "direct" : "flood", pk.pathLen, pk.pathLen == 1 ? "" : "s");
         int shown = std::min<int>(pk.pathLen, (int)sizeof(pk.path) / std::max<int>(1, pk.hashSize));
@@ -1015,21 +1070,19 @@ void App::refreshLive(void)
             for (int k = 0; k < pk.hashSize && n < sizeof(b) - 3; k++)
                 n += snprintf(b + n, sizeof(b) - n, "%02x", pk.path[h * pk.hashSize + k]);
         }
-        lv_obj_t *rt = label(r, F10, C_MUTED, b);
-        lv_obj_set_pos(rt, 6, 21);
-        lv_obj_set_width(rt, W() - RAIL_W - 2 * PAD - 6 - 70);
-        oneLine(rt);
+        setText(lr.route, b);
         if (pk.mine)
             snprintf(b, sizeof(b), "sent\n%s", ago(now, pk.time).c_str());
         else
             snprintf(b, sizeof(b), "%d dBm\n%+.1f dB", pk.rssi, pk.snr4 / 4.0f);
-        lv_obj_t *sg = label(r, F10, pk.mine ? C_MUTED : (pk.snr4 >= 20 ? C_GREEN : pk.snr4 >= -20 ? C_AMBER : C_RED), b);
-        lv_obj_set_style_text_align(sg, LV_TEXT_ALIGN_RIGHT, 0);
-        lv_obj_align(sg, LV_ALIGN_RIGHT_MID, -6, 0);
-        stop(r); // keys scroll through the list
+        setText(lr.sig, b);
+        setColor(lr.sig, pk.mine ? C_MUTED : (pk.snr4 >= 20 ? C_GREEN : pk.snr4 >= -20 ? C_AMBER : C_RED));
     }
-    if (hadFocus && tab == T_LIVE)
-        refocus();
+    for (int i = liveCount; i < (int)liveRows.size(); i++)
+        lv_obj_add_flag(liveRows[i].row, LV_OBJ_FLAG_HIDDEN);
+    liveShown = liveCount;
+    if (hadFocus && tab == T_LIVE && liveShown != shownBefore)
+        refocus(keepFocus); // new rows join the key ring; the focused one stays focused
 }
 
 // ================================================================= nodes (contacts)
@@ -1335,8 +1388,8 @@ std::string App::convTitle(const ConvKey &k) const
     }
     Channel ch;
     for (size_t i = 0; i < m.channelCount(); i++)
-        if (m.channelAt(i, ch) && ch.index == k.channel)
-            return std::string("#") + (ch.name[0] ? ch.name : "channel");
+        if (m.channelAt(i, ch) && ch.index == k.channel) // one "#": a #hashtag channel's name already has it
+            return ch.name[0] == '#' ? std::string(ch.name) : std::string("#") + (ch.name[0] ? ch.name : "channel");
     return "#channel";
 }
 
@@ -1407,7 +1460,7 @@ void App::refreshChats(void)
         std::string last = "no messages yet";
         if (cv && !cv->lines.empty()) {
             const Line &l = cv->lines.back();
-            last = (l.mine ? std::string("you: ") : (k.dm ? "" : l.from + ": ")) + l.text;
+            last = (l.mine ? std::string("you: ") : (k.dm && !isRoom(k) ? "" : l.from + ": ")) + l.text;
         }
         lv_obj_t *s = label(r, F12, C_MUTED, last.c_str());
         lv_obj_set_pos(s, 42, 22);
@@ -1556,6 +1609,11 @@ void App::openMsgMenu(uint32_t seq)
                                                      : "\nSent";
         } else {
             t += "\nSent to the channel (channels don't confirm delivery)";
+            if (l->reps) {
+                snprintf(b, sizeof(b), "\nHeard %u repeat%s on the radio, the farthest %u hop%s out", l->reps, l->reps == 1 ? "" : "s", l->far,
+                         l->far == 1 ? "" : "s");
+                t += b;
+            }
             if (l->hops > 0) {
                 snprintf(b, sizeof(b), "\nHeard by %d observer%s on the live feed", l->hops, l->hops == 1 ? "" : "s");
                 t += b;
@@ -1664,6 +1722,17 @@ void App::msgAction(int a)
     }
 }
 
+// MeshCore's mention, as its apps write it: "@[Name]" with the name exactly as this node calls itself
+static bool mentions(const std::string &text, const char *name)
+{
+    if (!name || !*name)
+        return false;
+    std::string k = "@[";
+    k += name;
+    k += ']';
+    return text.find(k) != std::string::npos;
+}
+
 // a bubble's last line: when, and the route it came by or what became of it
 void App::bubbleMeta(const Line &l, char *out, size_t n, lv_color_t &col)
 {
@@ -1677,7 +1746,11 @@ void App::bubbleMeta(const Line &l, char *out, size_t n, lv_color_t &col)
         when = hm;
     } else if (l.time)
         when = ago(now, l.time);
-    if (l.mine && l.state == 4 && l.hops > 0)
+    if (l.mine && l.state == 4 && l.reps && l.hops > 0)
+        snprintf(out, n, "%s  " LV_SYMBOL_OK " %u repeat%s, %d obs", when.c_str(), l.reps, l.reps == 1 ? "" : "s", l.hops);
+    else if (l.mine && l.state == 4 && l.reps)
+        snprintf(out, n, "%s  " LV_SYMBOL_OK " heard %u repeat%s", when.c_str(), l.reps, l.reps == 1 ? "" : "s");
+    else if (l.mine && l.state == 4 && l.hops > 0)
         snprintf(out, n, "%s  " LV_SYMBOL_OK " heard by %d observer%s", when.c_str(), l.hops, l.hops == 1 ? "" : "s");
     else if (l.mine)
         snprintf(out, n, "%s  %s", when.c_str(),
@@ -1708,11 +1781,15 @@ void App::appendBubble(const Line &l)
     lv_obj_set_style_bg_color(b, l.mine ? C_ME : C_CARD2, 0);
     lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
     lv_obj_set_style_radius(b, 12, 0);
+    if (!l.mine && mentions(l.text, m.nodeName())) { // someone wrote @[this node]: an amber edge
+        lv_obj_set_style_border_width(b, 2, 0);
+        lv_obj_set_style_border_color(b, C_AMBER, 0);
+    }
     lv_obj_set_style_pad_hor(b, 9, 0);
     lv_obj_set_style_pad_ver(b, 5, 0);
     column(b, 1);
     const bool big = m.uiPref("chattext", 0) == 1; // Large chat text
-    if (!l.mine && !chatKey.dm) {
+    if (!l.mine && (!chatKey.dm || isRoom(chatKey))) { // channels and rooms: who wrote it
         lv_obj_t *w = label(b, big ? F14 : F12, C_CYAN, l.from.c_str());
         oneLine(w);
         lv_obj_set_style_max_width(w, maxW - 18, 0);
@@ -1884,6 +1961,21 @@ std::string App::webSend(uint8_t channel, const char *text)
     return id ? "{\"ok\":true}" : "{\"error\":\"The radio is busy, try again\"}";
 }
 
+// a post to a room server from the web page; only rooms: other direct messages never touch the page
+std::string App::webPost(const uint8_t key[6], const char *text)
+{
+    ConvKey k;
+    k.dm = true;
+    memcpy(k.key, key, 6);
+    if (!isRoom(k))
+        return "{\"error\":\"That isn't a room server in this radio's contacts\"}";
+    const uint32_t id = sendLine(k, text);
+    if (chatOpen && chatKey == k)
+        addLine(conv(k).lines.back()); // open on the screen too
+    dirtyChats = true;
+    return id ? "{\"ok\":true}" : "{\"error\":\"The radio is busy, try again\"}";
+}
+
 std::string App::webJoin(const char *name)
 {
     const int i = m.joinHashChannel(name);
@@ -1893,6 +1985,13 @@ std::string App::webJoin(const char *name)
     char b[48];
     snprintf(b, sizeof(b), "{\"ok\":true,\"i\":%d}", i);
     return b;
+}
+
+// a direct chat with a room server: its posts come from many people
+bool App::isRoom(const ConvKey &k) const
+{
+    Contact c;
+    return k.dm && m.findContact(k.key, c) && c.type == NodeType::Room;
 }
 
 uint32_t App::sendLine(const ConvKey &key, const char *t)
@@ -1942,10 +2041,23 @@ void App::onMessage(const Message &msg)
         addLine(c.lines.back());
     } else {
         c.unread++;
-        char b[120];
-        snprintf(b, sizeof(b), "%s %s%s%s: %s", msg.viaNet ? LV_SYMBOL_WIFI : LV_SYMBOL_ENVELOPE, msg.conv.dm ? "" : c.title.c_str(),
-                 msg.conv.dm ? "" : " ", msg.from, l.text.c_str());
-        toast(b);
+        std::string b = mentions(l.text, m.nodeName()) ? "@ " : ""; // a mention of this node says so first
+        b += msg.viaNet ? LV_SYMBOL_WIFI " " : LV_SYMBOL_ENVELOPE " ";
+        if (!msg.conv.dm)
+            b += c.title + " ";
+        b += msg.from;
+        b += ": ";
+        b += l.text;
+        // a long message is cut between whole characters (a cut through an emoji's bytes showed as a square), with "…"
+        constexpr size_t kToastMax = 160;
+        if (b.size() > kToastMax) {
+            size_t cut = kToastMax - 3; // room for "…" (3 bytes)
+            while (cut && ((uint8_t)b[cut] & 0xC0) == 0x80) // not inside a character's continuation bytes
+                cut--;
+            b.resize(cut);
+            b += "\xE2\x80\xA6";
+        }
+        toast(b.c_str());
         toastIsMsg = true; // a tap on it opens the conversation
         toastConv = msg.conv;
         wake();
@@ -1963,6 +2075,23 @@ void App::onHeard(uint32_t id, uint8_t observers)
         for (auto &l : c.lines)
             if (l.mine && l.id == id) {
                 l.hops = (int8_t)observers;
+                l.web = ++lineSeq;
+                chatsChanged();
+                if (chatOpen && c.key == chatKey)
+                    updateLine(l);
+                return;
+            }
+}
+
+// a channel message we sent, heard again on the radio as a repeater passed it on
+void App::onRepeated(uint32_t id, uint8_t repeats, uint8_t farHops)
+{
+    for (auto &c : convs)
+        for (auto &l : c.lines)
+            if (l.mine && l.id == id) {
+                l.reps = repeats;
+                l.far = farHops;
+                l.web = ++lineSeq;
                 chatsChanged();
                 if (chatOpen && c.key == chatKey)
                     updateLine(l);
@@ -2042,7 +2171,7 @@ void App::saveChats(void)
     for (auto &c : convs)
         order.push_back(&c);
     std::sort(order.begin(), order.end(), [](const Conv *a, const Conv *b) { return a->last > b->last; }); // newest first
-    std::string o = "HXC1";
+    std::string o = "HXC2";
     for (const Conv *c : order) {
         if (o.size() > KEEP_BYTES)
             break; // the quietest conversations go first
@@ -2062,6 +2191,8 @@ void App::saveChats(void)
             putv<uint8_t>(o, l.mine);
             putv<uint8_t>(o, l.state == 1 ? 4 : l.state); // still waiting for an ACK: "sent" is all we'll know
             putv<int8_t>(o, l.hops);
+            putv<uint8_t>(o, l.reps);
+            putv<uint8_t>(o, l.far);
         }
     }
     m.saveData("chats", o);
@@ -2070,8 +2201,9 @@ void App::saveChats(void)
 void App::loadChats(void)
 {
     std::string s;
-    if (!m.loadData("chats", s) || s.compare(0, 4, "HXC1") != 0)
+    if (!m.loadData("chats", s) || (s.compare(0, 4, "HXC1") != 0 && s.compare(0, 4, "HXC2") != 0))
         return;
+    const bool v2 = s[3] == '2'; // HXC2: each line also has the repeats heard and how far
     Reader r(s);
     r.at = 4;
     std::vector<Conv> got;
@@ -2082,6 +2214,8 @@ void App::loadChats(void)
         for (auto &b : c.key.key)
             b = r.get<uint8_t>();
         c.title = r.str();
+        if (!c.key.dm && c.title.compare(0, 2, "##") == 0) // saved by a build that doubled a #hashtag's "#"
+            c.title.erase(0, 1);
         c.unread = r.get<uint16_t>();
         c.last = r.get<uint32_t>();
         uint16_t n = r.get<uint16_t>();
@@ -2093,6 +2227,10 @@ void App::loadChats(void)
             l.mine = r.get<uint8_t>() != 0;
             l.state = r.get<uint8_t>();
             l.hops = r.get<int8_t>();
+            if (v2) {
+                l.reps = r.get<uint8_t>();
+                l.far = r.get<uint8_t>();
+            }
             l.seq = ++lineSeq;
             c.lines.push_back(l);
         }
@@ -2363,6 +2501,34 @@ void App::buildMore(lv_obj_t *p)
     wrap(custNote);
     lv_obj_t *ap = button(cc, LV_SYMBOL_OK " Apply custom settings", C_CYAN, LV_PCT(100), 30);
     lv_obj_add_event_cb(ap, [](lv_event_t *) { self->applyCustom(); }, LV_EVENT_CLICKED, nullptr);
+
+    // the site check: does this radio need a filter, which kind, tuned to what (listening only)
+    lv_obj_t *csc = card(moreSec[M_RADIO], "SITE CHECK (EXPERIMENTAL)");
+    lv_obj_t *sh = label(csc, F10, C_DIM,
+                         "Do I need a filter, and which? It listens only: the noise floor over the last day, a short gain test and a scan from 860 to 960 "
+                         "MHz (about 2 seconds, nothing is sent). Best on the radio where it stays, after a day switched on. "
+                         "The web page shows the full report, with the scan as a chart.");
+    wrap(sh);
+    siteOut = label(csc, F10, C_TEXT, "Not run yet.");
+    wrap(siteOut);
+    siteBtn = button(csc, LV_SYMBOL_REFRESH " Run site check", C_AMBER, LV_PCT(100), 30);
+    lv_obj_add_event_cb(
+        siteBtn,
+        [](lv_event_t *) {
+            uint32_t wait = 0;
+            const hxsite::Ask a = hxsite::request(lv_tick_get(), &wait);
+            if (a == hxsite::Ask::TooSoon) {
+                char b[48];
+                snprintf(b, sizeof(b), "Give it %lu more seconds", (unsigned long)wait);
+                return self->toast(b);
+            }
+            setText(self->siteOut, "Checking... (about 2 seconds)");
+        },
+        LV_EVENT_CLICKED, nullptr);
+    static const int16_t AGC[] = {0, 4, 8, 16, 32};
+    addSetting(csc, "agc_int", "Periodic AGC reset", "Off\nEvery 4 seconds\nEvery 8 seconds\nEvery 16 seconds\nEvery 32 seconds", AGC, 5,
+               "Resets the receiver's automatic gain now and then. The MeshCore FAQ suggests every 4 seconds for a radio that "
+               "goes deaf near strong transmitters: try it before buying a filter.");
 
     lv_obj_t *cm = card(moreSec[M_MESSAGES], "MESSAGES AND CONTACTS");
     addSetting(cm, "multi_acks", LV_SYMBOL_OK " Send receipts twice", nullptr, nullptr, 0,
@@ -3050,6 +3216,57 @@ bool App::writeSetting(const char *key, int32_t v)
     return m.setSetting(key, v);
 }
 
+// the site check (hx_sitecheck.h): measured here, on the main loop, for whoever asked (this screen, the small screen of
+// a bare board, or the web page); blocks for about 2 seconds while the radio listens
+void App::runSiteCheck(void)
+{
+    static hxsite::Input in; // ~1 KB: kept off the stack
+    in = hxsite::Input();
+    in.nNoise = m.noiseHistory(in.noise, hxsite::MAX_NOISE);
+    if (in.nNoise <= 0) { // no history yet: at least today's reading
+        in.noise[0] = m.stats().noiseFloor;
+        in.nNoise = in.noise[0] ? 1 : 0;
+    }
+    in.hasGain = m.siteGainStep(in.gainBoosted, in.gainSaving);
+    in.nScan = m.siteScan(hxsite::SCAN_START, hxsite::SCAN_STEP, in.scan, hxsite::SCAN_POINTS);
+    if (in.nScan < 0 || in.nScan > hxsite::SCAN_POINTS)
+        in.nScan = 0;
+    const Radio rd = m.radio();
+    in.freq = rd.freq;
+    in.txPower = rd.txPower;
+    int32_t agc = 0;
+    in.agcKnown = m.getSetting("agc_int", agc);
+    in.agcSecs = (uint16_t)std::max<int32_t>(0, std::min<int32_t>(agc, 65535));
+    hxsite::Report &rp = hxsite::report();
+    rp.r = hxsite::analyze(in);
+    rp.radioBusy = !in.hasGain && !in.nScan;
+    rp.hasGain = in.hasGain;
+    rp.gainBoosted = in.gainBoosted;
+    rp.gainSaving = in.gainSaving;
+    rp.nScan = in.nScan;
+    memcpy(rp.scan, in.scan, sizeof(in.scan[0]) * (size_t)in.nScan);
+    hxsite::describe(rp.r, rp.text, sizeof(rp.text));
+    if (rp.radioBusy) {
+        const size_t used = strlen(rp.text);
+        snprintf(rp.text + used, sizeof(rp.text) - used, "\n(The radio was busy: run it again in a moment.)");
+    }
+    const uint32_t now = m.now();
+    hxsite::finished(lv_tick_get(), now > 1600000000 ? now : 0);
+}
+
+// the card shows the latest report, whoever asked for it
+void App::showSiteCheck(void)
+{
+    const hxsite::Report &rp = hxsite::report();
+    if (!siteOut || !rp.done || rp.version == siteShown)
+        return;
+    siteShown = rp.version;
+    const hxsite::Result &r = rp.r;
+    setText(siteOut, rp.text);
+    setColor(siteOut, r.verdict == hxsite::Verdict::NoFilter ? C_GREEN : r.verdict == hxsite::Verdict::NeedData || r.verdict == hxsite::Verdict::Maybe ? C_TEXT : C_AMBER);
+    lv_label_set_text(lv_obj_get_child(siteBtn, 0), LV_SYMBOL_REFRESH " Run it again");
+}
+
 // the clock: the radio's time zone when it has one, the system's otherwise (the PC harness)
 void App::localTime(uint32_t t, struct tm &out) const
 {
@@ -3163,7 +3380,7 @@ void App::refreshWifi(void)
     else
         lv_obj_remove_state(wfSwitch, LV_STATE_CHECKED);
     loadingSettings = false;
-    char b[128];
+    char b[192]; // the web page status: address, name, browsers and the certificate fingerprint
     lv_color_t c = C_MUTED;
     switch (w.state) {
     case WifiStatus::CONNECTED:
@@ -3247,7 +3464,9 @@ void App::refreshWifi(void)
         else if (!w.running)
             snprintf(b, sizeof(b), "Waiting for Wi-Fi");
         else
-            snprintf(b, sizeof(b), "Open %s\nor %s%s", w.addr, w.host, w.sessions ? (w.sessions == 1 ? "\n1 browser signed in" : "\nBrowsers signed in") : "");
+            snprintf(b, sizeof(b), "Open %s\nor %s%s%s%s", w.addr, w.host,
+                     w.sessions ? (w.sessions == 1 ? "\n1 browser signed in" : "\nBrowsers signed in") : "",
+                     w.fp[0] ? "\nCertificate SHA-256 starts\n" : "", w.fp);
         setText(webStatus, b);
         setColor(webStatus, !w.on ? C_MUTED : w.running ? C_GREEN : C_AMBER);
         setText(webPin, w.on ? w.pin : "");
@@ -5270,9 +5489,57 @@ void App::toast(const char *text)
     toastUntil = lv_tick_get() + 3500;
 }
 
+namespace
+{
+void lppLines(const uint8_t *d, int len, std::vector<std::string> &out); // hx_ui_remote.inc: Cayenne LPP as text
+}
+
+// the radio's own sensors: read on the main loop every 30 s (the first 5 s after start, once they are set up)
+void App::envTick(void)
+{
+    const uint32_t t = lv_tick_get();
+    if (envAt ? t - envAt < 30000 : t < 5000)
+        return;
+    envAt = t ? t : 1;
+    uint8_t lpp[160];
+    const int n = m.localTelemetry(lpp, sizeof(lpp));
+    std::vector<std::string> lines;
+    lppLines(lpp, n, lines);
+    lines.erase(std::remove_if(lines.begin(), lines.end(), [](const std::string &l) { return !l.compare(0, 8, "Position"); }),
+                lines.end()); // the GPS has its own page
+    // one sensor board: its number says nothing, so it goes ("Temperature (sensor 2): ..." -> "Temperature: ...")
+    std::string tag;
+    bool one = true;
+    for (const std::string &l : lines) {
+        const size_t a = l.find(" (sensor "), b = a == std::string::npos ? a : l.find(')', a);
+        const std::string t = b == std::string::npos ? "" : l.substr(a, b - a + 1);
+        one = one && (tag.empty() || t == tag) && !t.empty();
+        tag = t;
+    }
+    if (one && !tag.empty())
+        for (std::string &l : lines)
+            l.erase(l.find(tag), tag.size());
+    if (lines != envLines) {
+        envLines.swap(lines);
+        showEnv();
+    }
+}
+
+void App::showEnv(void)
+{
+    if (!hEnvCard)
+        return;
+    std::string s;
+    for (const std::string &l : envLines)
+        s += (s.empty() ? "" : "\n") + l;
+    setText(hEnv, s.c_str());
+    lv_obj_set_flag(hEnvCard, LV_OBJ_FLAG_HIDDEN, envLines.empty());
+}
+
 void App::loop(uint32_t ms)
 {
     (void)ms;
+    envTick();
     uint32_t t = lv_tick_get();
     if (toastUntil && (int32_t)(t - toastUntil) >= 0) {
         toastUntil = 0;
@@ -5302,10 +5569,14 @@ void App::loop(uint32_t ms)
     }
     keyLightTick(t);
     rmTick(); // answers a repeater being managed never sent
+    wrTick(); // the same, for the web page
     if (chatsChangedAt && ((!awake) || t - chatsChangedAt >= 120000))
         saveChats();
+    if (hxsite::due(t)) // asked by any screen or the web page, and the "Checking..." text has been drawn
+        runSiteCheck();
     if (!awake)
         return;
+    showSiteCheck();
     if (lockObj) { // nothing behind it needs drawing
         if (t - lastSlow >= 2000) {
             lastSlow = t;
@@ -5391,7 +5662,64 @@ void jsf(std::string &o, const char *fmt, ...)
     va_end(ap);
     o += b;
 }
+// a number the page can always read: NaN and infinity would make the JSON invalid
+double jsNum(float v) { return std::isfinite(v) ? (double)v : 0.0; }
 } // namespace
+
+// the site check for the web page: the report the screens show, plus the numbers behind it (the page draws the scan)
+void App::webSite(std::string &o)
+{
+    const hxsite::Report &rp = hxsite::report();
+    const hxsite::Result &r = rp.r;
+    o.reserve(2560);
+    jsf(o, "{\"ver\":%lu,\"running\":%s,\"done\":%s,\"wait\":%lu", (unsigned long)rp.version, hxsite::pending() ? "true" : "false",
+        rp.done ? "true" : "false", (unsigned long)hxsite::waitLeft(lv_tick_get()));
+    if (!rp.done) {
+        o += '}';
+        return;
+    }
+    const char *lv = r.level == hxsite::Level::Quiet ? "quiet" : r.level == hxsite::Level::Elevated ? "elevated" : r.level == hxsite::Level::Noisy ? "noisy" : "unknown";
+    const char *gk = r.gain == hxsite::Gain::Overload ? "overload" : r.gain == hxsite::Gain::External ? "external" : r.gain == hxsite::Gain::ReceiverLimited ? "receiver" : "unknown";
+    jsf(o, ",\"at\":%lu,\"busy\":%s,\"verdict\":\"%s\",\"conf\":\"%s\",\"head\":", (unsigned long)rp.at, rp.radioBusy ? "true" : "false",
+        hxsite::verdictKey(r.verdict), hxsite::confidenceName(r.confidence));
+    jsStr(o, hxsite::headline(r.verdict));
+    jsf(o, ",\"noise\":{\"median\":%d,\"p95\":%d,\"n\":%d,\"level\":\"%s\"}", r.median, r.p95, r.samples, lv);
+    jsf(o, ",\"gain\":{\"has\":%s,\"boosted\":%d,\"saving\":%d,\"delta\":%d,\"kind\":\"%s\"}", rp.hasGain ? "true" : "false", rp.gainBoosted,
+        rp.gainSaving, r.gainDelta, gk);
+    jsf(o, ",\"scan\":{\"start\":%.1f,\"step\":%.1f,\"base\":%d,\"peak\":%.1f,\"excess\":%d,\"isolated\":%s,\"pts\":[", (double)hxsite::SCAN_START,
+        (double)hxsite::SCAN_STEP, r.scanned ? r.baseline : 0, jsNum(r.peakMhz), r.peakExcess, r.peakIsolated ? "true" : "false");
+    const int n = std::max(0, std::min(rp.nScan, hxsite::MAX_SCAN));
+    for (int i = 0; i < n; i++)
+        jsf(o, i ? ",%d" : "%d", rp.scan[i]);
+    jsf(o, "]},\"tune\":%.3f,\"rejection\":%u,\"ratingW\":%.0f,\"agc\":%s,\"filters\":[", jsNum(r.tuneMhz), (unsigned)r.rejection,
+        jsNum(r.ratingW), r.suggestAgc ? "true" : "false");
+    const hxsite::Filter *fl[8];
+    const int nf = hxsite::matchFilters(r, fl, 8);
+    for (int i = 0; i < nf; i++) {
+        if (i)
+            o += ',';
+        jsf(o, "{\"lo\":%.1f,\"hi\":%.1f,\"cavity\":%s,\"name\":", jsNum(fl[i]->lo), jsNum(fl[i]->hi), fl[i]->cavity ? "true" : "false");
+        jsStr(o, fl[i]->name);
+        o += '}';
+    }
+    o += "],\"text\":";
+    jsStr(o, rp.text);
+    o += '}';
+}
+
+std::string App::webSiteRun(void)
+{
+    uint32_t wait = 0;
+    const hxsite::Ask a = hxsite::request(lv_tick_get(), &wait);
+    if (a == hxsite::Ask::TooSoon) {
+        char b[64];
+        snprintf(b, sizeof(b), "{\"error\":\"Give it %lu more seconds\",\"wait\":%lu}", (unsigned long)wait, (unsigned long)wait);
+        return b;
+    }
+    if (siteOut && a == hxsite::Ask::Started)
+        setText(siteOut, "Checking... (asked from the web page)");
+    return "{\"ok\":true}";
+}
 
 void App::webJson(std::string &o, uint32_t contactsHave, uint32_t packetsHave, uint32_t msgsHave, uint32_t histHave)
 {
@@ -5495,29 +5823,48 @@ void App::webJson(std::string &o, uint32_t contactsHave, uint32_t packetsHave, u
             jsf(o, ",\"lat\":%.6f,\"lon\":%.6f", p.lat / 1e6, p.lon / 1e6);
         o += '}';
     }
-    // channel messages only: direct messages never leave the radio
+    // channel messages and room servers' posts: other direct messages never leave the radio
     o += "],\"msgs\":[";
     first = true;
     for (const Conv &c : convs) {
-        if (c.key.dm)
+        const bool room = isRoom(c.key);
+        if (c.key.dm && !room)
             continue;
         for (const Line &l : c.lines) {
-            if (l.seq <= msgsHave)
+            const uint32_t s = l.web > l.seq ? l.web : l.seq; // a sent line goes again when its counts change
+            if (s <= msgsHave)
                 continue;
-            jsf(o, first ? "{\"s\":%lu,\"t\":%lu,\"c\":%u,\"f\":" : ",{\"s\":%lu,\"t\":%lu,\"c\":%u,\"f\":", (unsigned long)l.seq,
-                (unsigned long)l.time, c.key.channel);
+            jsf(o, first ? "{\"s\":%lu,\"t\":%lu,\"c\":%d" : ",{\"s\":%lu,\"t\":%lu,\"c\":%d", (unsigned long)s,
+                (unsigned long)l.time, room ? -1 : (int)c.key.channel);
+            if (room) { // a room's post: "r" names the room (its key), "c" is -1
+                o += ",\"r\":";
+                jsHex(o, c.key.key, 6);
+            }
+            o += ",\"f\":";
             first = false;
             jsStr(o, l.mine ? m.nodeName() : l.from.c_str());
             o += ",\"x\":";
             jsStr(o, l.text.c_str());
-            if (l.mine)
+            if (l.mine) {
                 o += ",\"me\":true";
-            else if (l.hops == -2)
+                if (l.state == 3)
+                    o += ",\"fail\":true";
+                if (l.reps)
+                    jsf(o, ",\"rp\":%u,\"fh\":%u", l.reps, l.far);
+                if (l.hops > 0)
+                    jsf(o, ",\"ob\":%d", l.hops);
+            } else if (l.hops == -2)
                 o += ",\"net\":true";
             else if (l.hops >= 0)
                 jsf(o, ",\"h\":%d", l.hops);
             o += '}';
         }
+    }
+    o += "],\"env\":["; // this radio's own sensors
+    for (size_t i = 0; i < envLines.size(); i++) {
+        if (i)
+            o += ',';
+        jsStr(o, envLines[i].c_str());
     }
     o += ']';
     m.webExtras(o, histHave);

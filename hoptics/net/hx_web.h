@@ -12,7 +12,13 @@
 namespace hxweb
 {
 struct Query {
-    enum Kind : uint8_t { NONE, STATE, LOG, SEND, JOIN, BACKUP, RESTORE } kind = NONE;
+    // SITE: the site check; REMOTE: an action on a repeater / room server being managed (action, key, text: its
+    // password or command); REMOTE_STATE: where that stands
+    enum Kind : uint8_t { NONE, STATE, LOG, SEND, JOIN, BACKUP, RESTORE, SITE, SITE_RUN, REMOTE, REMOTE_STATE } kind = NONE;
+    enum Action : uint8_t { A_NONE, A_LOGIN, A_STATUS, A_NEIGH, A_ACL, A_TELEM, A_CMD, A_CLOSE };
+    uint8_t action = A_NONE; // REMOTE: what to do
+    uint8_t key[6] = {}; // REMOTE: the node; SEND with dm: the room to post to
+    bool dm = false;     // SEND: to the room server in key, not to a channel
     uint8_t channel = 0; // SEND: the channel and the text (UTF-8); JOIN: text is the #channel's name
     char text[168] = "";
     uint32_t contacts = 0; // the contacts version the page has (0: none): the list only comes again when it changed
@@ -23,15 +29,20 @@ struct Query {
     // once taken and frees it (free()) when done
     char *data = nullptr;
     size_t len = 0;
-    enum Part : uint8_t { CONTACTS = 1, CHANNELS = 2, SETTINGS = 4 };
+    enum Part : uint8_t { CONTACTS = 1, CHANNELS = 2, SETTINGS = 4, KEYS = 8 }; // KEYS: BACKUP with private channel keys
     uint8_t parts = 0;
 };
 
-bool start(uint16_t port); // true once serving (again a no-op)
+// true once serving (again a no-op). tlsHost (the mDNS name): HTTPS on 443, with port 80 sending browsers there; the
+// page stays off if HTTPS can't start
+bool start(uint16_t port, const char *tlsHost = nullptr);
 void stop();
 bool running();
-void setPin(const char *pin); // six digits; a new PIN signs every browser out
+void setPin(const char *pin); // six digits; a new PIN signs every browser out (and clears every wrong-PIN lock)
+// the live feed's server, as set on the node: the page may open a WebSocket to it and to nowhere else (its CSP)
+void setFeed(const char *url);
 uint8_t sessions();           // browsers signed in now
+uint32_t lockedS();           // seconds until sign-in opens again after too many wrong PINs from everywhere (0: open)
 void tick();                  // main loop: now and then, saves how long each sign-in has left (it survives a restart)
 
 // main loop: a page is waiting for data. Answer it on the same pass

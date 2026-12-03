@@ -163,7 +163,10 @@ void lppLines(const uint8_t *d, int len, std::vector<std::string> &out)
             name = "Battery";
         else if (type == 103 && ch == 1)
             name = "Board temperature";
-        snprintf(b, sizeof(b), t->div >= 100 ? "%s%s: %.2f%s" : t->div > 1 ? "%s%s: %.1f%s" : "%s%s: %.0f%s", name, w, v, t->unit);
+        if (type == 103) // temperature: Fahrenheit too
+            snprintf(b, sizeof(b), "%s%s: %.1f\xC2\xB0" "C / %.0f\xC2\xB0" "F", name, w, v, v * 9 / 5 + 32);
+        else
+            snprintf(b, sizeof(b), t->div >= 100 ? "%s%s: %.2f%s" : t->div > 1 ? "%s%s: %.1f%s" : "%s%s: %.0f%s", name, w, v, t->unit);
         out.push_back(b);
     }
 }
@@ -437,11 +440,70 @@ void App::rmAnswer(const char *text)
     rmPump();
 }
 
+// ================================================================= managing from the web page
+// The signed-in web page runs its own session beside the screen's Manage panel: one node at a time, one request on
+// its way at a time (the radio matches one answer at a time, so the page waits while the screen's panel is asking).
+// Nothing in it is kept: a password is used for the login and dropped; the screen's kept one is used when none is typed.
+struct App::WebRemote {
+    uint8_t key[6] = {};
+    char name[32] = {};
+    NodeType type = NodeType::Repeater;
+    int8_t hops = -1;
+    enum State : uint8_t { LOGIN, LOGGING_IN, IN } state = LOGIN;
+    uint8_t perms = 0;
+    Remote::Ask asking = Remote::A_NONE;
+    uint32_t askUntil = 0;
+    std::string note;
+    bool hasStatus = false;
+    RemoteStatus st;
+    uint16_t nTotal = 0;
+    bool hasNeigh = false, hasAcl = false, hasTelem = false;
+    std::vector<RemoteNeighbour> neigh;
+    std::vector<RemoteClient> acl;
+    std::vector<std::string> telem;
+    bool busy = false; // a command on its way
+    uint32_t cmdUntil = 0;
+    std::vector<std::string> log;
+    uint32_t logSeq = 0; // lines ever added: the page sees a new answer even once the log is full
+};
+
+namespace
+{
+constexpr size_t WR_LOG = 60, WR_LINE = 200, WR_CMD = 150;
+void wrLog(App::WebRemote &w, const char *line)
+{
+    std::vector<std::string> &log = w.log;
+    w.logSeq++;
+    std::string s(line ? line : "");
+    if (s.size() > WR_LINE) { // cut between whole characters
+        size_t cut = WR_LINE;
+        while (cut && ((uint8_t)s[cut] & 0xC0) == 0x80)
+            cut--;
+        s.resize(cut);
+    }
+    log.push_back(std::move(s));
+    if (log.size() > WR_LOG)
+        log.erase(log.begin(), log.begin() + (log.size() - WR_LOG));
+}
+const char *askName(int a)
+{
+    return a == App::Remote::A_LOGIN ? "login" : a == App::Remote::A_STATUS ? "status" : a == App::Remote::A_NEIGH ? "neigh"
+         : a == App::Remote::A_TELEM ? "telem" : a == App::Remote::A_ACL ? "acl" : "";
+}
+} // namespace
+
 // ------------------------------------------------------------------ answers (Ui)
 void App::onRemoteLogin(const uint8_t key[6], bool ok, uint8_t perms)
 {
-    if (!rm || !sameKey(key, rm->key) || rm->asking != Remote::A_LOGIN)
+    if (!rm || !sameKey(key, rm->key) || rm->asking != Remote::A_LOGIN) {
+        if (wrTakes(key, Remote::A_LOGIN)) { // the web page's login
+            wr->asking = Remote::A_NONE;
+            wr->state = ok ? WebRemote::IN : WebRemote::LOGIN;
+            wr->perms = perms & 3;
+            wr->note = ok ? "" : "It said no: wrong password.";
+        }
         return;
+    }
     rm->asking = Remote::A_NONE;
     if (!ok) {
         rm->state = Remote::LOGIN;
@@ -463,8 +525,11 @@ void App::onRemoteLogin(const uint8_t key[6], bool ok, uint8_t perms)
 
 void App::onRemoteStatus(const uint8_t key[6], const RemoteStatus &s)
 {
-    if (!rm || !sameKey(key, rm->key) || rm->asking != Remote::A_STATUS)
+    if (!rm || !sameKey(key, rm->key) || rm->asking != Remote::A_STATUS) {
+        if (wrTakes(key, Remote::A_STATUS))
+            wr->asking = Remote::A_NONE, wr->st = s, wr->hasStatus = true;
         return;
+    }
     rm->asking = Remote::A_NONE;
     rm->st = s;
     rm->hasStatus = true;
@@ -475,8 +540,15 @@ void App::onRemoteStatus(const uint8_t key[6], const RemoteStatus &s)
 
 void App::onRemoteNeighbours(const uint8_t key[6], uint16_t total, const RemoteNeighbour *n, int count)
 {
-    if (!rm || !sameKey(key, rm->key) || rm->asking != Remote::A_NEIGH)
+    if (!rm || !sameKey(key, rm->key) || rm->asking != Remote::A_NEIGH) {
+        if (wrTakes(key, Remote::A_NEIGH)) {
+            wr->asking = Remote::A_NONE;
+            wr->nTotal = total;
+            wr->neigh.assign(n, n + (count > 0 ? count : 0));
+            wr->hasNeigh = true;
+        }
         return;
+    }
     rm->asking = Remote::A_NONE;
     rm->nTotal = total;
     rm->neigh.assign(n, n + count);
@@ -487,8 +559,15 @@ void App::onRemoteNeighbours(const uint8_t key[6], uint16_t total, const RemoteN
 
 void App::onRemoteTelemetry(const uint8_t key[6], const uint8_t *lpp, int len)
 {
-    if (!rm || !sameKey(key, rm->key) || rm->asking != Remote::A_TELEM)
+    if (!rm || !sameKey(key, rm->key) || rm->asking != Remote::A_TELEM) {
+        if (wrTakes(key, Remote::A_TELEM)) {
+            wr->asking = Remote::A_NONE;
+            wr->telem.clear();
+            lppLines(lpp, len, wr->telem);
+            wr->hasTelem = true;
+        }
         return;
+    }
     rm->asking = Remote::A_NONE;
     rm->telem.clear();
     lppLines(lpp, len, rm->telem);
@@ -499,8 +578,14 @@ void App::onRemoteTelemetry(const uint8_t key[6], const uint8_t *lpp, int len)
 
 void App::onRemoteAccessList(const uint8_t key[6], const RemoteClient *c, int count)
 {
-    if (!rm || !sameKey(key, rm->key) || rm->asking != Remote::A_ACL)
+    if (!rm || !sameKey(key, rm->key) || rm->asking != Remote::A_ACL) {
+        if (wrTakes(key, Remote::A_ACL)) {
+            wr->asking = Remote::A_NONE;
+            wr->acl.assign(c, c + (count > 0 ? count : 0));
+            wr->hasAcl = true;
+        }
         return;
+    }
     rm->asking = Remote::A_NONE;
     rm->acl.assign(c, c + count);
     rm->hasAcl = true;
@@ -510,8 +595,13 @@ void App::onRemoteAccessList(const uint8_t key[6], const RemoteClient *c, int co
 
 void App::onRemoteReply(const uint8_t key[6], const char *text)
 {
-    if (!rm || !sameKey(key, rm->key))
+    if (!rm || !sameKey(key, rm->key) || (!rm->busy && wr && wr->busy && sameKey(key, wr->key))) {
+        if (wr && sameKey(key, wr->key)) { // the web page's command line
+            wr->busy = false;
+            wrLog(*wr, text);
+        }
         return;
+    }
     if (rm->busy)
         return rmAnswer(text);
     rm->log.push_back(text); // nothing asked: show it anyway
@@ -1166,3 +1256,230 @@ void App::rmConsoleChanged(void)
 
 // typing with nothing in focus goes here (the console's command field), or nowhere
 lv_obj_t *App::rmTypingTarget(void) const { return rm ? (rm->conIn ? rm->conIn : rm->pass) : nullptr; }
+
+
+std::string App::webRemote(uint8_t action, const uint8_t key[6], const char *text)
+{
+    if (action == WR_CLOSE) {
+        delete wr;
+        wr = nullptr;
+        return "{\"ok\":true}";
+    }
+    if (rm && (rm->asking != Remote::A_NONE || rm->busy)) // the radio answers one request at a time
+        return "{\"error\":\"The radio's screen is talking to a node. Try again in a moment.\"}";
+    if (action == WR_LOGIN) {
+        Contact c;
+        if (!m.findContact(key, c))
+            return "{\"error\":\"That node isn't in this radio's contacts\"}";
+        if (c.type != NodeType::Repeater && c.type != NodeType::Room && c.type != NodeType::Sensor)
+            return "{\"error\":\"Only repeaters, room servers and sensors can be managed\"}";
+        if (!wr || !sameKey(wr->key, key)) {
+            delete wr;
+            wr = new WebRemote;
+            memcpy(wr->key, key, 6);
+            strncpy(wr->name, c.name[0] ? c.name : "Node", sizeof(wr->name) - 1);
+            wr->type = c.type;
+        }
+        wr->hops = c.pathLen;
+        if (wr->asking == Remote::A_LOGIN)
+            return "{\"error\":\"Still logging in\"}";
+        char kept[24] = "";
+        const char *pw = text && text[0] ? text : (m.savedPassword(key, kept, sizeof(kept)) ? kept : "");
+        const uint32_t wait = m.remoteLogin(key, pw);
+        memset(kept, 0, sizeof(kept));
+        if (!wait)
+            return "{\"error\":\"Couldn't send: the radio is busy. Try again.\"}";
+        wr->state = WebRemote::LOGGING_IN;
+        wr->asking = Remote::A_LOGIN;
+        wr->askUntil = lv_tick_get() + wait;
+        wr->note.clear();
+        char b[48];
+        snprintf(b, sizeof(b), "{\"ok\":true,\"wait\":%u}", (unsigned)wait);
+        return b;
+    }
+    if (!wr || !sameKey(wr->key, key))
+        return "{\"error\":\"Log in to that node first\"}";
+    if (wr->state != WebRemote::IN)
+        return "{\"error\":\"Not logged in\"}";
+    if (action == WR_CMD) {
+        if (wr->busy)
+            return "{\"error\":\"Still waiting for its last answer\"}";
+        const size_t n = text ? strlen(text) : 0;
+        if (!n || n > WR_CMD)
+            return "{\"error\":\"Type a command (up to 150 characters)\"}";
+        for (const unsigned char *p = (const unsigned char *)text; *p; p++)
+            if (*p < 0x20 || *p == 0x7f)
+                return "{\"error\":\"Commands are one line of text\"}";
+        const uint32_t wait = m.remoteCommand(wr->key, text);
+        wrLog(*wr, (std::string("> ") + text).c_str());
+        if (!wait) {
+            wrLog(*wr, "! couldn't send (the radio is busy)");
+            return "{\"error\":\"Couldn't send: the radio is busy\"}";
+        }
+        wr->busy = true;
+        wr->cmdUntil = lv_tick_get() + wait;
+        return "{\"ok\":true}";
+    }
+    if (wr->asking != Remote::A_NONE)
+        return "{\"error\":\"Still waiting for its last answer\"}";
+    uint32_t wait = 0;
+    Remote::Ask a = Remote::A_NONE;
+    switch (action) {
+    case WR_STATUS:
+        a = Remote::A_STATUS, wait = m.remoteStatus(wr->key);
+        break;
+    case WR_NEIGH:
+        a = Remote::A_NEIGH, wait = m.remoteNeighbours(wr->key);
+        break;
+    case WR_ACL:
+        a = Remote::A_ACL, wait = m.remoteAccessList(wr->key);
+        break;
+    case WR_TELEM:
+        a = Remote::A_TELEM, wait = m.remoteTelemetry(wr->key);
+        break;
+    default:
+        return "{\"error\":\"Bad request\"}";
+    }
+    if (!wait)
+        return "{\"error\":\"Couldn't send: the radio is busy\"}";
+    wr->asking = a;
+    wr->askUntil = lv_tick_get() + wait;
+    return "{\"ok\":true}";
+}
+
+// answers the screen's panel wasn't waiting for: the web page's, if it was
+bool App::wrTakes(const uint8_t key[6], int ask) const
+{
+    return wr && sameKey(key, wr->key) && wr->asking == ask;
+}
+
+void App::wrTick(void)
+{
+    if (!wr)
+        return;
+    const uint32_t t = lv_tick_get();
+    if (wr->asking != Remote::A_NONE && (int32_t)(t - wr->askUntil) > 0) {
+        if (wr->asking == Remote::A_LOGIN) {
+            wr->state = WebRemote::LOGIN;
+            wr->note = "No answer. Either the password is wrong (it doesn't say), or it didn't hear us: try again.";
+        } else {
+            char b[64];
+            snprintf(b, sizeof(b), "! no answer to the %s request", askName(wr->asking));
+            wrLog(*wr, b);
+        }
+        wr->asking = Remote::A_NONE;
+    }
+    if (wr->busy && (int32_t)(t - wr->cmdUntil) > 0) {
+        wr->busy = false;
+        wrLog(*wr, "! no answer");
+    }
+}
+
+void App::webRemoteJson(std::string &o)
+{
+    if (!wr) {
+        o = "{\"on\":false}";
+        return;
+    }
+    o.reserve(4096);
+    o = "{\"on\":true,\"k\":";
+    jsHex(o, wr->key, 6);
+    o += ",\"name\":";
+    jsStr(o, wr->name);
+    jsf(o, ",\"type\":\"%s\",\"hops\":%d,\"state\":\"%s\",\"perms\":%u,\"asking\":\"%s\",\"busy\":%s",
+        wr->type == NodeType::Room ? "room" : wr->type == NodeType::Sensor ? "sensor" : "repeater", wr->hops,
+        wr->state == WebRemote::IN ? "in" : wr->state == WebRemote::LOGGING_IN ? "wait" : "login", (unsigned)wr->perms,
+        askName(wr->asking), wr->busy ? "true" : "false");
+    char kept[24];
+    jsf(o, ",\"kept\":%s", m.savedPassword(wr->key, kept, sizeof(kept)) && kept[0] ? "true" : "false");
+    memset(kept, 0, sizeof(kept));
+    if (!wr->note.empty()) {
+        o += ",\"note\":";
+        jsStr(o, wr->note.c_str());
+    }
+    if (wr->hasStatus) {
+        const RemoteStatus &s = wr->st;
+        jsf(o, ",\"st\":{\"batt\":%u,\"txq\":%u,\"noise\":%d,\"rssi\":%d,\"snr\":%.2f,\"rx\":%lu,\"tx\":%lu,\"air\":%lu,"
+               "\"up\":%lu,\"sf\":%lu,\"sd\":%lu,\"rf\":%lu,\"rd\":%lu,\"dd\":%u,\"df\":%u,\"err\":%u",
+            s.battMv, s.txQueue, s.noiseFloor, s.lastRssi, s.lastSnr4 / 4.0, (unsigned long)s.rx, (unsigned long)s.tx,
+            (unsigned long)s.airtimeS, (unsigned long)s.uptimeS, (unsigned long)s.sentFlood, (unsigned long)s.sentDirect,
+            (unsigned long)s.recvFlood, (unsigned long)s.recvDirect, s.dupDirect, s.dupFlood, s.errFlags);
+        if (s.hasRx)
+            jsf(o, ",\"rxair\":%lu,\"rxerr\":%lu", (unsigned long)s.rxAirtimeS, (unsigned long)s.rxErrors);
+        o += '}';
+    }
+    if (wr->hasNeigh) {
+        jsf(o, ",\"nTotal\":%u,\"neigh\":[", wr->nTotal);
+        bool first = true;
+        for (const RemoteNeighbour &n : wr->neigh) {
+            o += first ? "{\"k\":" : ",{\"k\":";
+            first = false;
+            jsHex(o, n.key, 6);
+            Contact c;
+            if (m.findContact(n.key, c) && c.name[0]) {
+                o += ",\"n\":";
+                jsStr(o, c.name);
+            }
+            jsf(o, ",\"ago\":%lu,\"snr\":%.2f}", (unsigned long)n.heardAgoS, n.snr4 / 4.0);
+        }
+        o += ']';
+    }
+    if (wr->hasAcl) {
+        o += ",\"acl\":[";
+        bool first = true;
+        for (const RemoteClient &c : wr->acl) {
+            o += first ? "{\"k\":" : ",{\"k\":";
+            first = false;
+            jsHex(o, c.key, 6);
+            Contact ct;
+            if (m.findContact(c.key, ct) && ct.name[0]) {
+                o += ",\"n\":";
+                jsStr(o, ct.name);
+            }
+            jsf(o, ",\"p\":%u}", (unsigned)(c.perms & 3));
+        }
+        o += ']';
+    }
+    if (wr->hasTelem) {
+        o += ",\"telem\":[";
+        for (size_t i = 0; i < wr->telem.size(); i++) {
+            if (i)
+                o += ',';
+            jsStr(o, wr->telem[i].c_str());
+        }
+        o += ']';
+    }
+    jsf(o, ",\"ls\":%lu,\"log\":[", (unsigned long)wr->logSeq);
+    for (size_t i = 0; i < wr->log.size(); i++) {
+        if (i)
+            o += ',';
+        jsStr(o, wr->log[i].c_str());
+    }
+    o += "],\"sets\":["; // the settings its command line has, as the screen lists them
+    for (int i = 0; i < N_RSETS; i++) {
+        const RSet &s = RSETS[i];
+        o += i ? ",{\"l\":" : "{\"l\":";
+        jsStr(o, s.label);
+        o += ",\"k\":";
+        jsStr(o, s.key);
+        jsf(o, ",\"t\":%u", (unsigned)s.kind);
+        if (s.group) {
+            o += ",\"g\":";
+            jsStr(o, s.group);
+        }
+        if (s.opts) {
+            o += ",\"o\":";
+            jsStr(o, s.opts);
+        }
+        if (s.vals) {
+            o += ",\"v\":";
+            jsStr(o, s.vals);
+        }
+        if (s.help) {
+            o += ",\"h\":";
+            jsStr(o, s.help);
+        }
+        o += '}';
+    }
+    o += "]}";
+}

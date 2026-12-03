@@ -3,7 +3,7 @@
 The Hoptics touch interface on **MeshCore**: the same look as [Hoptics MT](https://github.com/Languskhan/hoptics-mt)
 (Meshtastic), with a MeshCore-style layout. Works with the MeshCore phone and web apps.
 
-**Status: public beta (0.2.0-beta). The companion runs on all four boards below.** Testing it? See
+**Status: public beta. The companion runs on all four boards below**; the version is on the [latest release](https://github.com/Languskhan/hoptics-mc/releases/latest) and on the colour screens under More > System > About. Testing it? See
 [docs/TESTING.md](docs/TESTING.md): installing, updating, what to try, and how to send a log when something goes wrong.
 
 | Board | Companion | Repeater | Room server | Observer |
@@ -12,6 +12,8 @@ The Hoptics touch interface on **MeshCore**: the same look as [Hoptics MT](https
 | Elecrow ThinkNode M9 | beta | planned | planned | planned |
 | Heltec V4 + touch kit | beta | planned | planned | planned |
 | Heltec V4-R8 + Expansion Kit V2 | beta | planned | planned | planned |
+| Heltec V4 on its own (0.96" screen or none) | new, untested on hardware | planned | planned | planned |
+| Heltec V4-R8 on its own (0.96" screen or none) | new, untested on hardware | planned | planned | planned |
 
 Works anywhere MeshCore does: pick your country's radio band and your mesh's settings under More → Radio.
 Download the firmware for your board from the [latest release](https://github.com/Languskhan/hoptics-mc/releases/latest).
@@ -30,7 +32,8 @@ Download the firmware for your board from the [latest release](https://github.co
 - **Live feed** (optional, off by default): over Wi-Fi, what your region's observers hear, from a CoreScope
   server's public live feed. The radio decodes those packets with its own channel keys, so your channels keep
   coming in when the radio can't hear the mesh, the map draws routes across the whole region, and a channel
-  message you send says how many observers heard it. Receive only: nothing is sent over the internet.
+  message you send says how many observers heard it. (Without the feed, a channel message you send still says how
+  many times the radio heard repeaters pass it on, and how many hops the farthest copy had travelled.) Receive only: nothing is sent over the internet.
 - **Web page** (optional, off by default): over Wi-Fi the radio serves a dashboard to phones and computers on the
   same network, signed in with a 6-digit PIN shown on the radio. Live traffic, a street map with live routes,
   channel messages, charts (traffic, signal, packet types, hops, busiest repeaters, noise, battery, memory), a
@@ -39,11 +42,21 @@ Download the firmware for your board from the [latest release](https://github.co
   messages and private channels' keys never go to the page. From the page you can also send channel
   messages, install a firmware update (it starts on trial and goes back by itself if it doesn't start
   properly), and send a folder of offline map tiles for the radio's map.
+  **The page is HTTPS only:** the node makes its own key and certificate on first use, and plain http:// just
+  sends the browser on to https://. Browsers warn on the first visit; trust the node's certificate once
+  (`/hoptics.crt`, for `hoptics-xxxx.local`) to make the warning go away. See [Security](#security).
 - **microSD card** (T-Deck Plus, ThinkNode M9, V4-R8 Kit V2; FAT32): the street map keeps its tiles on the card
   (up to 1 GB) and shows ready-made map packs from it (Meshtastic's `maps/<style>/z/x/y.png` or `map/`, MeshCore's
   `tiles/`); the web page gets a **Files** tab (browse, download, upload, new folder, delete) and a **Backup** of
   the settings, channels and contacts (kept on the card, and brought back from there or from a file); the device
   log is kept on the card too. Without a card everything works as before.
+- **Site check: do I need a filter?** (experimental; More > Radio on the colour screens, the Site check page on a
+  bare Heltec board's small screen, and a Site check tab on the web page with the full report and the scan as a chart): about two seconds of listening, nothing sent. It reads the
+  day's noise-floor history, steps the receive gain down to tell overload from outside noise, and scans 860-960
+  MHz for strong signals next to the band. Then it says plainly whether a filter would help, which kind (whole-band
+  board, cavity tuned to your channel, or a notch), the rejection and power rating to look for, measured filters
+  that pass your frequency, and when a filter won't help (noise inside 902-928 MHz). It also offers MeshCore's
+  periodic AGC reset. A guide to act on, not a lab measurement: fit the filter and run it again to prove it.
 - **Settings** (the More tab): quick switches for Wi-Fi, Bluetooth, GPS and sound (tap to flip, hold for
   their page), then six categories, each showing what it's set to: **Radio** (presets or a custom radio, asked
   before they change anything; path hash size; region), **Messages** (auto-add rules, telemetry privacy),
@@ -51,11 +64,59 @@ Download the firmware for your board from the [latest release](https://github.co
   chat text, message sounds with a volume setting), **Location** (GPS, the street map) and **System** (time zone,
   restart, device log, about). Back, Left, or More again returns to the six.
 
+## The bare Heltec V4 and V4-R8 (Hoptics-MC Lite)
+
+The board on its own, with its small screen or without one, runs the same companion and the same web page as the
+kits. Use it with the MeshCore apps over Bluetooth as usual; the web page is extra and off until you turn it on.
+
+- **Wi-Fi name and password go in over USB**, since there is no keyboard: plug the board into a computer and use the Wi-Fi box
+  on the Hoptics flasher page, or open a serial terminal (115200) and send `hx ssid <name>`, then `hx pass <password>`. That saves the network and turns the
+  web page on. `hx status` shows the address, the sign-in PIN and the Bluetooth PIN; `hx tz <minutes from UTC>` sets the
+  clock's time zone (the flasher page sends your computer's); `hx help` lists the rest.
+- **With the 0.96" screen:** click the button to change page (Home, Web page, Radio, Advert). On the Web page, hold
+  the button for a second to turn Wi-Fi and the page on or off; the screen then shows the address and the 6-digit
+  PIN. Three clicks make a new PIN. The screen rests after a minute; any press wakes it.
+- **Without a screen:** hold the button for a second to turn the web page on (two flashes of the LED) or off (one
+  long flash); the LED blinks slowly while it joins Wi-Fi. Three clicks make a new PIN (three quick flashes).
+  The Bluetooth PIN is 123456, as on MeshCore's own screenless builds, until you set your own in the app.
+- **A firmware update sent from the web page** waits two minutes for the button: the LED blinks fast (and the screen
+  asks); click twice to install, hold to turn it down. Two clicks do nothing else on these boards, so an update can't be
+  installed by a press meant for something else. A kit's firmware is refused on a bare board, and the other way round.
+
+## Battery
+
+On a battery, every Hoptics-MC board warns when the cell is getting low and powers itself down near empty
+(`AUTO_SHUTDOWN_MILLIVOLTS`, 3.4 V), rather than fading out mid-packet or taking the cell down to where it loses life.
+Charge it and press reset to bring it back. Nothing happens to a board on USB with no battery: the node acts only on
+readings a working cell could give, only after minutes of them, and only for a cell it has already seen healthy
+(`hoptics/hal/hx_battery.h`, with the PC tests in `harness/parse`).
+
+The processor eases off to 80 MHz whenever the screen is dark, which still carries the radio, Wi-Fi and Bluetooth. On
+a bare board with no screen at all it stays there.
+
+## Security
+
+What strangers can send the radio (packets over the air, the live feed, a browser on the same Wi-Fi) is treated
+as hostile; [SECURITY.md](SECURITY.md) has the rules the code follows and how to report a problem. In short:
+
+- **The web page is encrypted (HTTPS).** The PIN, the sign-in cookie (Secure, HttpOnly) and backups can't be read
+  off the Wi-Fi. The certificate is the node's own: check its fingerprint against More → Web page, or trust it
+  once on your phone or computer. If HTTPS can't start, the page stays off. Backups leave private channels' keys out unless you tick
+  "Include private channel keys"; restoring a backup without keys keeps the keys already on the node.
+- **Wrong PINs lock out only the device that sent them:** five tries, then a minute, doubling up to 15 minutes.
+  If 50 wrong PINs arrive within an hour from any mix of devices, sign-in locks for everyone for 15 minutes.
+  **Making a new PIN on the radio clears every lock** and signs every browser out.
+- **A firmware update from the page installs only after a tap on the radio's own screen.**
+- **Names and positions on the map come from signed adverts.** The radio checks each advert's signature before it
+  shows a node's name or place, for packets it hears and for the live feed. The web page can't check the adverts
+  it gets straight from the feed, so a node seen only that way is marked "unverified".
+
 ## How it's built
 
 MeshCore itself is not copied here. The build fetches MeshCore at the commit in `MESHCORE_PIN`, applies the
 small `patches/meshcore.patch` (two packet-log hooks for the Live view, access for the on-screen companion
-to the same functions the app commands use, and one ThinkNode M9 pin name that clashed with a library), adds the `hoptics/` folder and builds the environments in
+to the same functions the app commands use, two small radio helpers for the site check, and one ThinkNode M9
+pin name that clashed with a library), adds the `hoptics/` folder and builds the environments in
 `platformio.local.ini`.
 
 - `hoptics/ui/`: the screens (LVGL 9), written against `hx::Model` so they run with demo data on a PC
@@ -69,7 +130,7 @@ to the same functions the app commands use, and one ThinkNode M9 pin name that c
 Every push also runs quick checks on a PC beside the firmware builds: cppcheck on `hoptics/`, the web page's
 SHA-256, HMAC, AES and packet decoder against Node's crypto (`node harness/web/core_test.js`), the feed parser
 and WebSocket client under ASan/UBSan (`harness/feed/run.sh`), the web server's card paths and JSON reading
-(`harness/parse/run.sh`), and every screen in every theme rendered by
+(`harness/parse/run.sh`), both parsers fuzzed with libFuzzer (`harness/fuzz/run.sh`), and every screen in every theme rendered by
 `harness/build_and_run.sh` (kept as the run's `screens` artifact), with the web page's JSON checked.
 
 ## Licence

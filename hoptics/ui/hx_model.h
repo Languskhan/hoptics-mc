@@ -134,6 +134,7 @@ struct WebStatus {
     char host[32] = {};   // hoptics-1a2b.local
     char pin[8] = {};     // what signs a browser in
     uint8_t sessions = 0; // browsers signed in
+    char fp[48] = {};     // the start of the HTTPS certificate's SHA-256 fingerprint ("AB:CD:..."), to check in the browser
 };
 
 // incoming message for the chat screens
@@ -236,6 +237,13 @@ class Model
         (void)key;
         return 0;
     }
+    // this radio's own sensors (temperature, humidity, pressure... on its I2C bus) as Cayenne LPP, read now: bytes
+    // written to out (at most max), 0 = none. Reads the sensors, so call it now and then, not every pass
+    virtual int localTelemetry(uint8_t *out, int max)
+    {
+        (void)out, (void)max;
+        return 0;
+    }
     virtual uint32_t remoteTelemetry(const uint8_t key[6])
     {
         (void)key;
@@ -303,6 +311,15 @@ class Model
         return -2;
     }
 
+    // the site check ("do I need a filter?", hx_sitecheck.h). All three only listen: the radio never transmits for
+    // them, and its settings are put back before they return. Each blocks the main loop for at most ~3 s.
+    // The noise floor history: up to max 5-minute readings (dBm, oldest first); how many were written
+    virtual int noiseHistory(int16_t *out, int max) const { (void)out, (void)max; return 0; }
+    // the floor in boosted then power-saving receive gain; false: this radio can't, or it was busy (try again)
+    virtual bool siteGainStep(int16_t &boosted, int16_t &saving) { (void)boosted, (void)saving; return false; }
+    // the level (dBm) in a 500 kHz slice at start + i * step MHz, for up to max points; how many it measured (0 = none)
+    virtual int siteScan(float start, float step, int16_t *out, int max) { (void)start, (void)step, (void)out, (void)max; return 0; }
+
     // a file the screens keep their own data in (chat history), written whole each time; false: no storage
     virtual bool saveData(const char *name, const std::string &data)
     {
@@ -339,6 +356,9 @@ class Ui
     virtual void onContactsChanged() = 0;
     virtual void toast(const char *text) = 0;
     virtual void onHeard(uint32_t id, uint8_t observers) { (void)id, (void)observers; } // a channel message you sent, on the live feed
+    // a channel message you sent, heard again on the radio as repeaters passed it on: copies heard so far, and the
+    // most hops one of them had travelled
+    virtual void onRepeated(uint32_t id, uint8_t repeats, uint8_t farHops) { (void)id, (void)repeats, (void)farHops; }
     // answers from a repeater or room server being managed (Model::remote...)
     virtual void onRemoteLogin(const uint8_t key[6], bool ok, uint8_t perms) { (void)key, (void)ok, (void)perms; }
     virtual void onRemoteStatus(const uint8_t key[6], const RemoteStatus &s) { (void)key, (void)s; }

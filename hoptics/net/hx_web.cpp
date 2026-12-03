@@ -4,6 +4,7 @@
 #include "hx_ota.h"
 #include "hx_parse.h"
 #include "hx_session.h"
+#include "hx_tls.h"
 #include "map/hx_tiles.h"
 
 #if defined(ARDUINO_ARCH_ESP32)
@@ -17,14 +18,18 @@
 #include <esp_heap_caps.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
+#include <lwip/sockets.h>
 #include <algorithm>
 #include <string.h>
+#include "hx_feed.h"
 
 namespace hxweb
 {
 namespace
 {
 httpd_handle_t srv = nullptr;
+httpd_handle_t plain = nullptr; // HTTPS: port 80 only sends browsers on to https://
+bool secure = false;
 SemaphoreHandle_t lock = nullptr;  // the PIN, the sessions and the waiting query
 SemaphoreHandle_t one = nullptr;   // one data request at a time
 SemaphoreHandle_t ready = nullptr; // the main loop answered
@@ -34,8 +39,18 @@ struct Session {
     char tok[33];
     uint32_t last;
 } ses[4] = {};
-uint8_t fails = 0;
-uint32_t lockUntil = 0;
+// Wrong PINs are counted per address (#7): five free tries, then a lock of a minute that doubles with each wrong PIN
+// after it, up to 15 minutes, so one device on the Wi-Fi can't keep the owner out. Across all addresses, 50 wrong PINs
+// within an hour lock sign-in for everyone for 15 minutes: someone who keeps changing address still gets no more than
+// about 50 guesses an hour (a million PINs: well over a year). A new PIN on the node clears every lock
+struct Strike {
+    uint8_t ip[16]; // the address (IPv4 as ::ffff:a.b.c.d)
+    uint16_t fails;
+    uint32_t until; // locked until (0: not locked)
+    uint32_t at;    // last wrong PIN
+} strikes[8] = {};
+uint16_t hourFails = 0;
+uint32_t hourFrom = 0, allUntil = 0;
 
 // the sessions survive a restart (a firmware update over Wi-Fi restarts the node: the page shouldn't have to sign
 // in again): their tokens are kept with the PIN they were made under and the time each has left, and only come back
@@ -46,8 +61,24 @@ uint32_t lockUntil = 0;
 constexpr uint32_t SNAPSHOT_MS = 10 * 60 * 1000;
 volatile bool savedLive = false;      // the last save held a session that was still good (or one was just restored)
 SemaphoreHandle_t nvLock = nullptr;   // one save at a time: an older snapshot can't land after a newer one
+// every lock the server uses, made by whichever of start(), setPin() and setFeed() runs first. Each is made if it is
+// missing, so none can be left out: setFeed() once made the first three only, and the first sign-in then took a
+// nvLock that didn't exist (an assert in xQueueSemaphoreTake, a restart)
+void makeLocks()
+{
+    if (!lock)
+        lock = xSemaphoreCreateMutex();
+    if (!one)
+        one = xSemaphoreCreateMutex();
+    if (!ready)
+        ready = xSemaphoreCreateBinary();
+    if (!nvLock)
+        nvLock = xSemaphoreCreateMutex();
+}
 void keepSessions()
 {
+    if (!nvLock || !lock) // couldn't be made (out of memory at start): nothing is kept, the sign-in still works
+        return;
     xSemaphoreTake(nvLock, portMAX_DELAY);
     char toks[4][33];
     uint32_t left[4];
@@ -82,17 +113,73 @@ bool taken = false;
 Query pending;
 std::string *reply = nullptr;
 
-// what the page may load and talk to: itself, the map tiles, the terrain service, and a CoreScope live feed
-const char *CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: "
-                  "https://tile.openstreetmap.org; connect-src 'self' wss: ws: https://api.open-meteo.com; frame-ancestors 'none'; "
-                  "base-uri 'none'; form-action 'none'";
+// what the page may load and talk to: itself, the map tiles, the terrain service, and the live feed's server only
+// (setFeed). Kept whole between changes: the server sends the header from this buffer (one server task; setFeed runs
+// on the main loop, so it's written under the lock and copied out per request)
+char csp[420] = "";
+void makeCsp(const char *feedOrigin)
+{
+    snprintf(csp, sizeof(csp),
+             "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: "
+             "https://tile.openstreetmap.org; connect-src 'self'%s%s https://api.open-meteo.com; frame-ancestors 'none'; "
+             "base-uri 'none'; form-action 'none'",
+             feedOrigin[0] ? " " : "", feedOrigin);
+}
 
 void headers(httpd_req_t *r)
 {
+    static char c[sizeof(csp)]; // the server's one task: its own copy, alive until the reply is sent
+    xSemaphoreTake(lock, portMAX_DELAY);
+    if (!csp[0])
+        makeCsp("");
+    memcpy(c, csp, sizeof(c));
+    xSemaphoreGive(lock);
     httpd_resp_set_hdr(r, "X-Content-Type-Options", "nosniff");
     httpd_resp_set_hdr(r, "X-Frame-Options", "DENY");
     httpd_resp_set_hdr(r, "Referrer-Policy", "no-referrer");
-    httpd_resp_set_hdr(r, "Content-Security-Policy", CSP);
+    httpd_resp_set_hdr(r, "Content-Security-Policy", c);
+}
+
+// the Host header names this node on the local network (hxparse::localHost): not a website's own name pointed at the
+// node's address (DNS rebinding), which could otherwise try PINs from a visitor's browser
+bool hostOk(httpd_req_t *r)
+{
+    char h[72];
+    const size_t n = httpd_req_get_hdr_value_len(r, "Host");
+    if (!n)
+        return true;
+    if (n >= sizeof(h) || httpd_req_get_hdr_value_str(r, "Host", h, sizeof(h)) != ESP_OK)
+        return false;
+    return hxparse::localHost(h);
+}
+
+// the browser's address, as 16 bytes (IPv4 mapped into IPv6); false if the socket won't say
+bool peerOf(httpd_req_t *r, uint8_t out[16])
+{
+    struct sockaddr_storage a;
+    socklen_t n = sizeof(a);
+    if (getpeername(httpd_req_to_sockfd(r), reinterpret_cast<struct sockaddr *>(&a), &n) != 0)
+        return false;
+    memset(out, 0, 16);
+    if (a.ss_family == AF_INET6) {
+        memcpy(out, &reinterpret_cast<const struct sockaddr_in6 *>(&a)->sin6_addr, 16);
+        return true;
+    }
+    if (a.ss_family == AF_INET) {
+        out[10] = out[11] = 0xff;
+        memcpy(out + 12, &reinterpret_cast<const struct sockaddr_in *>(&a)->sin_addr, 4);
+        return true;
+    }
+    return false;
+}
+
+// the same whatever the bytes: how much of a session token matched never shows in the time taken
+bool sameBytes(const char *a, const char *b, size_t n)
+{
+    uint8_t d = 0;
+    for (size_t i = 0; i < n; i++)
+        d |= (uint8_t)(a[i] ^ b[i]);
+    return d == 0;
 }
 esp_err_t sendJson(httpd_req_t *r, const char *status, const char *json)
 {
@@ -106,7 +193,7 @@ esp_err_t sendJson(httpd_req_t *r, const char *status, const char *json)
 int sessionOf(httpd_req_t *r)
 {
     char c[640]; // other sites' cookies on the same address come along too: a short buffer read as "signed out"
-    if (httpd_req_get_hdr_value_str(r, "Cookie", c, sizeof(c)) != ESP_OK)
+    if (!hostOk(r) || httpd_req_get_hdr_value_str(r, "Cookie", c, sizeof(c)) != ESP_OK)
         return -1;
     const char *p = strstr(c, "hx=");
     while (p && p != c && p[-1] != ' ' && p[-1] != ';')
@@ -120,7 +207,7 @@ int sessionOf(httpd_req_t *r)
     xSemaphoreTake(lock, portMAX_DELAY);
     const uint32_t now = millis();
     for (int i = 0; i < 4; i++)
-        if (ses[i].tok[0] && !strncmp(ses[i].tok, p, 32)) {
+        if (ses[i].tok[0] && sameBytes(ses[i].tok, p, 32)) {
             if (now - ses[i].last < SESSION_MS) {
                 ses[i].last = now;
                 found = i;
@@ -179,6 +266,8 @@ esp_err_t onFile(httpd_req_t *r)
 esp_err_t onLogin(httpd_req_t *r)
 {
     headers(r);
+    if (!hostOk(r))
+        return sendJson(r, "421 Misdirected Request", "{\"error\":\"Open the page by the node's own address\"}");
     char ct[40], body[80];
     if (httpd_req_get_hdr_value_str(r, "Content-Type", ct, sizeof(ct)) != ESP_OK || strncmp(ct, "application/json", 16))
         return sendJson(r, "415 Unsupported Media Type", "{\"error\":\"Send JSON\"}");
@@ -196,10 +285,23 @@ esp_err_t onLogin(httpd_req_t *r)
             memcpy(given, p, 6), given[6] = 0;
     }
     char resp[96];
+    uint8_t ip[16];
+    if (!peerOf(r, ip))
+        return sendJson(r, "400 Bad Request", "{\"error\":\"Bad request\"}");
     xSemaphoreTake(lock, portMAX_DELAY);
     const uint32_t now = millis();
-    if (lockUntil && (int32_t)(lockUntil - now) > 0) {
-        const unsigned wait = (lockUntil - now + 999) / 1000;
+    Strike *st = nullptr, *spare = &strikes[0];
+    for (auto &k : strikes) {
+        if (k.fails && !memcmp(k.ip, ip, 16))
+            st = &k;
+        if (!k.fails || (spare->fails && now - k.at > now - spare->at)) // an empty entry, else the quietest
+            spare = &k;
+    }
+    uint32_t until = st && st->until && (int32_t)(st->until - now) > 0 ? st->until : 0;
+    if (allUntil && (int32_t)(allUntil - now) > 0 && (!until || (int32_t)(allUntil - until) > 0))
+        until = allUntil;
+    if (until) {
+        const unsigned wait = (until - now + 999) / 1000;
         xSemaphoreGive(lock);
         snprintf(resp, sizeof(resp), "{\"error\":\"Too many wrong PINs.\",\"wait\":%u}", wait);
         return sendJson(r, "429 Too Many Requests", resp);
@@ -208,22 +310,39 @@ esp_err_t onLogin(httpd_req_t *r)
     for (int i = 0; i < 6; i++) // the same time whatever the PIN
         diff |= (uint8_t)(pin[i] ^ given[i]);
     if (diff) {
-        fails++;
-        if (fails >= 5) // a minute, then longer each time, up to 15 minutes
-            lockUntil = now + std::min<uint32_t>(60000u << std::min<int>(fails - 5, 4), 900000u);
+        if (!st) {
+            st = spare;
+            memset(st, 0, sizeof(*st));
+            memcpy(st->ip, ip, 16);
+        }
+        if (st->fails < 0xffff) // never wraps back to free tries
+            st->fails++;
+        st->at = now;
+        if (st->fails >= 5) // a minute, then twice as long each time, up to 15 minutes
+            st->until = now + std::min<uint32_t>(60000u << std::min<int>(st->fails - 5, 4), 900000u);
+        if (now - hourFrom >= 3600000u) {
+            hourFrom = now;
+            hourFails = 0;
+        }
+        if (++hourFails >= 50) {
+            allUntil = now + 900000u;
+            hourFails = 0;
+            hourFrom = now;
+        }
+        const bool all = allUntil && (int32_t)(allUntil - now) > 0;
         xSemaphoreGive(lock);
-        hxlog::line("web page: a sign-in failed");
+        hxlog::line(all ? "web page: many wrong PINs, sign-in locked for 15 minutes" : "web page: a sign-in failed");
         return sendJson(r, "401 Unauthorized", "{\"error\":\"That PIN didn't work.\"}");
     }
-    fails = 0;
-    lockUntil = 0;
+    if (st)
+        memset(st, 0, sizeof(*st)); // this address is in: its count starts over (others' don't)
     int slot = 0;
     for (int i = 0; i < 4; i++) { // a free slot, or the one used longest ago
         if (!ses[i].tok[0]) {
             slot = i;
             break;
         }
-        if (ses[i].last < ses[slot].last)
+        if (now - ses[i].last > now - ses[slot].last) // ages, so the millis() wrap after 49 days can't mislead
             slot = i;
     }
     uint8_t rnd[16];
@@ -231,8 +350,9 @@ esp_err_t onLogin(httpd_req_t *r)
     for (int i = 0; i < 16; i++)
         snprintf(ses[slot].tok + i * 2, 3, "%02x", rnd[i]);
     ses[slot].last = now;
-    char cookie[96];
-    snprintf(cookie, sizeof(cookie), "hx=%s; Path=/; HttpOnly; SameSite=Strict; Max-Age=43200", ses[slot].tok);
+    char cookie[104];
+    snprintf(cookie, sizeof(cookie), "hx=%s; Path=/; HttpOnly; SameSite=Strict; Max-Age=43200%s", ses[slot].tok,
+             secure ? "; Secure" : "");
     xSemaphoreGive(lock);
     keepSessions();
     hxlog::line("web page: a browser signed in");
@@ -250,7 +370,8 @@ esp_err_t onLogout(httpd_req_t *r)
         xSemaphoreGive(lock);
         keepSessions();
     }
-    httpd_resp_set_hdr(r, "Set-Cookie", "hx=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0");
+    httpd_resp_set_hdr(r, "Set-Cookie", secure ? "hx=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0; Secure"
+                                              : "hx=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0");
     return sendJson(r, "200 OK", "{\"ok\":true}");
 }
 
@@ -335,8 +456,9 @@ esp_err_t onUpdate(httpd_req_t *r)
     }
     return sendJson(r, "200 OK", "{\"ok\":true,\"confirm\":true}"); // installed only after a tap on the node's screen
 }
-// a channel message from the page: POST /api/send {"c":<channel>,"text":"..."}. Sent by the main loop, as from
-// the screen, so it shows in the node's chats too.
+// a channel message from the page: POST /api/send {"c":<channel>,"text":"..."}, or a post to a room server it is
+// logged in to: {"r":"<key>","text":"..."}. Sent by the main loop, as from the screen, so it shows in the node's
+// chats too.
 esp_err_t onSend(httpd_req_t *r)
 {
     headers(r);
@@ -357,22 +479,73 @@ esp_err_t onSend(httpd_req_t *r)
     body[got] = 0;
     Query q;
     q.kind = Query::SEND;
-    const char *c = strstr(body, "\"c\""), *t = strstr(body, "\"text\"");
-    if (!c || !t)
-        return sendJson(r, "400 Bad Request", "{\"error\":\"Bad request\"}");
-    c += 3;
-    c += strspn(c, " :");
-    if (*c < '0' || *c > '9') // a number only: anything else must not fall back to channel 0 (Public)
-        return sendJson(r, "400 Bad Request", "{\"error\":\"Bad channel\"}");
-    q.channel = (uint8_t)atoi(c);
-    t += 6;
-    t += strspn(t, " :");
-    if (*t != '"' || !hxparse::jsonText(t + 1, q.text, sizeof(q.text)) || !q.text[0])
-        return sendJson(r, "400 Bad Request", "{\"error\":\"That message is too long\"}");
+    int ch = -1;
+    bool tooLong = false;
+    if (!hxparse::sendBody(body, body + got, ch, q.dm, q.key, q.text, sizeof(q.text), tooLong))
+        return sendJson(r, "400 Bad Request", tooLong ? "{\"error\":\"That message is too long\"}" : "{\"error\":\"Bad request\"}");
+    q.channel = q.dm ? 0 : (uint8_t)ch;
     std::string out;
     if (!ask(q, out))
         return sendJson(r, "503 Service Unavailable", "{\"error\":\"The node is busy, try again\"}");
     return sendJson(r, out.find("\"ok\"") != std::string::npos ? "200 OK" : "400 Bad Request", out.c_str());
+}
+
+// managing a repeater or room server from the page: POST /api/remote {"a":"login","k":"<12 hex>","pw":"..."}, or
+// "a" one of status, neigh, acl, telem, close, or "cmd" with "x": a line for its command line. Done by the main loop,
+// which owns the radio; the answers come later, read with GET /api/remote. The password is used once and dropped:
+// it is never logged, kept or sent back.
+static_assert(hxparse::RA_LOGIN == Query::A_LOGIN && hxparse::RA_STATUS == Query::A_STATUS && hxparse::RA_NEIGH == Query::A_NEIGH &&
+                  hxparse::RA_ACL == Query::A_ACL && hxparse::RA_TELEM == Query::A_TELEM && hxparse::RA_CMD == Query::A_CMD &&
+                  hxparse::RA_CLOSE == Query::A_CLOSE,
+              "remote actions");
+esp_err_t onRemote(httpd_req_t *r)
+{
+    headers(r);
+    if (sessionOf(r) < 0)
+        return sendJson(r, "401 Unauthorized", "{\"error\":\"Sign in\"}");
+    char x[4], body[400];
+    if (httpd_req_get_hdr_value_str(r, "X-Hoptics", x, sizeof(x)) != ESP_OK)
+        return sendJson(r, "403 Forbidden", "{\"error\":\"Send it from the Hoptics page\"}");
+    if (r->content_len <= 0 || r->content_len >= sizeof(body))
+        return sendJson(r, "400 Bad Request", "{\"error\":\"Bad request\"}");
+    size_t got = 0;
+    while (got < (size_t)r->content_len) {
+        const int n = httpd_req_recv(r, body + got, r->content_len - got);
+        if (n <= 0) {
+            memset(body, 0, sizeof(body)); // may hold part of a password
+            return sendJson(r, "400 Bad Request", "{\"error\":\"Bad request\"}");
+        }
+        got += n;
+    }
+    body[got] = 0;
+    Query q;
+    q.kind = Query::REMOTE;
+    if (!hxparse::remoteBody(body, body + got, q.action, q.key, q.text, sizeof(q.text))) {
+        memset(body, 0, sizeof(body)); // may hold a password
+        return sendJson(r, "400 Bad Request", "{\"error\":\"Bad request\"}");
+    }
+    memset(body, 0, sizeof(body));
+    std::string out;
+    const bool asked = ask(q, out);
+    memset(q.text, 0, sizeof(q.text));
+    if (!asked)
+        return sendJson(r, "503 Service Unavailable", "{\"error\":\"The node is busy, try again\"}");
+    return sendJson(r, out.find("\"ok\"") != std::string::npos ? "200 OK" : "400 Bad Request", out.c_str());
+}
+
+esp_err_t onRemoteState(httpd_req_t *r)
+{
+    headers(r);
+    if (sessionOf(r) < 0)
+        return sendJson(r, "401 Unauthorized", "{\"error\":\"Sign in\"}");
+    Query q;
+    q.kind = Query::REMOTE_STATE;
+    std::string body;
+    if (!ask(q, body))
+        return sendJson(r, "503 Service Unavailable", "{\"error\":\"The node is busy, try again\"}");
+    httpd_resp_set_type(r, "application/json");
+    httpd_resp_set_hdr(r, "Cache-Control", "no-store");
+    return httpd_resp_send(r, body.data(), body.size());
 }
 
 // join a #hashtag channel: POST /api/channel {"name":"#test"}. Done by the main loop, which owns the channels
@@ -426,12 +599,14 @@ esp_err_t onTile(httpd_req_t *r)
     if (!png)
         return sendJson(r, "503 Service Unavailable", "{\"error\":\"Out of memory\"}");
     size_t got = 0;
+    int timeouts = 0;
     while (got < r->content_len) {
         const int n = httpd_req_recv(r, (char *)png + got, r->content_len - got);
-        if (n == HTTPD_SOCK_ERR_TIMEOUT)
+        if (n == HTTPD_SOCK_ERR_TIMEOUT && ++timeouts < 5) // a browser that stops sending can't hold the server's one task
             continue;
         if (n <= 0)
             break;
+        timeouts = 0;
         got += n;
     }
     hoptics::TileMap::ImportResult res = hoptics::TileMap::BAD;
@@ -461,6 +636,38 @@ esp_err_t onTilesClear(httpd_req_t *r)
     hoptics::TileMap::get().clearSaved();
     hxlog::line("web page: saved map tiles cleared");
     return sendJson(r, "200 OK", "{\"ok\":true}");
+}
+
+// the site check ("do I need a filter?", hx_sitecheck.h). GET /api/site: the latest report. POST /api/site/run: start
+// one, from the signed-in page only (X-Hoptics); the main loop runs it a moment later and the page asks for the report
+esp_err_t onSite(httpd_req_t *r)
+{
+    headers(r);
+    if (sessionOf(r) < 0)
+        return sendJson(r, "401 Unauthorized", "{\"error\":\"Sign in\"}");
+    Query q;
+    q.kind = Query::SITE;
+    std::string body;
+    if (!ask(q, body))
+        return sendJson(r, "503 Service Unavailable", "{\"error\":\"The node is busy, try again\"}");
+    httpd_resp_set_type(r, "application/json");
+    httpd_resp_set_hdr(r, "Cache-Control", "no-store");
+    return httpd_resp_send(r, body.data(), body.size());
+}
+esp_err_t onSiteRun(httpd_req_t *r)
+{
+    headers(r);
+    char x[4];
+    if (sessionOf(r) < 0)
+        return sendJson(r, "401 Unauthorized", "{\"error\":\"Sign in\"}");
+    if (httpd_req_get_hdr_value_str(r, "X-Hoptics", x, sizeof(x)) != ESP_OK)
+        return sendJson(r, "403 Forbidden", "{\"error\":\"Send it from the Hoptics page\"}");
+    Query q;
+    q.kind = Query::SITE_RUN;
+    std::string out;
+    if (!ask(q, out))
+        return sendJson(r, "503 Service Unavailable", "{\"error\":\"The node is busy, try again\"}");
+    return sendJson(r, out.find("\"ok\"") != std::string::npos ? "200 OK" : "429 Too Many Requests", out.c_str());
 }
 
 // ---- the microSD card's files (the page's Files tab). Signed-in pages only, changes only from the page itself
@@ -716,6 +923,7 @@ esp_err_t onBackup(httpd_req_t *r)
         return sendJson(r, "403 Forbidden", "{\"error\":\"Send it from the Hoptics page\"}");
     Query q;
     q.kind = Query::BACKUP;
+    q.parts = queryOf(r, "keys") ? Query::KEYS : 0; // private channel keys only when the page asks (#5)
     std::string out;
     if (!ask(q, out, 8000))
         return cardBusy(r);
@@ -764,28 +972,80 @@ esp_err_t onRestore(httpd_req_t *r)
         return cardBusy(r);
     return sendJson(r, out.find("\"ok\"") == 1 ? "200 OK" : "400 Bad Request", out.c_str());
 }
+// HTTPS: the node's certificate, to trust it once on a phone or computer (no sign-in: it is public)
+esp_err_t onCert(httpd_req_t *r)
+{
+    size_t n;
+    const uint8_t *d = hxtls::certDer(n);
+    if (!d)
+        return httpd_resp_send_404(r);
+    httpd_resp_set_type(r, "application/x-x509-ca-cert");
+    httpd_resp_set_hdr(r, "Content-Disposition", "attachment; filename=\"hoptics.crt\"");
+    return httpd_resp_send(r, (const char *)d, n);
+}
+
+// HTTPS: anything on port 80 goes to the same place on https://
+esp_err_t onPlain(httpd_req_t *r)
+{
+    char host[64] = "", loc[200];
+    if (httpd_req_get_hdr_value_str(r, "Host", host, sizeof(host)) != ESP_OK || !host[0] ||
+        strspn(host, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-:[]") != strlen(host) ||
+        !hxparse::localHost(host)) // only to this node's own names: never on to another site
+        return httpd_resp_send_err(r, HTTPD_400_BAD_REQUEST, nullptr);
+    char *colon = strrchr(host, ':');
+    if (colon && !strchr(host, ']'))
+        *colon = 0; // the port
+    const char *u = r->uri[0] == '/' && !strpbrk(r->uri, "\r\n") ? r->uri : "/";
+    snprintf(loc, sizeof(loc), "https://%s%s", host, u);
+    httpd_resp_set_status(r, "301 Moved Permanently");
+    httpd_resp_set_hdr(r, "Location", loc);
+    httpd_resp_set_hdr(r, "Cache-Control", "no-store");
+    return httpd_resp_send(r, nullptr, 0);
+}
+
+bool startPlain()
+{
+    httpd_config_t c = HTTPD_DEFAULT_CONFIG();
+    c.server_port = 80;
+    c.ctrl_port = 32771;
+    c.stack_size = 3072;
+    c.max_open_sockets = 2;
+    c.lru_purge_enable = true;
+    c.max_uri_handlers = 1;
+    c.uri_match_fn = httpd_uri_match_wildcard;
+    c.core_id = tskNO_AFFINITY;
+    if (httpd_start(&plain, &c) != ESP_OK) {
+        plain = nullptr;
+        return false;
+    }
+    const httpd_uri_t any = {"/*", HTTP_GET, onPlain, nullptr};
+    httpd_register_uri_handler(plain, &any);
+    return true;
+}
 } // namespace
 
-bool start(uint16_t port)
+bool start(uint16_t port, const char *tlsHost)
 {
     if (srv)
         return true;
-    if (!lock) {
-        lock = xSemaphoreCreateMutex();
-        one = xSemaphoreCreateMutex();
-        ready = xSemaphoreCreateBinary();
-        nvLock = xSemaphoreCreateMutex();
+    makeLocks();
+    secure = tlsHost && hxtls::begin(tlsHost);
+    if (tlsHost && !secure) {
+        hxlog::line("web page: no HTTPS, so it stays off");
+        return false;
     }
     httpd_config_t c = HTTPD_DEFAULT_CONFIG();
-    c.server_port = port;
+    c.server_port = secure ? 443 : port;
+    if (secure) // every new socket does the TLS handshake first (hx_tls)
+        c.open_fn = [](httpd_handle_t h, int fd) -> esp_err_t { return (esp_err_t)hxtls::onOpen(h, fd); };
     c.ctrl_port = 32770;
     c.stack_size = 6144;
     c.max_open_sockets = 7; // a browser opens up to 6 at once; fewer made it drop live requests (page flapping)
     c.lru_purge_enable = true;
-    c.max_uri_handlers = 22;
+    c.max_uri_handlers = 28; // 3 files, 20 API calls, the certificate, and room to spare
     c.recv_wait_timeout = 10; // an update arrives over a slow link sometimes
     c.max_resp_headers = 12;
-    c.core_id = tskNO_AFFINITY;
+    c.core_id = secure ? 0 : tskNO_AFFINITY; // HTTPS: handshakes are heavy maths, kept off the core the screen and radio run on
     c.task_priority = tskIDLE_PRIORITY + 3;
     if (httpd_start(&srv, &c) != ESP_OK) {
         srv = nullptr;
@@ -811,10 +1071,20 @@ bool start(uint16_t port)
                                {"/api/files/mkdir", HTTP_POST, onMkdir, nullptr},
                                {"/api/files/delete", HTTP_POST, onDelete, nullptr},
                                {"/api/backup", HTTP_POST, onBackup, nullptr},
-                               {"/api/restore", HTTP_POST, onRestore, nullptr}};
+                               {"/api/restore", HTTP_POST, onRestore, nullptr},
+                               {"/api/site", HTTP_GET, onSite, nullptr},
+                               {"/api/site/run", HTTP_POST, onSiteRun, nullptr},
+                               {"/api/remote", HTTP_POST, onRemote, nullptr},
+                               {"/api/remote", HTTP_GET, onRemoteState, nullptr}};
     for (const auto &u : api)
         httpd_register_uri_handler(srv, &u);
-    hxlog::line("web page on, port %u", (unsigned)port);
+    if (secure) {
+        const httpd_uri_t cert = {"/hoptics.crt", HTTP_GET, onCert, nullptr};
+        httpd_register_uri_handler(srv, &cert);
+        if (!startPlain())
+            hxlog::line("web page: port 80 didn't start (type https:// yourself)");
+    }
+    hxlog::line("web page on, port %u%s", (unsigned)c.server_port, secure ? ", HTTPS" : "");
     return true;
 }
 
@@ -824,6 +1094,10 @@ void stop()
         return;
     httpd_stop(srv);
     srv = nullptr;
+    if (plain) {
+        httpd_stop(plain);
+        plain = nullptr;
+    }
     hxlog::line("web page off");
 }
 
@@ -831,20 +1105,16 @@ bool running() { return srv != nullptr; }
 
 void setPin(const char *p)
 {
-    if (!lock) {
-        lock = xSemaphoreCreateMutex();
-        one = xSemaphoreCreateMutex();
-        ready = xSemaphoreCreateBinary();
-        nvLock = xSemaphoreCreateMutex();
-    }
+    makeLocks();
     const bool first = !pin[0]; // just started: the sessions kept under this same PIN come back
     bool changed = false;
     xSemaphoreTake(lock, portMAX_DELAY);
     if (strcmp(pin, p)) {
         strncpy(pin, p, sizeof(pin) - 1);
         memset(ses, 0, sizeof(ses)); // a new PIN signs everyone out
-        fails = 0;
-        lockUntil = 0;
+        memset(strikes, 0, sizeof(strikes)); // and clears every lock: the owner is never kept out for long
+        hourFails = 0;
+        allUntil = 0;
         changed = true;
     }
     xSemaphoreGive(lock);
@@ -876,6 +1146,26 @@ void setPin(const char *p)
     xSemaphoreGive(lock);
 }
 
+void setFeed(const char *url)
+{
+    makeLocks();
+    // the origin the page's own WebSocket goes to (app.js Feed.connect: no scheme means wss, http(s) becomes ws(s)),
+    // and only from plain host characters: a ';' in a typed address must not add to the policy
+    char origin[100] = "", host[64], path[64];
+    bool tls;
+    uint16_t port;
+    if (url && url[0] && hxfeed::splitUrl(url, tls, host, sizeof(host), port, path, sizeof(path)) &&
+        strspn(host, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-") == strlen(host)) {
+        if (port == (tls ? 443 : 80))
+            snprintf(origin, sizeof(origin), "%s://%s", tls ? "wss" : "ws", host);
+        else
+            snprintf(origin, sizeof(origin), "%s://%s:%u", tls ? "wss" : "ws", host, (unsigned)port);
+    }
+    xSemaphoreTake(lock, portMAX_DELAY);
+    makeCsp(origin);
+    xSemaphoreGive(lock);
+}
+
 uint8_t sessions()
 {
     if (!lock)
@@ -887,6 +1177,16 @@ uint8_t sessions()
         n += s.tok[0] && now - s.last < SESSION_MS;
     xSemaphoreGive(lock);
     return n;
+}
+
+uint32_t lockedS()
+{
+    if (!lock)
+        return 0;
+    xSemaphoreTake(lock, portMAX_DELAY);
+    const int32_t left = allUntil ? (int32_t)(allUntil - millis()) : 0;
+    xSemaphoreGive(lock);
+    return left > 0 ? (uint32_t)left / 1000 + 1 : 0;
 }
 
 // main loop: keeps the saved time left of the signed-in browsers current (and clears it once the last one runs out)
@@ -930,11 +1230,13 @@ void answer(std::string &&body)
 
 namespace hxweb
 {
-bool start(uint16_t) { return false; }
+bool start(uint16_t, const char *) { return false; }
 void stop() {}
 bool running() { return false; }
 void setPin(const char *) {}
+void setFeed(const char *) {}
 uint8_t sessions() { return 0; }
+uint32_t lockedS() { return 0; }
 void tick() {}
 bool take(Query &) { return false; }
 void answer(std::string &&) {}

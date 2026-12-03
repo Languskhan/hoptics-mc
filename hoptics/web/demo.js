@@ -81,7 +81,8 @@
   for (let i = 60; i > 0; i--) { const { raw, from, chat } = randomPacket({ lat: mePos.lat, lon: mePos.lon }); heardByRadio(raw, from, chat, t0 - i * 55); }
   const old = [["Midtown Roof", 0, "Morning all, the roof repeater is back up"], ["Trail Pack", 0, "Heading up the trail, will check in from the top"], ["Kayak Kit", 1, "On the water today, signal is great"], ["Weather Mast", 2, "Gusts 14 mph, temp 54 F"]];
   old.forEach(([f, c, x], i) => msgs.push({ s: mseq++, t: t0 - 5400 + i * 900, c, f, x, h: 1 + (i % 3), snr: 6 - i }));
-  msgs.push({ s: mseq++, t: t0 - 1200, c: 0, f: "Demo T-Deck", x: "Thanks all, hearing everyone fine from downtown", me: true });
+  msgs.push({ s: mseq++, t: t0 - 1200, c: 0, f: "Demo T-Deck", x: "Thanks all, hearing everyone fine from downtown", me: true, rp: 4, fh: 3, ob: 2 });
+  msgs.push({ s: mseq++, t: t0 - 900, c: 0, f: "Fair Oaks Bluff", x: "@[Demo T-Deck] nice, you're coming in 2 hops through Midtown", h: 2, snr: 4 });
   const hist = { step: 300, batt: [], rx: [], tx: [], noise: [], rssi: [], heap: [], lvgl: [], nodes: [] };
   for (let i = 0; i < 288; i++) {
     const hr = ((t0 / 3600 - (287 - i) / 12) % 24 + 24) % 24, busy = 0.55 + 0.45 * Math.sin(((hr - 8) / 24) * Math.PI * 2);
@@ -95,6 +96,7 @@
     const now = nowS();
     return {
       v: 1, now, up: 3 * 86400 + 7 * 3600 + (now - t0),
+      env: ["Temperature: 21.4\u00b0C / 71\u00b0F", "Humidity: 48.5 %", "Pressure: 1013.2 hPa"],
       node: { name: "Demo T-Deck", key: hex(myKey).slice(0, 12), fw: "Hoptics-MC 0.2.0-beta", board: "LilyGO T-Deck Plus", lat: mePos.lat, lon: mePos.lon, posSrc: "gps",
         batt: { mv: hist.batt[287], pct: 78 }, cpu: 240, heap: 148200, heapTotal: 327680, psram: 7690000, psramTotal: 8388608, rssi: -61, gps: { on: true, sats: 9, fix: true },
         sd: { totalKB: 31154688, freeKB: 30412800 }, tiles: 412, tilesKB: 13184, tilesCapKB: 1048576, tilesCard: true },
@@ -107,6 +109,7 @@
       channels: chans.map((c) => ({ i: c.i, n: c.n, k: c.k })), packets: rf.slice(), msgs: msgs.slice(),
     };
   }
+  const SITE = {"ver":1,"running":false,"done":true,"wait":0,"at":1795640000,"busy":false,"verdict":"cavity","conf":"high","head":"A cavity filter tuned to your channel","noise":{"median":-101,"p95":-98,"n":288,"level":"noisy"},"gain":{"has":true,"boosted":-101,"saving":-107,"delta":-6,"kind":"overload"},"scan":{"start":860.0,"step":1.0,"base":-108,"peak":894.0,"excess":30,"isolated":false,"pts":[-108,-108,-108,-108,-108,-108,-108,-108,-108,-78,-78,-78,-78,-78,-78,-78,-78,-78,-78,-78,-78,-78,-78,-78,-78,-78,-78,-78,-78,-78,-78,-78,-78,-78,-78,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-95,-95,-95,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108]},"tune":910.525,"rejection":40,"ratingW":1,"agc":true,"filters":[{"lo":906.3,"hi":914.9,"cavity":true,"name":"Airframes cavity, 910.525 tune"},{"lo":907.5,"hi":913.9,"cavity":true,"name":"BayMesh 3 cavity"}],"text":"A cavity filter tuned to your channel (confidence: high)\nNoise floor: -101 dBm typical, -98 dBm worst (noisy; 288 readings)\nGain test: the floor dropped 6 dB with less gain - the receiver is being overloaded\nScan: strongest signal outside the band at 894 MHz, 30 dB above the band\nWhat to get: a cavity bandpass tuned to 910.525 MHz\nTune / passband: must pass 910.525 MHz with 1 MHz to spare; if your mesh changes channel, the cavity has to be retuned\nRejection: about 40 dB or more at 894 MHz (a rough tier)\nPower rating: 1 W or more (it carries your transmit too)\nTry first: the periodic AGC reset in the Radio settings - the MeshCore FAQ suggests it for a deaf radio.\nMeasured filters that fit your channel:\n- Airframes cavity, 910.525 tune (906.3-914.9 MHz)\n- BayMesh 3 cavity (907.5-913.9 MHz)\nProve it: fit the filter and run the check again a day later."};
   let lastTick = Date.now();
   window.HX_DEMO = {
     autologin: false,
@@ -125,6 +128,8 @@
         return JSON.parse(JSON.stringify(snapshot()));
       },
       async logout() { this.ok = false; },
+      async remote() { return { ok: false, error: "Not in the demo" }; },
+      async remoteState() { return { on: false }; },
       async files(path) { // a made-up card
         const t = "2026-11-27 14:02", tree = { "/": [{ n: "hoptics", d: true }, { n: "maps", d: true }, { n: "notes.txt", d: false, s: 1834 }],
           "/hoptics": [{ n: "backup", d: true }, { n: "logs", d: true }, { n: "tiles", d: true }], "/hoptics/logs": [{ n: "hoptics.log", d: false, s: 88123 }],
@@ -137,6 +142,9 @@
       async fileOp() { return { ok: false, error: "Not in the demo" }; },
       async backup() { return { error: "Not in the demo" }; },
       async restore() { return { error: "Not in the demo" }; },
+      // the site check: the PC harness's own report (harness/shots/site.json), for a radio near a cell site
+      async site() { const r = Object.assign({}, SITE, { at: nowS() - 240, running: this.siteBusy && Date.now() < this.siteBusy }); return JSON.parse(JSON.stringify(r)); },
+      async siteRun() { this.siteBusy = Date.now() + 2000; SITE.ver++; return { ok: true }; },
       async log() {
         return ["===== Hoptics-MC log: this session =====", "[0] hoptics: starting (reset: power on)", "[1] hoptics: display init (LilyGO T-Deck Plus)", "[2] hoptics: start 8/8 running (3412 ms)",
           "[3] hoptics: wifi connected, -61 dBm, heap 150112", "[4] hoptics: web page on, port 80", "[300] hoptics: ui running, up 300s, heap 148200, psram 7690000, batt 4120 mV, cpu 240 MHz, loop 9800/s, longest 18 ms"].join("\n");

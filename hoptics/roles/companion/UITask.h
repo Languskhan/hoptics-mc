@@ -73,6 +73,7 @@ class UITask : public AbstractUITask, public hx::Model
     uint32_t remoteStatus(const uint8_t key[6]) override;
     uint32_t remoteNeighbours(const uint8_t key[6]) override;
     uint32_t remoteTelemetry(const uint8_t key[6]) override;
+    int localTelemetry(uint8_t *out, int max) override;
     uint32_t remoteAccessList(const uint8_t key[6]) override;
     uint32_t remoteCommand(const uint8_t key[6], const char *cmd) override;
     bool contactKeyHex(const uint8_t key[6], char out[65]) const override;
@@ -97,6 +98,9 @@ class UITask : public AbstractUITask, public hx::Model
     bool channelWebKey(size_t i, char out[33]) const override;
     int joinHashChannel(const char *name) override;
     void webExtras(std::string &out, uint32_t histHave) const override;
+    int noiseHistory(int16_t *out, int max) const override;
+    bool siteGainStep(int16_t &boosted, int16_t &saving) override;
+    int siteScan(float start, float step, int16_t *out, int max) override;
     bool saveData(const char *name, const std::string &data) override;
     bool loadData(const char *name, std::string &out) const override;
     int uiPref(const char *key, int def) const override;
@@ -107,6 +111,9 @@ class UITask : public AbstractUITask, public hx::Model
     bool hasSound() const override { return hxsound::present(); }
     void playSound(int tone, int volume) override { hxsound::play((uint8_t)tone, (uint8_t)volume); }
     bool sendLog() override;
+#ifdef AUTO_SHUTDOWN_MILLIVOLTS
+    void batteryWatch(uint32_t ms);
+#endif
     bool saveReport() override;
     void setKeyLight(uint8_t level) override { hxhal::setKeyLight(level); }
 
@@ -154,6 +161,7 @@ class UITask : public AbstractUITask, public hx::Model
     struct Seen {
         uint8_t hash[6];
         uint8_t flags, nObs;
+        uint8_t nRep, far; // what we sent: copies heard back on the radio, and the most hops one had travelled
         uint16_t obs[8];
         uint32_t sentId;
     };
@@ -166,7 +174,7 @@ class UITask : public AbstractUITask, public hx::Model
     void webTick(void);
     // the microSD card (hoptics/hal/hx_sd): a backup of the settings, channels and contacts for the web page (also
     // saved to /hoptics/backup on the card), and a backup brought back. Both answer as JSON
-    void webBackup(std::string &out);
+    void webBackup(std::string &out, bool keys);
     void webRestore(const char *data, size_t len, uint8_t parts, std::string &out);
     void cardName(char *out, size_t n, const char *folder, const char *ext) const; // a dated file name on the card
 public:

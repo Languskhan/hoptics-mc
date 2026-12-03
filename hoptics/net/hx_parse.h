@@ -31,9 +31,17 @@ const char *value(const char *p, const char *end, Value &v);
 bool is(const Value &key, const char *name); // a key (as read, escapes not undone) is this name
 bool text(const Value &v, char *out, size_t n); // a string, decoded to UTF-8; false: not a string, or too long
 double number(const Value &v, double def);      // a number (def if it isn't one)
+// a whole number in [lo, hi]: def when it isn't a number, isn't finite or is out of range (a cast of 1e30 to an int is
+// undefined in C++, so a backup file can't set a field to whatever that cast happens to give)
+long integer(const Value &v, long lo, long hi, long def);
 bool hex(const Value &v, uint8_t *out, size_t n); // a string of exactly 2n hex digits
+// a Host header that names this node on the local network: an IP address, a one-word name, or a name under .local,
+// .lan, .home, .home.arpa, .internal or .localdomain (the port ignored). Anything else is a name on the internet: a
+// website pointing its own name at the node (DNS rebinding) to try PINs from a visitor's browser. No header: true
+bool localHost(const char *host);
 // the JSON string whose opening quote is just before p, decoded to UTF-8 (\n, \t and control characters become
-// spaces, \uXXXX and surrogate pairs become UTF-8). False: too long for out, or it never ends
+// spaces, \uXXXX and surrogate pairs become UTF-8, half a pair becomes U+FFFD). False: too long for out, it never ends, or a
+// \u isn't followed by four hex digits
 bool jsonText(const char *p, char *out, size_t n);
 // s as a JSON string. Text from the radio is strangers' text: quotes, backslashes, control characters and <>& are
 // escaped, so it can only ever be a string in the page
@@ -96,4 +104,15 @@ template <class F> bool array(const char *&p, const char *end, F &&f)
         return false;
     }
 }
+
+// ---- the page's requests (whole bodies, NUL not needed: [p, end))
+// POST /api/remote: {"a":"<action>","k":"<12 hex>","pw":"..." or "x":"..."}. action: 1 login, 2 status, 3 neigh,
+// 4 acl, 5 telem, 6 cmd, 7 close (0: none of these). False: not that shape, an unknown action, a bad key, a text too
+// long for text (n bytes), or no key (only close needs none). text is wiped on false: it may hold a password
+enum RemoteAct : uint8_t { RA_NONE, RA_LOGIN, RA_STATUS, RA_NEIGH, RA_ACL, RA_TELEM, RA_CMD, RA_CLOSE };
+bool remoteBody(const char *p, const char *end, uint8_t &action, uint8_t key[6], char *text, size_t n);
+// POST /api/send: {"c":<channel 0-255>,"text":"..."} or {"r":"<room's 12 hex>","text":"..."}: exactly one of c and
+// r, c a whole number in range (256 must not wrap to 0, Public). False: bad request; tooLong: the text didn't fit or
+// is empty
+bool sendBody(const char *p, const char *end, int &channel, bool &room, uint8_t key[6], char *text, size_t n, bool &tooLong);
 } // namespace hxparse

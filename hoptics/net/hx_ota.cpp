@@ -8,6 +8,10 @@
 #define HX_BOARD_ID "tdeck"
 #elif defined(THINKNODE_M9)
 #define HX_BOARD_ID "m9"
+#elif defined(HOPTICS_LITE) && defined(HELTEC_V4_R8) // the bare boards: a kit's image must never land on one, nor theirs on a kit
+#define HX_BOARD_ID "v4r8bare"
+#elif defined(HOPTICS_LITE)
+#define HX_BOARD_ID "v4bare"
 #elif defined(HELTEC_V4_R8_TFT)
 #define HX_BOARD_ID "v4r8"
 #elif defined(HELTEC_LORA_V4_TFT)

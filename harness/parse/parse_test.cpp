@@ -1,7 +1,10 @@
 // The web server's text helpers (hoptics/net/hx_parse): card paths from the page, %-escapes, and JSON read a field at a
 // time, including what a hostile page could send. Run: bash harness/parse/run.sh (ASan/UBSan, exits non-zero on failure)
 #include "hx_parse.h"
+#include "hx_litecmd.h"
+#include "hx_battery.h"
 #include "hx_session.h"
+#include "hx_cpu.h"
 #include <cassert>
 #include <cmath>
 #include <cstdio>
@@ -27,6 +30,141 @@ static std::string clean(const char *in, size_t cap = 256)
 
 int main()
 {
+    { // the battery watcher (hx_battery.h): warn, then power down, but never on a board that has no cell to protect
+        using namespace hxbatt;
+        const uint16_t EMPTY = 3400, LOW = 3650;
+        auto run = [&](Watch &w, uint16_t mv, int times) { // what it decided over that run of readings
+            Act last = Act::None;
+            int warns = 0, downs = 0;
+            for (int i = 0; i < times; i++) {
+                last = w.feed(mv);
+                warns += last == Act::Warn;
+                downs += last == Act::Shutdown;
+            }
+            return std::make_pair(warns, downs);
+        };
+        { // a cell seen healthy, then drained: one warning, then it powers down and keeps saying so
+            Watch w(EMPTY, LOW, 8);
+            OK(run(w, 4000, 3) == std::make_pair(0, 0));
+            OK(run(w, 3500, 7) == std::make_pair(0, 0)); // low, but not for long enough yet
+            OK(run(w, 3500, 1) == std::make_pair(1, 0)); // the eighth
+            OK(run(w, 3500, 20) == std::make_pair(0, 0)); // warned once, not over and over
+            OK(run(w, 3300, 7) == std::make_pair(0, 0)); // under empty, not for long enough
+            OK(run(w, 3300, 1) == std::make_pair(0, 1));
+            OK(run(w, 3300, 3) == std::make_pair(0, 3)); // still due, every reading
+        }
+        { // a board on USB with no battery: a steady middling reading from a floating pin, never seen healthy
+            Watch w(EMPTY, LOW, 8);
+            OK(run(w, 3200, 500) == std::make_pair(0, 0));
+            OK(!w.healthy);
+            Watch w2(EMPTY, LOW, 8); // or a steady low one
+            OK(run(w2, 2900, 500) == std::make_pair(0, 0));
+            Watch w3(EMPTY, LOW, 8); // or none at all / the pin reading nothing
+            OK(run(w3, 0, 500) == std::make_pair(0, 0));
+            OK(run(w3, NO_CELL_MV, 500) == std::make_pair(0, 0));
+            Watch w4(EMPTY, LOW, 8); // or USB holding it above a full cell
+            OK(run(w4, 4400, 500) == std::make_pair(0, 0));
+            OK(run(w4, CHARGING_MV, 500) == std::make_pair(0, 0));
+        }
+        { // transmitting sags the cell for a moment: a dip between healthy readings decides nothing
+            Watch w(EMPTY, LOW, 8);
+            for (int i = 0; i < 100; i++) {
+                OK(w.feed(3900) == Act::None);
+                OK(w.feed(3100) == Act::None); // the sag
+            }
+            OK(w.healthy && w.lowRuns <= 1 && w.emptyRuns <= 1); // never builds up: each healthy reading clears it
+        }
+        { // plugged in part way down: the count starts again, and it can warn again on the next drain
+            Watch w(EMPTY, LOW, 8);
+            run(w, 4000, 1);
+            OK(run(w, 3500, 8) == std::make_pair(1, 0));
+            OK(run(w, 4100, 1) == std::make_pair(0, 0)); // charged
+            OK(run(w, 3500, 8) == std::make_pair(1, 0)); // and later, low again
+        }
+        { // right on the lines: at the mark is not under it
+            Watch w(EMPTY, LOW, 8);
+            OK(run(w, LOW, 50) == std::make_pair(0, 0)); // low is "under LOW"
+            OK(w.healthy);
+            OK(run(w, LOW - 1, 8) == std::make_pair(1, 0));
+            OK(run(w, EMPTY, 50) == std::make_pair(0, 0)); // empty is "under EMPTY"
+            OK(run(w, EMPTY - 1, 8) == std::make_pair(0, 1));
+            Watch w2(EMPTY, LOW, 8); // just inside the believable window at each end
+            OK(run(w2, NO_CELL_MV + 1, 50) == std::make_pair(0, 0)); // never seen healthy
+            OK(run(w2, CHARGING_MV - 1, 1) == std::make_pair(0, 0));
+            OK(w2.healthy);
+        }
+        { // one reading apart from the rest doesn't carry it: the run has to be unbroken
+            Watch w(EMPTY, LOW, 2);
+            run(w, 4000, 1);
+            OK(w.feed(3300) == Act::None);
+            OK(w.feed(3900) == Act::None);
+            OK(w.feed(3300) == Act::None);
+            OK(w.feed(3300) == Act::Shutdown); // two in a row
+        }
+    }
+
+    { // the bare boards' USB commands (hx_litecmd.h): only "hx ..." lines are ours, and text is taken whole
+        using namespace hxlitecmd;
+        const char *a;
+        OK(parse("hx status", a) == STATUS && !a[0]);
+        OK(parse("hx", a) == HELP);
+        OK(parse("hx ", a) == HELP);
+        OK(parse("hx help", a) == HELP);
+        OK(parse("hx web on", a) == WEB_ON);
+        OK(parse("hx web off", a) == WEB_OFF);
+        OK(parse("hx newpin", a) == NEWPIN);
+        OK(parse("hx ssid My Net  2", a) == SSID && !strcmp(a, "My Net  2")); // spaces are part of the name
+        OK(parse("hx pass  pw with space ", a) == PASS && !strcmp(a, " pw with space "));
+        OK(parse("hx pass", a) == PASS && !a[0]); // an open network
+        OK(parse("hx ssid", a) == SSID && !okSsid(a));
+        OK(parse("hx tz -480", a) == TZ && !strcmp(a, "-480"));
+        int tz = 99;
+        OK(tzMinutes("-480", tz) && tz == -480);
+        OK(tzMinutes("330", tz) && tz == 330);
+        OK(tzMinutes("+345", tz) && tz == 345);
+        OK(tzMinutes("0", tz) && tz == 0);
+        OK(tzMinutes("-720", tz) && tz == -720);
+        OK(tzMinutes("840", tz) && tz == 840);
+        tz = 7;
+        for (const char *bad : {"", "-", "+", "841", "-721", "8400", "99999999999999999999", "7", "-8h", " 60", "60 ", "6 0", "0x3c", "1e2", "--60"})
+            OK(!tzMinutes(bad, tz) && tz == 7);
+        OK(!tzMinutes(nullptr, tz));
+        for (const char *other : {"", "h", "hxstatus", "status", " hx status", "HX status", "set name x", "\x01\x02"})
+            OK(parse(other, a) == NONE);
+        OK(parse(nullptr, a) == NONE);
+        for (const char *bad : {"hx statusx", "hx web", "hx web on ", "hx status now", "hx  status", "hx ssidX", "hx newpin 1"})
+            OK(parse(bad, a) == UNKNOWN);
+        OK(okSsid("a") && okSsid("12345678901234567890123456789012") && okSsid("Caf\xc3\xa9"));
+        OK(!okSsid("") && !okSsid("123456789012345678901234567890123") && !okSsid("a\tb") && !okSsid("a\x7f") && !okSsid(nullptr));
+        OK(okPass("") && okPass("12345678") && okPass(std::string(63, 'x').c_str()));
+        OK(!okPass("1234567") && !okPass(std::string(64, 'x').c_str()) && !okPass("12345678\x1b") && !okPass(nullptr));
+        // lines: ended by CR or LF, empty ones skipped, an over-long one dropped whole (never cut and run)
+        Line l;
+        auto type = [&](const std::string &s) {
+            int ready = 0;
+            for (char c : s)
+                if (l.feed(c))
+                    ready++, l.clear();
+            return ready;
+        };
+        OK(type("hx status") == 0 && !strcmp(l.buf, "hx status"));
+        OK(l.feed('\r') && !strcmp(l.buf, "hx status"));
+        l.clear();
+        OK(!l.buf[0] && l.n == 0);
+        OK(!l.feed('\n')); // the LF after a CR
+        OK(type("\r\n\n\r") == 0);
+        OK(type("hx status\nhx help\r\n") == 2);
+        OK(type(std::string(111, 'a') + "\n") == 1); // the longest that fits
+        OK(type(std::string(112, 'a') + "\n") == 0); // one more: dropped
+        OK(type(std::string(5000, 'a') + "hx web on\n") == 0 && !l.buf[0]); // its tail is not a command
+        OK(type("hx web on\n") == 1);                                       // and the next line is read as usual
+        Line w;
+        for (char c : std::string("hx pass secret99"))
+            w.feed(c);
+        w.clear();
+        for (char c : w.buf)
+            OK(c == 0); // a password doesn't stay in the buffer
+    }
     // paths: the root, plain names, slashes tidied
     OK(clean("/") == "/");
     OK(clean("//") == "/");
@@ -109,6 +247,30 @@ int main()
     OK(hxparse::jsonText("a\\nb\\u00e9\"", t, sizeof(t)) && !strcmp(t, "a b\xc3\xa9"));
     OK(hxparse::jsonText("\\ud83d\\ude00\"", t, sizeof(t)) && !strcmp(t, "\xf0\x9f\x98\x80"));
     OK(!hxparse::jsonText("abcdefgh\"", t, sizeof(t)) && !hxparse::jsonText("abc", t, sizeof(t)));
+    // a \u without four hex digits is refused, and never eats the closing quote to read on past the string
+    char w[32];
+    OK(!hxparse::jsonText("\\u\"}, \"pin\":\"1\"", w, sizeof(w)));
+    OK(!hxparse::jsonText("\\u12\"", w, sizeof(w)) && !hxparse::jsonText("\\u12g4\"", w, sizeof(w)) && !hxparse::jsonText("\\u", w, sizeof(w)));
+    // half a surrogate pair becomes U+FFFD, not broken UTF-8
+    OK(hxparse::jsonText("\\ud83dx\"", w, sizeof(w)) && !strcmp(w, "\xef\xbf\xbdx"));
+    OK(hxparse::jsonText("\\ude00\"", w, sizeof(w)) && !strcmp(w, "\xef\xbf\xbd"));
+    // whole numbers in a range: anything a cast can't hold gives the default
+    OK(hxparse::value("42", "42" + 2, v) && hxparse::integer(v, 0, 255, -1) == 42);
+    OK(hxparse::value("300", "300" + 3, v) && hxparse::integer(v, 0, 255, -1) == -1);
+    OK(hxparse::value("1e30", "1e30" + 4, v) && hxparse::integer(v, -2147483647L, 2147483647L, 7) == 7);
+    OK(hxparse::value("-1e999", "-1e999" + 6, v) && hxparse::integer(v, -100, 100, 7) == 7);
+    OK(hxparse::value("\"5\"", "\"5\"" + 3, v) && hxparse::integer(v, 0, 9, -1) == -1);
+    OK(hxparse::value("true", "true" + 4, v) && hxparse::integer(v, 0, 9, -1) == 1);
+    // Host: this node on the local network, never a name on the internet (DNS rebinding)
+    for (const char *good : {"192.168.1.40", "192.168.1.40:80", "[fe80::1]", "[fe80::1]:80", "hoptics-1a2b", "hoptics-1a2b.local",
+                             "HOPTICS-1A2B.LOCAL", "hoptics-1a2b.local.", "node.lan", "node.home", "node.home.arpa", "n.internal",
+                             "n.localdomain", "", (const char *)nullptr})
+        OK(hxparse::localHost(good));
+    for (const char *bad : {"evil.com", "evil.com:80", "192.168.1.40.evil.com", ".local", "x.local.evil.com",
+                            "hoptics.localhost.evil.com", "a b.local", "a\".local", ":80",
+                            "a-very-long-name-that-goes-on-and-on-and-on-past-sixty-four-chars.local"})
+        OK(!hxparse::localHost(bad));
+
     // writing: what the page shows can only ever be a string
     std::string o;
     hxparse::jsonString(o, "a\"b\\c<d>&\n");
@@ -116,6 +278,23 @@ int main()
     // a round trip through both
     p = o.c_str();
     OK(hxparse::value(p, p + o.size(), v) && hxparse::text(v, s, sizeof(s)) && !strcmp(s, "a\"b\\c<d>& "));
+
+    // the processor's speed: a web page handshake runs at 240 MHz whatever the screen; otherwise the start-up speed
+    // with the screen lit, 80 MHz with it dark, and never faster than the start-up speed for the screen alone
+    {
+        using hxcpu::wanted;
+        OK(wanted(240, true, 0) == 240);  // a kit or handheld, screen lit
+        OK(wanted(240, false, 0) == 80);  // its screen dark
+        OK(wanted(240, false, 1) == 240); // dark, a browser connecting: full speed for the handshake
+        OK(wanted(240, false, 3) == 240); // several at once
+        OK(wanted(80, true, 0) == 80);    // a bare board (MeshCore's 80 MHz), its small screen on
+        OK(wanted(80, false, 0) == 80);   // and off: stays at 80
+        OK(wanted(80, false, 1) == 240);  // a bare board's handshake gets the speed too
+        OK(wanted(80, true, 2) == 240);
+        OK(wanted(40, false, 0) == 40);   // a board started slower than 80 is never sped up by the screen going dark
+        OK(wanted(160, true, 0) == 160);
+        OK(wanted(160, false, 0) == 80);
+    }
 
     // web sign-ins across a restart: saved with the time they have left, brought back with that and no more
     {
@@ -135,6 +314,51 @@ int main()
         OK(!hxsession::restoredLast(3000, 0, L, last));
         OK(!hxsession::restoredLast(3000, L + 1, L, last)); // a corrupt value is no session
         OK(hxsession::restoredLast(3000, L, L, last) && last == 3000); // saved the moment it was made: a full 12 hours
+    }
+    // ---- POST /api/remote and /api/send bodies (the page's, and anything else a signed-in browser sends)
+    {
+        auto rb = [](const char *j, uint8_t &a, uint8_t *k, char *t, size_t tn) { return hxparse::remoteBody(j, j + strlen(j), a, k, t, tn); };
+        uint8_t a = 99, k[6] = {};
+        char t[16];
+        OK(rb("{\"a\":\"login\",\"k\":\"0011aabbccdd\",\"pw\":\"secret\"}", a, k, t, sizeof(t)) && a == hxparse::RA_LOGIN &&
+           k[0] == 0x00 && k[2] == 0xaa && k[5] == 0xdd && !strcmp(t, "secret"));
+        OK(rb("{\"a\":\"cmd\",\"k\":\"0011AABBCCDD\",\"x\":\"get name\"}", a, k, t, sizeof(t)) && a == hxparse::RA_CMD && !strcmp(t, "get name"));
+        OK(rb("{\"a\":\"close\"}", a, k, t, sizeof(t)) && a == hxparse::RA_CLOSE); // the only one without a key
+        OK(!rb("{\"a\":\"status\"}", a, k, t, sizeof(t)) && a == hxparse::RA_NONE);
+        OK(!rb("{\"a\":\"reboot\",\"k\":\"0011aabbccdd\"}", a, k, t, sizeof(t))); // not an action
+        OK(!rb("{\"a\":\"loginX\",\"k\":\"0011aabbccdd\"}", a, k, t, sizeof(t)));      // too long for the name
+        OK(!rb("{\"a\":\"status\",\"k\":\"0011aabbcc\"}", a, k, t, sizeof(t)));       // a short key
+        OK(!rb("{\"a\":\"status\",\"k\":\"0011aabbccddee\"}", a, k, t, sizeof(t)));   // a long one
+        OK(!rb("{\"a\":\"status\",\"k\":\"0011aabbccdz\"}", a, k, t, sizeof(t)));     // not hex
+        OK(!rb("{\"a\":\"status\",\"k\":12345}", a, k, t, sizeof(t)));                  // not a string
+        OK(!rb("{\"a\":1,\"k\":\"0011aabbccdd\"}", a, k, t, sizeof(t)));
+        OK(!rb("[\"login\"]", a, k, t, sizeof(t)) && !rb("", a, k, t, sizeof(t)) && !rb("{", a, k, t, sizeof(t)));
+        OK(!rb("{\"a\":\"login\",\"k\":\"0011aabbccdd\",\"pw\":\"0123456789abcdef\"}", a, k, t, sizeof(t)) && !t[0]); // too long: wiped
+        OK(!rb("{\"a\":\"login\",\"k\":\"0011aabbccdd\",\"pw\":\"abc", a, k, t, sizeof(t)) && !t[0]);                   // never ends: wiped
+        const char cut[] = "{\"a\":\"cmd\",\"k\":\"0011aabbccdd\",\"x\":\"ver\"}";
+        for (size_t i = 0; i + 1 < sizeof(cut); i++) // every cut short body: refused, nothing read past its end
+            OK(!hxparse::remoteBody(cut, cut + i, a, k, t, sizeof(t)));
+
+        auto sb = [](const char *j, int &c, bool &room, uint8_t *k, char *t, size_t tn, bool &tl) { return hxparse::sendBody(j, j + strlen(j), c, room, k, t, tn, tl); };
+        int c = 7;
+        bool room = true, tl = true;
+        OK(sb("{\"c\":0,\"text\":\"hi\"}", c, room, k, t, sizeof(t), tl) && c == 0 && !room && !strcmp(t, "hi"));
+        OK(sb("{\"c\":255,\"text\":\"hi\"}", c, room, k, t, sizeof(t), tl) && c == 255);
+        OK(sb("{\"r\":\"a1b2c3d4e5f6\",\"text\":\"post\"}", c, room, k, t, sizeof(t), tl) && room && c == -1 && k[0] == 0xa1 && k[5] == 0xf6);
+        OK(!sb("{\"c\":256,\"text\":\"hi\"}", c, room, k, t, sizeof(t), tl) && !tl); // must not wrap to Public
+        OK(!sb("{\"c\":-1,\"text\":\"hi\"}", c, room, k, t, sizeof(t), tl) && !tl);
+        OK(!sb("{\"c\":1.5,\"text\":\"hi\"}", c, room, k, t, sizeof(t), tl) && !tl);
+        OK(!sb("{\"c\":1e30,\"text\":\"hi\"}", c, room, k, t, sizeof(t), tl) && !tl);
+        OK(!sb("{\"c\":\"1\",\"text\":\"hi\"}", c, room, k, t, sizeof(t), tl) && !tl);
+        OK(!sb("{\"c\":1,\"r\":\"a1b2c3d4e5f6\",\"text\":\"hi\"}", c, room, k, t, sizeof(t), tl) && !tl); // both
+        OK(!sb("{\"text\":\"hi\"}", c, room, k, t, sizeof(t), tl) && !tl);                                    // neither
+        OK(!sb("{\"r\":\"a1b2\",\"text\":\"hi\"}", c, room, k, t, sizeof(t), tl) && !tl);
+        OK(!sb("{\"c\":1,\"text\":\"0123456789abcdef\"}", c, room, k, t, sizeof(t), tl) && tl);             // too long
+        OK(!sb("{\"c\":1,\"text\":\"\"}", c, room, k, t, sizeof(t), tl) && tl);                             // empty
+        OK(!sb("{\"c\":1}", c, room, k, t, sizeof(t), tl) && tl);
+        const char cut2[] = "{\"r\":\"a1b2c3d4e5f6\",\"text\":\"post\"}";
+        for (size_t i = 0; i + 1 < sizeof(cut2); i++)
+            OK(!hxparse::sendBody(cut2, cut2 + i, c, room, k, t, sizeof(t), tl));
     }
     printf("hx_parse: %d checks passed\n", n);
     return 0;

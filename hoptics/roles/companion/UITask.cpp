@@ -1,9 +1,11 @@
 // Hoptics-MC companion adapter. MIT licence, see LICENSE.
+#include "hx_cpu.h"
 #include "hx_log.h"
 #include "UITask.h"
 #include "MyMesh.h"
 #include "hx_feed.h"
 #include "hx_web.h"
+#include "hx_tls.h"
 #include "hx_ota.h"
 #include "hx_parse.h"
 #include "hx_sd.h"
@@ -12,6 +14,12 @@
 #include <Preferences.h>
 #include <SPIFFS.h>
 #include <WiFi.h>
+#ifdef AUTO_SHUTDOWN_MILLIVOLTS
+#include "hx_battery.h"
+#endif
+#ifdef HOPTICS_LITE
+#include "hx_lite.h"
+#endif
 #include <ESPmDNS.h>
 #include <sys/time.h>
 #include <helpers/AdvertDataHelpers.h>
@@ -22,6 +30,7 @@
 #include <mbedtls/platform.h>
 #include <target.h>
 #include <algorithm>
+#include <cmath>
 
 // The screen runs in Arduino's loop task. Its 8 KB default ran out in LVGL's layout and focus chains when the
 // More tab opened (stack canary, loopTask); 16 KB is the usual fix (arduino-esp32's SET_LOOP_TASK_STACK_SIZE).
@@ -45,6 +54,13 @@ void openNvs()
 }
 } // namespace
 
+// the web page's remote-admin actions travel as numbers: both lists must agree
+static_assert(hxweb::Query::A_LOGIN == hx::App::WR_LOGIN && hxweb::Query::A_STATUS == hx::App::WR_STATUS &&
+                  hxweb::Query::A_NEIGH == hx::App::WR_NEIGH && hxweb::Query::A_ACL == hx::App::WR_ACL &&
+                  hxweb::Query::A_TELEM == hx::App::WR_TELEM && hxweb::Query::A_CMD == hx::App::WR_CMD &&
+                  hxweb::Query::A_CLOSE == hx::App::WR_CLOSE,
+              "web remote actions");
+
 // called by the patched MyMesh::logRxRaw() / logTx() for every packet heard or sent
 void hoptics_on_rx(float snr, float rssi, const uint8_t *raw, int len)
 {
@@ -56,6 +72,20 @@ void hoptics_on_tx(const uint8_t *raw, int len)
     if (gTask)
         gTask->txLog(raw, len);
 }
+// called by the patched MyMesh::onSignedMessageRecv() just before the room post itself reaches onMessageRecv():
+// the first 4 bytes of its author's key
+namespace
+{
+uint8_t roomAuthor[4];
+bool roomAuthorSet = false;
+} // namespace
+void hoptics_on_room_post(const uint8_t *author_prefix)
+{
+    if (!author_prefix)
+        return;
+    memcpy(roomAuthor, author_prefix, sizeof(roomAuthor));
+    roomAuthorSet = true;
+}
 
 UITask::UITask(mesh::MainBoard *board, MultiSerialInterface *serial) : AbstractUITask(board, serial)
 {
@@ -64,11 +94,19 @@ UITask::UITask(mesh::MainBoard *board, MultiSerialInterface *serial) : AbstractU
 
 namespace
 {
-// mbedTLS (HTTPS for the street map, the live feed) takes 40 KB or more per connection, and this Arduino core gives it
-// internal RAM only, which Wi-Fi and Bluetooth need too. Its buffers go to PSRAM instead (internal RAM when there is none).
+// mbedTLS (HTTPS for the street map, the live feed, the web page) takes 40 KB or more per connection, and this Arduino
+// core gives it internal RAM only, which Wi-Fi and Bluetooth need too. Its big buffers (the 16 KB records) go to PSRAM.
+// The small, short-lived pieces of the key maths stay in internal RAM while there is room: in PSRAM a handshake took
+// seconds instead of a fraction of one
 void *tlsCalloc(size_t n, size_t size)
 {
-    void *p = heap_caps_calloc(n, size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (size && n > SIZE_MAX / size)
+        return nullptr;
+    void *p = nullptr;
+    if (n * size <= 4096 && heap_caps_get_free_size(MALLOC_CAP_INTERNAL) > 64 * 1024)
+        p = heap_caps_calloc(n, size, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    if (!p)
+        p = heap_caps_calloc(n, size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     return p ? p : heap_caps_calloc(n, size, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
 }
 void tlsFree(void *p) { heap_caps_free(p); }
@@ -77,6 +115,7 @@ void tlsFree(void *p) { heap_caps_free(p); }
 void UITask::begin(DisplayDriver *display, SensorManager *s, NodePrefs *p)
 {
     (void)display;
+    hxcpu::begin(); // before the web server or anything else can ask for speed
     mbedtls_platform_set_calloc_free(tlsCalloc, tlsFree);
     hxota::bootCheck(); // a newer build flashed over USB after a web update starts instead
     hxsound::begin();   // a buzzer pin held low from the start
@@ -91,6 +130,9 @@ void UITask::begin(DisplayDriver *display, SensorManager *s, NodePrefs *p)
     app = new hx::App(*this);
     app->begin();
     ready = true;
+#ifdef HOPTICS_LITE
+    hxlite::begin(*this);
+#endif
     if (nvsOpen && nvs.getInt("wifi_on", 0) && nvs.isKey("wifi_ssid"))
         wifiStart(); // it was on: join the saved network again
     if (nvsOpen && nvs.getInt("feed_on", 0))
@@ -205,8 +247,14 @@ void UITask::loop()
                                                  (unsigned)getCpuFrequencyMhz(), busy, gps);
         load.prev = micros(); // writing the line out isn't a slow pass
     }
+#ifdef AUTO_SHUTDOWN_MILLIVOLTS
+    batteryWatch(millis()); // also when the screens never started: a flat cell is worth protecting either way
+#endif
     if (!ready)
         return;
+#ifdef HOPTICS_LITE
+    hxlite::loop(*this, millis()); // the small screen, the button, the LED and the USB commands
+#endif
     // inputs
     bool input = false;
     if (hxhal::takeTouched()) {
@@ -248,14 +296,23 @@ void UITask::loop()
                 hxsd::writeFile(path, body.data(), body.size());
             }
         } else if (wq.kind == hxweb::Query::BACKUP)
-            webBackup(body);
+            webBackup(body, (wq.parts & hxweb::Query::KEYS) != 0);
         else if (wq.kind == hxweb::Query::RESTORE) {
             webRestore(wq.data, wq.len, wq.parts, body);
             free(wq.data); // ours once taken (hx_web.h)
         } else if (wq.kind == hxweb::Query::SEND)
-            body = app->webSend(wq.channel, wq.text);
+            body = wq.dm ? app->webPost(wq.key, wq.text) : app->webSend(wq.channel, wq.text);
         else if (wq.kind == hxweb::Query::JOIN)
             body = app->webJoin(wq.text);
+        else if (wq.kind == hxweb::Query::REMOTE) {
+            body = app->webRemote(wq.action, wq.key, wq.text);
+            memset(wq.text, 0, sizeof(wq.text)); // may hold a password
+        } else if (wq.kind == hxweb::Query::REMOTE_STATE)
+            app->webRemoteJson(body);
+        else if (wq.kind == hxweb::Query::SITE)
+            app->webSite(body);
+        else if (wq.kind == hxweb::Query::SITE_RUN)
+            body = app->webSiteRun();
         else
             app->webJson(body, wq.contacts, wq.packets, wq.msgs, wq.hist);
         hxweb::answer(std::move(body));
@@ -287,12 +344,24 @@ void UITask::onMessageRecv(mesh::Packet *pkt, const ContactInfo &from, uint8_t t
         app->onRemoteReply(from.id.pub_key, text);
         return;
     }
-    if (!ready || txt_type != TXT_TYPE_PLAIN)
+    const bool roomPost = txt_type == TXT_TYPE_SIGNED_PLAIN;
+    const bool haveAuthor = roomPost && roomAuthorSet;
+    roomAuthorSet = false; // one author per post, never carried to the next message
+    if (!ready || (txt_type != TXT_TYPE_PLAIN && !(roomPost && from.type == ADV_TYPE_ROOM)))
         return;
     hx::Message m;
     m.conv.dm = true;
     memcpy(m.conv.key, from.id.pub_key, 6);
-    strncpy(m.from, from.name, sizeof(m.from) - 1);
+    if (!roomPost)
+        strncpy(m.from, from.name, sizeof(m.from) - 1);
+    else if (!haveAuthor) // a room post goes in the room's chat, under the name of whoever wrote it
+        strncpy(m.from, "?", sizeof(m.from) - 1);
+    else if (!memcmp(roomAuthor, the_mesh.self_id.pub_key, sizeof(roomAuthor)))
+        strncpy(m.from, the_mesh.getNodeName(), sizeof(m.from) - 1); // ours, from another app on this key
+    else if (const ContactInfo *a = the_mesh.lookupContactByPubKey(roomAuthor, sizeof(roomAuthor)))
+        strncpy(m.from, a->name, sizeof(m.from) - 1);
+    else
+        snprintf(m.from, sizeof(m.from), "%02x%02x%02x%02x", roomAuthor[0], roomAuthor[1], roomAuthor[2], roomAuthor[3]);
     m.text = text;
     m.time = sender_timestamp;
     m.pathLen = pkt->isRouteFlood() ? pkt->getPathHashCount() : -1;
@@ -351,6 +420,39 @@ void UITask::onACKRecv(uint32_t ack_crc)
 }
 
 // ------------------------------------------------------------------ packets heard and sent
+namespace
+{
+// an advert's signature, checked the way MeshCore checks it before adding a contact (Mesh::onRecvPacket): a name and a
+// place go on the map and the web page only when the node's own key signed them. Packets heard over the radio come
+// here before MeshCore's own check, and the live feed's never reach it at all, so without this anyone could put a
+// made-up node anywhere on the map. Ed25519 takes a few milliseconds: at most 8 are checked a second, and past that
+// an advert shows without a name or place, so a flood of fake adverts can't stall the screen
+bool advertSigned(const uint8_t *pay, int plen)
+{
+    static uint32_t windowAt = 0;
+    static uint8_t checked = 0;
+    const uint32_t ms = millis();
+    if (ms - windowAt >= 1000) {
+        windowAt = ms;
+        checked = 0;
+    }
+    if (checked >= 8)
+        return false;
+    checked++;
+    const int head = PUB_KEY_SIZE + 4; // [public key 32][timestamp 4][signature 64][app data]
+    int alen = plen - head - SIGNATURE_SIZE;
+    if (alen < 0)
+        return false;
+    if (alen > MAX_ADVERT_DATA_SIZE) // MeshCore signs (and reads) only this much
+        alen = MAX_ADVERT_DATA_SIZE;
+    uint8_t msg[PUB_KEY_SIZE + 4 + MAX_ADVERT_DATA_SIZE];
+    memcpy(msg, pay, head);
+    memcpy(msg + head, pay + head + SIGNATURE_SIZE, alen);
+    mesh::Identity id(pay);
+    return id.verify(pay + head, msg, head + alen);
+}
+} // namespace
+
 void UITask::decode(const uint8_t *raw, int len, hx::Packet &p) const
 {
     if (len < 2)
@@ -386,11 +488,11 @@ void UITask::decode(const uint8_t *raw, int len, hx::Packet &p) const
     const uint8_t *pay = raw + i;
     int plen = len - i;
     // who sent it, where the packet says so in the clear
-    if (type == PAYLOAD_TYPE_ADVERT && plen > 32 + 4 + 64) {
+    if (type == PAYLOAD_TYPE_ADVERT && plen > 32 + 4 + 64 && advertSigned(pay, plen)) {
         memcpy(p.fromKey, pay, sizeof(p.fromKey)); // [public key 32][timestamp 4][signature 64][app data]
         p.hasFromKey = true;
         const uint8_t *app = pay + 32 + 4 + 64;
-        int alen = plen - (32 + 4 + 64);
+        int alen = std::min<int>(plen - (32 + 4 + 64), MAX_ADVERT_DATA_SIZE); // only what the signature covers
         uint8_t flags = app[0];
         int j = 1;
         if ((flags & ADV_LATLON_MASK) && alen >= 9) {
@@ -437,17 +539,22 @@ void UITask::rxLog(float snr, float rssi, const uint8_t *raw, int len)
 {
     if (!ready)
         return;
-    if (feedOn) {
-        Seen *sn = seenAt(raw, len, true);
-        if (sn)
-            sn->flags |= SEEN_RF;
-    }
+    Seen *sn = seenAt(raw, len, feedOn); // feed off: only looked up, to count the repeats of what we sent
+    if (sn && feedOn)
+        sn->flags |= SEEN_RF;
     hx::Packet p;
     p.time = now();
     p.snr4 = (int8_t)(snr * 4);
     p.rssi = (int16_t)rssi;
     p.len = (uint16_t)len;
     decode(raw, len, p);
+    if (sn && sn->sentId && (sn->flags & SEEN_MINE)) { // a repeater passing on a channel message we sent
+        if (sn->nRep < 255)
+            sn->nRep++;
+        if (p.pathLen > sn->far)
+            sn->far = p.pathLen;
+        app->onRepeated(sn->sentId, sn->nRep, sn->far);
+    }
     rssiSum += (int32_t)rssi;
     rssiCount++;
     app->onPacket(p);
@@ -464,7 +571,8 @@ void UITask::txLog(const uint8_t *raw, int len)
     decode(raw, len, p);
     if (!p.from[0] || p.type == hx::PktType::Advert)
         strncpy(p.from, prefs->node_name, sizeof(p.from) - 1);
-    if (feedOn) { // so its copies on the live feed can be counted ("heard by 3 observers")
+    // so its copies can be counted: on the radio ("heard 4 repeats") and on the live feed ("heard by 3 observers")
+    if (feedOn || (p.type == hx::PktType::GroupText && chanSendId)) {
         Seen *sn = seenAt(raw, len, true);
         if (sn) {
             sn->flags |= SEEN_MINE;
@@ -547,6 +655,90 @@ hx::Stats UITask::stats() const
     s.lastRssi = (int16_t)radio_driver.getLastRSSI();
     s.lastSnr4 = (int8_t)(radio_driver.getLastSNR() * 4);
     return s;
+}
+
+// ------------------------------------------------------------------ the site check (hx_sitecheck.h): listening only
+int UITask::noiseHistory(int16_t *out, int max) const
+{
+    if (!out || max <= 0 || !hist)
+        return 0;
+    const int n = std::min<int>(histN, max);
+    for (int i = 0; i < n; i++) // the newest n, oldest first
+        out[i] = hist[(histHead + 288 - n + i) % 288].noise;
+    return n;
+}
+
+namespace
+{
+// the radio is listening, nothing is arriving and no packet is waiting to be read: safe to look away for a moment
+bool radioIdle() { return radio_driver.hxListeningIdle(); }
+// the mean of a few level readings at the antenna (dBm); false if a packet started meanwhile
+bool levelNow(int16_t &out, int reads, uint32_t gapUs)
+{
+    int32_t sum = 0;
+    for (int i = 0; i < reads; i++) {
+        if (radio_driver.isReceiving())
+            return false;
+        const float v = radio_driver.getCurrentRSSI();
+        if (!(v > -200.0f && v < 50.0f))
+            return false;
+        sum += (int32_t)v;
+        delayMicroseconds(gapUs);
+    }
+    out = (int16_t)(sum / reads);
+    return true;
+}
+} // namespace
+
+bool UITask::siteGainStep(int16_t &boosted, int16_t &saving)
+{
+    if (!prefs || !radioIdle())
+        return false;
+    const bool was = radio_driver.getRxBoostedGainMode();
+    bool ok = radio_driver.setRxBoostedGainMode(true); // false: this radio has no gain choice
+    if (ok) {
+        delay(5);
+        ok = levelNow(boosted, 64, 1500); // ~100 ms in each gain
+    }
+    if (ok) {
+        ok = radio_driver.setRxBoostedGainMode(false);
+        delay(5);
+        ok = ok && levelNow(saving, 64, 1500);
+    }
+    radio_driver.setRxBoostedGainMode(was); // always back as it was
+    if (ok)
+        hxlog::line("site check: gain step %d / %d dBm", boosted, saving);
+    else
+        hxlog::line("site check: gain step skipped");
+    return ok;
+}
+
+int UITask::siteScan(float start, float step, int16_t *out, int max)
+{
+    // listening only, inside what the chip can tune; the radio is back on its own settings before this returns
+    if (!prefs || !out || max <= 0 || max > 256 || !(step >= 0.1f && step <= 10.0f) || !(start >= 150.0f) ||
+        !(start + step * (float)(max - 1) <= 960.0f))
+        return 0;
+    if (!radioIdle())
+        return 0;
+    const uint32_t t0 = millis();
+    int n = 0;
+    for (; n < max && millis() - t0 < 3000; n++) {
+        radio_driver.setParams(start + step * (float)n, 500.0f, prefs->sf, prefs->cr); // a 500 kHz slice
+        radio_driver.hxRestartRecv();
+        delay(2); // let the level settle
+        int32_t sum = 0;
+        for (int k = 0; k < 8; k++) { // not levelNow(): a packet at another frequency doesn't matter here
+            const float f = radio_driver.getCurrentRSSI();
+            sum += (f > -200.0f && f < 50.0f) ? (int32_t)f : -150;
+            delayMicroseconds(250);
+        }
+        out[n] = (int16_t)(sum / 8);
+    }
+    radio_driver.setParams(prefs->freq, prefs->bw, prefs->sf, prefs->cr);
+    radio_driver.hxRestartRecv(); // also drops anything heard on another frequency
+    hxlog::line("site check: scanned %d points in %lu ms", n, (unsigned long)(millis() - t0));
+    return n;
 }
 
 namespace
@@ -747,6 +939,8 @@ bool UITask::getSetting(const char *k, int32_t &v) const
         v = prefs->tz_offset;
     else if (!strcmp(k, "ble_pin"))
         v = (int32_t)prefs->ble_pin;
+    else if (!strcmp(k, "agc_int"))
+        v = (int32_t)prefs->agc_reset_interval * 4; // seconds (MeshCore keeps it as secs / 4)
     else if (!strcmp(k, "reboot"))
         v = 0;
     else
@@ -816,6 +1010,10 @@ bool UITask::setSetting(const char *k, int32_t v)
         if (v != 0 && (v < 100000 || v > 999999))
             return false; // six digits, or 0 for a new one each start
         prefs->ble_pin = (uint32_t)v;
+    } else if (!strcmp(k, "agc_int")) {
+        if (v < 0 || v > 255 * 4)
+            return false;
+        prefs->agc_reset_interval = (uint8_t)(v / 4); // 0 = off; MeshCore resets the AGC every this many seconds
     } else if (!strcmp(k, "reboot")) {
         hxlog::line("restarting (asked from the screen)");
         writeSaves(); // what the screens were still writing
@@ -919,6 +1117,18 @@ uint32_t UITask::remoteStatus(const uint8_t key[6])
 {
     const uint8_t q[1] = {REQ_STATUS};
     return remoteSend(key, R_STATUS, q, 1);
+}
+
+int UITask::localTelemetry(uint8_t *out, int max)
+{
+    if (!sensors || !out || max <= 0)
+        return 0;
+    static CayenneLPP *lpp = new CayenneLPP(160); // MeshCore's own app reads its sensors the same way
+    lpp->reset();
+    sensors->querySensors(0xFF, *lpp);
+    const int n = std::min<int>(lpp->getSize(), max);
+    memcpy(out, lpp->getBuffer(), n);
+    return n;
 }
 
 uint32_t UITask::remoteTelemetry(const uint8_t key[6])
@@ -1349,6 +1559,7 @@ void UITask::feedStart(void)
     char url[96] = "";
     if (!nvsOpen || !nvs.isKey("feed_url") || nvs.getString("feed_url", url, sizeof(url)) == 0)
         strcpy(url, kFeedDefault);
+    hxweb::setFeed(url);
     char ua[48];
     snprintf(ua, sizeof(ua), "HopticsMC/%s (%s)", HOPTICS_VERSION, hxhal::boardName());
     hxfeed::start(url, ua);
@@ -1379,6 +1590,7 @@ bool UITask::setFeedServer(const char *url)
     if (!nvsOpen)
         return false;
     nvs.putString("feed_url", url);
+    hxweb::setFeed(url); // the page's own WebSocket may go there now (and nowhere else)
     if (feedOn)
         feedStart(); // reconnect to the new one
     return true;
@@ -1641,17 +1853,49 @@ void UITask::setUiPref(const char *key, int value)
     }
 }
 // The screen off means nothing to draw: the processor drops to 80 MHz (plenty for the radio, Wi-Fi and Bluetooth) and
-// comes back to its start-up speed before the screen lights again
+// comes back to its start-up speed before the screen lights again. hxcpu decides, since a web page handshake can ask
+// for speed at the same time
 void UITask::setBacklight(uint8_t level)
 {
-    static uint32_t fullMhz = 0;
-    if (!fullMhz)
-        fullMhz = getCpuFrequencyMhz();
-    const uint32_t want = level ? fullMhz : std::min<uint32_t>(fullMhz, 80);
-    if (getCpuFrequencyMhz() != want)
-        setCpuFrequencyMhz(want);
+    hxcpu::screen(level != 0);
     hxhal::setBacklight(level);
 }
+
+#ifdef AUTO_SHUTDOWN_MILLIVOLTS
+// MeshCore's own UI powers the board down on a flat battery; Hoptics' screens replace that UI, so it happens here.
+// hx_battery.h holds the thinking: this part only reads the cell and acts on the answer.
+void UITask::batteryWatch(uint32_t ms)
+{
+    constexpr uint32_t EVERY_MS = 15000;
+    // 15 s apart, so this is about two minutes of it before anything happens
+    static hxbatt::Watch watch(AUTO_SHUTDOWN_MILLIVOLTS, AUTO_SHUTDOWN_MILLIVOLTS + 250, 8);
+    static uint32_t checked = 0;
+    if (ms - checked < EVERY_MS)
+        return;
+    checked = ms;
+    const uint16_t mv = getBattMilliVolts();
+    const hxbatt::Act act = watch.feed(mv);
+#ifdef HOPTICS_LITE
+    hxlite::lowBattery(watch.lowRuns >= watch.needed); // the small screen says so, and the LED on a board without one
+#endif
+    if (act == hxbatt::Act::Warn) {
+        hxlog::line("battery low, %u mV: the node powers down under %u mV", (unsigned)mv, (unsigned)AUTO_SHUTDOWN_MILLIVOLTS);
+        if (app)
+            app->toast("Battery low: charge the node");
+        return;
+    }
+    if (act != hxbatt::Act::Shutdown)
+        return;
+    hxlog::line("battery empty, %u mV: powering down. Charge it, then press reset", (unsigned)mv);
+    hxlog::save(); // the kept log is the only trace of this once the board is dark
+#ifdef HOPTICS_LITE
+    hxlite::goodbye("Battery empty", "Charge, then reset");
+#endif
+    if (app)
+        app->toast("Battery empty: powering down");
+    _board->powerOff(); // the radio, the screen and the processor; a reset brings it back
+}
+#endif
 
 bool UITask::sendLog()
 {
@@ -1698,7 +1942,7 @@ void hexTo(std::string &o, const uint8_t *b, size_t n)
 }
 } // namespace
 
-void UITask::webBackup(std::string &out)
+void UITask::webBackup(std::string &out, bool keys)
 {
     std::string b;
     char t[400];
@@ -1716,7 +1960,7 @@ void UITask::webBackup(std::string &out)
              prefs->telemetry_mode_env);
     b += t;
     b += "\n\"channels\":[";
-    int nCh = 0, nCt = 0;
+    int nCh = 0, nCt = 0, nNoKey = 0;
     for (int i = 0; i < MAX_GROUP_CHANNELS; i++) {
         ChannelDetails d;
         if (!the_mesh.getChannel(i, d) || !d.name[0])
@@ -1725,8 +1969,16 @@ void UITask::webBackup(std::string &out)
         snprintf(t, sizeof(t), "%s\n{\"i\":%d,\"name\":", nCh++ ? "," : "", i);
         b += t;
         hxparse::jsonString(b, d.name);
-        b += ",\"key\":";
-        hexTo(b, d.channel.secret, memcmp(d.channel.secret + 16, zero, 16) ? 32 : 16); // a 128-bit key, or 256
+        // a private channel's key only when asked for: the page is plain HTTP, so anyone on the same Wi-Fi could
+        // read it on the way (Public's and #hashtag channels' keys anyone can work out, so they always come)
+        char known[33];
+        if (keys || channelWebKey(i, known)) {
+            b += ",\"key\":";
+            hexTo(b, d.channel.secret, memcmp(d.channel.secret + 16, zero, 16) ? 32 : 16); // a 128-bit key, or 256
+        } else {
+            b += ",\"key\":null";
+            nNoKey++;
+        }
         b += '}';
     }
     b += "],\n\"contacts\":[";
@@ -1750,8 +2002,9 @@ void UITask::webBackup(std::string &out)
         if (!hxsd::writeFile(path, b.data(), b.size()))
             path[0] = 0;
     }
-    hxlog::line("backup made: %d channels, %d contacts%s", nCh, nCt, path[0] ? ", saved on the card" : "");
-    out = "{\"ok\":true,\"file\":";
+    hxlog::line("backup made: %d channels (%d without their key), %d contacts%s", nCh, nNoKey, nCt, path[0] ? ", saved on the card" : "");
+    snprintf(t, sizeof(t), "{\"ok\":true,\"noKey\":%d,\"file\":", nNoKey);
+    out = t;
     if (path[0])
         hxparse::jsonString(out, path);
     else
@@ -1780,7 +2033,7 @@ void UITask::webRestore(const char *data, size_t len, uint8_t parts, std::string
         out = "{\"error\":\"That isn't a Hoptics backup\"}";
         return;
     }
-    int ctAdded = 0, ctHad = 0, ctFull = 0, chAdded = 0, chHad = 0, chFull = 0;
+    int ctAdded = 0, ctHad = 0, ctFull = 0, chAdded = 0, chHad = 0, chFull = 0, chNoKey = 0;
     bool setOk = false;
     if ((parts & hxweb::Query::CONTACTS) && contacts.p) { // contacts the node doesn't have yet are added; known ones stay as they are
         const char *q = contacts.p;
@@ -1796,17 +2049,17 @@ void UITask::webRestore(const char *data, size_t len, uint8_t parts, std::string
                 else if (hxparse::is(k, "name"))
                     hxparse::text(v, c.name, sizeof(c.name));
                 else if (hxparse::is(k, "type"))
-                    c.type = (uint8_t)hxparse::number(v, 0);
+                    c.type = (uint8_t)hxparse::integer(v, 0, 255, 0);
                 else if (hxparse::is(k, "flags"))
-                    c.flags = (uint8_t)hxparse::number(v, 0);
-                else if (hxparse::is(k, "lat"))
-                    c.gps_lat = (int32_t)hxparse::number(v, 0);
+                    c.flags = (uint8_t)hxparse::integer(v, 0, 255, 0);
+                else if (hxparse::is(k, "lat")) // degrees x 1e6
+                    c.gps_lat = (int32_t)hxparse::integer(v, -90000000L, 90000000L, 0);
                 else if (hxparse::is(k, "lon"))
-                    c.gps_lon = (int32_t)hxparse::number(v, 0);
+                    c.gps_lon = (int32_t)hxparse::integer(v, -180000000L, 180000000L, 0);
                 else if (hxparse::is(k, "heard"))
-                    c.last_advert_timestamp = (uint32_t)hxparse::number(v, 0);
+                    c.last_advert_timestamp = (uint32_t)hxparse::integer(v, 0, 4294967295L, 0);
                 else if (hxparse::is(k, "mod"))
-                    c.lastmod = (uint32_t)hxparse::number(v, 0);
+                    c.lastmod = (uint32_t)hxparse::integer(v, 0, 4294967295L, 0);
             });
             if (!key || c.type < ADV_TYPE_CHAT || c.type > ADV_TYPE_SENSOR)
                 return;
@@ -1835,14 +2088,18 @@ void UITask::webRestore(const char *data, size_t len, uint8_t parts, std::string
             const char *r = e.p;
             hxparse::object(r, e.p + e.n, [&](const hxparse::Value &k, const hxparse::Value &v) {
                 if (hxparse::is(k, "i"))
-                    want = (int)hxparse::number(v, -1);
+                    want = (int)hxparse::integer(v, 0, MAX_GROUP_CHANNELS - 1, -1);
                 else if (hxparse::is(k, "name"))
                     hxparse::text(v, d.name, sizeof(d.name));
                 else if (hxparse::is(k, "key"))
                     key = hxparse::hex(v, d.channel.secret, 16) || hxparse::hex(v, d.channel.secret, 32);
             });
-            if (!key || !d.name[0])
+            if (!d.name[0])
                 return;
+            if (!key) { // saved without its key: the node keeps whatever it has, nothing is wiped
+                chNoKey++;
+                return;
+            }
             int slot = -1;
             for (int i = 0; i < MAX_GROUP_CHANNELS; i++) {
                 ChannelDetails c;
@@ -1869,8 +2126,10 @@ void UITask::webRestore(const char *data, size_t len, uint8_t parts, std::string
         double lat = 999, lon = 999;
         const char *q = settings.p;
         hxparse::object(q, settings.p + settings.n, [&](const hxparse::Value &k, const hxparse::Value &v) {
-            const double n = hxparse::number(v, -1);
-            const uint8_t u = n >= 0 && n <= 255 ? (uint8_t)n : 0;
+            double n = hxparse::number(v, -1);
+            if (!std::isfinite(n)) // setRadio checks the ranges; a NaN would pass every "out of range" test
+                n = -1;
+            const uint8_t u = (uint8_t)hxparse::integer(v, 0, 255, 0);
             if (hxparse::is(k, "name"))
                 hxparse::text(v, name, sizeof(name));
             else if (hxparse::is(k, "lat"))
@@ -1886,7 +2145,7 @@ void UITask::webRestore(const char *data, size_t len, uint8_t parts, std::string
             else if (hxparse::is(k, "cr"))
                 rad.cr = u;
             else if (hxparse::is(k, "tx"))
-                rad.txPower = (int8_t)hxparse::number(v, prefs->tx_power_dbm);
+                rad.txPower = (int8_t)hxparse::integer(v, -128, 127, prefs->tx_power_dbm);
             else if (hxparse::is(k, "adv_loc"))
                 prefs->advert_loc_policy = u ? ADVERT_LOC_SHARE : ADVERT_LOC_NONE;
             else if (hxparse::is(k, "man_add"))
@@ -1916,11 +2175,12 @@ void UITask::webRestore(const char *data, size_t len, uint8_t parts, std::string
     }
     hxlog::line("restore: %d contacts and %d channels added%s", ctAdded, chAdded,
                 (parts & hxweb::Query::SETTINGS) ? (setOk ? ", settings" : ", settings without the radio") : "");
-    char b[260];
+    char b[280];
     snprintf(b, sizeof(b),
-             "{\"ok\":true,\"contacts\":{\"added\":%d,\"had\":%d,\"full\":%d},\"channels\":{\"added\":%d,\"had\":%d,\"full\":%d},"
-             "\"settings\":%s,\"radio\":%s}",
-             ctAdded, ctHad, ctFull, chAdded, chHad, chFull, (parts & hxweb::Query::SETTINGS) ? "true" : "false", setOk ? "true" : "false");
+             "{\"ok\":true,\"contacts\":{\"added\":%d,\"had\":%d,\"full\":%d},\"channels\":{\"added\":%d,\"had\":%d,\"full\":%d,"
+             "\"noKey\":%d},\"settings\":%s,\"radio\":%s}",
+             ctAdded, ctHad, ctFull, chAdded, chHad, chFull, chNoKey, (parts & hxweb::Query::SETTINGS) ? "true" : "false",
+             setOk ? "true" : "false");
     out = b;
 }
 
@@ -1930,9 +2190,18 @@ void UITask::webTick(void)
     hxweb::tick();
     const bool up = wifiOn && WiFi.status() == WL_CONNECTED;
     if (webOn && up && !hxweb::running()) {
+        hxweb::setFeed(feed().server); // the feed's server, for the page's policy (the default when none is set)
+#if defined(HOPTICS_HTTPS)
+        hxweb::start(80, webHost);
+#else
         hxweb::start(80);
+#endif
         if (!mdnsUp && MDNS.begin(webHost)) { // hoptics-xxxx.local, for phones and computers that look names up that way
+#if defined(HOPTICS_HTTPS)
+            MDNS.addService("https", "tcp", 443);
+#else
             MDNS.addService("http", "tcp", 80);
+#endif
             mdnsUp = true;
         }
     } else if (!webOn && hxweb::running()) {
@@ -1950,10 +2219,11 @@ hx::WebStatus UITask::web() const
     w.on = webOn;
     w.running = hxweb::running() && wifiOn && WiFi.status() == WL_CONNECTED;
     if (w.running)
-        snprintf(w.addr, sizeof(w.addr), "http://%s", WiFi.localIP().toString().c_str());
+        snprintf(w.addr, sizeof(w.addr), "%s://%s", hxtls::ready() ? "https" : "http", WiFi.localIP().toString().c_str());
     snprintf(w.host, sizeof(w.host), "%s.local", webHost);
     memcpy(w.pin, webPin, sizeof(w.pin));
     w.sessions = hxweb::sessions();
+    snprintf(w.fp, sizeof(w.fp), "%s", hxtls::fingerprint()); // its first 16 bytes: enough to tell a stranger's apart
     return w;
 }
 
@@ -1978,7 +2248,11 @@ void UITask::updateAnswer(bool install)
 
 void UITask::newWebPin(void)
 {
-    snprintf(webPin, sizeof(webPin), "%06lu", (unsigned long)(esp_random() % 1000000));
+    uint32_t r;
+    do // every PIN equally likely: 2^32 isn't a multiple of a million, so the top few values are thrown back
+        r = esp_random();
+    while (r >= 4294000000u);
+    snprintf(webPin, sizeof(webPin), "%06lu", (unsigned long)(r % 1000000));
     openNvs();
     if (nvsOpen)
         nvs.putString("web_pin", webPin);
@@ -2105,6 +2379,19 @@ void UITask::webExtras(std::string &o, uint32_t histHave) const
              (unsigned)getCpuFrequencyMhz(), (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getHeapSize(), (unsigned)ESP.getFreePsram(),
              (unsigned)ESP.getPsramSize(), wifiOn && WiFi.status() == WL_CONNECTED ? (int)WiFi.RSSI() : 0);
     o += b;
+    { // memory low-water marks and the HTTPS sessions, for testing what HTTPS costs
+        const hxtls::Stats t = hxtls::stats();
+        snprintf(b, sizeof(b), ",\"heapMin\":%u,\"heapBig\":%u,\"psramMin\":%u,\"tls\":{\"on\":%s,\"hs\":%u,\"fail\":%u,\"err\":%d,\"lastMs\":%u,\"maxMs\":%u,\"open\":%u,\"stack\":%u}",
+                 (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL),
+                 (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_SPIRAM), hxtls::ready() ? "true" : "false", (unsigned)t.handshakes,
+                 (unsigned)t.failed, t.lastErr, (unsigned)t.lastMs, (unsigned)t.maxMs, (unsigned)t.open, (unsigned)t.stackLeft);
+        o += b;
+        if (hxtls::ready()) {
+            o += ",\"tlsFp\":\"";
+            o += hxtls::fingerprint();
+            o += "\"";
+        }
+    }
     snprintf(b, sizeof(b), ",\"built\":\"%s %s\",\"slot\":\"%s\",\"trial\":%s,\"update\":\"%s\"", __DATE__, __TIME__,
              hxota::slot(), hxota::trial() ? "true" : "false",
              hxota::waiting() ? "waiting" : hxota::declined() ? "declined" : hxota::failed() ? "failed" : hxota::restartWanted ? "restarting" : "");

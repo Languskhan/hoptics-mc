@@ -43,6 +43,7 @@ class App : public Ui
     void onContactsChanged() override { dirtyContacts = true; }
     void toast(const char *text) override;
     void onHeard(uint32_t id, uint8_t observers) override;
+    void onRepeated(uint32_t id, uint8_t repeats, uint8_t farHops) override;
     void onRemoteLogin(const uint8_t key[6], bool ok, uint8_t perms) override;
     void onRemoteStatus(const uint8_t key[6], const RemoteStatus &s) override;
     void onRemoteNeighbours(const uint8_t key[6], uint16_t total, const RemoteNeighbour *n, int count) override;
@@ -59,8 +60,19 @@ class App : public Ui
     // the web page's data as JSON: what the page doesn't have yet (contacts version, last packet and message numbers)
     // plus what the node adds (Model::webExtras)
     void webJson(std::string &out, uint32_t contactsHave, uint32_t packetsHave, uint32_t msgsHave, uint32_t histHave);
+    void webSite(std::string &out);  // the site check's latest report, for the web page
+    std::string webSiteRun(void);    // the web page asks for a site check
     std::string webSend(uint8_t channel, const char *text); // a channel message from the web page: JSON answer
     std::string webJoin(const char *name);                  // join a #channel from the web page: JSON answer
+    bool isRoom(const ConvKey &k) const;                    // a direct chat with a room server
+    std::string webPost(const uint8_t key[6], const char *text); // a post to a room server from the web page
+    // managing a repeater / room server from the web page (hx_ui_remote.inc): one action, answered at once (JSON);
+    // the answers arrive later and show in webRemoteJson()
+    enum WebRemoteAction : uint8_t { WR_NONE, WR_LOGIN, WR_STATUS, WR_NEIGH, WR_ACL, WR_TELEM, WR_CMD, WR_CLOSE };
+    std::string webRemote(uint8_t action, const uint8_t key[6], const char *text);
+    void webRemoteJson(std::string &o);
+    struct Remote;
+    struct WebRemote;
     std::string bandWarning(const Radio &rd) const;          // empty when the radio fits the chosen country band
     lv_obj_t *bandInfo = nullptr;
     lv_obj_t *setVol = nullptr; // More > Sound > Volume
@@ -79,6 +91,8 @@ class App : public Ui
         bool mine = false;
         uint8_t state = 0; // 0 none, 1 sending, 2 delivered (ACK), 3 no ACK, 4 sent (channels)
         int8_t hops = -1; // received: hops it took (-1 unknown, -2 came over the live feed); sent: observers that heard it
+        uint8_t reps = 0, far = 0; // sent to a channel: copies heard back from repeaters, and the most hops one had travelled
+        uint32_t web = 0; // set when a sent line's counts change, so the web page gets the line again (0: seq says it)
         // kept only while running (not saved): the last hop's signal, and for a direct message the wait for its ACK
         int8_t snr4 = -128; // -128 unknown
         uint32_t sentMs = 0, rttMs = 0;
@@ -116,6 +130,12 @@ class App : public Ui
     // home
     lv_obj_t *hName = nullptr, *hSub = nullptr, *hTile[4] = {}, *hTileSub[4] = {}, *hChart = nullptr;
     lv_chart_series_t *hSer = nullptr;
+    // this radio's own sensors, read every 30 s (home card and the web page)
+    lv_obj_t *hEnvCard = nullptr, *hEnv = nullptr;
+    std::vector<std::string> envLines;
+    uint32_t envAt = 0;
+    void envTick(void);
+    void showEnv(void);
     // live
     lv_obj_t *liveList = nullptr, *liveEmpty = nullptr;
     bool dirtyLive = true;
@@ -153,8 +173,10 @@ class App : public Ui
     uint32_t statDrawn = 0;
     int16_t noiseHist[30] = {}; // noise floor at each minute, last 30 minutes (newest last, 0 = not known)
     // managing a repeater or room server (hx_ui_remote.inc): everything it keeps lives in Remote, made on open
-    struct Remote;
     Remote *rm = nullptr;
+    WebRemote *wr = nullptr;
+    bool wrTakes(const uint8_t key[6], int ask) const;
+    void wrTick(void);
     lv_obj_t *rmOv = nullptr, *rmTitle = nullptr, *rmTabs = nullptr, *rmBody = nullptr;
     // keys on the menu (the rail in landscape, the tabs in portrait) instead of the page
     bool railFocus = false;
@@ -175,6 +197,12 @@ class App : public Ui
     lv_obj_t *custFreq = nullptr, *custBw = nullptr, *custSf = nullptr, *custCr = nullptr, *custNote = nullptr;
     void loadCustom(void);
     void applyCustom(void);
+    // the site check ("do I need a filter?", hx_sitecheck.h): asked by its button, run on the next loop so the
+    // "Checking..." text is on the screen first
+    lv_obj_t *siteOut = nullptr, *siteBtn = nullptr;
+    uint32_t siteShown = 0; // the report version on the card
+    void runSiteCheck(void);
+    void showSiteCheck(void);
     bool loadingSettings = false;
     // the keyed settings (Model::getSetting): one row each, hidden when the radio doesn't have it
     struct SetRow {

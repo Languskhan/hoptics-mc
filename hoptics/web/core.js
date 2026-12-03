@@ -23,6 +23,14 @@ function ago(t, now) {
   if (d < 86400) return Math.floor(d / 3600) + "h";
   return Math.floor(d / 86400) + "d";
 }
+// MeshCore's mention, as its apps write it: "@[Name]" with the name exactly as that node calls itself
+function mentions(text, name) { return !!name && typeof text === "string" && text.includes("@[" + name + "]"); }
+// a reply's text: the mention first, then what was already typed (an earlier mention at the start is replaced)
+function withMention(typed, name) {
+  const t = "@[" + name + "] ";
+  typed = typeof typed === "string" ? typed : "";
+  return typed.startsWith(t) ? typed : t + typed.replace(/^@\[[^\]]*\]\s*/, "");
+}
 const clock = (t) => new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 function km(d) { return d < 1 ? Math.round(d * 1000) + " m" : d < 10 ? d.toFixed(1) + " km" : Math.round(d) + " km"; }
 function distKm(a, b) {
@@ -200,7 +208,11 @@ function decodePacket(b) {
   const p = { type, flood: route < 2, path, hashSize: hs, len: b.length, id: hex(SHA.sha256(hb.subarray(0, n + pay.length)).subarray(0, 8)) };
   if (type === "ADVERT" && pay.length >= 101) {
     p.key = hex(pay.subarray(0, 32));
-    const app = pay.subarray(100), f = app[0];
+    p.pay = pay; // for advertCheck
+    p.advTs = new DataView(pay.buffer, pay.byteOffset + 32, 4).getUint32(0, true);
+    // only what the signature covers: MeshCore signs at most ADV_DATA_MAX bytes of app data, so anything after them
+    // could have been added by anyone, even to a genuine advert
+    const app = pay.subarray(100, 100 + ADV_DATA_MAX), f = app[0];
     p.nodeType = f & 15;
     let j = 1;
     if (f & 0x10 && app.length >= j + 8) {
@@ -217,6 +229,46 @@ function decodePacket(b) {
   }
   return p;
 }
+// An advert's signature, checked the way MeshCore checks it before adding a contact: Ed25519 over [public key 32]
+// [timestamp 4][app data, at most ADV_DATA_MAX], with the signature the 64 bytes after the timestamp. Resolves true or
+// false, or null when this browser can't check Ed25519 at all (an old browser, or a page it doesn't count as secure),
+// in which case the advert stays "unverified". The same advert comes in from many observers, so each is checked once
+const ADV_DATA_MAX = 32;
+// RFC 8032, test 1: whether this browser's Ed25519 works, asked once, so a key that won't load can be told apart from
+// a browser that can't check at all
+const ED_OK = (() => {
+  const s = globalThis.crypto && globalThis.crypto.subtle;
+  if (!s) return Promise.resolve(false);
+  const k = unhex("d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a");
+  const sig = unhex("e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b");
+  return s.importKey("raw", k, { name: "Ed25519" }, false, ["verify"])
+    .then((key) => s.verify({ name: "Ed25519" }, key, sig, new Uint8Array(0)))
+    .catch(() => false);
+})();
+const advSeen = new Map();
+function advertCheck(pay) {
+  if (!pay || pay.length < 101) return Promise.resolve(false);
+  const alen = Math.min(pay.length - 100, ADV_DATA_MAX);
+  // remembered by everything the signature covers and the signature itself: keyed on the signature alone, a forger
+  // could copy a genuine one onto made-up content and be answered from here
+  const id = hex(pay.subarray(0, 100 + alen));
+  const known = advSeen.get(id);
+  if (known) return known;
+  const msg = new Uint8Array(36 + alen);
+  msg.set(pay.subarray(0, 36));
+  msg.set(pay.subarray(100, 100 + alen), 36);
+  const s = globalThis.crypto && globalThis.crypto.subtle;
+  const r = ED_OK.then((ok) => {
+    if (!ok) return null;
+    return s.importKey("raw", pay.slice(0, 32), { name: "Ed25519" }, false, ["verify"])
+      .then((key) => s.verify({ name: "Ed25519" }, key, pay.slice(36, 100), msg))
+      .catch(() => false); // this browser checks Ed25519, so a key it won't load is a bad advert
+  });
+  advSeen.set(id, r);
+  if (advSeen.size > 2000) advSeen.delete(advSeen.keys().next().value);
+  return r;
+}
+
 // a channel message: try each channel this node shares with the page
 function decryptGroup(p, channels) {
   if (!p.ct || p.ct.length % 16) return null;

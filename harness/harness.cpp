@@ -76,8 +76,8 @@ class Fake : public hx::Model
             }
             contacts.push_back(c);
         }
-        const char *ch[] = {"Public", "smf", "alerts"};
-        for (int i = 0; i < 3; i++) {
+        const char *ch[] = {"Public", "smf", "alerts", "#test"}; // #test: a #hashtag channel, named with its "#"
+        for (int i = 0; i < 4; i++) {
             hx::Channel c;
             c.index = i;
             strcpy(c.name, ch[i]);
@@ -87,8 +87,29 @@ class Fake : public hx::Model
     std::map<std::string, int32_t> settings = {{"hash_mode", 1}, {"multi_acks", 1}, {"rx_boost", 1}, {"cad", 0}, {"add_mode", 1},
                                                {"add_chat", 1}, {"add_rep", 1}, {"add_room", 0}, {"add_sensor", 0}, {"add_hops", 0},
                                                {"add_full", 1}, {"gps", 1}, {"gps_int", 60}, {"adv_loc", 1}, {"tel_base", 1},
-                                               {"tel_loc", 0}, {"tel_env", 1}, {"tz", -8}, {"ble_pin", 0}, {"reboot", 0}};
+                                               {"tel_loc", 0}, {"tel_env", 1}, {"tz", -8}, {"ble_pin", 0}, {"reboot", 0}, {"agc_int", 0}};
     std::string scope;
+    // the site check, as on a hilltop near a cell site: a high floor, an overloaded front end, cellular just below the band
+    int noiseHistory(int16_t *out, int max) const override
+    {
+        const int n = std::min(max, 288);
+        for (int i = 0; i < n; i++)
+            out[i] = (int16_t)(-101 + (i % 7) - 3);
+        return n;
+    }
+    bool siteGainStep(int16_t &boosted, int16_t &saving) override
+    {
+        boosted = -101, saving = -107;
+        return true;
+    }
+    int siteScan(float start, float step, int16_t *out, int max) override
+    {
+        for (int i = 0; i < max; i++) {
+            const float f = start + step * i;
+            out[i] = (int16_t)(f >= 869 && f <= 894 ? -78 : f >= 929 && f <= 931 ? -95 : -108);
+        }
+        return max;
+    }
     bool getSetting(const char *k, int32_t &v) const override
     {
         auto it = settings.find(k);
@@ -322,6 +343,15 @@ class Fake : public hx::Model
                          }});
         return 6000;
     }
+    // a BME280 on the I2C bus: temperature 21.4 C, humidity 48.5 %, pressure 1013.2 hPa (Cayenne LPP, channel 2)
+    int localTelemetry(uint8_t *out, int max) override
+    {
+        static const uint8_t lpp[] = {2, 103, 0x00, 0xD6, 2, 104, 97, 2, 115, 0x27, 0x94};
+        if (max < (int)sizeof(lpp))
+            return 0;
+        memcpy(out, lpp, sizeof(lpp));
+        return (int)sizeof(lpp);
+    }
     uint32_t remoteTelemetry(const uint8_t k[6]) override
     {
         auto key = K(k);
@@ -413,6 +443,8 @@ struct HarnessAccess {
     static void lock(App &a) { a.lock(); }
     static lv_obj_t *volume(App &a) { return a.setVol; }
     static void more(App &a, int s) { a.openMore(s); }
+    static lv_obj_t *siteBtn(App &a) { return a.siteBtn; }
+    static lv_obj_t *siteOut(App &a) { return a.siteOut; }
     static int tab(App &a) { return a.tab; }
     static int sec(App &a) { return a.moreOpen; }
     static void askApply(App &a) { a.askApply(); }
@@ -455,6 +487,14 @@ struct HarnessAccess {
     static void remote(App &a, const uint8_t *k) { a.openRemote(k); }
     static void remoteAsk(App &a, int what) { a.rmAsk(what); }
     static void remoteScroll(App &a, int dy) { lv_obj_scroll_by_bounded(a.rmBody, 0, -dy, LV_ANIM_OFF); }
+    static lv_obj_t *envCard(App &a) { return a.hEnvCard; }
+    static std::string chanTitle(App &a, uint8_t ch)
+    {
+        ConvKey k;
+        k.channel = ch;
+        return a.convTitle(k);
+    }
+    static size_t envCount(App &a) { return a.envLines.size(); }
     static void channel(App &a, uint8_t ch)
     {
         ConvKey k;
@@ -579,11 +619,27 @@ int main(int argc, char **argv)
     msg(true, 0, "Hilltop Base", "Did the new repeater come up?", 200, 0);
     msg(false, 0, "José Müller", "Ça va? Zażółć gęślą jaźń, Ærø, Straße — 5 € „ok“", 150, 1);
     msg(false, 0, "Олена Київ", "Привіт! Як справи? Сәлем, Қазақстан", 120, 2);
+    msg(false, 1, "Hilltop Base", (std::string("@[") + model.nodeName() + "] can you hear the ridge repeater?").c_str(), 940, 1); // a mention: amber edge
+    msg(false, 1, "Relay Bot \xE2\x88\x86", "Path \xE2\x86\x92 3 hops \xE2\x86\x92 SNR \xE2\x89\x88 6 dB \xE2\x9C\x93 \xCE\xA9 \xC2\xB5W \xE2\x98\x85", 950, 1);
     msg(false, 1, "Trail Tracker", "Summit! \xF0\x9F\x8F\x94\xEF\xB8\x8F Signal is great up here \xF0\x9F\x93\xA1\xF0\x9F\x91\x8D\xF0\x9F\x98\x84 \xE2\x9D\xA4\xEF\xB8\x8F\xF0\x9F\x94\xA5", 900, 2);
     pump(4000); // let the message toast go
     app.selectTab(hx::App::T_HOME);
     pump(300);
     shot("01_home");
+    if (fakeMs < 6000) // the radio's own sensors are first read 5 s after start
+        pump(6000 - fakeMs);
+    if (hx::HarnessAccess::chanTitle(app, 3) != "#test" || hx::HarnessAccess::chanTitle(app, 0) != "#Public") {
+        fprintf(stderr, "FAIL: channel titles: '%s', '%s' (want #test, #Public)\n", hx::HarnessAccess::chanTitle(app, 3).c_str(),
+                hx::HarnessAccess::chanTitle(app, 0).c_str());
+        return 1;
+    }
+    if (hx::HarnessAccess::envCount(app) != 3 || lv_obj_has_flag(hx::HarnessAccess::envCard(app), LV_OBJ_FLAG_HIDDEN)) {
+        fprintf(stderr, "FAIL: the sensor card didn't show the three readings\n");
+        return 1;
+    }
+    lv_obj_scroll_to_view_recursive(hx::HarnessAccess::envCard(app), LV_ANIM_OFF);
+    pump(100);
+    shot("01c_home_sensors");
     { // the web page's data (checked by the run script)
         std::string js;
         app.webJson(js, 0, 0, 0, 0);
@@ -662,6 +718,32 @@ int main(int argc, char **argv)
     hx::HarnessAccess::more(app, hx::App::M_RADIO);
     pump(100);
     shot("07b_settings_radio");
+    { // the site check: its button, then the answer (the demo radio sits near a cell site)
+        lv_obj_send_event(hx::HarnessAccess::siteBtn(app), LV_EVENT_CLICKED, nullptr);
+        pump(400);
+        const char *t = lv_label_get_text(hx::HarnessAccess::siteOut(app));
+        if (!strstr(t, "cavity")) {
+            printf("FAIL site check said: %s\n", t);
+            return 1;
+        }
+        lv_obj_scroll_to_view_recursive(hx::HarnessAccess::siteOut(app), LV_ANIM_OFF);
+        pump(200);
+        shot("07i_site_check");
+        lv_obj_scroll_to_view_recursive(lv_obj_get_child(lv_obj_get_parent(hx::HarnessAccess::siteOut(app)), 0), LV_ANIM_OFF);
+        pump(200);
+        shot("07j_site_check_top"); // the card's title (marked experimental) and the verdict
+        std::string js; // the web page's copy (checked by the run script, and the page's demo)
+        app.webSite(js);
+        if (FILE *f = fopen("shots/site.json", "w")) {
+            fwrite(js.data(), 1, js.size(), f);
+            fclose(f);
+        }
+        const std::string again = app.webSiteRun(); // straight away: refused, with the seconds to wait
+        if (again.find("\"wait\"") == std::string::npos) {
+            printf("FAIL site check ran again at once: %s\n", again.c_str());
+            return 1;
+        }
+    }
     // keys: Back returns to the six categories, with the cursor on the one just left
     app.key(hx::K_BACK);
     pump(100);
@@ -789,6 +871,36 @@ int main(int argc, char **argv)
         app.key(hx::K_BACK);
         pump(4500); // the toasts go
         printf("update question: install, back and no answer all right\n");
+    }
+    // every text size draws the symbols people put in mesh messages (a bot's arrows, a "∆" in a name, Greek, check
+    // marks) from a real glyph, not LVGL's empty box: through the emoji fonts and the plain text fonts alike
+    {
+        LV_FONT_DECLARE(hx_emoji_12)
+        LV_FONT_DECLARE(hx_emoji_14)
+        LV_FONT_DECLARE(hx_emoji_16)
+        LV_FONT_DECLARE(hx_text_10)
+        LV_FONT_DECLARE(hx_text_20)
+        LV_FONT_DECLARE(hx_text_28)
+        const lv_font_t *all[] = {&hx_text_10, &hx_emoji_12, &hx_emoji_14, &hx_emoji_16, &hx_text_20, &hx_text_28};
+        const uint32_t common[] = {0x2192, 0x2190, 0x2206, 0x03A9, 0x03BC, 0x2248, 0x2264, 0x2713, 0x2605, 'A', 0x00E9, 0x2019};
+        const uint32_t chat[] = {0x221E, 0x2500, 0x25B2, 0x2122, 0x2794, 0x00B2, 0x2082};
+        for (const lv_font_t *f : all)
+            for (uint32_t cp : common) {
+                lv_font_glyph_dsc_t g;
+                if (!lv_font_get_glyph_dsc(f, &g, cp, 0)) {
+                    printf("FAIL no glyph for U+%04X at %d px\n", (unsigned)cp, (int)lv_font_get_line_height(f));
+                    return 1;
+                }
+            }
+        for (const lv_font_t *f : {&hx_emoji_12, &hx_emoji_14, &hx_emoji_16})
+            for (uint32_t cp : chat) {
+                lv_font_glyph_dsc_t g;
+                if (!lv_font_get_glyph_dsc(f, &g, cp, 0)) {
+                    printf("FAIL no glyph for U+%04X in the chat fonts\n", (unsigned)cp);
+                    return 1;
+                }
+            }
+        printf("symbols: arrows, Greek, maths and marks have glyphs at every size\n");
     }
     // emoji in a channel chat
     hx::HarnessAccess::channel(app, 1);
@@ -1112,6 +1224,23 @@ int main(int argc, char **argv)
     app.onHeard(sentId, 3);
     pump(200);
     shot("19c_chat_via_internet");
+    { // repeaters heard passing it on: the screen says so, and the web page gets the line again with the counts
+        std::string before, after, none;
+        app.webJson(before, model.contactsVersion(), 1u << 30, 0, 0);
+        const size_t at = before.rfind("{\"s\":");
+        const uint32_t had = at == std::string::npos ? 0 : strtoul(before.c_str() + at + 5, nullptr, 10);
+        app.onRepeated(sentId, 1, 1);
+        app.onRepeated(sentId, 4, 3);
+        pump(200);
+        shot("19c2_chat_repeats_heard");
+        app.webJson(after, model.contactsVersion(), 1u << 30, had, 0);
+        printf("sent message again for the page, with counts: %s\n", after.find("\"rp\":4,\"fh\":3,\"ob\":3") != std::string::npos ? "yes" : "NO");
+        if (after.find("\"rp\":4,\"fh\":3,\"ob\":3") == std::string::npos)
+            return 1;
+        app.webJson(none, model.contactsVersion(), 1u << 30, 1u << 30, 0); // a page that has it isn't sent it again
+        if (none.find("\"rp\"") != std::string::npos)
+            return 1;
+    }
     app.key(hx::K_BACK);
     app.selectTab(hx::App::T_MORE);
     hx::HarnessAccess::more(app, hx::App::M_CONNECT);
@@ -1175,6 +1304,30 @@ int main(int argc, char **argv)
     pump(100);
     model.setUiPref("theme", 0);
 
+    // reused Live rows: after packets that change every row's type, edge and colours, the list must look exactly like a
+    // freshly built one (build_and_run.sh compares 30_live_reused with 30_live_fresh). Glass rainbow, so edges count too.
+    model.setUiPref("theme", 9);
+    app.begin();
+    app.selectTab(hx::App::T_LIVE);
+    pump(300);
+    for (int i = 0; i < 3; i++) {
+        hx::Packet k;
+        k.type = i == 1 ? hx::PktType::Text : hx::PktType::Advert, k.direct = i == 2, k.pathLen = i, k.rssi = -90 - i;
+        k.snr4 = 30 - 25 * i, k.time = NOW - 2, k.mine = i == 1, k.len = 40;
+        if (i != 1)
+            snprintf(k.from, sizeof(k.from), "Pool test %d", i);
+        app.onPacket(k);
+        pump(300);
+    }
+    shot("30_live_reused");
+    app.begin();
+    app.selectTab(hx::App::T_LIVE);
+    pump(300);
+    shot("30_live_fresh");
+    model.setUiPref("theme", 0);
+    app.begin();
+    app.selectTab(hx::App::T_HOME);
+    pump(100);
     // timings (with HX_PERF set): a full Nodes list, a full chat, each tab; desktop numbers, for comparing
     if (getenv("HX_PERF")) {
         using HA = hx::HarnessAccess;
