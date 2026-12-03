@@ -74,7 +74,7 @@ uint8_t out_head = 0, out_count = 0;
 
 hxp::Ring<256> crossed;          // packet hashes that went across the link, either way
 hxp::Ring<256> heard;            // packet hashes heard on our own air
-hxp::Ring<64> ctrs;              // frame counters recently accepted (replay guard)
+hxp::Ring<256> ctrs;             // frame counters recently accepted (replay guard): more than a peer can send in the clock window
 
 hxp::Bucket b_out;
 uint32_t counter = 0;

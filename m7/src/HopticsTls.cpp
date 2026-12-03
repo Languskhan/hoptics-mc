@@ -204,11 +204,12 @@ bool pump(Sess& s) {
     if (r == MBEDTLS_ERR_SSL_WANT_READ || r == MBEDTLS_ERR_SSL_WANT_WRITE) break;
     if (r <= 0) return false;      // closed, or an error
     int off = 0;
+    const uint32_t t0 = millis();
     while (off < r) {
       const int w = lwip_send(s.up, buf + off, r - off, 0);
       if (w > 0) { off += w; continue; }
-      if (w < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) { vTaskDelay(1); if (millis() - s.at > 3000) return false; continue; }
-      return false;
+      if (w < 0 && (errno == EAGAIN || errno == EWOULDBLOCK) && millis() - t0 < 10000) { vTaskDelay(1); continue; }
+      return false;   // the page stopped taking data (or an update is stuck): drop this connection
     }
     moved = true;
   }
@@ -343,8 +344,10 @@ void loadWant() {
 
 // called once at start-up with the network up; does nothing unless HTTPS is turned on
 void tlsBegin() {
+  static bool tried = false;   // once per boot: a failed start isn't retried (it would leak the TLS setup each time)
   loadWant();
-  if (!want || running) return;
+  if (!want || running || tried) return;
+  tried = true;
   Preferences nv;
   if (!nv.begin("hxtls", false)) { snprintf(last_err, sizeof(last_err), "can't open storage"); return; }
   if (!loadCert(nv)) {

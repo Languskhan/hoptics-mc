@@ -1737,7 +1737,9 @@ $("fwres").oninput=()=>$("fwresv").textContent=+$("fwres").value?$("fwres").valu
 let fwRead=false;async function readFwd(force){if(fwRead&&!force)return;fwRead=true;let f;try{f=await api("/api/hx?k=fwd")}catch(e){fwRead=false;return}
   $("fwres").value=f.reserve;$("fwres").oninput();[1,2,3].forEach(i=>$("fwh"+i).checked=!!(f.hash&(1<<(i-1))));$("fwblock").value=(f.block||[]).join(", ");
   document.querySelectorAll("[data-cap]").forEach(x=>x.value=f.caps[+x.dataset.cap]||0);fwStats(f)}
-function fwStats(f){const d=f.dropped;$("fwstats").textContent=`Since restart: ${f.passed.toLocaleString()} floods passed the rules · held back: ${d.reserve} airtime, ${d.cap} caps, ${d.hash} path size, ${d.block} blocked · transmitting ${(f.tx_permille/10).toFixed(1)} % of the last minute`}
+function fwStats(f){const d=f.dropped;
+  if(f.duty_limit&&f.tx_hour_ms>f.duty_limit*3600*.8)$("fwmsg").textContent=`Warning: this node transmitted ${(f.tx_hour_ms/36000).toFixed(2)} % of the last hour, close to the ${(f.duty_limit/10)} % legal limit at its frequency. A lower airtime reserve keeps it inside.`;
+  $("fwstats").textContent=`Since restart: ${f.passed.toLocaleString()} floods passed the rules · held back: ${d.reserve} airtime, ${d.cap} caps, ${d.hash} path size, ${d.block} blocked · transmitting ${(f.tx_permille/10).toFixed(1)} % of the last minute`}
 $("fwsave").onclick=async()=>{const hash=[1,2,3].reduce((a,i)=>a|($("fwh"+i).checked?1<<(i-1):0),0);if(!hash){$("fwmsg").textContent="Keep at least one path ID size.";return}
   const caps=Array(16).fill(0);for(const x of document.querySelectorAll("[data-cap]")){const v=+x.value||0;if(v<0||v>250||!Number.isInteger(v)){$("fwmsg").textContent="Caps are whole numbers, 0 to 250.";return}caps[+x.dataset.cap]=v}
   const block=$("fwblock").value.toLowerCase().split(/[\s,]+/).filter(Boolean);if(block.some(b=>!/^([0-9a-f]{2}){1,3}$/.test(b))||block.length>16){$("fwmsg").textContent="Block list: up to 16 IDs of 2, 4 or 6 hex characters.";return}
