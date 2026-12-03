@@ -1,5 +1,5 @@
 diff --git a/examples/simple_repeater/MyMesh.cpp b/examples/simple_repeater/MyMesh.cpp
-index 1324da0..fbaa167 100644
+index e6378ff..d675e0d 100644
 --- a/examples/simple_repeater/MyMesh.cpp
 +++ b/examples/simple_repeater/MyMesh.cpp
 @@ -1,4 +1,8 @@
@@ -11,7 +11,7 @@ index 1324da0..fbaa167 100644
  #include <algorithm>
  #include <climits>
  #include <stdlib.h>  // for qsort()
-@@ -586,6 +590,9 @@ void MyMesh::logRxRaw(float snr, float rssi, const uint8_t raw[], int len) {
+@@ -662,6 +666,9 @@ void MyMesh::logRxRaw(float snr, float rssi, const uint8_t raw[], int len) {
  }
  
  void MyMesh::logRx(mesh::Packet *pkt, int len, float score) {
@@ -21,7 +21,7 @@ index 1324da0..fbaa167 100644
  #ifdef DISPLAY_ACTIVITY_DASHBOARD
    // Valid parsed RF packet: the only event the dashboard's window counts.
    _activity.recordPacket(millis(), (uint16_t)len, _radio->getEstAirtimeFor(len),
-@@ -621,6 +628,9 @@ void MyMesh::logRx(mesh::Packet *pkt, int len, float score) {
+@@ -697,6 +704,9 @@ void MyMesh::logRx(mesh::Packet *pkt, int len, float score) {
  }
  
  void MyMesh::logTx(mesh::Packet *pkt, int len) {
@@ -31,7 +31,7 @@ index 1324da0..fbaa167 100644
  #if defined(WITH_MQTT_NEIGHBORS)
    if (neighbor_discover_active && pkt == neighbor_discover_request
        && neighbor_discover_next < neighbor_discover_count) {
-@@ -822,6 +832,15 @@ static bool isShare(const mesh::Packet *packet) {
+@@ -898,6 +908,15 @@ static bool isShare(const mesh::Packet *packet) {
  void MyMesh::onAdvertRecv(mesh::Packet *packet, const mesh::Identity &id, uint32_t timestamp,
                            const uint8_t *app_data, size_t app_data_len) {
    mesh::Mesh::onAdvertRecv(packet, id, timestamp, app_data, app_data_len); // chain to super impl
@@ -47,7 +47,7 @@ index 1324da0..fbaa167 100644
  
    // if this a zero hop advert (and not via 'Share'), add it to neighbours
    if (packet->getPathHashCount() == 0 && !isShare(packet)) {
-@@ -1870,6 +1889,10 @@ void MyMesh::loop() {
+@@ -1904,6 +1923,10 @@ void MyMesh::loop() {
    }
  #endif
  
@@ -58,7 +58,7 @@ index 1324da0..fbaa167 100644
  #ifdef WITH_WEBCONFIG
    if (_webconfig) {
      _webconfig->tick(millis());
-@@ -2459,3 +2482,170 @@ bool MyMesh::hasPendingWork() const {
+@@ -2536,3 +2559,170 @@ bool MyMesh::hasPendingWork() const {
  #endif
    return _mgr->getOutboundCount(0xFFFFFFFF) > 0;
  }
@@ -230,10 +230,10 @@ index 1324da0..fbaa167 100644
 +}
 +#endif
 diff --git a/examples/simple_repeater/MyMesh.h b/examples/simple_repeater/MyMesh.h
-index 782a2f4..d225588 100644
+index bfadda5..426b6fd 100644
 --- a/examples/simple_repeater/MyMesh.h
 +++ b/examples/simple_repeater/MyMesh.h
-@@ -260,6 +260,9 @@ protected:
+@@ -238,6 +238,9 @@ protected:
    void logRxRaw(float snr, float rssi, const uint8_t raw[], int len) override;
  
    void logRx(mesh::Packet* pkt, int len, float score) override;
@@ -244,11 +244,12 @@ index 782a2f4..d225588 100644
    void logTxFail(mesh::Packet* pkt, int len) override;
    int calcRxDelay(float score, uint32_t air_time) const override;
 diff --git a/examples/simple_room_server/MyMesh.cpp b/examples/simple_room_server/MyMesh.cpp
-index 022603f..3b4299d 100644
+index 45268b9..c5b80ac 100644
 --- a/examples/simple_room_server/MyMesh.cpp
 +++ b/examples/simple_room_server/MyMesh.cpp
-@@ -1,4 +1,8 @@
+@@ -1,5 +1,9 @@
  #include "MyMesh.h"
+ #include <helpers/UTF8Helpers.h>
 +#ifdef HOPTICS_M7
 +#include <helpers/esp32/HopticsData.h>
 +#include <helpers/esp32/HttpPort80Lease.h>
@@ -256,7 +257,7 @@ index 022603f..3b4299d 100644
  #include <algorithm>
  #include <climits>
  #include <helpers/RxReservePacketManager.h>
-@@ -250,6 +254,9 @@ void MyMesh::logRxRaw(float snr, float rssi, const uint8_t raw[], int len) {
+@@ -251,6 +255,9 @@ void MyMesh::logRxRaw(float snr, float rssi, const uint8_t raw[], int len) {
  }
  
  void MyMesh::logRx(mesh::Packet *pkt, int len, float score) {
@@ -266,7 +267,7 @@ index 022603f..3b4299d 100644
  #ifdef DISPLAY_ACTIVITY_DASHBOARD
    // Valid parsed RF packet: the only event the dashboard's window counts.
    _activity.recordPacket(millis(), (uint16_t)len, _radio->getEstAirtimeFor(len),
-@@ -279,6 +286,9 @@ void MyMesh::logRx(mesh::Packet *pkt, int len, float score) {
+@@ -280,6 +287,9 @@ void MyMesh::logRx(mesh::Packet *pkt, int len, float score) {
    }
  }
  void MyMesh::logTx(mesh::Packet *pkt, int len) {
@@ -276,7 +277,7 @@ index 022603f..3b4299d 100644
  #if defined(WITH_MQTT_NEIGHBORS)
    if (neighbor_discover_active && pkt == neighbor_discover_request
        && neighbor_discover_next < neighbor_discover_count) {
-@@ -777,6 +787,15 @@ static bool isShare(const mesh::Packet *packet) {
+@@ -787,6 +797,15 @@ static bool isShare(const mesh::Packet *packet) {
  void MyMesh::onAdvertRecv(mesh::Packet *packet, const mesh::Identity &id, uint32_t timestamp,
                            const uint8_t *app_data, size_t app_data_len) {
    mesh::Mesh::onAdvertRecv(packet, id, timestamp, app_data, app_data_len); // chain to super impl
@@ -292,7 +293,7 @@ index 022603f..3b4299d 100644
  
    // if this a zero hop advert (and not via 'Share'), add it to neighbours
    if (packet->getPathHashCount() == 0 && !isShare(packet)) {
-@@ -1633,6 +1652,10 @@ void MyMesh::loop() {
+@@ -1643,6 +1662,10 @@ void MyMesh::loop() {
      MESH_DEBUG_PRINTLN("Radio params restored");
    }
  
@@ -303,7 +304,7 @@ index 022603f..3b4299d 100644
  #ifdef WITH_WEBCONFIG
    if (_webconfig) {
      _webconfig->tick(millis());
-@@ -2224,3 +2247,192 @@ bool MyMesh::startNeighborDiscover(char* reply, bool periodic) {
+@@ -2234,3 +2257,192 @@ bool MyMesh::startNeighborDiscover(char* reply, bool periodic) {
    return true;
  }
  #endif // WITH_MQTT_NEIGHBORS
@@ -497,7 +498,7 @@ index 022603f..3b4299d 100644
 +}
 +#endif
 diff --git a/examples/simple_room_server/MyMesh.h b/examples/simple_room_server/MyMesh.h
-index cc8600b..d3c67b3 100644
+index 4d5b118..6913028 100644
 --- a/examples/simple_room_server/MyMesh.h
 +++ b/examples/simple_room_server/MyMesh.h
 @@ -242,6 +242,9 @@ protected:
@@ -511,10 +512,10 @@ index cc8600b..d3c67b3 100644
    void logTxFail(mesh::Packet* pkt, int len) override;
  
 diff --git a/src/helpers/bridges/MQTTBridge.h b/src/helpers/bridges/MQTTBridge.h
-index 2ce010d..4f4cab2 100644
+index c0c8d59..cda5e13 100644
 --- a/src/helpers/bridges/MQTTBridge.h
 +++ b/src/helpers/bridges/MQTTBridge.h
-@@ -719,6 +719,27 @@ private:
+@@ -718,6 +718,27 @@ private:
  public:
    MQTTBridge(NodePrefs *prefs, MQTTPrefs *obs, mesh::PacketManager *mgr, mesh::RTCClock *rtc, mesh::LocalIdentity *identity);
  
@@ -543,7 +544,7 @@ index 2ce010d..4f4cab2 100644
    void end() override;
    void loop() override;
 diff --git a/src/helpers/esp32/WebConfigServer.cpp b/src/helpers/esp32/WebConfigServer.cpp
-index 167e5cd..4e70691 100644
+index 167e5cd..b3012ad 100644
 --- a/src/helpers/esp32/WebConfigServer.cpp
 +++ b/src/helpers/esp32/WebConfigServer.cpp
 @@ -11,6 +11,7 @@
@@ -1270,10 +1271,10 @@ index bdd3e27..f636f3d 100644
  
  #endif  // ESP_PLATFORM && WITH_MQTT_BRIDGE
 diff --git a/variants/thinknode_m7/platformio.ini b/variants/thinknode_m7/platformio.ini
-index 4bd316b..f3f10c2 100644
+index 5932312..eb8dd8e 100644
 --- a/variants/thinknode_m7/platformio.ini
 +++ b/variants/thinknode_m7/platformio.ini
-@@ -290,3 +290,46 @@ lib_deps =
+@@ -298,3 +298,46 @@ lib_deps =
    JChristensen/Timezone
    paulstoffregen/Time@1.6.1
    0neblock/SNMP_Agent
@@ -1282,7 +1283,7 @@ index 4bd316b..f3f10c2 100644
 +[hoptics_m7]
 +build_flags =
 +  -D HOPTICS_M7
-+  -D HOPTICS_M7_VERSION='"0.5.9"'
++  -D HOPTICS_M7_VERSION='"0.6.0"'
 +  -D ENABLE_ADVERT_ON_BOOT=1
 +  -D MQTT_SELFHEAL_ALL_DOWN_MS=1800000UL ; every broker down 30 min with the internet up: one bounded restart (base: 2 h)
 +
