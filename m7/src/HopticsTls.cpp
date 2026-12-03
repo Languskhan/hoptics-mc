@@ -18,6 +18,11 @@
 #include <mbedtls/version.h>
 #include <mbedtls/x509_crt.h>
 #include <mbedtls/net_sockets.h>
+#if defined(MBEDTLS_SSL_TICKET_C)
+#include <mbedtls/ssl_ticket.h>
+#elif defined(MBEDTLS_SSL_CACHE_C)
+#include <mbedtls/ssl_cache.h>
+#endif
 #include <errno.h>
 #include <time.h>
 #include "HopticsData.h"
@@ -33,6 +38,11 @@ bool want = false, loaded = false, running = false;
 mbedtls_ssl_config conf;
 mbedtls_x509_crt crt;
 mbedtls_pk_context key;
+#if defined(MBEDTLS_SSL_TICKET_C)
+mbedtls_ssl_ticket_context tickets;   // the web server closes after each reply, so browsers reconnect often: a
+#elif defined(MBEDTLS_SSL_CACHE_C)    // resumed session skips the slow key maths
+mbedtls_ssl_cache_context cache;
+#endif
 uint8_t der[640];
 size_t der_len = 0;
 char fp[96] = "";
@@ -238,7 +248,9 @@ void task(void*) {
   for (;;) {
     fd_set rd;
     FD_ZERO(&rd);
-    FD_SET(ls, &rd);
+    bool free_slot = false;
+    for (int i = 0; i < kSess; i++) if (!sess[i].used) free_slot = true;
+    if (free_slot) FD_SET(ls, &rd);
     int mx = ls;
     bool buffered = false;
     for (int i = 0; i < kSess; i++) {
@@ -252,7 +264,9 @@ void task(void*) {
     struct timeval tv = {0, buffered ? 0 : 200000};
     lwip_select(mx + 1, &rd, nullptr, nullptr, &tv);
 
-    if (FD_ISSET(ls, &rd)) {
+    bool room = false;
+    for (int i = 0; i < kSess; i++) if (!sess[i].used) room = true;
+    if (room && FD_ISSET(ls, &rd)) {   // when full, connections wait in the listen queue until one closes
       struct sockaddr_in from;
       socklen_t fl = sizeof(from);
       const int fd = lwip_accept(ls, (struct sockaddr*)&from, &fl);
@@ -260,7 +274,7 @@ void task(void*) {
         int slot = -1;
         for (int i = 0; i < kSess; i++) if (!sess[i].used) { slot = i; break; }
         if (slot < 0) {
-          lwip_close(fd);   // busy: the browser retries
+          lwip_close(fd);
         } else {
           Sess& s = sess[slot];
           memset(&s, 0, sizeof(s));
@@ -337,7 +351,22 @@ void tlsBegin() {
     return;
   }
   mbedtls_ssl_conf_rng(&conf, rng, nullptr);
-#if MBEDTLS_VERSION_MAJOR < 3
+#if defined(MBEDTLS_SSL_TICKET_C)
+  mbedtls_ssl_ticket_init(&tickets);
+  if (!mbedtls_ssl_ticket_setup(&tickets, rng, nullptr, MBEDTLS_CIPHER_AES_128_GCM, 12 * 3600))
+    mbedtls_ssl_conf_session_tickets_cb(&conf, mbedtls_ssl_ticket_write, mbedtls_ssl_ticket_parse, &tickets);
+#elif defined(MBEDTLS_SSL_CACHE_C)
+  mbedtls_ssl_cache_init(&cache);
+  mbedtls_ssl_conf_session_cache(&conf, &cache, mbedtls_ssl_cache_get, mbedtls_ssl_cache_set);
+#endif
+  // P-256 only: the curve the key is on, with mbedTLS's fast reduction for it (X25519, which browsers ask for first,
+  // is far slower here)
+#if MBEDTLS_VERSION_MAJOR >= 3
+  static const uint16_t groups[] = {MBEDTLS_SSL_IANA_TLS_GROUP_SECP256R1, MBEDTLS_SSL_IANA_TLS_GROUP_NONE};
+  mbedtls_ssl_conf_groups(&conf, groups);
+#else
+  static const mbedtls_ecp_group_id curves[] = {MBEDTLS_ECP_DP_SECP256R1, MBEDTLS_ECP_DP_NONE};
+  mbedtls_ssl_conf_curves(&conf, curves);
   mbedtls_ssl_conf_min_version(&conf, MBEDTLS_SSL_MAJOR_VERSION_3, MBEDTLS_SSL_MINOR_VERSION_3);   // TLS 1.2 and up
 #endif
   sess = (Sess*)heap_caps_calloc(kSess, sizeof(Sess), MALLOC_CAP_SPIRAM);
