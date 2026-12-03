@@ -550,15 +550,25 @@ background:rgba(30,42,54,.85);color:var(--text);cursor:pointer;opacity:0;transit
     <p class="dim" style="font-size:12px;margin-bottom:0">Changing the status interval or area code reconnects the servers.</p></div>
   <div class="card glass admin-only" id="lkcard"><h3>Mesh link <span class="pill bad" style="vertical-align:2px">Advanced</span></h3>
     <div class="msg bad"><b>This can flood your mesh.</b><div class="why">A link carries packets from another mesh, maybe in another city, onto your radio channel, and yours onto theirs. Every packet it brings in uses airtime that local people need, and every repeater that hears it repeats it. Only set this up with another mesh's owner, on a server you both control, for a reason both meshes agreed on.</div></div>
-    <p class="dim">How it works: both owners pick one of their own MQTT servers (a <b>Custom</b> slot, never a shared analyzer) and the same 64-character link key. This node sends the kinds of packet you pick that it hears within a few hops; the other node puts them on its air, and the other way round. Every frame is signed with the key, so nobody else on the server can inject packets, and old or repeated frames are dropped. It switches itself off if the far end keeps sending more than the limit.</p>
-    <div class="row"><span id="lkstate" class="pill">…</span><span id="lkstats" class="dim" style="font-size:12.5px"></span></div>
-    <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px;margin-top:10px">
-      <label>Server <select id="lkslot"></select></label>
-      <label>Most packets a minute, each way <input type="number" id="lkrate" min="1" max="30" value="6" style="width:70px"></label>
-      <label>Only packets heard within <select id="lkhops"><option value="0">0 hops (direct)</option><option value="1">1 hop</option><option value="2" selected>2 hops</option><option value="3">3 hops</option></select></label></div>
-    <div class="row" style="margin-top:8px"><b>Carry</b><label><input type="checkbox" id="lkt5" checked> Channel messages</label><label><input type="checkbox" id="lkt2"> Direct messages (with their acks and paths)</label><label><input type="checkbox" id="lkt4"> Adverts</label></div>
+    <p class="dim">How it works: the two owners share a private MQTT server (one you run, not an analyzer or public broker) and the same 64-character link key. This node sends the kinds of packet you pick that it hears close by; the other node puts them on its air, and the other way round. Every frame is signed with the key and carries the sender's ID, so nobody else on the server can inject packets; old or repeated frames are dropped, and only the first node to link with you is accepted.</p>
+    <div id="lklaw" class="msg info" style="margin:8px 0"><b>Airtime limits here</b><div class="why">Reading…</div></div>
+    <div class="row"><span id="lkstate" class="pill">…</span><span id="lkpeer" class="dim" style="font-size:12.5px"></span></div>
+    <div id="lkwarn"></div>
+    <div id="lkstats" class="dim mono" style="font-size:12px;margin:6px 0;white-space:pre-wrap"></div>
+    <b>Private server</b>
+    <div style="display:grid;grid-template-columns:2fr 90px 1fr 1fr;gap:8px;margin:6px 0 4px">
+      <input id="lkhost" maxlength="63" placeholder="mqtt.your-domain.org" autocomplete="off" class="mono">
+      <input id="lkport" type="number" min="1" max="65535" value="8883">
+      <input id="lkuser" maxlength="48" placeholder="Username" autocomplete="off">
+      <input id="lkpass" type="password" maxlength="64" placeholder="Password (8+)" autocomplete="new-password"></div>
+    <p class="dim" style="font-size:12px;margin:0 0 10px">Always encrypted (mqtts), and the server's certificate must check out, so use a real certificate (Let's Encrypt is fine). The password is kept on the node and never shown again.</p>
+    <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px">
+      <label>Link's share of airtime <input type="number" id="lkshare" min="0.1" max="10" step="0.1" value="1" style="width:80px"> %</label>
+      <label>Only packets heard within <select id="lkhops"><option value="0" selected>0 hops (direct)</option><option value="1">1 hop</option><option value="2">2 hops</option><option value="3">3 hops</option></select></label></div>
+    <p class="dim" style="font-size:12px;margin:4px 0 8px">The share is time this node may spend putting link traffic on the air, over the last hour. Remember every repeater that hears it repeats it, so the mesh as a whole carries several times this.</p>
+    <div class="row"><b>Carry</b><label><input type="checkbox" id="lkt5" checked> Channel messages</label><label><input type="checkbox" id="lkt2"> Direct messages (with their acks and paths)</label><label><input type="checkbox" id="lkt4"> Adverts</label></div>
     <div class="row"><input id="lkkey" maxlength="64" placeholder="Link key: 64 hex characters, the same on both ends (blank keeps the saved one)" style="flex:1" class="mono" autocomplete="off"><button class="b" id="lkgen">Make a key</button></div>
-    <div class="row"><button class="b" id="lkon">Turn on…</button><button class="b" id="lkoff">Turn off</button><span id="lkmsg" class="dim" style="font-size:13px"></span></div></div>
+    <div class="row"><button class="b" id="lkon">Turn on… (for 24 hours)</button><button class="b" id="lkoff">Turn off</button><button class="b" id="lkrepair" title="Forget the paired node, so the next one with the key can link">Pair again</button><span id="lkmsg" class="dim" style="font-size:13px"></span></div></div>
   <div class="card glass"><h3>Regional feed</h3>
     <div class="row"><span class="dim" id="fdnote">What every observer in your area uploaded, from your regional analyzer.</span><span class="sp"></span><label><input type="checkbox" id="fdmine"> Only packets this node also heard</label></div>
     <div class="scroll" style="max-height:480px;margin-top:8px"><table><thead><tr><th>Time</th><th>Heard by</th><th>Area</th><th>Type</th><th>Route</th><th>SNR</th><th>RSSI</th><th>Observers</th><th>Hops</th><th>Here</th></tr></thead><tbody id="fdbody"></tbody></table></div></div>
@@ -1727,7 +1737,9 @@ $("fwres").oninput=()=>$("fwresv").textContent=+$("fwres").value?$("fwres").valu
 let fwRead=false;async function readFwd(force){if(fwRead&&!force)return;fwRead=true;let f;try{f=await api("/api/hx?k=fwd")}catch(e){fwRead=false;return}
   $("fwres").value=f.reserve;$("fwres").oninput();[1,2,3].forEach(i=>$("fwh"+i).checked=!!(f.hash&(1<<(i-1))));$("fwblock").value=(f.block||[]).join(", ");
   document.querySelectorAll("[data-cap]").forEach(x=>x.value=f.caps[+x.dataset.cap]||0);fwStats(f)}
-function fwStats(f){const d=f.dropped;$("fwstats").textContent=`Since restart: ${f.passed.toLocaleString()} floods passed the rules · held back: ${d.reserve} airtime, ${d.cap} caps, ${d.hash} path size, ${d.block} blocked · transmitting ${(f.tx_permille/10).toFixed(1)} % of the last minute`}
+function fwStats(f){const d=f.dropped;
+  if(f.duty_limit&&f.tx_hour_ms>f.duty_limit*3600*.8)$("fwmsg").textContent=`Warning: this node transmitted ${(f.tx_hour_ms/36000).toFixed(2)} % of the last hour, close to the ${(f.duty_limit/10)} % legal limit at its frequency. A lower airtime reserve keeps it inside.`;
+  $("fwstats").textContent=`Since restart: ${f.passed.toLocaleString()} floods passed the rules · held back: ${d.reserve} airtime, ${d.cap} caps, ${d.hash} path size, ${d.block} blocked · transmitting ${(f.tx_permille/10).toFixed(1)} % of the last minute`}
 $("fwsave").onclick=async()=>{const hash=[1,2,3].reduce((a,i)=>a|($("fwh"+i).checked?1<<(i-1):0),0);if(!hash){$("fwmsg").textContent="Keep at least one path ID size.";return}
   const caps=Array(16).fill(0);for(const x of document.querySelectorAll("[data-cap]")){const v=+x.value||0;if(v<0||v>250||!Number.isInteger(v)){$("fwmsg").textContent="Caps are whole numbers, 0 to 250.";return}caps[+x.dataset.cap]=v}
   const block=$("fwblock").value.toLowerCase().split(/[\s,]+/).filter(Boolean);if(block.some(b=>!/^([0-9a-f]{2}){1,3}$/.test(b))||block.length>16){$("fwmsg").textContent="Block list: up to 16 IDs of 2, 4 or 6 hex characters.";return}
@@ -1752,8 +1764,7 @@ async function hxRestart(to){try{await api("/api/reboot",{method:"POST"})}catch(
 // ---- per-server MQTT options
 const MQT=[[4,"Adverts"],[5,"Channel messages"],[2,"Direct messages"],[3,"Acks"],[8,"Paths"],[9,"Traces"],[0,"Requests"],[1,"Responses"],[7,"Anonymous requests"],[6,"Channel data"],[10,"Multipart"],[11,"Control"],[15,"Custom"]];
 $("mqtypes").innerHTML=MQT.map(([i,n])=>`<label><input type="checkbox" data-mq="${i}" checked> ${n}</label>`).join("");
-function mqFill(){const sel=$("mqslot"),sl=(S.stats&&S.stats.slots)||[];if(sel.options.length!==sl.length){sel.innerHTML=sl.map(x=>`<option value="${x.n}">${x.n}. ${esc(x.name||"server")}</option>`).join("");if(sl.length)mqLoad()}
-  const ls=$("lkslot");if(ls.options.length!==sl.length)ls.innerHTML=sl.map(x=>`<option value="${x.n}">${x.n}. ${esc(x.name||"server")}</option>`).join("")}
+function mqFill(){const sel=$("mqslot"),sl=(S.stats&&S.stats.slots)||[];if(sel.options.length!==sl.length){sel.innerHTML=sl.map(x=>`<option value="${x.n}">${x.n}. ${esc(x.name||"server")}</option>`).join("");if(sl.length)mqLoad()}}
 async function mqLoad(){const n=+$("mqslot").value;if(!(n>=1&&n<=6))return;$("mqmsg").textContent="Reading…";
   try{const r=await cli(["get mqtt"+n+".filter","get mqtt.interval","get mqtt.iata"]);const f=val(r[0]);
     const set=f==="all"?null:f==="none"?[]:f.split(",").map(x=>{const m={req:0,response:1,txt_msg:2,ack:3,advert:4,grp_txt:5,grp_data:6,anon_req:7,path:8,trace:9,multipart:10,control:11,raw_custom:15};return x in m?m[x]:+x});
@@ -1768,28 +1779,51 @@ $("mqsave2").onclick=async()=>{const i=+$("mqint").value,ia=$("mqiata").value.tr
   try{const r=await cli(["set mqtt.interval "+i,...(ia?["set mqtt.iata "+ia]:[])]);$("mqmsg2").textContent=r.map(val).join(" · ")}catch(e){$("mqmsg2").textContent="Not applied."}};
 
 // ---- mesh link
+const pct=pm=>(pm/10).toFixed(pm%10?1:0)+" %";
 async function readLink(){let l;try{l=await api("/api/hx?k=link")}catch(e){return}S.link=l;
-  const st=$("lkstate");st.className="pill "+(l.on?"mid":"");st.textContent=l.on?"On":"Off";
-  $("lkstats").textContent=(l.state&&l.state!=="off"?l.state[0].toUpperCase()+l.state.slice(1):"")+(l.on||l.out||l.in?` · sent ${l.out}, brought in ${l.in}, held back by the limit ${l.limited_in} in / ${l.limited_out} out, refused ${l.bad} bad and ${l.old} old or repeated`:"");
-  if(l.slot&&!$("lkslot").dataset.set){$("lkslot").value=l.slot;$("lkrate").value=l.rate;$("lkhops").value=l.hops;$("lkt5").checked=!!(l.types&32);$("lkt2").checked=!!(l.types&4);$("lkt4").checked=!!(l.types&16);$("lkslot").dataset.set=1}
+  const st=$("lkstate");st.className="pill "+(l.on?(l.state==="linked"?"ok":"mid"):"");st.textContent=l.on?l.state[0].toUpperCase()+l.state.slice(1):"Off";
+  const lim=l.law?Math.max(1,Math.floor(l.law/2)):100;$("lkshare").max=lim/10;
+  $("lklaw").querySelector(".why").textContent=l.law?`This node's frequency is under a ${pct(l.law)} duty-cycle limit (EU/UK sub-band rules, measured over an hour). The link can't be set above ${pct(lim)}, and it pauses before this node reaches 80 % of the legal limit. That can't be turned off.`
+    :`No duty-cycle law applies at this node's frequency, so the only limit is the share you set (up to 10 %). Keep it low: the whole mesh shares the channel.`;
+  const ago2=t=>t?ago(l.now-t)+" ago":"never";
+  $("lkpeer").textContent=l.peer?`Paired with ${l.peer.toUpperCase()} · last heard ${ago2(l.peer_seen)}`:(l.on?"Not paired yet: the first node to link with this key is accepted.":"");
+  const W=[];if(l.other)W.push(["bad","Another node is using this link key",`${l.other.toUpperCase()} sent frames ${ago(l.now-l.other_at)} ago; they were refused. Only one node per mesh should link: if this is expected, Pair again; if not, change the key.`]);
+  if(l.dropped.heard_here>5)W.push(["warn","Link traffic is already on your air",`${l.dropped.heard_here} packets from the link were already heard here. Another link may be joining these meshes, or the far node is in radio range: then the link isn't needed.`]);
+  if(l.last_off)W.push(["info","Last switched off",l.last_off]);
+  $("lkwarn").innerHTML=W.map(([c,t,w])=>`<div class="msg ${c==="warn"?"":c}"><b>${esc(t)}</b><div class="why">${esc(w)}</div></div>`).join("");
+  const d=l.dropped;$("lkstats").textContent=l.on||l.out||l.in?`Sent ${l.out} · brought in ${l.in} · heartbeats ${l.heartbeats} · link airtime last hour ${(l.air_hour_ms/1000).toFixed(1)} s of ${(l.share*3.6).toFixed(0)} s · this node transmitting ${(l.tx_hour_ms/36000).toFixed(2)} % of the hour`+
+    `\nHeld back: airtime ${d.airtime} · law ${d.law} · loops ${d.loop} · already heard here ${d.heard_here} · other sender ${d.other_sender} · bad ${d.bad} · old/repeated ${d.old} · wrong kind ${d.kind} · send cap ${d.out_cap}`+
+    (l.on&&l.until?`\nSwitches off in ${dur(Math.max(0,l.until-l.now))} unless turned on again.`:""):"";
+  if(!$("lkhost").dataset.set){$("lkhost").value=l.host||"";$("lkport").value=l.port||8883;$("lkuser").value=l.user||"";$("lkshare").value=(l.share||10)/10;$("lkhops").value=l.hops;
+    $("lkt5").checked=!!(l.types&32);$("lkt2").checked=!!(l.types&4);$("lkt4").checked=!!(l.types&16);$("lkhost").dataset.set=1}
+  $("lkpass").placeholder=l.pass_set?"Password saved (blank keeps it)":"Password (8+)";
   $("lkkey").placeholder=l.key_set?"Link key is saved (blank keeps it), or paste a new one":"Link key: 64 hex characters, the same on both ends"}
 $("lkgen").onclick=()=>{$("lkkey").value=hex(crypto.getRandomValues(new Uint8Array(32)));$("lkmsg").textContent="New key made. Send it to the other owner privately (not on the mesh or a public chat); both ends need the same one."};
 $("lkoff").onclick=async()=>{const e=await hxPost("/api/hx/link",{on:0});$("lkmsg").textContent=e?"Not done: "+e:"Turned off.";readLink()};
-$("lkon").onclick=async()=>{const slot=+$("lkslot").value,rate=+$("lkrate").value,hops=+$("lkhops").value,key=$("lkkey").value.trim().toLowerCase();
+$("lkrepair").onclick=async()=>{if(await ask(`<h3 style="margin-top:0">Pair again?</h3><p>The node forgets the far end it paired with. The next node that links with this key is accepted, so only do this when you expect it (a replaced node at the far end).</p>`,[["Cancel"],["Pair again","p"]])!==1)return;
+  const e=await hxPost("/api/hx/link",{repair:1});$("lkmsg").textContent=e?"Not done: "+e:"Forgotten. The next node to link is paired.";readLink()};
+$("lkon").onclick=async()=>{const host=$("lkhost").value.trim().toLowerCase(),port=+$("lkport").value,user=$("lkuser").value.trim(),pass=$("lkpass").value,key=$("lkkey").value.trim().toLowerCase();
+  const share=Math.round(+$("lkshare").value*10),hops=+$("lkhops").value,L=S.link||{};
   const types=($("lkt5").checked?32:0)|($("lkt2").checked?(4|8|256):0)|($("lkt4").checked?16:0);
-  if(!(slot>=1&&slot<=6)){$("lkmsg").textContent="Pick the server (one of your own Custom ones).";return}
-  if(!types){$("lkmsg").textContent="Pick at least one kind of packet to carry.";return}
-  if(!Number.isInteger(rate)||rate<1||rate>30){$("lkmsg").textContent="Rate: 1 to 30 a minute.";return}
-  if(key&&!/^[0-9a-f]{64}$/.test(key)){$("lkmsg").textContent="The link key is 64 hex characters (or press Make a key).";return}
-  if(!key&&!(S.link&&S.link.key_set)){$("lkmsg").textContent="Set a link key first.";return}
-  const sl=((S.stats&&S.stats.slots)||[]).find(x=>x.n===slot);
+  const say=t=>{$("lkmsg").textContent=t};
+  if(!/^[a-z0-9]([a-z0-9.-]{0,61}[a-z0-9])?$/.test(host)||host.includes(".."))return say("Server: a host name or IPv4 address.");
+  if(!Number.isInteger(port)||port<1||port>65535)return say("Port: 1 to 65535 (8883 is usual for mqtts).");
+  if(!/^[!-~]{1,48}$/.test(user)||/["\\]/.test(user))return say("Username: 1 to 48 characters, no spaces or quotes.");
+  if(pass&&(!/^[!-~]{8,64}$/.test(pass)||/["\\]/.test(pass)))return say("Password: 8 to 64 characters, no spaces or quotes.");
+  if(!pass&&!L.pass_set)return say("Set the server password.");
+  if(key&&!/^[0-9a-f]{64}$/.test(key))return say("The link key is 64 hex characters (or press Make a key).");
+  if(!key&&!L.key_set)return say("Set a link key first.");
+  if(!types)return say("Pick at least one kind of packet to carry.");
+  const lim=L.law?Math.max(1,Math.floor(L.law/2)):100;if(!(share>=1&&share<=lim))return say(`Airtime share: 0.1 to ${pct(lim)} here.`);
   // three warnings, then the typed confirmation the node itself checks
-  if(await ask(`<h3 style="margin-top:0">1 of 3 · This puts another mesh on your air</h3><div class="msg bad"><b>Everything the far end sends uses your channel's airtime.</b><div class="why">Up to ${rate} packets a minute will come out of this node's radio, and every repeater around you that hears them repeats them. On a busy mesh that means collisions and lost messages for local people. If you're not sure your mesh has room for it, stop here.</div></div>`,[["Stop here"],["I understand, next","p"]])!==1)return;
-  if(await ask(`<h3 style="margin-top:0">2 of 3 · Agreed with everyone it affects?</h3><div class="msg bad"><b>A link changes both meshes, not just yours.</b><div class="why">The other mesh's owners and your local mesh community should agree to it first. ${$("lkt4").checked?"<b>You picked adverts:</b> every node on the far mesh will appear in contact lists here, and adverts are repeated across the whole mesh. That is the quickest way to flood it. ":""}${hops>1?"Packets heard up to "+hops+" hops away will be sent, so a lot of local traffic crosses over. ":""}Server ${slot}${sl&&sl.name?" ("+esc(sl.name)+")":""} must be one you control.</div></div>`,[["Stop here"],["We agreed, next","p"]])!==1)return;
-  const ok=await ask(`<h3 style="margin-top:0">3 of 3 · Last check</h3><p>You can turn it off here at any time, and it switches itself off if the far end keeps sending more than ${rate} a minute. To turn it on, type <b>I understand this can flood the mesh</b> below.</p><input id="lkconfirm" maxlength="64" style="width:100%" autocomplete="off">`,[["Cancel"],["Turn on the link","p"]]);
+  if(await ask(`<h3 style="margin-top:0">1 of 3 · This puts another mesh on your air</h3><div class="msg bad"><b>Everything the far end sends uses your channel's airtime.</b><div class="why">This node may spend up to ${pct(share)} of every hour transmitting link traffic, and every repeater around you that hears it repeats it, so the mesh carries several times that. On a busy mesh that means collisions and lost messages for local people. If you're not sure your mesh has room for it, stop here.</div></div>`,[["Stop here"],["I understand, next","p"]])!==1)return;
+  if(await ask(`<h3 style="margin-top:0">2 of 3 · Agreed with everyone it affects?</h3><div class="msg bad"><b>A link changes both meshes, not just yours.</b><div class="why">The other mesh's owners and your local mesh community should agree to it first. ${$("lkt4").checked?"<b>You picked adverts:</b> every node on the far mesh will appear in contact lists here, and adverts are repeated across the whole mesh. That is the quickest way to flood it. ":""}${hops>0?"Packets heard up to "+hops+" hop"+(hops>1?"s":"")+" away will be sent, so more local traffic crosses over. ":""}Only one node per mesh should link: two links between the same meshes double everything.</div></div>`,[["Stop here"],["We agreed, next","p"]])!==1)return;
+  const ok=await ask(`<h3 style="margin-top:0">3 of 3 · Last check</h3><p>It runs for 24 hours, then switches itself off unless you turn it on again. It also stops itself if the far end keeps sending far more than the cap, and you can turn it off here at any time. To turn it on, type <b>I understand this can flood the mesh</b> below.</p><input id="lkconfirm" maxlength="64" style="width:100%" autocomplete="off">`,[["Cancel"],["Turn on the link","p"]]);
   if(ok!==1)return;const confirm=(document.getElementById("lkconfirm")||{}).value||"";
-  if(confirm!=="I understand this can flood the mesh"){$("lkmsg").textContent="Not turned on: the confirmation didn't match.";return}
-  const e=await hxPost("/api/hx/link",{on:1,slot,rate,hops,types,key,confirm});$("lkmsg").textContent=e?"Not turned on: "+e:"Turned on. Watch the numbers here for the first hour.";if(!e)$("lkkey").value="";readLink()};
+  if(confirm!=="I understand this can flood the mesh")return say("Not turned on: the confirmation didn't match.");
+  const e=await hxPost("/api/hx/link",{on:1,host,port,user,pass,key,types,hops,share,confirm});say(e?"Not turned on: "+e:"Turned on for 24 hours. Watch the numbers here for the first hour.");
+  if(!e){$("lkkey").value="";$("lkpass").value=""}readLink()};
+setInterval(()=>{if(tab==="mqtt"&&!S.viewer)readLink()},10000);
 
 // ---- packet types over time, from the packets this page has seen
 const PTON=new Set([4,5,2,3]);

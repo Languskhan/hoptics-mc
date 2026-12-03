@@ -105,11 +105,13 @@ inline bool parseKey(const char* s, uint8_t key[32]) {
   return true;
 }
 
-// ---- mesh link frames: magic "HXL1" | time (4, LE, UTC seconds) | counter (4, LE) | packet length (1) | packet |
-// HMAC-SHA256(key, everything before it), first 16 bytes. A frame is accepted only with a good MAC, a time within
-// kSkew of ours, and a counter not seen recently (the caller keeps that table).
-constexpr size_t kLinkHead = 4 + 4 + 4 + 1, kLinkMac = 16, kLinkPktMax = 255;
+// ---- mesh link frames (v2): magic "HXL2" | kind (1: 0 packet, 1 heartbeat) | time (4, LE, UTC seconds) |
+// counter (4, LE) | sender (4, the first bytes of its public key) | data length (1) | data | HMAC-SHA256(key, all of
+// the above), first 16 bytes. A frame is accepted only with a good MAC, a time within kSkew of ours, and a counter
+// not seen recently (the caller keeps that table). A heartbeat carries no data; a packet carries 1-255 bytes.
+constexpr size_t kLinkHead = 4 + 1 + 4 + 4 + 4 + 1, kLinkMac = 16, kLinkPktMax = 255;
 constexpr uint32_t kSkew = 120;
+enum LinkKind : uint8_t { KIND_PACKET = 0, KIND_HEARTBEAT = 1 };
 typedef void (*HmacFn)(const uint8_t key[32], const uint8_t* msg, size_t len, uint8_t out[32]);
 
 inline bool macEqual(const uint8_t* a, const uint8_t* b, size_t n) {   // constant time
@@ -118,44 +120,117 @@ inline bool macEqual(const uint8_t* a, const uint8_t* b, size_t n) {   // consta
   return d == 0;
 }
 
-// builds a frame into out (size cap); returns its length, 0 if it doesn't fit
-inline size_t linkSeal(const uint8_t key[32], HmacFn hmac, uint32_t now, uint32_t counter, const uint8_t* pkt, size_t pkt_len,
+struct LinkHdr { uint8_t kind; uint32_t sent, counter; uint8_t sender[4]; };
+
+inline void put32(uint8_t* p, uint32_t v) { for (int i = 0; i < 4; i++) p[i] = (uint8_t)(v >> (8 * i)); }
+inline uint32_t get32(const uint8_t* p) { uint32_t v = 0; for (int i = 0; i < 4; i++) v |= (uint32_t)p[i] << (8 * i); return v; }
+
+// builds a frame into out (size cap); returns its length, 0 if it doesn't fit or isn't valid
+inline size_t linkSeal(const uint8_t key[32], HmacFn hmac, const LinkHdr& h, const uint8_t* data, size_t len,
                        uint8_t* out, size_t cap) {
-  if (!key || !hmac || !pkt || !out || pkt_len == 0 || pkt_len > kLinkPktMax) return 0;
-  const size_t total = kLinkHead + pkt_len + kLinkMac;
+  if (!key || !hmac || !out || len > kLinkPktMax) return 0;
+  if (h.kind == KIND_PACKET ? (len == 0 || !data) : (h.kind != KIND_HEARTBEAT || len != 0)) return 0;
+  const size_t total = kLinkHead + len + kLinkMac;
   if (cap < total) return 0;
-  memcpy(out, "HXL1", 4);
-  for (int i = 0; i < 4; i++) { out[4 + i] = (uint8_t)(now >> (8 * i)); out[8 + i] = (uint8_t)(counter >> (8 * i)); }
-  out[12] = (uint8_t)pkt_len;
-  memcpy(out + kLinkHead, pkt, pkt_len);
+  memcpy(out, "HXL2", 4);
+  out[4] = h.kind;
+  put32(out + 5, h.sent);
+  put32(out + 9, h.counter);
+  memcpy(out + 13, h.sender, 4);
+  out[17] = (uint8_t)len;
+  if (len) memcpy(out + kLinkHead, data, len);
   uint8_t mac[32];
-  hmac(key, out, kLinkHead + pkt_len, mac);
-  memcpy(out + kLinkHead + pkt_len, mac, kLinkMac);
+  hmac(key, out, kLinkHead + len, mac);
+  memcpy(out + kLinkHead + len, mac, kLinkMac);
   return total;
 }
 
 enum LinkErr : uint8_t { LINK_OK = 0, LINK_SHORT, LINK_MAGIC, LINK_LEN, LINK_MAC, LINK_OLD };
 
-// checks a received frame; on LINK_OK sets *pkt / *pkt_len (pointing into buf) and *counter, *sent
-inline LinkErr linkOpen(const uint8_t key[32], HmacFn hmac, uint32_t now, const uint8_t* buf, size_t len,
-                        const uint8_t** pkt, size_t* pkt_len, uint32_t* counter, uint32_t* sent) {
-  if (!key || !hmac || !buf || len < kLinkHead + 1 + kLinkMac) return LINK_SHORT;
-  if (memcmp(buf, "HXL1", 4) != 0) return LINK_MAGIC;
-  const size_t pl = buf[12];
-  if (pl == 0 || len != kLinkHead + pl + kLinkMac) return LINK_LEN;
+// checks a received frame; on LINK_OK fills *h and sets *data / *len (pointing into buf)
+inline LinkErr linkOpen(const uint8_t key[32], HmacFn hmac, uint32_t now, const uint8_t* buf, size_t n,
+                        LinkHdr* h, const uint8_t** data, size_t* len) {
+  if (!key || !hmac || !buf || !h || !data || !len || n < kLinkHead + kLinkMac) return LINK_SHORT;
+  if (memcmp(buf, "HXL2", 4) != 0) return LINK_MAGIC;
+  const uint8_t kind = buf[4];
+  const size_t dl = buf[17];
+  if (n != kLinkHead + dl + kLinkMac) return LINK_LEN;
+  if (kind == KIND_PACKET ? dl == 0 : (kind != KIND_HEARTBEAT || dl != 0)) return LINK_LEN;
   uint8_t mac[32];
-  hmac(key, buf, kLinkHead + pl, mac);
-  if (!macEqual(mac, buf + kLinkHead + pl, kLinkMac)) return LINK_MAC;
-  uint32_t t = 0, c = 0;
-  for (int i = 0; i < 4; i++) { t |= (uint32_t)buf[4 + i] << (8 * i); c |= (uint32_t)buf[8 + i] << (8 * i); }
+  hmac(key, buf, kLinkHead + dl, mac);
+  if (!macEqual(mac, buf + kLinkHead + dl, kLinkMac)) return LINK_MAC;
+  const uint32_t t = get32(buf + 5);
   const uint32_t diff = t > now ? t - now : now - t;
   if (now < 1700000000UL || diff > kSkew) return LINK_OLD;   // no clock yet, or a replay / badly set clock
-  *pkt = buf + kLinkHead;
-  *pkt_len = pl;
-  *counter = c;
-  *sent = t;
+  h->kind = kind;
+  h->sent = t;
+  h->counter = get32(buf + 9);
+  memcpy(h->sender, buf + 13, 4);
+  *data = dl ? buf + kLinkHead : nullptr;
+  *len = dl;
   return LINK_OK;
 }
+
+// ---- regional duty-cycle law, from the transmit frequency and bandwidth. Returns the limit in tenths of a percent
+// (1 = 0.1 %, 10 = 1 %, 100 = 10 %), or 0 where none applies here. Sub-bands of ETSI EN 300 220 / ERC REC 70-03
+// Annex 1 (EU, UK and CEPT countries): 863-865 0.1 %, 865-868 1 %, 868.0-868.6 1 %, 868.7-869.2 0.1 %,
+// 869.4-869.65 10 %, 869.7-870 1 %, 433.05-434.79 10 %. A signal that sits across sub-bands, or in a gap between
+// them, gets the strictest limit nearby (0.1 %). Measured over one hour.
+inline uint16_t dutyLimitPermille(float freq_mhz, float bw_khz) {
+  if (!(freq_mhz > 0) || !(bw_khz > 0) || freq_mhz > 10000.0f || bw_khz > 2000.0f) return 1;   // nonsense: strictest
+  const double lo = freq_mhz - bw_khz / 2000.0, hi = freq_mhz + bw_khz / 2000.0;
+  struct Band { double lo, hi; uint16_t pm; };
+  static const Band bands[] = {
+    {433.05, 434.79, 100},
+    {863.0, 865.0, 1}, {865.0, 868.0, 10}, {868.0, 868.6, 10}, {868.7, 869.2, 1},
+    {869.4, 869.65, 100}, {869.7, 870.0, 10},
+  };
+  const bool in433 = hi > 433.05 && lo < 434.79, in868 = hi > 863.0 && lo < 870.0;
+  if (!in433 && !in868) return 0;
+  for (const Band& b : bands)
+    if (lo >= b.lo - 1e-3 && hi <= b.hi + 1e-3) return b.pm;   // wholly inside one sub-band (1 kHz for float rounding)
+  return 1;
+}
+
+// does the host name look like a shared or public broker the link must never use?
+inline bool publicBroker(const char* host) {
+  static const char* const kPublic[] = {"broker.hivemq.com", "test.mosquitto.org", "broker.emqx.io", "mqtt.eclipseprojects.io",
+                                        "public.mqtthq.com", "mqtt.flespi.io", "broker.mqttdashboard.com", "mqtt-dashboard.com",
+                                        "test.mosca.io", "iot.eclipse.org", "mqtt.fluux.io"};
+  if (!host) return true;
+  for (const char* p : kPublic) if (strcmp(host, p) == 0) return true;
+  return false;
+}
+
+// a host name or IPv4 address: letters, digits, '-' and '.', 1-63 characters, no leading/trailing dot or dash
+inline bool hostOk(const char* h) {
+  if (!h) return false;
+  const size_t n = strnlen(h, 64);
+  if (n == 0 || n > 63 || h[0] == '.' || h[0] == '-' || h[n - 1] == '.' || h[n - 1] == '-') return false;
+  for (size_t i = 0; i < n; i++) {
+    const char c = h[i];
+    if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '.')) return false;
+    if (c == '.' && i + 1 < n && h[i + 1] == '.') return false;
+  }
+  return true;
+}
+
+// MQTT credentials: printable ASCII without spaces, quotes or backslashes (they're passed to the client as is)
+inline bool credOk(const char* s, size_t min, size_t max) {
+  if (!s) return false;
+  const size_t n = strnlen(s, max + 1);
+  if (n < min || n > max) return false;
+  for (size_t i = 0; i < n; i++) if (s[i] <= ' ' || s[i] > '~' || s[i] == '"' || s[i] == '\\') return false;
+  return true;
+}
+
+// a set of recent 32-bit hashes (ring); seen() is a linear scan, fine at these sizes
+template <int N> struct Ring {
+  uint32_t v[N] = {0};
+  int head = 0;
+  bool has(uint32_t x) const { if (!x) x = 1; for (int i = 0; i < N; i++) if (v[i] == x) return true; return false; }
+  void add(uint32_t x) { if (!x) x = 1; v[head] = x; head = (head + 1) % N; }
+};
 
 // per-minute token bucket: cap tokens a minute, refilled continuously. state in milli-tokens.
 struct Bucket { uint32_t milli; uint32_t at_ms; };

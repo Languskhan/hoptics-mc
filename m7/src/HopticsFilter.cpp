@@ -32,6 +32,9 @@ bool loaded = false;
 hxp::Bucket buckets[hxp::kTypes];
 uint32_t air[12];            // transmit ms in 5-second buckets, the last minute
 uint32_t air_slot_t = 0;     // millis()/5000 of the newest bucket
+uint32_t hour[60];           // transmit ms in 1-minute buckets, the last hour (duty-cycle law is measured hourly)
+uint32_t hour_slot_t = 0;
+float radio_mhz = 0, radio_bw = 0;
 uint32_t n_pass, n_reserve, n_cap, n_hash, n_block;
 
 void load() {
@@ -56,6 +59,12 @@ void rollAir(uint32_t now_ms) {   // caller holds fmux
   while (air_slot_t != slot) { air_slot_t++; air[air_slot_t % 12] = 0; }
 }
 
+void rollHour(uint32_t now_ms) {   // caller holds fmux
+  const uint32_t slot = now_ms / 60000UL;
+  if (slot - hour_slot_t >= 60) { memset(hour, 0, sizeof(hour)); hour_slot_t = slot; return; }
+  while (hour_slot_t != slot) { hour_slot_t++; hour[hour_slot_t % 60] = 0; }
+}
+
 }  // namespace
 
 void fwdNoteTx(uint32_t air_ms) {
@@ -63,7 +72,37 @@ void fwdNoteTx(uint32_t air_ms) {
   portENTER_CRITICAL(&fmux);
   rollAir(now);
   air[air_slot_t % 12] += air_ms;
+  rollHour(now);
+  hour[hour_slot_t % 60] += air_ms;
   portEXIT_CRITICAL(&fmux);
+}
+
+// everything this node transmitted in the last hour, in ms
+uint32_t txHourMs() {
+  portENTER_CRITICAL(&fmux);
+  rollHour(millis());
+  uint32_t sum = 0;
+  for (int i = 0; i < 60; i++) sum += hour[i];
+  portEXIT_CRITICAL(&fmux);
+  return sum;
+}
+
+void setRadio(float freq_mhz, float bw_khz) {
+  portENTER_CRITICAL(&fmux);
+  radio_mhz = freq_mhz;
+  radio_bw = bw_khz;
+  portEXIT_CRITICAL(&fmux);
+}
+
+// the legal duty-cycle limit at this node's frequency, in tenths of a percent (0: none applies)
+uint16_t dutyLimit() {
+  float f, b;
+  portENTER_CRITICAL(&fmux);
+  f = radio_mhz;
+  b = radio_bw;
+  portEXIT_CRITICAL(&fmux);
+  if (f == 0) return 1;   // not known yet: strictest
+  return hxp::dutyLimitPermille(f, b);
 }
 
 // share of the last minute spent transmitting, in tenths of a percent
@@ -150,7 +189,9 @@ void writeFwd(Print& out) {
     for (int j = 0; j < c.block_len[i] && j < 3; j++) out.printf("%02x", c.block[i][j]);
     out.print('"');
   }
-  out.printf("],\"passed\":%lu,\"dropped\":{\"reserve\":%lu,\"cap\":%lu,\"hash\":%lu,\"block\":%lu},\"tx_permille\":%lu}",
+  const uint32_t hr = txHourMs();
+  out.printf("],\"duty_limit\":%u,\"tx_hour_ms\":%lu", dutyLimit(), (unsigned long)hr);
+  out.printf(",\"passed\":%lu,\"dropped\":{\"reserve\":%lu,\"cap\":%lu,\"hash\":%lu,\"block\":%lu},\"tx_permille\":%lu}",
              (unsigned long)pass, (unsigned long)res, (unsigned long)cap, (unsigned long)hsh, (unsigned long)blk,
              (unsigned long)tx);
 }

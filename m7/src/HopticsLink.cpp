@@ -1,26 +1,33 @@
-// Hoptics M7: mesh link. Joins this node's mesh to another Hoptics M7's mesh over the internet, through one MQTT
-// server the owners run themselves. Packets of the kinds picked (channel messages by default) that this node hears
-// close by go to the other end, and theirs come out of this node's radio.
+// Hoptics M7: mesh link. Joins this node's mesh to another Hoptics M7's mesh over the internet, through a private MQTT
+// server the two owners run. Packets of the kinds picked (channel messages by default) that this node hears close by
+// go to the other end, and theirs come out of this node's radio.
 //
-// This can flood a mesh: everything the far mesh sends lands on the near one's airtime, and the other way round. So it
-// is off by default and built to fail safe:
-//  - only the owner's own broker (a Custom slot); a shared public analyzer can't be used
-//  - every frame is signed with a 32-byte key both owners share (HMAC-SHA256); unsigned, altered, old or replayed
-//    frames are dropped, so nobody else on the broker can put packets on the air
-//  - hard rate limits both ways (at most 30 a minute, 6 by default), only floods heard within a few hops, never
-//    something that came over the link going back again, and adverts only if picked on purpose
-//  - it switches itself off if the far end keeps pushing past the limit
-//  - the page asks three times, and the server needs the owner's typed confirmation, before it turns on
+// This can flood a mesh, so it is off by default and fails safe:
+//  - its own connection: mqtts:// only, the server's certificate checked against the CA bundle, its own username and
+//    password; analyzer presets and known public brokers are refused
+//  - every frame is signed with a 32-byte key both owners share (HMAC-SHA256) and carries the sender's ID; altered,
+//    old or replayed frames are dropped, and only the first peer that links is accepted (others are reported)
+//  - what it puts on the air is capped by airtime, not packet count: the link's share of channel time (default 1 %,
+//    at most half the legal limit) over the last hour, with a short-burst allowance
+//  - the regional duty-cycle law (EU/UK 863-870 MHz and 433 MHz sub-bands) is enforced from the node's frequency and
+//    can't be turned off: the link never takes this node past 80 % of its legal hourly limit
+//  - loops: nothing is sent out twice, nothing that came in goes back, and anything already heard on our own air is
+//    dropped (a sign of a second link or a far end in radio range, which is reported)
+//  - it switches itself off after 24 hours unless renewed, and when the far end keeps pushing past the airtime cap
 // MIT licence.
 #ifdef HOPTICS_M7
 
 #include <Arduino.h>
 #include <Preferences.h>
 #include <Packet.h>
+#include <Dispatcher.h>
 #include <mbedtls/md.h>
 #include <esp_random.h>
 #include <esp_heap_caps.h>
+#include <time.h>
+#include <PsychicMqttClient.h>
 #include <helpers/bridges/MQTTBridge.h>
+#include <helpers/MQTTPresets.h>
 #include "HopticsData.h"
 #include "HopticsPure.h"
 
@@ -29,15 +36,26 @@ namespace {
 
 portMUX_TYPE lmux = portMUX_INITIALIZER_UNLOCKED;
 
+constexpr uint32_t kLifeS = 24UL * 3600UL;   // a link lasts a day unless renewed
+constexpr uint16_t kDefaultShare = 10;       // tenths of a percent of channel time: 1 %
+constexpr uint32_t kOutPerMin = 30;          // frames sent to the far end, at most, each minute
+constexpr uint32_t kOverLimit = 200;         // packets refused for airtime within an hour before the link stops itself
+
 struct Cfg {
   uint8_t on;
-  uint8_t slot;          // 1-6, a Custom (own) broker
+  char host[64];
+  uint16_t port;
+  char user[49];
+  char pass[65];
   uint8_t key[32];
   uint16_t types;        // payload types carried (bit per type)
   uint8_t max_hops;      // only floods heard within this many hops go out
-  uint8_t rate;          // packets a minute each way, 1-30
+  uint16_t share;        // the link's share of channel time, tenths of a percent (1-100)
+  uint8_t peer[4];       // the far node, pinned on its first good frame
+  uint8_t peer_set;
+  uint32_t until;        // UTC seconds the link switches off unless renewed
 };
-Cfg cfg = {0, 0, {0}, 1u << PAYLOAD_TYPE_GRP_TXT, 2, 6};
+Cfg cfg;
 bool loaded = false;
 
 // the kinds a link may carry: channel messages, direct messages with their acks and paths, adverts
@@ -54,30 +72,44 @@ struct OutPkt { uint8_t len; uint8_t b[hxp::kLinkPktMax]; };
 OutPkt* outq = nullptr;
 uint8_t out_head = 0, out_count = 0;
 
-constexpr int kSeen = 64;        // packet hashes that crossed the link either way
-uint32_t seen[kSeen];
-uint8_t seen_head = 0;
-constexpr int kCtr = 32;         // frame counters recently accepted (replay guard)
-uint32_t ctr[kCtr];
-uint8_t ctr_head = 0;
+hxp::Ring<256> crossed;          // packet hashes that went across the link, either way
+hxp::Ring<256> heard;            // packet hashes heard on our own air
+hxp::Ring<256> ctrs;             // frame counters recently accepted (replay guard): more than a peer can send in the clock window
 
-hxp::Bucket b_in, b_out;
+hxp::Bucket b_out;
 uint32_t counter = 0;
-PsychicMqttClient* reg_client = nullptr;
-char topic_sub[64] = "", topic_pub[64] = "";
-uint32_t n_out, n_in, n_drop_rate_in, n_drop_rate_out, n_bad, n_old;
-uint32_t over_at = 0, over_count = 0;   // pushes past the limit, for the automatic off switch
-char state[64] = "off";
+uint32_t inj_min[60];            // ms put on the air from the link, per minute, the last hour
+uint32_t inj_slot = 0;
+uint32_t over_at = 0, over_n = 0;
+
+PsychicMqttClient* client = nullptr;
+char topic_sub[64] = "", topic_pub[64] = "", uri[96] = "", client_id[32] = "";
+uint32_t last_hb_ms = 0, peer_seen_utc = 0;
+
+// counters and warnings for the status panel
+uint32_t n_out, n_in, n_hb, d_air, d_duty, d_loop, d_heard, d_other, d_bad, d_old, d_type, d_outcap;
+uint8_t other_sender[4];
+uint32_t other_at = 0;
+char state[72] = "off", last_off[96] = "";
 
 void hmac(const uint8_t key[32], const uint8_t* msg, size_t len, uint8_t out[32]) {
   mbedtls_md_hmac(mbedtls_md_info_from_type(MBEDTLS_MD_SHA256), key, 32, msg, len, out);
 }
 
-bool wasSeen(uint32_t h) {
-  for (int i = 0; i < kSeen; i++) if (seen[i] == h) return true;
-  return false;
+uint32_t hash32(const mesh::Packet* p) {
+  uint8_t h[MAX_HASH_SIZE];
+  p->calculatePacketHash(h);
+  uint32_t v;
+  memcpy(&v, h, 4);
+  return v;
 }
-void markSeen(uint32_t h) { seen[seen_head] = h; seen_head = (seen_head + 1) % kSeen; }
+
+void rollInj(uint32_t now_ms) {
+  const uint32_t slot = now_ms / 60000UL;
+  if (slot - inj_slot >= 60) { memset(inj_min, 0, sizeof(inj_min)); inj_slot = slot; return; }
+  while (inj_slot != slot) { inj_slot++; inj_min[inj_slot % 60] = 0; }
+}
+uint32_t injHour() { uint32_t s = 0; for (int i = 0; i < 60; i++) s += inj_min[i]; return s; }
 
 void makeTopics() {
   uint8_t h[32];
@@ -85,31 +117,72 @@ void makeTopics() {
   char id[17];
   for (int i = 0; i < 8; i++) snprintf(id + i * 2, 3, "%02x", h[i]);
   const uint8_t* me = selfPub();
+  const uint8_t z[4] = {0};
+  if (!me) me = z;
   snprintf(topic_sub, sizeof(topic_sub), "hoptics/link/%s/+", id);
-  snprintf(topic_pub, sizeof(topic_pub), "hoptics/link/%s/%02x%02x%02x%02x", id, me ? me[0] : 0, me ? me[1] : 0,
-           me ? me[2] : 0, me ? me[3] : 0);
+  snprintf(topic_pub, sizeof(topic_pub), "hoptics/link/%s/%02x%02x%02x%02x", id, me[0], me[1], me[2], me[3]);
+  snprintf(client_id, sizeof(client_id), "hoptics-link-%02x%02x%02x%02x", me[0], me[1], me[2], me[3]);
+  snprintf(uri, sizeof(uri), "mqtts://%s:%u", cfg.host, (unsigned)cfg.port);
+}
+
+bool save() {
+  Preferences p;
+  if (!p.begin("hxlink", false)) return false;
+  const bool ok = p.putBytes("cfg2", &cfg, sizeof(cfg)) == sizeof(cfg);
+  p.end();
+  return ok;
+}
+
+// the analyzer presets are shared servers: never a link server
+bool presetHost(const char* host) {
+  const size_t hl = strlen(host);
+  for (int i = 0; i < MQTT_PRESET_COUNT; i++) {
+    const char* u = MQTT_PRESETS[i].server_url;
+    if (!u) continue;
+    const char* h = strstr(u, "://");
+    h = h ? h + 3 : u;
+    const size_t n = strcspn(h, ":/");
+    if (n == hl && strncasecmp(h, host, n) == 0) return true;
+  }
+  return false;
+}
+
+void stopClient() {
+  if (client) {
+    client->disconnect();
+    delete client;
+    client = nullptr;
+  }
+}
+
+void turnOff(const char* why) {
+  cfg.on = 0;
+  save();
+  stopClient();
+  snprintf(last_off, sizeof(last_off), "%s", why);
+  snprintf(state, sizeof(state), "off");
 }
 
 void load() {
   if (loaded) return;
   loaded = true;
+  memset(&cfg, 0, sizeof(cfg));
+  cfg.port = 8883;
+  cfg.types = 1u << PAYLOAD_TYPE_GRP_TXT;
+  cfg.share = kDefaultShare;
   inq = (InFrame*)heap_caps_calloc(kIn, sizeof(InFrame), MALLOC_CAP_SPIRAM);
   outq = (OutPkt*)heap_caps_calloc(kOut, sizeof(OutPkt), MALLOC_CAP_SPIRAM);
   Preferences p;
   if (!p.begin("hxlink", true)) return;
   Cfg c;
-  if (p.getBytes("cfg", &c, sizeof(c)) == sizeof(c) && c.slot >= 1 && c.slot <= 6 && c.rate >= 1 && c.rate <= 30 &&
-      c.max_hops <= 3 && c.types && !(c.types & ~kAllowedTypes))
-    cfg = c;
+  if (p.getBytes("cfg2", &c, sizeof(c)) == sizeof(c)) {
+    c.host[sizeof(c.host) - 1] = c.user[sizeof(c.user) - 1] = c.pass[sizeof(c.pass) - 1] = 0;
+    if (hxp::hostOk(c.host) && c.port && c.share >= 1 && c.share <= 100 && c.max_hops <= 3 && c.types &&
+        !(c.types & ~kAllowedTypes))
+      cfg = c;
+  }
   p.end();
   if (cfg.on) makeTopics();
-}
-
-void turnOff(const char* why) {
-  cfg.on = 0;
-  Preferences p;
-  if (p.begin("hxlink", false)) { p.putBytes("cfg", &cfg, sizeof(cfg)); p.end(); }
-  snprintf(state, sizeof(state), "off: %s", why);
 }
 
 // MQTT task: decode the hex frame and queue it. Anything else on the topic is ignored.
@@ -133,23 +206,52 @@ void onFrame(char* topic, char* payload, int, int, bool) {
   portEXIT_CRITICAL(&lmux);
 }
 
+void startClient(MQTTBridge& bridge) {
+  stopClient();
+  client = new (std::nothrow) PsychicMqttClient();
+  if (!client) { snprintf(state, sizeof(state), "out of memory"); return; }
+  client->setServer(uri);
+  client->setCredentials(cfg.user, cfg.pass);
+  client->setClientId(client_id);
+  client->setCleanSession(true);
+  client->setKeepAlive(60);
+  bridge.hxAttachCABundle(client);   // the server's certificate is checked; there is no unencrypted fallback
+  client->onTopic(topic_sub, 1, onFrame);
+  client->connect();
+}
+
+bool publish(const hxp::LinkHdr& h, const uint8_t* data, size_t len) {
+  if (!client || !client->connected()) return false;
+  static uint8_t frame[kFrameMax];
+  static char hex[kFrameMax * 2 + 1];
+  const size_t fl = hxp::linkSeal(cfg.key, hmac, h, data, len, frame, sizeof(frame));
+  if (!fl) return false;
+  for (size_t i = 0; i < fl; i++) snprintf(hex + i * 2, 3, "%02x", frame[i]);
+  return client->publish(topic_pub, 0, false, hex, (int)(fl * 2)) >= 0;
+}
+
+void jsonText(Print& out, const char* s) {
+  out.print('"');
+  for (; *s; s++) if (*s != '"' && *s != '\\' && (uint8_t)*s >= 0x20) out.print(*s);
+  out.print('"');
+}
+
 }  // namespace
 
-// loop task, for each packet heard: worth sending across?
+// loop task, for every packet heard on the air: remember it, and queue it for the far end if it qualifies
 void linkOnRx(const mesh::Packet* p) {
-  if (!loaded || !cfg.on || !p || !outq || !p->isRouteFlood()) return;
+  if (!loaded || !cfg.on || !p) return;
+  const uint32_t hk = hash32(p);
+  heard.add(hk);
+  if (!outq || !p->isRouteFlood()) return;
   const uint8_t type = p->getPayloadType();
   if (type > 15 || !(cfg.types & (1u << type)) || p->getPathHashCount() > cfg.max_hops) return;
-  uint8_t h[MAX_HASH_SIZE];
-  p->calculatePacketHash(h);
-  uint32_t hk;
-  memcpy(&hk, h, 4);
-  if (wasSeen(hk)) return;   // already sent, or it came from the link
+  if (crossed.has(hk)) return;   // already sent, or it came from the link
   uint8_t raw[hxp::kLinkPktMax + 1];
   const uint8_t len = p->writeTo(raw);
   if (!len || len > hxp::kLinkPktMax) return;
-  markSeen(hk);
-  if (!hxp::bucketTake(b_out, cfg.rate, millis())) { n_drop_rate_out++; return; }
+  crossed.add(hk);
+  if (!hxp::bucketTake(b_out, kOutPerMin, millis())) { d_outcap++; return; }
   if (out_count < kOut) {
     OutPkt& o = outq[(out_head + out_count) % kOut];
     o.len = len;
@@ -158,128 +260,193 @@ void linkOnRx(const mesh::Packet* p) {
   }
 }
 
-// loop task: subscribe when the broker (re)connects, send what's queued, and hand back one verified packet to put on
-// the air (returns its length, 0 for none)
-size_t linkTick(MQTTBridge& bridge, uint32_t now_utc, uint8_t* pkt_out, size_t cap) {
+// loop task: keep the connection, send what's queued and a heartbeat, and hand back one verified packet to put on the
+// air (returns its length, 0 for none). The radio gives each packet's time on air.
+size_t linkTick(MQTTBridge& bridge, mesh::Radio& radio, uint32_t now_utc, uint8_t* pkt_out, size_t cap) {
   load();
   if (!cfg.on) return 0;
-  const int idx = cfg.slot - 1;
-  if (!bridge.hxSlotIsCustom(idx)) { turnOff("its server is no longer a Custom (own) server"); return 0; }
-  PsychicMqttClient* cl = bridge.hxSlotClient(idx);
-  if (!cl || !bridge.hxSlotConnected(idx)) { snprintf(state, sizeof(state), "waiting for server %d", cfg.slot); return 0; }
-  if (cl != reg_client) {
-    cl->onTopic(topic_sub, 1, onFrame);   // re-subscribes by itself after each reconnect
-    reg_client = cl;
+  if (now_utc < 1700000000UL) { snprintf(state, sizeof(state), "waiting for the clock (NTP)"); return 0; }
+  if (cfg.until && now_utc > cfg.until) { turnOff("its 24 hours ran out (turn it on again to renew)"); return 0; }
+  if (!client) { startClient(bridge); return 0; }
+  if (!client->connected()) { snprintf(state, sizeof(state), "connecting to %.40s", cfg.host); return 0; }
+  const uint32_t ms = millis();
+  snprintf(state, sizeof(state), "%s", peer_seen_utc && now_utc - peer_seen_utc < 180 ? "linked" : "connected, waiting for the far end");
+  const uint8_t* me = selfPub();
+  hxp::LinkHdr h = {hxp::KIND_PACKET, now_utc, 0, {0}};
+  if (me) memcpy(h.sender, me, 4);
+  if (!last_hb_ms || ms - last_hb_ms > 60000UL) {   // heartbeat: tells the far end we're here, even when quiet
+    last_hb_ms = ms | 1;
+    hxp::LinkHdr hb = h;
+    hb.kind = hxp::KIND_HEARTBEAT;
+    hb.counter = ++counter ^ (esp_random() << 16);
+    publish(hb, nullptr, 0);
   }
-  snprintf(state, sizeof(state), "linked through server %d", cfg.slot);
-  // out: one frame per tick at most
-  if (out_count) {
+  if (out_count) {   // one packet out per tick
     OutPkt& o = outq[out_head];
-    static uint8_t frame[kFrameMax];
-    static char hex[kFrameMax * 2 + 1];
-    const size_t fl = hxp::linkSeal(cfg.key, hmac, now_utc, ++counter ^ esp_random() << 16, o.b, o.len, frame, sizeof(frame));
+    h.counter = ++counter ^ (esp_random() << 16);
+    if (publish(h, o.b, o.len)) n_out++;
     out_head = (out_head + 1) % kOut;
     out_count--;
-    if (fl && now_utc > 1700000000UL) {
-      for (size_t i = 0; i < fl; i++) snprintf(hex + i * 2, 3, "%02x", frame[i]);
-      if (bridge.hxPublishToSlot(idx, topic_pub, hex, fl * 2, false, 0)) n_out++;
-    }
   }
-  // in
+
   InFrame f;
   bool got = false;
   portENTER_CRITICAL(&lmux);
   if (in_count) { f = inq[in_head]; in_head = (in_head + 1) % kIn; in_count--; got = true; }
   portEXIT_CRITICAL(&lmux);
   if (!got) return 0;
+  hxp::LinkHdr g;
   const uint8_t* p;
   size_t pl;
-  uint32_t c, sent;
-  const hxp::LinkErr e = hxp::linkOpen(cfg.key, hmac, now_utc, f.b, f.len, &p, &pl, &c, &sent);
-  if (e == hxp::LINK_OLD) { n_old++; return 0; }
-  if (e != hxp::LINK_OK) { n_bad++; return 0; }
-  for (int i = 0; i < kCtr; i++) if (ctr[i] == c) { n_old++; return 0; }   // replayed
-  ctr[ctr_head] = c;
-  ctr_head = (ctr_head + 1) % kCtr;
-  if (pl > cap || pl < 2) { n_bad++; return 0; }
+  const hxp::LinkErr e = hxp::linkOpen(cfg.key, hmac, now_utc, f.b, f.len, &g, &p, &pl);
+  if (e == hxp::LINK_OLD) { d_old++; return 0; }
+  if (e != hxp::LINK_OK) { d_bad++; return 0; }
+  if (ctrs.has(g.counter)) { d_old++; return 0; }   // replayed
+  ctrs.add(g.counter);
+  if (me && !memcmp(g.sender, me, 4)) return 0;     // our own
+  if (!cfg.peer_set) {                               // the first peer to link is the peer
+    memcpy(cfg.peer, g.sender, 4);
+    cfg.peer_set = 1;
+    save();
+  } else if (memcmp(cfg.peer, g.sender, 4) != 0) {   // someone else with the key: report, don't use
+    d_other++;
+    memcpy(other_sender, g.sender, 4);
+    other_at = now_utc;
+    return 0;
+  }
+  peer_seen_utc = now_utc;
+  if (g.kind == hxp::KIND_HEARTBEAT) { n_hb++; return 0; }
+  if (pl > cap || pl < 2) { d_bad++; return 0; }
   // the packet's header says what it is: only the kinds picked, and only floods
   const uint8_t hdr = p[0];
-  const uint8_t route = hdr & 0x03, type = (hdr >> 2) & 0x0F;
-  if ((route != ROUTE_TYPE_FLOOD && route != ROUTE_TYPE_TRANSPORT_FLOOD) || !(cfg.types & (1u << type))) { n_bad++; return 0; }
-  if (!hxp::bucketTake(b_in, cfg.rate, millis())) {
-    n_drop_rate_in++;
-    const uint32_t m = millis();
-    if (!over_at || m - over_at > 600000UL) { over_at = m | 1; over_count = 0; }
-    if (++over_count >= (uint32_t)cfg.rate * 5) {   // pushed well past the limit for ten minutes: stop
-      turnOff("the far end kept sending more than the limit");
-      alert(ALERT_SILENT | ALERT_HOT, "Mesh link turned itself off: the other end kept sending more than the rate limit.");
+  const uint8_t route = hdr & PH_ROUTE_MASK, type = (hdr >> PH_TYPE_SHIFT) & PH_TYPE_MASK;
+  if ((route != ROUTE_TYPE_FLOOD && route != ROUTE_TYPE_TRANSPORT_FLOOD) || !(cfg.types & (1u << type))) { d_type++; return 0; }
+  static mesh::Packet tmp;
+  if (!tmp.readFrom(p, (uint8_t)pl)) { d_bad++; return 0; }
+  const uint32_t hk = hash32(&tmp);
+  if (crossed.has(hk)) { d_loop++; return 0; }                    // it went out from here, or already came in
+  if (heard.has(hk)) { d_heard++; crossed.add(hk); return 0; }    // already on our air
+  // airtime: the link's share of the last hour (with a 3-minute burst allowance), and the law
+  const uint32_t toa = radio.getEstAirtimeFor((int)pl);
+  rollInj(ms);
+  const uint32_t share_hour = (uint32_t)cfg.share * 3600UL, share_min = (uint32_t)cfg.share * 60UL * 3UL;
+  if (injHour() + toa > share_hour || inj_min[inj_slot % 60] + toa > share_min) {
+    d_air++;
+    if (!over_at || ms - over_at > 3600000UL) { over_at = ms | 1; over_n = 0; }
+    if (++over_n >= kOverLimit) {
+      turnOff("the far end kept sending far more than the airtime cap");
+      alert(ALERT_SILENT | ALERT_HOT, "Mesh link turned itself off: the other end kept sending far more than the airtime cap.");
     }
     return 0;
   }
+  const uint16_t law = dutyLimit();
+  if (law && txHourMs() + toa > (uint32_t)law * 3600UL * 8UL / 10UL) { d_duty++; return 0; }
+  inj_min[inj_slot % 60] += toa;
+  crossed.add(hk);
   memcpy(pkt_out, p, pl);
   n_in++;
   return pl;
 }
 
-// the hash of a packet about to be put on the air from the link, so it is never sent back
-void linkMarkInjected(const mesh::Packet* p) {
-  uint8_t h[MAX_HASH_SIZE];
-  p->calculatePacketHash(h);
-  uint32_t hk;
-  memcpy(&hk, h, 4);
-  markSeen(hk);
+void linkMarkInjected(const mesh::Packet* p) { crossed.add(hash32(p)); }
+
+// From the web page. Turning it on needs confirm == "I understand this can flood the mesh"; an empty password or key
+// keeps the saved one. Turning it on again renews its 24 hours.
+bool linkConfigure(const LinkSettings& s, char* err, size_t err_len) {
+  load();
+  if (!s.on) {
+    turnOff("turned off on the page");
+    return true;
+  }
+  Cfg c = cfg;
+  if (!s.confirm || strcmp(s.confirm, "I understand this can flood the mesh") != 0) {
+    snprintf(err, err_len, "type the confirmation exactly");
+    return false;
+  }
+  if (!hxp::hostOk(s.host)) { snprintf(err, err_len, "server: a host name (lower case) or IPv4 address"); return false; }
+  if (presetHost(s.host) || hxp::publicBroker(s.host)) {
+    snprintf(err, err_len, "that is a shared or public server: use a private one you both run");
+    return false;
+  }
+  if (s.port < 1 || s.port > 65535) { snprintf(err, err_len, "port: 1 to 65535"); return false; }
+  if (!hxp::credOk(s.user, 1, 48)) { snprintf(err, err_len, "username: 1-48 characters, no spaces or quotes"); return false; }
+  if (s.pass && *s.pass && !hxp::credOk(s.pass, 8, 64)) {
+    snprintf(err, err_len, "password: 8-64 characters, no spaces or quotes");
+    return false;
+  }
+  if (s.key && *s.key && !hxp::parseKey(s.key, c.key)) { snprintf(err, err_len, "the link key is 64 hex characters"); return false; }
+  bool any = false;
+  for (int i = 0; i < 32; i++) if (c.key[i]) any = true;
+  if (!any) { snprintf(err, err_len, "set a link key"); return false; }
+  if (!s.types || (s.types & ~kAllowedTypes) || s.types > 0xFFFF) { snprintf(err, err_len, "pick what to carry"); return false; }
+  if (s.hops > 3) { snprintf(err, err_len, "hops: 0 to 3"); return false; }
+  const uint16_t law = dutyLimit();
+  const uint32_t max_share = law ? (law / 2 ? law / 2 : 1) : 100;   // at most half the legal limit, 10 % where none
+  if (s.share < 1 || s.share > max_share) {
+    snprintf(err, err_len, "airtime share: 0.1 to %u.%u %% here", (unsigned)(max_share / 10), (unsigned)(max_share % 10));
+    return false;
+  }
+  const uint32_t now = (uint32_t)time(nullptr);
+  if (now < 1700000000UL) { snprintf(err, err_len, "the node has no clock yet (NTP): try again shortly"); return false; }
+  const bool server_changed = strcmp(c.host, s.host) != 0 || c.port != s.port;
+  strlcpy(c.host, s.host, sizeof(c.host));
+  c.port = (uint16_t)s.port;
+  strlcpy(c.user, s.user, sizeof(c.user));
+  if (s.pass && *s.pass) strlcpy(c.pass, s.pass, sizeof(c.pass));
+  if (!c.pass[0]) { snprintf(err, err_len, "set the server password"); return false; }
+  if ((s.key && *s.key) || server_changed) c.peer_set = 0;   // a new key or server pairs again
+  c.on = 1;
+  c.types = (uint16_t)s.types;
+  c.max_hops = (uint8_t)s.hops;
+  c.share = (uint16_t)s.share;
+  c.until = now + kLifeS;
+  const Cfg old = cfg;
+  cfg = c;
+  if (!save()) { cfg = old; snprintf(err, err_len, "can't save"); return false; }
+  stopClient();   // the loop task connects with the new settings
+  makeTopics();
+  memset(&b_out, 0, sizeof(b_out));
+  over_at = over_n = 0;
+  last_off[0] = 0;
+  snprintf(state, sizeof(state), "starting");
+  return true;
 }
 
-// from the web page. Turning it on needs confirm == "I understand this can flood the mesh".
-bool linkConfigure(bool on, int slot, bool slot_custom, const char* key_hex, uint32_t types, uint32_t max_hops, uint32_t rate,
-                   const char* confirm, char* err, size_t err_len) {
+bool linkRepair() {   // forget the pinned peer: the next one to link is accepted
   load();
-  Cfg c = cfg;
-  if (!on) {
-    c.on = 0;
-  } else {
-    if (!confirm || strcmp(confirm, "I understand this can flood the mesh") != 0) {
-      snprintf(err, err_len, "type the confirmation exactly");
-      return false;
-    }
-    if (slot < 1 || slot > 6 || !slot_custom) { snprintf(err, err_len, "pick one of your own (Custom) servers"); return false; }
-    if (key_hex && *key_hex && !hxp::parseKey(key_hex, c.key)) { snprintf(err, err_len, "the link key is 64 hex characters"); return false; }
-    bool any = false;
-    for (int i = 0; i < 32; i++) if (c.key[i]) any = true;
-    if (!any) { snprintf(err, err_len, "set a link key"); return false; }
-    if (!types || (types & ~kAllowedTypes) || types > 0xFFFF) { snprintf(err, err_len, "pick what to carry"); return false; }
-    if (max_hops > 3) { snprintf(err, err_len, "hops: 0 to 3"); return false; }
-    if (rate < 1 || rate > 30) { snprintf(err, err_len, "rate: 1 to 30 a minute"); return false; }
-    c.on = 1;
-    c.slot = (uint8_t)slot;
-    c.types = (uint16_t)types;
-    c.max_hops = (uint8_t)max_hops;
-    c.rate = (uint8_t)rate;
-  }
-  Preferences p;
-  if (!p.begin("hxlink", false)) { snprintf(err, err_len, "can't save"); return false; }
-  const bool ok = p.putBytes("cfg", &c, sizeof(c)) == sizeof(c);
-  p.end();
-  if (!ok) { snprintf(err, err_len, "can't save"); return false; }
-  cfg = c;
-  memset(&b_in, 0, sizeof(b_in));
-  memset(&b_out, 0, sizeof(b_out));
-  over_at = over_count = 0;
-  if (cfg.on) { makeTopics(); reg_client = nullptr; }
-  snprintf(state, sizeof(state), cfg.on ? "starting" : "off");
-  return true;
+  cfg.peer_set = 0;
+  other_at = 0;
+  return save();
 }
 
 void writeLink(Print& out) {
   load();
-  out.printf("{\"on\":%s,\"slot\":%u,\"types\":%u,\"hops\":%u,\"rate\":%u,\"key_set\":%s,\"out\":%lu,\"in\":%lu,"
-             "\"limited_in\":%lu,\"limited_out\":%lu,\"bad\":%lu,\"old\":%lu,\"state\":\"",
-             cfg.on ? "true" : "false", cfg.slot, cfg.types, cfg.max_hops, cfg.rate,
-             [] { for (int i = 0; i < 32; i++) if (cfg.key[i]) return true; return false; }() ? "true" : "false",
-             (unsigned long)n_out, (unsigned long)n_in, (unsigned long)n_drop_rate_in, (unsigned long)n_drop_rate_out,
-             (unsigned long)n_bad, (unsigned long)n_old);
-  for (const char* s = state; *s; s++) if (*s != '"' && *s != '\\') out.print(*s);
-  out.print("\"}");
+  bool key_set = false;
+  for (int i = 0; i < 32; i++) if (cfg.key[i]) key_set = true;
+  rollInj(millis());
+  const uint32_t now = (uint32_t)time(nullptr);
+  out.printf("{\"on\":%s,\"host\":", cfg.on ? "true" : "false");
+  jsonText(out, cfg.host);
+  out.printf(",\"port\":%u,\"user\":", (unsigned)cfg.port);
+  jsonText(out, cfg.user);
+  out.printf(",\"pass_set\":%s,\"key_set\":%s,\"types\":%u,\"hops\":%u,\"share\":%u,\"law\":%u,\"until\":%lu,\"now\":%lu,"
+             "\"peer_seen\":%lu",
+             cfg.pass[0] ? "true" : "false", key_set ? "true" : "false", cfg.types, cfg.max_hops, cfg.share, dutyLimit(),
+             (unsigned long)cfg.until, (unsigned long)now, (unsigned long)peer_seen_utc);
+  if (cfg.peer_set) out.printf(",\"peer\":\"%02x%02x%02x%02x\"", cfg.peer[0], cfg.peer[1], cfg.peer[2], cfg.peer[3]);
+  if (other_at)
+    out.printf(",\"other\":\"%02x%02x%02x%02x\",\"other_at\":%lu", other_sender[0], other_sender[1], other_sender[2],
+               other_sender[3], (unsigned long)other_at);
+  out.printf(",\"air_hour_ms\":%lu,\"tx_hour_ms\":%lu,\"out\":%lu,\"in\":%lu,\"heartbeats\":%lu,"
+             "\"dropped\":{\"airtime\":%lu,\"law\":%lu,\"loop\":%lu,\"heard_here\":%lu,\"other_sender\":%lu,\"bad\":%lu,"
+             "\"old\":%lu,\"kind\":%lu,\"out_cap\":%lu},\"state\":",
+             (unsigned long)injHour(), (unsigned long)txHourMs(), (unsigned long)n_out, (unsigned long)n_in, (unsigned long)n_hb,
+             (unsigned long)d_air, (unsigned long)d_duty, (unsigned long)d_loop, (unsigned long)d_heard, (unsigned long)d_other,
+             (unsigned long)d_bad, (unsigned long)d_old, (unsigned long)d_type, (unsigned long)d_outcap);
+  jsonText(out, state);
+  out.print(",\"last_off\":");
+  jsonText(out, last_off);
+  out.print('}');
 }
 
 }  // namespace hx
