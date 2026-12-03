@@ -638,7 +638,7 @@ int UITask::gpsSatellites(bool &on, bool &fix) const
     LocationProvider *lp = sensors ? sensors->getLocationProvider() : nullptr;
     if (!lp)
         return -1;
-    on = lp->isEnabled();
+    on = lp->isActive();
     fix = lp->isValid();
     return (int)lp->satellitesCount();
 }
@@ -1518,7 +1518,7 @@ void UITask::gpsTick(void)
     if (!lp)
         return;
     gpsSchedule(lp, ms);
-    if (gpsAsleep || !lp->isEnabled())
+    if (gpsAsleep || !lp->isActive())
         return;
     char d[150];
     lp->formatDiagnostics(d, sizeof(d)); // "... ub:N ... ok:N ..." (MeshCore's GPS reader counts bytes and good sentences)
