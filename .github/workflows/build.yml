@@ -108,6 +108,10 @@ jobs:
             board: heltec-rc32
             role: companion
             art: ""
+          - env: hoptics_station_g2_companion # B&Q Station G2, 1.3" OLED (Hoptics-MC Lite)
+            board: station-g2
+            role: companion
+            art: ""
     steps:
       - uses: actions/checkout@v4
 

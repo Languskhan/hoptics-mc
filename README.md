@@ -14,6 +14,7 @@ The Hoptics touch interface on **MeshCore**: the same look as [Hoptics MT](https
 | Heltec V4-R8 + Expansion Kit V2 | beta | planned | planned | planned |
 | Heltec V4 on its own (0.96" screen or none) | new, untested on hardware | planned | planned | planned |
 | Heltec V4-R8 on its own (0.96" screen or none) | new, untested on hardware | planned | planned | planned |
+| B&Q Station G2 (1.3" screen) | new, untested on hardware | planned | planned | planned |
 
 Works anywhere MeshCore does: pick your country's radio band and your mesh's settings under More → Radio.
 Download the firmware for your board from the [latest release](https://github.com/Languskhan/hoptics-mc/releases/latest).
@@ -65,6 +66,10 @@ Download the firmware for your board from the [latest release](https://github.co
   restart, device log, about). Back, Left, or More again returns to the six.
 
 ## The bare Heltec V4 and V4-R8 (Hoptics-MC Lite)
+
+The **Station G2** runs the same Lite companion on its 1.3" screen and button. Its transmit power is capped at 19, the
+most its power amplifier can be driven with (more would burn it out), and boosted receive gain starts off, as
+B&Q advise. It has no battery reading, so the Home page shows "DC" where the kits show the battery.
 
 The board on its own, with its small screen or without one, runs the same companion and the same web page as the
 kits. Use it with the MeshCore apps over Bluetooth as usual; the web page is extra and off until you turn it on.

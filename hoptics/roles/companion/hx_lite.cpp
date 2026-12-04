@@ -11,6 +11,8 @@
 #include <Arduino.h>
 #ifdef HELTEC_RC32
 #include <helpers/ui/NV3001BDisplay.h>
+#elif defined(STATION_G2)
+#include <helpers/ui/SH1106Display.h>
 #else
 #include <helpers/ui/SSD1306Display.h>
 #endif
@@ -20,6 +22,8 @@ namespace hxlite
 {
 #if defined(HELTEC_RC32) // the optional 1.08" 128x220 TFT: the same 128x64 pages, drawn larger and in colour
 NV3001BDisplay oled(&board.periph_power);
+#elif defined(STATION_G2) // the built-in 1.3" SH1106
+SH1106Display oled;
 #elif defined(HELTEC_V4_R8)
 SSD1306Display oled(&board.periph_power);
 #else
@@ -39,6 +43,15 @@ bool siteSaid = false; // a hold on the Site check page came too soon after the 
 uint32_t siteSaidAt = 0, siteWait = 0;
 
 // ---- the LED: a count of flashes (each on, then off for as long), without holding up the radio
+// (the Station G2 has no LED for us: its screen says everything, and the flashes are skipped)
+void led(bool on)
+{
+#ifdef P_LORA_TX_LED
+    digitalWrite(P_LORA_TX_LED, on ? HIGH : LOW);
+#else
+    (void)on;
+#endif
+}
 uint8_t ledLeft = 0;
 uint16_t ledMs = 0;
 uint32_t ledAt = 0;
@@ -47,7 +60,7 @@ void blink(uint8_t times, uint16_t ms)
     ledLeft = times * 2;
     ledMs = ms;
     ledAt = millis();
-    digitalWrite(P_LORA_TX_LED, HIGH);
+    led(true);
 }
 void ledTick(uint32_t ms)
 {
@@ -55,7 +68,7 @@ void ledTick(uint32_t ms)
         return;
     ledAt = ms;
     ledLeft--;
-    digitalWrite(P_LORA_TX_LED, ledLeft && !(ledLeft & 1) ? HIGH : LOW);
+    led(ledLeft && !(ledLeft & 1));
 }
 
 void setWeb(hx::Model &m, bool on)
@@ -114,7 +127,11 @@ void draw(hx::Model &m)
         row(6, "2 clicks: install");
         row(7, "Hold: no");
     } else if (page == HOME) {
-        snprintf(b, sizeof(b), "%d%%", m.batteryPercent());
+        const int bp = m.batteryPercent();
+        if (bp < 0)
+            snprintf(b, sizeof(b), "DC"); // no battery reading (the Station G2 runs from USB-C PD or DC in)
+        else
+            snprintf(b, sizeof(b), "%d%%", bp);
         snprintf(b + 8, 17, "%s", m.nodeName());
         title(b + 8, b);
         const uint32_t now = m.now();
@@ -280,7 +297,9 @@ void command(hx::Model &m, const char *line)
 void begin(hx::Model &)
 {
     user_btn.begin();
+#ifdef P_LORA_TX_LED
     pinMode(P_LORA_TX_LED, OUTPUT);
+#endif
     hasOled = oledOn = hxhal::smallScreen();
     pressedAt = millis();
 }
@@ -385,9 +404,9 @@ void goodbye(const char *line1, const char *line2)
         oled.endFrame();
     }
     for (int i = 0; i < 3; i++) { // and in the dark, a long goodbye on the LED
-        digitalWrite(P_LORA_TX_LED, HIGH);
+        led(true);
         delay(400);
-        digitalWrite(P_LORA_TX_LED, LOW);
+        led(false);
         delay(400);
     }
     delay(hasOled ? 2200 : 0); // long enough to read

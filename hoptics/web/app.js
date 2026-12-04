@@ -1276,6 +1276,7 @@ const Updates = {
     v4bare: ["heltec-builds", "heltec-test", "v4/", "companion-ble.latest.json"],
     v4r8bare: ["heltec-builds", "heltec-test", "v4r8/", "companion-ble.latest.json"],
     rc32: ["rc32-builds", "rc32-beta", "Hoptics_RC32_companion/", "latest.json"],
+    stationg2: ["builds", "builds-test", "hoptics-mc-station-g2-companion/hoptics-mc-station-g2-companion/", "latest.json"],
   },
   where(bid, chan) { const b = this.BOARDS[bid]; if (!b) throw new Error("no published builds for this board yet"); return this.RAW + (chan === "test" ? b[1] : b[0]) + "/" + b[2]; },
   async check(n, chan) {
