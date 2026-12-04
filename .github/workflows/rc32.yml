@@ -7,6 +7,7 @@ name: Build Heltec RC32 roles
 #                   page; one image for both sets (it asks the panel for its ID at start)
 #   the rest        agessaman's MeshCore observer firmware (MIT) at m7/OBSERVER_PIN, built as it is: MeshCore's own
 #                   RC32 roles plus the MQTT observers. kiss and terminal-chat only exist with the screen upstream.
+#   repeater-bridge stock MeshCore at MESHCORE_PIN, built as it is (the observer fork's ESP-NOW bridge doesn't compile)
 # Published like the Heltec V4 set: a push to main to rc32-builds, a pull request from this repository or a manual run
 # to rc32-test (the testers' page). A pull request from a fork only builds.
 
@@ -33,7 +34,7 @@ jobs:
           - { board: rc32,   role: companion-usb,   src: observer, env: heltec_rc32_without_display_companion_radio_usb }
           - { board: rc32,   role: companion-wifi,  src: observer, env: heltec_rc32_without_display_companion_radio_wifi }
           - { board: rc32,   role: repeater,        src: observer, env: heltec_rc32_without_display_repeater }
-          - { board: rc32,   role: repeater-bridge, src: observer, env: heltec_rc32_without_display_repeater_bridge_espnow }
+          - { board: rc32,   role: repeater-bridge, src: stock,    env: heltec_rc32_without_display_repeater_bridge_espnow }
           - { board: rc32,   role: room-server,     src: observer, env: heltec_rc32_without_display_room_server }
           - { board: rc32,   role: observer,        src: observer, env: heltec_rc32_without_display_repeater_observer_mqtt }
           - { board: rc32,   role: room-observer,   src: observer, env: heltec_rc32_without_display_room_server_observer_mqtt }
@@ -42,7 +43,7 @@ jobs:
           - { board: rc32tft, role: companion-usb,   src: observer, env: heltec_rc32_companion_radio_usb }
           - { board: rc32tft, role: companion-wifi,  src: observer, env: heltec_rc32_companion_radio_wifi }
           - { board: rc32tft, role: repeater,        src: observer, env: heltec_rc32_repeater }
-          - { board: rc32tft, role: repeater-bridge, src: observer, env: heltec_rc32_repeater_bridge_espnow }
+          - { board: rc32tft, role: repeater-bridge, src: stock,    env: heltec_rc32_repeater_bridge_espnow }
           - { board: rc32tft, role: room-server,     src: observer, env: heltec_rc32_room_server }
           - { board: rc32tft, role: observer,        src: observer, env: heltec_rc32_repeater_observer_mqtt }
           - { board: rc32tft, role: room-observer,   src: observer, env: heltec_rc32_room_server_observer_mqtt }
@@ -72,6 +73,15 @@ jobs:
           pip install --quiet pillow
           python tools/png_to_lvgl.py mc/hoptics/ui/hx_boot_bg.h assets/boot_bg_ridgelines.png \
             assets/boot_bg_constellation.png assets/boot_bg_aurora.png
+
+      - name: Fetch pinned stock MeshCore
+        if: matrix.src == 'stock'
+        run: |
+          PIN=$(cat MESHCORE_PIN)
+          git init -q mc && cd mc
+          git remote add origin https://github.com/meshcore-dev/MeshCore.git
+          git fetch -q --depth 1 origin "$PIN"
+          git checkout -q FETCH_HEAD
 
       - name: Fetch pinned observer firmware
         if: matrix.src == 'observer'
