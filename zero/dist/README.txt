@@ -1,4 +1,4 @@
-Hoptics Zero 0.4 (beta) - Hoptics-MC on the M5Stack Cardputer Zero
+Hoptics Zero 0.5 (beta) - Hoptics-MC on the M5Stack Cardputer Zero
 
 Needs: the MeshCoreRPI companion running on the Zero (raspberrypimc-companion, TCP port 5000).
 
@@ -19,7 +19,8 @@ Its packets show in the Live tab next to the cap's.
 
 Meshtastic at the same time: plug a Meshtastic radio into USB (or use one on Wi-Fi with its network API on) and add
   --radio mt0=mt-serial:/dev/ttyACM0      or      --radio mt0=mt-tcp:<its IP>:4403
-Its packets show in Live marked "MT", and its primary channel is the "Meshtastic" chat: read and reply there.
+Its nodes join the Nodes list and the Map (marked MT), each with its own direct chat (with delivery ticks), its
+packets show in Live marked "MT", and its primary channel is the "Meshtastic" chat: read and reply there.
 
 HDMI: add --hdmi auto to mirror the screens on a TV (6x on 1080p).
 

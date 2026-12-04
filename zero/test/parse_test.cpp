@@ -178,9 +178,8 @@ int main()
             for (auto &x : b)
                 x = (uint8_t)rng();
             mtDecodePacket(b.data(), n, p);
-            uint32_t num;
-            std::string a, c;
-            mtDecodeNodeInfo(b.data(), n, num, a, c);
+            MtNodeInfo ni;
+            mtDecodeNodeInfo(b.data(), n, ni);
             if (i % 3 == 0 && n >= 4) {
                 b[0] = 0x94, b[1] = 0xC3, b[2] = 0, b[3] = (uint8_t)(n - 4);
             }

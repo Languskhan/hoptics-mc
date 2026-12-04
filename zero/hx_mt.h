@@ -24,6 +24,21 @@ struct MtPacket {
     bool viaMqtt = false;
     bool hasPos = false;    // POSITION_APP
     int32_t lat = 0, lon = 0;
+    std::string longName, shortName; // NODEINFO_APP
+    int role = 0;
+    uint32_t requestId = 0; // Data.request_id: ROUTING_APP answers name the packet they are about
+    int routingError = -1;  // ROUTING_APP: Routing.error_reason, 0 = delivered
+};
+
+// one entry of the radio's node list (NodeInfo)
+struct MtNodeInfo {
+    uint32_t num = 0;
+    std::string longName, shortName;
+    int role = 0;           // Config.DeviceConfig.Role: 2 ROUTER, 3 ROUTER_CLIENT, 4 REPEATER, 6 SENSOR, 11 ROUTER_LATE
+    bool hasPos = false;
+    int32_t lat = 0, lon = 0; // degrees * 1e6
+    uint32_t lastHeard = 0;   // unix
+    int hopsAway = -1;
 };
 
 // protobuf field reader: one message, bounded
@@ -39,18 +54,20 @@ struct Pb {
 
 // decoders (public for tests). false: not what was expected / malformed
 bool mtDecodePacket(const uint8_t *p, size_t n, MtPacket &out);
-bool mtDecodeNodeInfo(const uint8_t *p, size_t n, uint32_t &num, std::string &longName, std::string &shortName);
+bool mtDecodeNodeInfo(const uint8_t *p, size_t n, MtNodeInfo &out);
+// Position message (latitude_i = 1, longitude_i = 2, sfixed32 degrees * 1e7) -> degrees * 1e6; false: none or junk
+bool mtDecodePosition(const uint8_t *p, size_t n, int32_t &lat, int32_t &lon);
 // builders
 std::vector<uint8_t> mtWantConfig(uint32_t nonce);
 std::vector<uint8_t> mtHeartbeat();
-std::vector<uint8_t> mtText(const std::string &text, uint32_t to, uint32_t channel, uint32_t id);
+std::vector<uint8_t> mtText(const std::string &text, uint32_t to, uint32_t channel, uint32_t id, bool wantAck = false);
 
 class MtLink
 {
   public:
     struct Events {
         std::function<void(const MtPacket &)> packet;
-        std::function<void(uint32_t, const std::string &, const std::string &)> node; // num, long, short name
+        std::function<void(const MtNodeInfo &)> node;
         std::function<void(uint32_t)> myNode;                                         // our node number
         std::function<void(bool)> state;
     };
@@ -61,7 +78,8 @@ class MtLink
     int fdForPoll() const { return fd; }
     void setEvents(Events e) { ev = std::move(e); }
     void poll(uint32_t ms);
-    bool sendText(const std::string &text, uint32_t to, uint32_t channel);
+    uint32_t sendText(const std::string &text, uint32_t to, uint32_t channel); // the packet's id, 0 = not sent
+    // NODEINFO_APP payloads (a User) arrive in packets too: names for nodes heard after the start
     // frames from the radio, fed in (public for tests)
     void feed(const uint8_t *p, size_t n);
 

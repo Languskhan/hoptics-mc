@@ -110,7 +110,7 @@ std::vector<uint8_t> mtHeartbeat()
     return o;
 }
 
-std::vector<uint8_t> mtText(const std::string &text, uint32_t to, uint32_t channel, uint32_t id)
+std::vector<uint8_t> mtText(const std::string &text, uint32_t to, uint32_t channel, uint32_t id, bool wantAck)
 {
     std::vector<uint8_t> data; // Data: portnum = 1 (TEXT_MESSAGE_APP), payload = 2
     putTag(data, 1, 0);
@@ -124,6 +124,10 @@ std::vector<uint8_t> mtText(const std::string &text, uint32_t to, uint32_t chann
     }
     putBytes(pkt, 4, data.data(), data.size());
     putFixed32(pkt, 6, id);
+    if (wantAck) { // want_ack = 10: the node answers with a ROUTING_APP packet naming this id
+        putTag(pkt, 10, 0);
+        putVarint(pkt, 1);
+    }
     std::vector<uint8_t> o; // ToRadio.packet = 1
     putBytes(o, 1, pkt.data(), pkt.size());
     return o;
@@ -136,6 +140,8 @@ static float asFloat(uint64_t v)
     memcpy(&f, &u, 4);
     return f;
 }
+
+static bool decodeUser(const uint8_t *p, size_t n, MtNodeInfo &out);
 
 bool mtDecodePacket(const uint8_t *p, size_t n, MtPacket &out)
 {
@@ -168,6 +174,7 @@ bool mtDecodePacket(const uint8_t *p, size_t n, MtPacket &out)
             while (d.next(df, dwt, dv, ds, dsl)) {
                 if (df == 1 && dwt == 0) out.port = dv < 1024 ? (int)dv : 0;
                 else if (df == 2 && dwt == 2) payload = ds, plen = dsl;
+                else if (df == 6 && dwt == 5) out.requestId = (uint32_t)dv;
             }
             if (!d.ok)
                 return false;
@@ -176,23 +183,24 @@ bool mtDecodePacket(const uint8_t *p, size_t n, MtPacket &out)
                 char t[240];
                 safeText(t, sizeof(t), payload, plen);
                 out.text = t;
-            } else if (out.port == 3 && payload) { // POSITION_APP: latitude_i = 1, longitude_i = 2 (sfixed32)
-                Pb q(payload, plen);
+            } else if (out.port == 3 && payload) { // POSITION_APP
+                out.hasPos = mtDecodePosition(payload, plen, out.lat, out.lon);
+            } else if (out.port == 5) { // ROUTING_APP: error_reason = 3 (absent = 0, delivered)
+                out.routingError = 0;
+                Pb q(payload ? payload : (const uint8_t *)"", payload ? plen : 0);
                 uint32_t qf, qwt;
                 uint64_t qv;
                 const uint8_t *qs;
                 size_t qsl;
-                int32_t la = 0, lo = 0;
-                bool hla = false, hlo = false;
-                while (q.next(qf, qwt, qv, qs, qsl)) {
-                    if (qf == 1 && qwt == 5) la = (int32_t)(uint32_t)qv, hla = true;
-                    else if (qf == 2 && qwt == 5) lo = (int32_t)(uint32_t)qv, hlo = true;
-                }
-                // Meshtastic keeps degrees * 1e7; Hoptics uses * 1e6
-                if (hla && hlo && (la || lo) && la >= -900000000 && la <= 900000000 && lo >= -1800000000 && lo <= 1800000000) {
-                    out.hasPos = true;
-                    out.lat = la / 10;
-                    out.lon = lo / 10;
+                while (q.next(qf, qwt, qv, qs, qsl))
+                    if (qf == 3 && qwt == 0)
+                        out.routingError = qv < 1000 ? (int)qv : 999;
+            } else if (out.port == 4 && payload) { // NODEINFO_APP: a User, the sender's names
+                MtNodeInfo ni;
+                if (decodeUser(payload, plen, ni)) {
+                    out.longName = ni.longName;
+                    out.shortName = ni.shortName;
+                    out.role = ni.role;
                 }
             }
         }
@@ -204,36 +212,63 @@ bool mtDecodePacket(const uint8_t *p, size_t n, MtPacket &out)
     return true;
 }
 
-bool mtDecodeNodeInfo(const uint8_t *p, size_t n, uint32_t &num, std::string &longName, std::string &shortName)
+bool mtDecodePosition(const uint8_t *p, size_t n, int32_t &lat, int32_t &lon)
 {
+    Pb q(p, n);
+    uint32_t f, wt;
+    uint64_t v;
+    const uint8_t *s;
+    size_t sl;
+    int32_t la = 0, lo = 0;
+    bool hla = false, hlo = false;
+    while (q.next(f, wt, v, s, sl)) {
+        if (f == 1 && wt == 5) la = (int32_t)(uint32_t)v, hla = true;
+        else if (f == 2 && wt == 5) lo = (int32_t)(uint32_t)v, hlo = true;
+    }
+    if (!q.ok || !hla || !hlo || (!la && !lo) || la < -900000000 || la > 900000000 || lo < -1800000000 || lo > 1800000000)
+        return false;
+    lat = la / 10; // Meshtastic keeps degrees * 1e7; Hoptics uses * 1e6
+    lon = lo / 10;
+    return true;
+}
+
+static bool decodeUser(const uint8_t *p, size_t n, MtNodeInfo &out)
+{
+    Pb u(p, n);
+    uint32_t f, wt;
+    uint64_t v;
+    const uint8_t *s;
+    size_t sl;
+    while (u.next(f, wt, v, s, sl)) {
+        char t[48];
+        if ((f == 2 || f == 3) && wt == 2) {
+            safeText(t, sizeof(t), s, sl);
+            (f == 2 ? out.longName : out.shortName) = t;
+        } else if (f == 7 && wt == 0) {
+            out.role = v < 64 ? (int)v : 0;
+        }
+    }
+    return u.ok;
+}
+
+bool mtDecodeNodeInfo(const uint8_t *p, size_t n, MtNodeInfo &out)
+{
+    out = MtNodeInfo();
     Pb r(p, n);
     uint32_t f, wt;
     uint64_t v;
     const uint8_t *sub;
     size_t sl;
-    num = 0;
-    longName.clear();
-    shortName.clear();
     while (r.next(f, wt, v, sub, sl)) {
-        if (f == 1 && wt == 0) num = (uint32_t)v;
-        else if (f == 2 && wt == 2) { // User: long_name = 2, short_name = 3
-            Pb u(sub, sl);
-            uint32_t uf, uwt;
-            uint64_t uv;
-            const uint8_t *us;
-            size_t usl;
-            while (u.next(uf, uwt, uv, us, usl)) {
-                char t[48];
-                if ((uf == 2 || uf == 3) && uwt == 2) {
-                    safeText(t, sizeof(t), us, usl);
-                    (uf == 2 ? longName : shortName) = t;
-                }
-            }
-            if (!u.ok)
+        if (f == 1 && wt == 0) out.num = (uint32_t)v;
+        else if (f == 2 && wt == 2) {
+            if (!decodeUser(sub, sl, out))
                 return false;
-        }
+        } else if (f == 3 && wt == 2) out.hasPos = mtDecodePosition(sub, sl, out.lat, out.lon);
+        else if (f == 5 && wt == 5) out.lastHeard = (uint32_t)v;
+        else if (f == 9 && wt == 0) out.hopsAway = v <= 7 ? (int)v : -1;
     }
-    return r.ok && num != 0;
+    return r.ok && out.num != 0 && out.num != 0xFFFFFFFFu;
 }
 
 // ---- the link ----
@@ -326,11 +361,14 @@ bool MtLink::sendToRadio(const std::vector<uint8_t> &pb)
     return true;
 }
 
-bool MtLink::sendText(const std::string &text, uint32_t to, uint32_t channel)
+uint32_t MtLink::sendText(const std::string &text, uint32_t to, uint32_t channel)
 {
     if (text.empty() || text.size() > 200)
-        return false;
-    return sendToRadio(mtText(text, to, channel, ((uint32_t)time(nullptr) << 8) ^ nextId++));
+        return 0;
+    uint32_t id = ((uint32_t)time(nullptr) << 8) ^ nextId++;
+    if (!id)
+        id = 1;
+    return sendToRadio(mtText(text, to, channel, id, to != 0xFFFFFFFFu)) ? id : 0;
 }
 
 void MtLink::feed(const uint8_t *p, size_t n)
@@ -379,10 +417,9 @@ void MtLink::onFromRadio(const uint8_t *p, size_t n)
                 if (mf == 1 && mwt == 0 && ev.myNode)
                     ev.myNode((uint32_t)mv);
         } else if (f == 4 && wt == 2) { // node_info
-            uint32_t num;
-            std::string ln, sn;
-            if (mtDecodeNodeInfo(sub, sl, num, ln, sn) && ev.node)
-                ev.node(num, ln, sn);
+            MtNodeInfo ni;
+            if (mtDecodeNodeInfo(sub, sl, ni) && ev.node)
+                ev.node(ni);
         }
     }
 }

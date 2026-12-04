@@ -44,7 +44,7 @@ class ZeroModel : public hx::Model
     int gpsSatellites(bool &on, bool &fix) const override;
     hx::Radio radio() const override { return self.radio; }
     hx::Stats stats() const override { return st; }
-    size_t contactCount() const override { return contacts.size(); }
+    size_t contactCount() const override { return contacts.size() + mtNodes.size(); }
     bool contactAt(size_t i, hx::Contact &out) const override;
     bool findContact(const uint8_t key[6], hx::Contact &out) const override;
     size_t channelCount() const override { return mtLinks.empty() ? maxChannels : (size_t)kMtChan + 1; }
@@ -123,7 +123,7 @@ class ZeroModel : public hx::Model
     std::string summary;
     hx::Ui *ui = nullptr;
     Self self;
-    char fwVersion[64] = "Hoptics Zero 0.4.0-beta";
+    char fwVersion[64] = "Hoptics Zero 0.5.0-beta";
     uint8_t maxChannels = 8;
     bool clientRepeat = false;
     int32_t hashMode = -1;
@@ -145,9 +145,22 @@ class ZeroModel : public hx::Model
     // Meshtastic radios: their primary channel shows as one more channel in Chats
     static constexpr uint8_t kMtChan = 39;
     std::vector<std::unique_ptr<MtLink>> mtLinks;
-    std::map<uint32_t, std::string> mtNames;
+    // Meshtastic nodes are listed with the MeshCore contacts: key "MT" + node number, so they show in Nodes, on the
+    // Map, and get their own direct chats
+    struct MtNode {
+        hx::Contact c;
+        uint32_t num = 0;
+        uint8_t link = 0;
+    };
+    std::vector<MtNode> mtNodes;
+    std::vector<PendingAck> mtAcks; // DMs to Meshtastic nodes waiting for their ROUTING_APP answer
     uint32_t mtSelf = 0;
+    static void mtKey(uint32_t num, uint8_t out[6]);
+    MtNode *mtFind(uint32_t num);
+    const MtNode *mtByKey(const uint8_t key[6]) const;
+    MtNode *mtUpsert(uint32_t num, size_t link);
     void onMtPacket(size_t link, const MtPacket &p);
+    void onMtNode(size_t link, const MtNodeInfo &n);
     bool logOn = true;
     FILE *logF = nullptr;
     long logDay = -1;
