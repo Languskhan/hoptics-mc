@@ -462,7 +462,7 @@ esp_err_t onUpdate(httpd_req_t *r)
 // Check for updates from the page: POST /api/update/check?ch=stable|beta|testing, then POST /api/update/install. The node
 // fetches and checks the build itself (hx_update) and still asks on its own screen (or for two clicks of a bare board's
 // button) before installing: the PIN alone can't install firmware. Progress is in /api/state ("upd")
-esp_err_t onUpdateStep(httpd_req_t *r)
+esp_err_t updateStep(httpd_req_t *r, bool install)
 {
     headers(r);
     if (sessionOf(r) < 0)
@@ -472,7 +472,7 @@ esp_err_t onUpdateStep(httpd_req_t *r)
         return sendJson(r, "403 Forbidden", "{\"error\":\"Send it from the Hoptics page\"}");
     const char *err = nullptr;
     bool ok;
-    if (r->user_ctx) { // install
+    if (install) {
         ok = hxupd::install(err);
     } else {
         char q[48], ch[12] = "";
@@ -489,6 +489,8 @@ esp_err_t onUpdateStep(httpd_req_t *r)
     }
     return sendJson(r, "200 OK", "{\"ok\":true}");
 }
+esp_err_t onUpdateCheck(httpd_req_t *r) { return updateStep(r, false); }
+esp_err_t onUpdateInstall(httpd_req_t *r) { return updateStep(r, true); }
 
 // a channel message from the page: POST /api/send {"c":<channel>,"text":"..."}, or a post to a room server it is
 // logged in to: {"r":"<key>","text":"..."}. Sent by the main loop, as from the screen, so it shows in the node's
@@ -1095,8 +1097,8 @@ bool start(uint16_t port, const char *tlsHost)
                                {"/api/state", HTTP_GET, onState, nullptr},
                                {"/api/log", HTTP_GET, onLog, nullptr},
                                {"/api/update", HTTP_POST, onUpdate, nullptr},
-                               {"/api/update/check", HTTP_POST, onUpdateStep, nullptr},
-                               {"/api/update/install", HTTP_POST, onUpdateStep, (void *)1},
+                               {"/api/update/check", HTTP_POST, onUpdateCheck, nullptr},
+                               {"/api/update/install", HTTP_POST, onUpdateInstall, nullptr},
                                {"/api/tile", HTTP_POST, onTile, nullptr},
                                {"/api/send", HTTP_POST, onSend, nullptr},
                                {"/api/channel", HTTP_POST, onJoin, nullptr},
