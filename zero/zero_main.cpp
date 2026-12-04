@@ -10,7 +10,8 @@
 //     TARGET: tcp:HOST:PORT (default tcp:127.0.0.1:5000, the cap) or serial:/dev/ttyACM0 (a USB companion)
 //     the first --radio drives the screens; the others feed the Live tab, tagged with their name
 //
-// Keys: arrows (Fn + ; . , /) move, Enter selects, Esc goes back, Tab next, Alt+1..6 (or F1..F6) jump to a tab,
+// Keys: arrows (fn + F X Z C on the Zero) move, OK selects, ESC goes back, TAB next, fn+1..6 (F1..F6) or Alt+1..6
+//       jump to a tab,
 //       Ctrl+P: Public channel, Ctrl+A: zero-hop advert, Ctrl+Shift+A: flood advert, Ctrl+Q: quit.
 // MIT licence, see LICENSE.
 #include "hx_ui.h"

@@ -4,13 +4,14 @@ Needs: the MeshCoreRPI companion running on the Zero (raspberrypimc-companion, T
 
 Install:  tar xzf hoptics-zero.tar.gz && cd hoptics-zero && sudo ./install.sh
 
-Keys
-  Fn + ; . , /    up, down, left, right          Enter  select / send
-  Esc             back                           Tab    next item
-  Alt + 1..6      Home, Map, Live, Nodes, Chats, More
-  Ctrl + P        Public channel, ready to type
-  Ctrl + A        zero-hop advert      Ctrl + Shift + A   flood advert
-  Fn + U / I      brightness down / up
+Keys (the Cardputer Zero's printed legends)
+  fn + F / X / Z / C   up, down, left, right       OK (Enter)   select / send
+  ESC                  back                         TAB          next item
+  fn + 1..6 (F1-F6)    Home, Map, Live, Nodes, Chats, More
+  fn + K (Home)        back to Home                 fn + L / M   page up / down
+  fn + U / I           brightness down / up         any key      wakes the screen
+  ctrl + P             Public channel, ready to type
+  ctrl + A             zero-hop advert              ctrl + shift + A   flood advert
 
 Two radios at once: plug a MeshCore companion board into USB, then add to /etc/hoptics-zero/hoptics-zero.env:
   HOPTICS_ARGS=--radio cap=tcp:127.0.0.1:5000 --radio usb0=serial:/dev/ttyACM0
