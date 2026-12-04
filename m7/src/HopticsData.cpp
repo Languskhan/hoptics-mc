@@ -600,8 +600,11 @@ void writeMetrics(Print& out) {
   for (const M& x : m) out.printf("# TYPE %s %s\n%s %.3f\n", x.name, x.type, x.name, x.v);
 }
 
-// the board this image is for (HopticsTag.h): read by the dashboard's own update check, so it is never dropped
+// the board this image is for (HopticsTag.h), in the dashboard builds (the others that compile this file get theirs
+// from the build: a second copy would clash)
+#ifdef HOPTICS_M7
 extern "C" __attribute__((used)) const char hxBoardTag[] = "HXBOARD:" HX_BOARD_ID ";";
+#endif
 
 void writeSelf(Print& out) {
   if (!mu) { out.print("{}"); return; }
