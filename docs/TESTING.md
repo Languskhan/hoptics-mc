@@ -35,8 +35,12 @@ After it starts:
 
 ## Updating
 
-On the website choose **Update** (it writes the app only), or, with the web page on, use Web page → Device →
-Firmware update with the `.update.bin` from the release. Your keys, contacts, channels, chat history, saved repeater passwords
+Over Wi-Fi with internet: **More → System → Check for updates** on the screen, or **Check for updates** on the web
+page (Device → Firmware update, where you also pick the Stable, Beta or Testing channel). The radio downloads the
+newest build for its board from the Hoptics website itself, checks it against the published SHA-256, then asks
+before installing: tap **Install** on the screen, or on a bare Heltec board (its LED blinks fast) click the button
+twice (hold it to refuse). Nobody answering within two minutes means no. Or on the website choose **Update** (it
+writes the app only), or send the `.update.bin` yourself from the web page. Your keys, contacts, channels, chat history, saved repeater passwords
 and screen settings all stay.
 
 ## Going back to stock MeshCore
@@ -81,6 +85,9 @@ On the Heltec kits, the user button is Back.
   "Download the device log". Press **New PIN** on the radio and check the browser has to sign in again.
 - **Web page → Messages**: send on a channel from the browser. It goes out from the radio and shows in the
   radio's own chat too.
+- **Check for updates** (screen: More → System; web page: Device → Firmware update): with an older build on the
+  radio it offers the newest one, downloads it, and asks on the screen before installing; with the newest it says
+  up to date. Try Not now too, and pulling the Wi-Fi part way through the download (nothing changes).
 - **Web page → Device → Firmware update**: choose the newest `.update.bin` for your board and install it. The
   radio restarts into it "on trial" and keeps it after a healthy minute; if it doesn't start properly it goes
   back to the build it had. Updating over USB afterwards works as before.

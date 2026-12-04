@@ -41,6 +41,9 @@ jobs:
         timeout-minutes: 5
         run: bash harness/feed/run.sh
 
+      - name: Check for updates' update list and addresses, hostile ones included (ASan/UBSan)
+        run: bash harness/update/run.sh
+
       - name: Site check analysis, hostile readings included (ASan/UBSan)
         run: bash harness/sitecheck/run.sh
 

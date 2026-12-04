@@ -2,6 +2,7 @@
 #include "hx_web.h"
 #include "hx_log.h"
 #include "hx_ota.h"
+#include "hx_update.h"
 #include "hx_parse.h"
 #include "hx_session.h"
 #include "hx_tls.h"
@@ -447,6 +448,8 @@ esp_err_t onUpdate(httpd_req_t *r)
     free(buf);
     if (!err && left)
         err = "Out of memory";
+    if (!err)
+        hxota::setFrom(nullptr); // asked on the screen as "from the web page"
     if (err || !hxota::finish(up, err)) {
         hxota::abort(up);
         hxlog::line("update: refused (%s)", err);
@@ -456,6 +459,37 @@ esp_err_t onUpdate(httpd_req_t *r)
     }
     return sendJson(r, "200 OK", "{\"ok\":true,\"confirm\":true}"); // installed only after a tap on the node's screen
 }
+// Check for updates from the page: POST /api/update/check?ch=stable|beta|testing, then POST /api/update/install. The node
+// fetches and checks the build itself (hx_update) and still asks on its own screen (or for two clicks of a bare board's
+// button) before installing: the PIN alone can't install firmware. Progress is in /api/state ("upd")
+esp_err_t onUpdateStep(httpd_req_t *r)
+{
+    headers(r);
+    if (sessionOf(r) < 0)
+        return sendJson(r, "401 Unauthorized", "{\"error\":\"Sign in\"}");
+    char x[4];
+    if (httpd_req_get_hdr_value_str(r, "X-Hoptics", x, sizeof(x)) != ESP_OK)
+        return sendJson(r, "403 Forbidden", "{\"error\":\"Send it from the Hoptics page\"}");
+    const char *err = nullptr;
+    bool ok;
+    if (r->user_ctx) { // install
+        ok = hxupd::install(err);
+    } else {
+        char q[48], ch[12] = "";
+        if (httpd_req_get_url_query_len(r) >= (int)sizeof(q) ||
+            (httpd_req_get_url_query_str(r, q, sizeof(q)) == ESP_OK && httpd_query_key_value(q, "ch", ch, sizeof(ch)) == ESP_OK &&
+             !hxupd::channelOk(ch)))
+            return sendJson(r, "400 Bad Request", "{\"error\":\"Unknown channel\"}");
+        ok = hxupd::check(ch, err);
+    }
+    if (!ok) {
+        char b[160];
+        snprintf(b, sizeof(b), "{\"error\":\"%s\"}", err ? err : "Couldn't start");
+        return sendJson(r, "409 Conflict", b);
+    }
+    return sendJson(r, "200 OK", "{\"ok\":true}");
+}
+
 // a channel message from the page: POST /api/send {"c":<channel>,"text":"..."}, or a post to a room server it is
 // logged in to: {"r":"<key>","text":"..."}. Sent by the main loop, as from the screen, so it shows in the node's
 // chats too.
@@ -1042,7 +1076,7 @@ bool start(uint16_t port, const char *tlsHost)
     c.stack_size = 6144;
     c.max_open_sockets = 7; // a browser opens up to 6 at once; fewer made it drop live requests (page flapping)
     c.lru_purge_enable = true;
-    c.max_uri_handlers = 28; // 3 files, 20 API calls, the certificate, and room to spare
+    c.max_uri_handlers = 28; // 3 files, 22 API calls, the certificate, and room to spare
     c.recv_wait_timeout = 10; // an update arrives over a slow link sometimes
     c.max_resp_headers = 12;
     c.core_id = secure ? 0 : tskNO_AFFINITY; // HTTPS: handshakes are heavy maths, kept off the core the screen and radio run on
@@ -1061,6 +1095,8 @@ bool start(uint16_t port, const char *tlsHost)
                                {"/api/state", HTTP_GET, onState, nullptr},
                                {"/api/log", HTTP_GET, onLog, nullptr},
                                {"/api/update", HTTP_POST, onUpdate, nullptr},
+                               {"/api/update/check", HTTP_POST, onUpdateStep, nullptr},
+                               {"/api/update/install", HTTP_POST, onUpdateStep, (void *)1},
                                {"/api/tile", HTTP_POST, onTile, nullptr},
                                {"/api/send", HTTP_POST, onSend, nullptr},
                                {"/api/channel", HTTP_POST, onJoin, nullptr},

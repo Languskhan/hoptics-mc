@@ -38,6 +38,83 @@ void bootCheck() {
   }
 }
 
+// ---- an update held for the button
+namespace {
+enum : uint8_t { U_NONE, U_WAITING, U_ACCEPTED, U_DECLINED, U_FAILED };
+volatile uint8_t upd = U_NONE;
+uint32_t upd_since = 0, upd_accepted = 0, btn_down_at = 0, btn_last_up = 0;
+bool btn_was_down = true;  // a press counts only after the button was seen up
+uint8_t presses = 0;
+
+// erases the start of the slot holding the update, so it can't be started later by anything
+void updWipe() {
+  if (const esp_partition_t* p = esp_ota_get_next_update_partition(nullptr)) esp_partition_erase_range(p, 0, 4096);
+}
+void updDecline(const char* why) {
+  updWipe();
+  upd = U_DECLINED;
+  Serial.printf("Hoptics: update not installed (%s)\n", why);
+}
+void updAccept(uint32_t now) {
+  const esp_partition_t* next = esp_ota_get_next_update_partition(nullptr);
+  markUpdateInstalled();  // the new image goes back to this one if it can't stay up
+  if (!next || esp_ota_set_boot_partition(next) != ESP_OK) {
+    updWipe();
+    upd = U_FAILED;
+    Serial.println("Hoptics: update accepted but couldn't be selected to start");
+    return;
+  }
+  upd = U_ACCEPTED;
+  upd_accepted = now | 1;
+  Serial.println("Hoptics: update accepted with the button, restarting into it");
+}
+}  // namespace
+
+bool updateHold() {
+  // Update.end() has set the new image to start next: the running one starts again until the button says otherwise
+  const esp_partition_t* run = esp_ota_get_running_partition();
+  if (!run || esp_ota_set_boot_partition(run) != ESP_OK) {
+    updWipe();
+    return false;
+  }
+  upd_since = millis() | 1;
+  btn_was_down = true;
+  btn_down_at = btn_last_up = 0;
+  presses = 0;
+  upd = U_WAITING;
+  return true;
+}
+
+bool updateWaiting() { return upd == U_WAITING; }
+
+void updateButton(bool down, uint32_t now) {
+  if (upd != U_WAITING) return;
+  if (down && !btn_was_down) btn_down_at = now | 1;
+  if (!down && btn_was_down && btn_down_at) {  // released: a short press counts
+    if (now - btn_down_at < 600) {
+      presses = (btn_last_up && now - btn_last_up < 800) ? presses + 1 : 1;
+      btn_last_up = now | 1;
+      if (presses >= 2) updAccept(now);
+    }
+    btn_down_at = 0;
+  }
+  if (down && btn_down_at && now - btn_down_at >= 2000) updDecline("button held");
+  btn_was_down = down;
+}
+
+void updateTick(uint32_t now) {
+  if (upd == U_WAITING && now - upd_since > 120000UL) updDecline("nobody pressed the button in two minutes");
+  if (upd == U_ACCEPTED && now - upd_accepted > 1500) {
+    delay(100);
+    ESP.restart();
+  }
+}
+
+void writeUpdate(Print& out) {
+  static const char* const S[] = {"", "waiting", "accepted", "declined", "failed"};
+  out.printf("{\"s\":\"%s\"}", S[upd < 5 ? upd : 0]);
+}
+
 void bootGood() {
   Preferences p;
   if (!p.begin("hxboot", false)) return;
@@ -102,6 +179,7 @@ void ledTick(uint8_t state) {
     case 0: lit = (t % 2000) < 1000; break;
     case 2: lit = (t % 250) < 125; break;
     case 3: lit = true; break;
+    case 4: { const uint32_t m = t % 1000; lit = m < 80 || (m >= 200 && m < 280); break; }  // double blink
     default: lit = (t % 3000) < 60; break;
   }
   digitalWrite(PIN_STATUS_LED, lit ? LED_STATE_ON : !LED_STATE_ON);

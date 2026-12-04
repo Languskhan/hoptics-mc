@@ -218,6 +218,10 @@ class App : public Ui
     void refreshMoreHub(void);
     lv_obj_t *askBox = nullptr, *askTitle = nullptr, *askText = nullptr, *askYes = nullptr; // "Apply radio change?", "Install update?"
     bool askIsUpdate = false;
+    lv_obj_t *updText = nullptr, *updBtn = nullptr; // More > System > FIRMWARE UPDATE
+    uint8_t updShown = 255;
+    uint32_t updAt = 0;
+    void updRefresh(bool force = false);
     Radio askRadio{};
     void askRadioChange(const Radio &rd);
     void askCancel(void);

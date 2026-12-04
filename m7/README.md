@@ -9,7 +9,7 @@ with the Hoptics dashboard at `http://<node-ip>/hoptics`.
   packets with full decoding, insights, MQTT status, settings advisor and console
 - Mesh-impact warnings based on what the node hears at its spot
 - 30 days of 5-minute history, kept on flash so it survives restarts and updates
-- Role switching (observer, repeater, room server, companion, KISS) and one-click updates
+- Role switching (observer, repeater, room server, companion, KISS) and one-click updates, installed only after two quick presses of the button (the LED double-blinks while it waits; a 2 s hold or two minutes without an answer turns it down)
 - Discord alerts (optional): quiet repeaters, daily summary, new nodes
 - Chat tab: read and send Public and hashtag channel messages as this node; tap a name or type @ to mention someone (`@[Name]`, like the apps)
 - Direct messages (off until you turn them on): a second chat identity beside the repeater that people add from its advert; DMs with delivery receipts, direct paths and retries, up to 16 saved contacts

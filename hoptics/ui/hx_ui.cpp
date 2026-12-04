@@ -2887,6 +2887,24 @@ void App::buildMore(lv_obj_t *p)
         },
         LV_EVENT_CLICKED, nullptr);
 
+    lv_obj_t *cu = card(moreSec[M_SYSTEM], "FIRMWARE UPDATE");
+    updText = label(cu, F10, C_DIM, "");
+    wrap(updText);
+    updBtn = button(cu, LV_SYMBOL_REFRESH " Check for updates", C_CYAN, LV_PCT(100), 30);
+    lv_obj_add_event_cb(
+        updBtn,
+        [](lv_event_t *) {
+            const char *err = nullptr;
+            const UpdateInfo u = self->m.updateInfo();
+            const bool ok = u.state == UpdateInfo::AVAILABLE ? self->m.updateInstall(err) : self->m.updateCheck(err);
+            if (!ok)
+                self->toast(err);
+            self->updRefresh(true);
+        },
+        LV_EVENT_CLICKED, nullptr);
+    updShown = 255;
+    updRefresh(true);
+
     lv_obj_t *cdv = card(moreSec[M_SYSTEM], "DEVICE");
     lv_obj_t *rb = button(cdv, LV_SYMBOL_REFRESH " Restart the radio", C_AMBER, LV_PCT(100), 30);
     lv_obj_add_event_cb(
@@ -3056,6 +3074,62 @@ void App::refreshMoreHub(void)
     }
 }
 
+// More > System > FIRMWARE UPDATE: what Check for updates found, and what the button does next
+void App::updRefresh(bool force)
+{
+    if (!updText || !updBtn)
+        return;
+    const uint32_t t = lv_tick_get();
+    if (!force && t - updAt < 500)
+        return;
+    updAt = t;
+    const UpdateInfo u = m.updateInfo();
+    static uint8_t pctShown = 255;
+    if (!force && u.state == updShown && (u.state != UpdateInfo::DOWNLOADING || u.pct == pctShown))
+        return;
+    updShown = u.state;
+    pctShown = u.pct;
+    const char *btn = LV_SYMBOL_REFRESH " Check for updates";
+    bool busy = false;
+    switch (u.state) {
+    case UpdateInfo::CHECKING:
+        setTextFmt(updText, "Asking the Hoptics website (%s channel)...", u.channel);
+        busy = true;
+        break;
+    case UpdateInfo::CURRENT:
+        setTextFmt(updText, "Up to date: %s is the newest on the %s channel.", u.version, u.channel);
+        break;
+    case UpdateInfo::AVAILABLE:
+        setTextFmt(updText, "%s is out on the %s channel (%u KB). It's downloaded and SHA-256 checked, then you're asked "
+                            "before it installs.", u.version, u.channel, u.sizeKB);
+        btn = LV_SYMBOL_DOWNLOAD " Download and install";
+        break;
+    case UpdateInfo::NONE:
+        setTextFmt(updText, "Nothing is published for this board on the %s channel yet.", u.channel);
+        break;
+    case UpdateInfo::DOWNLOADING:
+        setTextFmt(updText, "Downloading %s: %u%%", u.version, (unsigned)u.pct);
+        busy = true;
+        break;
+    case UpdateInfo::ASKING:
+        setText(updText, "Downloaded and checked: answer the question on the screen.");
+        busy = true;
+        break;
+    case UpdateInfo::FAILED:
+        setTextFmt(updText, "Not updated: %s", u.err);
+        break;
+    default:
+        setTextFmt(updText, "Over Wi-Fi from the Hoptics website (%s channel). You're asked before it installs; a build "
+                            "that won't start is undone by itself.",
+                   u.channel[0] ? u.channel : "beta");
+    }
+    lv_label_set_text(lv_obj_get_child(updBtn, 0), btn);
+    if (busy)
+        lv_obj_add_state(updBtn, LV_STATE_DISABLED);
+    else
+        lv_obj_remove_state(updBtn, LV_STATE_DISABLED);
+}
+
 // a preset or power picked: asked first, with the new numbers and any warning about the country's band
 void App::askRadioChange(const Radio &rd)
 {
@@ -3083,7 +3157,12 @@ void App::askUpdate(unsigned kb)
     }
     askIsUpdate = true;
     lv_label_set_text(askTitle, "INSTALL UPDATE?");
-    setTextFmt(askText, "New firmware (%u KB) came from the web page. Install it only if you sent it: the node restarts into it.", kb);
+    if (*m.updateFrom())
+        setTextFmt(askText, "%s (%u KB) came from the Hoptics website, SHA-256 checked. Install? The node restarts into it; a "
+                            "build that won't start is undone.",
+                   m.updateFrom(), kb);
+    else
+        setTextFmt(askText, "New firmware (%u KB) came from the web page. Install it only if you sent it: the node restarts into it.", kb);
     lv_label_set_text(lv_obj_get_child(askYes, 0), LV_SYMBOL_DOWNLOAD " Install");
     wake();
     lv_obj_remove_flag(askBox, LV_OBJ_FLAG_HIDDEN);
@@ -5569,6 +5648,7 @@ void App::loop(uint32_t ms)
     }
     keyLightTick(t);
     rmTick(); // answers a repeater being managed never sent
+    updRefresh();
     wrTick(); // the same, for the web page
     if (chatsChangedAt && ((!awake) || t - chatsChangedAt >= 120000))
         saveChats();

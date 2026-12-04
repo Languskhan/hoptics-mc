@@ -40,8 +40,11 @@ Download the firmware for your board from the [latest release](https://github.co
   line-of-sight tool with the terrain profile, Fresnel zone and link margin between any two points, and the
   device log. The browser connects to the CoreScope feed itself, so that costs the radio nothing. Direct
   messages and private channels' keys never go to the page. From the page you can also send channel
-  messages, install a firmware update (it starts on trial and goes back by itself if it doesn't start
-  properly), and send a folder of offline map tiles for the radio's map.
+  messages, install a firmware update, sent from the browser or fetched by the node itself with
+  **Check for updates** (also on the screen under More → System: the newest build for the board on the Hoptics
+  website's Stable, Beta or Testing channel, checked against its published SHA-256; the node always asks on its
+  screen, or for two clicks of a bare board's button, before installing; it starts on trial and goes back by itself
+  if it doesn't start properly), and send a folder of offline map tiles for the radio's map.
   **The page is HTTPS only:** the node makes its own key and certificate on first use, and plain http:// just
   sends the browser on to https://. Browsers warn on the first visit; trust the node's certificate once
   (`/hoptics.crt`, for `hoptics-xxxx.local`) to make the warning go away. See [Security](#security).

@@ -53,6 +53,14 @@ which board and version you used.
     straight to the port, never into the kept log (which the web page can download). On a bare board the update's
     "tap on the screen" is two clicks of the button (a press used for nothing else there; a hold, the everyday press,
     only turns an update down), and its image carries its own board id, so a kit's image is refused.
+12. **Check for updates** (`hoptics/net/hx_update`) is the one place the node fetches code from the internet. It asks
+    only `https://languskhan.github.io/hoptics-mt/update/<channel>/<board>/<role>.txt` and downloads only from that
+    site or `raw.githubusercontent.com/Languskhan/hoptics-mc|hoptics-mt/...`, over TLS against a fixed set of root
+    certificates (`hx_update_roots.h`), every redirect checked against the same list. The list is read strictly
+    (harness/update, fuzzed): it must name this board and role, and the download must be exactly the published size
+    and SHA-256, or nothing written is kept. It then goes through the same path as an upload: the image's own
+    checks, the board id, a tap on the screen (two clicks on a bare board), trial start and rollback. From the web
+    page it needs the PIN session and `X-Hoptics`; the PIN alone still can't install anything.
 
 ## Known limits
 
@@ -60,7 +68,9 @@ which board and version you used.
   after it (issue #5; an HTTPS mode is being worked on). Use it only on a network you trust.
 - Packets from the live feed that only the web page receives (straight from the feed server to the browser) are
   marked "unverified": the page can't check signatures without HTTPS.
-- Firmware images aren't signed: the tap on the screen is what stops an unwanted update.
+- Firmware images aren't signed: the tap on the screen is what stops an unwanted update. Check for updates trusts
+  GitHub (the website and the repositories): someone who took over the Languskhan GitHub account could publish a
+  build, but the node would still ask on its screen before installing it.
 
 ## Checks on every pull request
 

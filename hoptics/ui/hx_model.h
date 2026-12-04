@@ -126,6 +126,15 @@ struct FeedStatus {
     char error[64] = {};   // why it is not connected
 };
 
+// Check for updates, as the screen shows it (the same order as hxupd::State)
+struct UpdateInfo {
+    enum : uint8_t { IDLE, CHECKING, CURRENT, AVAILABLE, NONE, DOWNLOADING, ASKING, FAILED };
+    uint8_t state = IDLE;
+    char version[33] = "", channel[8] = "", err[96] = "";
+    unsigned sizeKB = 0;
+    uint8_t pct = 0;
+};
+
 // the web page: the node serves its dashboard on the Wi-Fi it is on (hoptics/net/hx_web)
 struct WebStatus {
     bool on = false;      // switched on in settings
@@ -294,6 +303,12 @@ class Model
     virtual void newWebPin() {}
     // a firmware update sent from the web page, answered on the screen: true installs it, false keeps this build
     virtual void updateAnswer(bool install) { (void)install; }
+    // where the update waiting for an answer came from: "" for the web page, else e.g. "Hoptics 0.3.0-beta (beta)"
+    virtual const char *updateFrom() const { return ""; }
+    // Check for updates (hoptics/net/hx_update): the newest build on the node's channel of the Hoptics website
+    virtual UpdateInfo updateInfo() const { return UpdateInfo(); }
+    virtual bool updateCheck(const char *&err) { return err = "Not on this radio", false; }
+    virtual bool updateInstall(const char *&err) { return err = "Not on this radio", false; }
     // a channel whose key anyone can work out (Public, or a #hashtag channel whose key comes from its name): its key in
     // hex, for the page to read that channel off the live feed. Private channels' keys never leave the radio
     virtual bool channelWebKey(size_t i, char out[33]) const { (void)i, (void)out; return false; }

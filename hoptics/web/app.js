@@ -81,6 +81,11 @@ const API = DEMO ? DEMO.api : {
     return r.ok ? { ok: true } : { ok: false, wait: j.wait || 0, error: j.error || "No answer (" + r.status + ")" };
   },
   update(file, progress) { return this.upload("/api/update", file, progress); },
+  async updStep(path) { // Check for updates: "check?ch=beta" or "install"; the node does the download itself
+    const r = await fetch("/api/update/" + path, { method: "POST", headers: { "X-Hoptics": "1" } });
+    const j = await r.json().catch(() => ({}));
+    return r.ok ? { ok: true } : { ok: false, error: j.error || "No answer (" + r.status + ")" };
+  },
   upload(url, file, progress) { // XHR: fetch has no upload progress
     return new Promise((done) => {
       const x = new XMLHttpRequest();
@@ -1271,7 +1276,22 @@ V.device = {
     sw.append(this.feedBtn, logBtn, dc); net.append(sw);
     const fw = card("Firmware update", "c6", el("span", "dim", "over Wi-Fi, on trial"));
     this.fwInfo = fw.appendChild(el("div", "kvlist"));
-    const note = el("p", "muted", "Choose the file ending in .update.bin for this board. The node checks it, then asks on its own screen before installing, so someone has to be at the node to tap Install (on a bare Heltec board: to click its button twice). It then restarts into the update and keeps it after a healthy minute; if it doesn't start properly, the node goes back to the build it has now by itself.");
+    // Check for updates: the node asks the Hoptics website for its channel's newest build, downloads it over HTTPS,
+    // checks the published SHA-256, then asks on its own screen (or for two clicks of a bare board's button)
+    const urow = el("div"); urow.style.cssText = "display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px";
+    this.updCh = el("select"); for (const [v, t] of [["stable", "Stable"], ["beta", "Beta"], ["testing", "Testing"]]) { const o = el("option", "", t); o.value = v; this.updCh.append(o); }
+    this.updCh.title = "Which tab of the Hoptics Download page to follow";
+    this.updGo = el("button", "btn sm", "Check for updates");
+    this.updMsg = el("p", "muted"); this.updMsg.style.cssText = "margin:8px 0 0;font-size:12.5px";
+    this.updGo.onclick = async () => {
+      if (DEMO) { toast("Not in the demo"); return; }
+      const u = me().upd || {};
+      this.updGo.disabled = true;
+      const r = await API.updStep(u.s === "available" ? "install" : "check?ch=" + encodeURIComponent(this.updCh.value));
+      if (!r.ok) { this.updGo.disabled = false; this.updMsg.textContent = r.error; } else Poll.hold = 0;
+    };
+    urow.append(this.updCh, this.updGo);
+    const note = el("p", "muted", "Or send a file yourself: choose the one ending in .update.bin for this board. The node checks it, then asks on its own screen before installing, so someone has to be at the node to tap Install (on a bare Heltec board: to click its button twice). It then restarts into the update and keeps it after a healthy minute; if it doesn't start properly, the node goes back to the build it has now by itself.");
     note.style.cssText = "margin:10px 0;font-size:12.5px";
     const row = el("div"); row.style.cssText = "display:flex;gap:8px;flex-wrap:wrap;align-items:center";
     const pick = el("input"); pick.type = "file"; pick.accept = ".bin"; pick.style.cssText = "flex:1;min-width:0;font-size:12.5px;color:var(--muted)";
@@ -1296,7 +1316,7 @@ V.device = {
       else if (r.ok) { this.fwMsg.textContent = "Checked and installed. The node is restarting into it; this page reconnects by itself."; Poll.hold = Date.now() + 12000; toast("Update installed, restarting"); }
       else { Poll.hold = 0; go.disabled = false; bar.style.display = "none"; this.fwMsg.textContent = "Not installed: " + r.error; }
     };
-    row.append(pick, go); fw.append(note, row, bar, this.fwMsg);
+    row.append(pick, go); fw.append(urow, this.updMsg, note, row, bar, this.fwMsg);
     const tl = card("Offline map tiles", "c6", el("span", "dim", "for the node's own map"));
     this.tlInfo = tl.appendChild(el("div", "kvlist"));
     const tnote = el("p", "muted", "Add a folder of tiles laid out as zoom/x/y.png (for example from Mobile Atlas Creator) and the node's map shows them without internet; with a microSD card in they go on the card. A card can also carry a ready-made map pack, read as it is: maps/<style>/zoom/x/y.png or map/zoom/x/y.png (Meshtastic), or tiles/zoom/x/y.png (MeshCore). Use a tile source that allows keeping tiles offline: OpenStreetMap's own servers don't allow bulk downloads.");
@@ -1413,6 +1433,22 @@ V.device = {
     this.net.append(this.feedBtn.parentNode);
     kv(this.fwInfo, [["Running", (n.fw || "-") + (n.built ? ", built " + n.built : "")], ["App slot", n.slot],
       ["State", n.trial === undefined ? "" : n.trial ? "on trial: kept after a healthy minute" : "kept"]]);
+    { // Check for updates: what the node's own check found (all text set with textContent)
+      const u = n.upd || {}, busy = ["checking", "downloading", "asking"].includes(u.s);
+      if (document.activeElement !== this.updCh && u.ch) this.updCh.value = u.ch;
+      this.updGo.disabled = busy;
+      this.updGo.textContent = u.s === "available" ? "Download and install " + u.v : "Check for updates";
+      this.updMsg.textContent = ({
+        checking: "Asking the Hoptics website...",
+        current: "Up to date: " + u.v + " is the newest on the " + u.ch + " channel.",
+        available: u.v + " is out on the " + u.ch + " channel (" + fmtSize((u.kb || 0) * 1024) + "). The node downloads it, checks its SHA-256, then asks on its own screen before installing (a bare Heltec board: its LED blinks fast; click the button twice to install, hold it to refuse).",
+        none: "Nothing is published for this board on the " + u.ch + " channel.",
+        downloading: "The node is downloading " + u.v + ": " + (u.pct || 0) + "%",
+        asking: "Downloaded and checked. Confirm on the node within two minutes: tap Install on its screen (a bare Heltec board: click its button twice). It then restarts into the update and this page reconnects by itself.",
+        failed: "Not updated: " + (u.err || "something went wrong"),
+      })[u.s] || "The node checks the Hoptics website itself and asks on its own screen before installing anything. Needs Wi-Fi with internet.";
+      if (u.s === "asking" && !this.fwAsked) { this.fwAsked = Date.now(); this.fwSlot = n.slot || ""; }
+    }
     // an upload waiting for a tap on the node: judged only on data fetched after the upload's reply (a render can
     // come from older data), and by the app slot noted at the reply, since an installed build runs from the other
     const fwDone = (t) => { this.fwAsked = 0; this.fwMsg.textContent = t; };

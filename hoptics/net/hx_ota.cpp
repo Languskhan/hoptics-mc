@@ -29,7 +29,14 @@ namespace
 enum : uint8_t { NONE, WAITING, DECLINED, FAILED };
 volatile uint8_t ask = NONE; // set by the web server's task, answered on the main loop
 volatile unsigned askKB = 0;
+char fromText[64] = "the web page";
 } // namespace
+void setFrom(const char *f)
+{
+    strncpy(fromText, f && *f ? f : "the web page", sizeof(fromText) - 1);
+    fromText[sizeof(fromText) - 1] = 0;
+}
+const char *from() { return fromText; }
 bool waiting() { return ask == WAITING; }
 unsigned waitingKB() { return askKB; }
 bool declined() { return ask == DECLINED; }
@@ -57,6 +64,8 @@ namespace
 {
 const char *const NS = "hx_ota", *const KEY = "slot0"; // the first slot's build when a web update went to the second
 const char *const HELD = "held"; // a web upload nobody has tapped Install for: never started as a USB flash
+Upload *writer = nullptr;        // the one upload being written (the web page's, or the node's own download)
+portMUX_TYPE writerMux = portMUX_INITIALIZER_UNLOCKED;
 
 // erases the start of the other slot, so a build written there but not installed (refused part way, turned down,
 // unanswered) can't be started later by bootCheck or the bootloader: without its header it is no app at all
@@ -156,10 +165,42 @@ void bootFailed()
     esp_ota_mark_app_invalid_rollback_and_reboot();
 }
 
+namespace
+{
+void release(Upload &u)
+{
+    taskENTER_CRITICAL(&writerMux);
+    if (writer == &u)
+        writer = nullptr;
+    taskEXIT_CRITICAL(&writerMux);
+}
+} // namespace
+
 bool begin(Upload &u, size_t total, const char *&err)
 {
     abort(u);
     u = Upload();
+    taskENTER_CRITICAL(&writerMux);
+    const bool idle = !writer;
+    if (idle)
+        writer = &u;
+    taskEXIT_CRITICAL(&writerMux);
+    if (!idle)
+        return err = "Another update is being received: wait for it to finish", false;
+    struct Release { // every refusal below gives the slot back
+        Upload *u;
+        bool keep;
+        explicit Release(Upload *x) : u(x), keep(false) {}
+        ~Release()
+        {
+            if (!keep) {
+                taskENTER_CRITICAL(&writerMux);
+                if (writer == u)
+                    writer = nullptr;
+                taskEXIT_CRITICAL(&writerMux);
+            }
+        }
+    } rel(&u);
     const esp_partition_t *part = esp_ota_get_next_update_partition(nullptr);
     if (!part)
         return err = "This board has no second app slot for updates", false;
@@ -173,8 +214,10 @@ bool begin(Upload &u, size_t total, const char *&err)
         return err = "The node is restarting into an update", false;
     ask = NONE;
     u.total = total;
+    rel.keep = true;
     return true;
 }
+
 
 bool write(Upload &u, const uint8_t *data, size_t len, const char *&err)
 {
@@ -208,6 +251,7 @@ bool write(Upload &u, const uint8_t *data, size_t len, const char *&err)
 
 bool finish(Upload &u, const char *&err)
 {
+    release(u);
     if (!u.open || u.got != u.total)
         return abort(u), err = "The upload stopped part way", false;
     const size_t idLen = strlen(hxBoardTag) - 9; // without "HXBOARD:" and ';'
@@ -268,6 +312,7 @@ bool accept(const char *&err)
 
 void abort(Upload &u)
 {
+    release(u);
     if (u.open) { // refused part way: what was written must not start later
         esp_ota_abort((esp_ota_handle_t)u.handle);
         wipe();
@@ -298,6 +343,7 @@ bool write(Upload &, const uint8_t *, size_t, const char *&err) { return err = "
 bool finish(Upload &, const char *&err) { return err = "No updates on a PC", false; }
 bool accept(const char *&err) { return err = "No updates on a PC", false; }
 void abort(Upload &) {}
+
 void decline() {}
 } // namespace hxota
 

@@ -34,6 +34,9 @@ bool begin(Upload &u, size_t total, const char *&err);
 bool write(Upload &u, const uint8_t *data, size_t len, const char *&err);
 bool finish(Upload &u, const char *&err); // checks it; it then waits for a tap on the node's own screen
 void abort(Upload &u);
+// where a checked upload came from, for the question on the screen ("the web page" unless set just before finish())
+void setFrom(const char *from);
+const char *from();
 // a checked upload waits for someone at the node: the web PIN alone can't install firmware. The main loop asks on the
 // screen, then calls accept() (starts it on the next restart) or decline() (keeps the build running now)
 bool waiting();

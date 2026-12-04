@@ -64,7 +64,14 @@ void writeGroup(Print& out, uint32_t since);
 
 // Rollback and stats feed (HopticsSafety.cpp)
 void markUpdateInstalled();
-void ledTick(uint8_t state);
+void ledTick(uint8_t state);   // 0 offline, 1 online, 2 setup hotspot, 3 button held, 4 update waiting
+// An update checked by the dashboard waits for hands on the box: two quick presses of the button install it, a 2 s
+// hold or two minutes without an answer turn it down (and erase its start, so it can never start by itself)
+bool updateHold();             // after Update.end(): keeps the running image as the one that starts
+bool updateWaiting();
+void updateButton(bool down, uint32_t now);   // every 50 ms while waiting
+void updateTick(uint32_t now);                // every loop: the two-minute limit, and the restart once accepted
+void writeUpdate(Print& out);                 // {"s":"waiting"|"accepted"|"declined"|"failed"|""}
 // Scheduled weekly restart: day 0-6 (Sunday = 0) and hour in UTC, day -1 = off
 bool schedSet(int day, int hour);
 void writeSched(Print& out);

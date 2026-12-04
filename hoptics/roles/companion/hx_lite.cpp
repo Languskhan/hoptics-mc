@@ -101,7 +101,7 @@ void draw(hx::Model &m)
     oled.setTextSize(1);
     if (hxota::waiting()) {
         row(0, "FIRMWARE UPDATE");
-        row(1, "From the web page");
+        row(1, *m.updateFrom() ? "From Hoptics website" : "From the web page");
         snprintf(b, sizeof(b), "%u KB", hxota::waitingKB());
         row(2, b);
         big(4, "Install?");

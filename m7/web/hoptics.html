@@ -229,7 +229,7 @@ details{margin-top:6px}summary{cursor:pointer;color:var(--cyan);font-size:13px}
       <div id="bkmsg" class="dim" style="margin-top:8px;font-size:13px"></div></div>
     <div class="card glass"><h3>Firmware</h3><div id="sysinfo"></div></div>
     <div class="card glass"><h3>Update</h3>
-      <p class="dim">Choose a Hoptics M7 <b>.update.bin</b> file. Settings, keys and MQTT servers are kept. The node restarts when it's done.</p>
+      <p class="dim">Choose a Hoptics M7 <b>.update.bin</b> file. Settings, keys and MQTT servers are kept. The node checks it, then waits for two quick presses of its button before installing (someone has to be at the node); it then restarts into it, and goes back by itself if the new build can't stay up.</p>
       <div class="row"><input type="file" id="upfile" accept=".bin"><button class="b p" id="upgo">Update</button></div>
       <div class="bar" style="margin:8px 0"><i id="upbar" style="width:0"></i></div><div id="upmsg" class="dim"></div>
       <p class="dim">New builds: <a href="https://github.com/Languskhan/hoptics-mc/tree/m7-builds/Hoptics_M7_repeater_observer" target="_blank" rel="noopener">Hoptics M7 downloads ↗</a></p>
@@ -1047,13 +1047,21 @@ $("upgo").onclick=()=>{const f=$("upfile").files[0];if(!f){$("upmsg").textConten
 function sendFirmware(blob,name){
   const fd=new FormData();fd.append("firmware",blob,name);const x=new XMLHttpRequest();x.open("POST","/api/hx/update");x.setRequestHeader("X-Hoptics","1");
   $("upgo").disabled=true;$("upmsg").textContent="Uploading...";
-  let waiting=false;
-  const comeBack=()=>{if(waiting)return;waiting=true;$("upmsg").textContent="Checking and installing, then restarting...";const t0=Date.now();
+  let waiting=false,asking=false;
+  // checked by the node, then held until someone presses its button twice (a 2 s hold turns it down)
+  const askButton=()=>{asking=true;const t0=Date.now();
+    $("upmsg").textContent="Checked. Now press the M7's button twice, quickly, within two minutes: its green LED double-blinks while it waits. Hold the button for 2 s to turn the update down.";
+    const poll=async()=>{await sleep(2500);let j={};try{const r=await fetch("/api/hx?k=upd",{cache:"no-store"});j=await r.json()}catch(e){}
+      if(j.s==="accepted"){asking=false;comeBack();return}
+      if(j.s==="declined"||j.s==="failed"){$("upmsg").textContent=j.s==="failed"?"The button was pressed but the update couldn't be selected to start. Try again.":"Not installed: the button was held, or nobody pressed it in two minutes.";$("upgo").disabled=false;return}
+      if(Date.now()-t0<150000)poll();else{$("upmsg").textContent="No answer from the node. Reload this page.";$("upgo").disabled=false}};poll()};
+  const comeBack=()=>{if(waiting||asking)return;waiting=true;$("upmsg").textContent="Checking and installing, then restarting...";const t0=Date.now();
     const poll=async()=>{await sleep(4000);try{const r=await fetch("/hoptics",{cache:"no-store"});if(r.ok&&Date.now()-t0>8000){$("upmsg").textContent="Done. Reloading...";location.reload();return}}catch(e){}
       if(Date.now()-t0<120000)poll();else $("upmsg").textContent="The node hasn't come back yet. Check its power and network, then reload this page."};poll()};
   x.upload.onprogress=e=>{if(e.lengthComputable){$("upbar").style.width=(e.loaded/e.total*100)+"%";$("upmsg").textContent="Uploading "+Math.round(e.loaded/e.total*100)+" %";if(e.loaded>=e.total)setTimeout(comeBack,15000)}};
   x.onload=()=>{let j={};try{j=JSON.parse(x.responseText)}catch(e){}
-    if(x.status===200)comeBack();
+    if(x.status===200&&j.confirm)askButton();
+    else if(x.status===200)comeBack();
     else{$("upmsg").textContent="Update failed: "+(j.error||x.status);$("upgo").disabled=false}};
   x.onerror=()=>{$("upmsg").textContent="Upload interrupted. Check the connection and try again.";$("upgo").disabled=false};x.send(fd)}
 
@@ -1099,7 +1107,7 @@ function renderRole(){const now=roleNow();
     try{const sameImage=(S.self.role!=="room")===(t.env==="Hoptics_M7_repeater_observer");
       if(sameImage&&t.repeat!=null){msg("Applying...");const r=await cli(["set repeat "+(t.repeat?"on":"off")]);S.repeat=t.repeat;msg(val(r[0])||"Done");setTimeout(renderRole,800);return}
       const blob=await fetchBuild(t.env,msg);if(t.repeat!=null)await cli(["set repeat "+(t.repeat?"on":"off")]).catch(()=>{});
-      setTab("system");sendFirmware(blob,t.env+".update.bin");msg("Installing; the node restarts in its new role.")}
+      setTab("system");sendFirmware(blob,t.env+".update.bin");msg("Sent: press the button on the M7 twice to switch it to its new role (see Update below).")}
     catch(e){msg("Didn't switch: "+e.message)}}}
 // ---- alerts to Discord or ntfy (the link is a secret: the node only ever shows its last 4 characters)
 async function renderAlerts(){let a;try{a=await api("/api/hx?k=alerts")}catch(e){return}
@@ -1146,7 +1154,7 @@ $("chk").onclick=async()=>{const env=S.self&&S.self.role==="room"?"Hoptics_M7_ro
     const newer=v.split(".").map(Number).some((n,i,a)=>{const c=(S.self.version||"0").split(".").map(Number);for(let k=0;k<a.length;k++){if((a[k]||0)!==(c[k]||0))return(a[k]||0)>(c[k]||0)}return false});
     if(!newer&&v===S.self.version){msg("Up to date (v"+esc(S.self.version)+", "+CHAN+").");return}
     msg(newer?`Version ${esc(v)} (${CHAN}) is available. <button class="b p" id="instnew">Install</button>`:`${CHAN==="beta"?"Beta":"Stable"} is v${esc(v)}; this node runs v${esc(S.self.version)}. <button class="b" id="instnew">Install v${esc(v)}</button>`);
-    $("instnew").onclick=async()=>{try{const blob=await fetchBuild(env,x=>msg(esc(x)));sendFirmware(blob,env+".update.bin");msg("Installing...")}catch(e){msg("Didn't install: "+esc(e.message))}}}
+    $("instnew").onclick=async()=>{try{const blob=await fetchBuild(env,x=>msg(esc(x)));sendFirmware(blob,env+".update.bin");msg("Sent: press the button on the M7 twice to install it (see Update below).")}catch(e){msg("Didn't install: "+esc(e.message))}}}
   catch(e){msg("Couldn't check: "+esc(e.message))}};
 $("reboot").onclick=async()=>{if(!confirm("Restart the node now?"))return;try{await api("/api/reboot",{method:"POST"});$("upmsg").textContent="Restarting...";setTimeout(()=>location.reload(),25000)}catch(e){}};
 

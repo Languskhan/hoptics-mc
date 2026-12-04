@@ -95,6 +95,10 @@ class UITask : public AbstractUITask, public hx::Model
     void setWeb(bool on) override;
     void newWebPin() override;
     void updateAnswer(bool install) override;
+    const char *updateFrom() const override;
+    hx::UpdateInfo updateInfo() const override;
+    bool updateCheck(const char *&err) override;
+    bool updateInstall(const char *&err) override;
     bool channelWebKey(size_t i, char out[33]) const override;
     int joinHashChannel(const char *name) override;
     void webExtras(std::string &out, uint32_t histHave) const override;

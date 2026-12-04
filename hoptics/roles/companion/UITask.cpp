@@ -7,6 +7,7 @@
 #include "hx_web.h"
 #include "hx_tls.h"
 #include "hx_ota.h"
+#include "hx_update.h"
 #include "hx_parse.h"
 #include "hx_sd.h"
 #include "map/hx_tiles.h"
@@ -2246,6 +2247,31 @@ void UITask::updateAnswer(bool install)
         app->toast(err);
 }
 
+const char *UITask::updateFrom() const
+{
+    const char *f = hxota::from();
+    return strcmp(f, "the web page") ? f : "";
+}
+
+static_assert((int)hxupd::State::CHECKING == hx::UpdateInfo::CHECKING && (int)hxupd::State::FAILED == hx::UpdateInfo::FAILED &&
+                  (int)hxupd::State::ASKING == hx::UpdateInfo::ASKING,
+              "hx::UpdateInfo mirrors hxupd::State");
+hx::UpdateInfo UITask::updateInfo() const
+{
+    const hxupd::Status s = hxupd::status();
+    hx::UpdateInfo u;
+    u.state = (uint8_t)s.state; // the same order
+    memcpy(u.version, s.version, sizeof(u.version));
+    memcpy(u.channel, s.channel, sizeof(u.channel));
+    memcpy(u.err, s.err, sizeof(u.err));
+    u.sizeKB = s.sizeKB;
+    u.pct = s.pct;
+    return u;
+}
+
+bool UITask::updateCheck(const char *&err) { return hxupd::check(nullptr, err); }
+bool UITask::updateInstall(const char *&err) { return hxupd::install(err); }
+
 void UITask::newWebPin(void)
 {
     uint32_t r;
@@ -2396,6 +2422,13 @@ void UITask::webExtras(std::string &o, uint32_t histHave) const
              hxota::slot(), hxota::trial() ? "true" : "false",
              hxota::waiting() ? "waiting" : hxota::declined() ? "declined" : hxota::failed() ? "failed" : hxota::restartWanted ? "restarting" : "");
     o += b;
+    { // Check for updates (hx_update): every string here is from a fixed set of safe characters or our own messages
+        const hxupd::Status u = hxupd::status();
+        snprintf(b, sizeof(b), ",\"upd\":{\"s\":\"%s\",\"v\":\"%s\",\"ch\":\"%s\",\"kb\":%u,\"pct\":%u,\"err\":\"%s\",\"from\":\"%s\"}",
+                 hxupd::stateName(u.state), u.version, u.channel, (unsigned)u.sizeKB, (unsigned)u.pct,
+                 u.state == hxupd::State::FAILED ? u.err : "", hxota::waiting() && *updateFrom() ? "site" : "");
+        o += b;
+    }
     const hoptics::MapStatus ms = hoptics::TileMap::get().status();
     snprintf(b, sizeof(b), ",\"tiles\":%u,\"tilesKB\":%u,\"tilesCapKB\":%u,\"tilesCard\":%s", (unsigned)ms.savedTiles, (unsigned)ms.savedKB,
              (unsigned)ms.capKB, ms.onCard ? "true" : "false");
