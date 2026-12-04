@@ -1,4 +1,4 @@
-Hoptics Zero 0.5 (beta) - Hoptics-MC on the M5Stack Cardputer Zero
+Hoptics Zero 0.6 (beta) - Hoptics-MC on the M5Stack Cardputer Zero
 
 Needs: the MeshCoreRPI companion running on the Zero (raspberrypimc-companion, TCP port 5000).
 
@@ -22,7 +22,9 @@ Meshtastic at the same time: plug a Meshtastic radio into USB (or use one on Wi-
 Its nodes join the Nodes list and the Map (marked MT), each with its own direct chat (with delivery ticks), its
 packets show in Live marked "MT", and its primary channel is the "Meshtastic" chat: read and reply there.
 
-HDMI: add --hdmi auto to mirror the screens on a TV (6x on 1080p).
+TV dashboard: add --hdmi auto, plug in HDMI and restart. The TV shows packets per minute (MeshCore and Meshtastic),
+the noise floor over 24 hours, the most-heard nodes, the repeaters you hear through, and a live list. It starts
+from the packet log, so the last 24 hours are there right away. Add --hdmi-mirror to show the Zero's screens instead.
 
 Map: on Wi-Fi, the street map downloads OpenStreetMap tiles as you look at an area and keeps them on the card, so
 places you've viewed work offline later (up to 500 MB). Tiles you copy to /var/lib/hoptics-zero/tiles/<z>/<x>/<y>.png

@@ -3,8 +3,9 @@
 // the MeshCoreRPI companion (the LoRa cap) and any extra radios on USB. No root needed (see dist/hoptics-zero.service).
 //
 //   hoptics-zero [--radio NAME=TARGET]... [--fb /dev/fbN] [--size WxH] [--rotate 0|90|180|270] [--data DIR] [--no-grab]
-//                [--gps DEV|off] [--app-port N [--app-lan]] [--hdmi auto|/dev/fbN] [--no-log]
-//     --hdmi: mirror the screens on a TV as well (auto: the first framebuffer that isn't the LCD and is 640+ wide)
+//                [--gps DEV|off] [--app-port N [--app-lan]] [--hdmi auto|/dev/fbN [--hdmi-mirror]] [--no-log]
+//     --hdmi: a dashboard on a TV (auto: the first framebuffer that isn't the LCD and is 640+ wide);
+//     --hdmi-mirror: the TV shows the same screens as the Zero instead
 //     --gps: the cap's GPS (default /dev/serial0). --app-port: serve the MeshCore app protocol so a phone app and
 //     the screens share the radio (--app-lan: from the home network too). Packets are logged to DATA/packets.
 //     TARGET: tcp:HOST:PORT (default tcp:127.0.0.1:5000, the cap) or serial:/dev/ttyACM0 (a USB companion)
@@ -17,6 +18,7 @@
 #include "hx_ui.h"
 #include "lvgl.h"
 #include "map/hx_tiles.h"
+#include "zero_dash.h"
 #include "zero_model.h"
 
 #include <algorithm>
@@ -164,9 +166,16 @@ void flushTo(Fb &o, const lv_area_t *a, const uint16_t *s)
         }
 }
 
+bool gMirror = false; // the TV shows the same screens (else its own dashboard, drawn by flushHdmiCb)
 void flushCb(lv_display_t *d, const lv_area_t *a, uint8_t *px)
 {
     flushTo(gFb, a, (const uint16_t *)px);
+    if (gMirror && gHdmi.fd >= 0)
+        flushTo(gHdmi, a, (const uint16_t *)px);
+    lv_display_flush_ready(d);
+}
+void flushHdmiCb(lv_display_t *d, const lv_area_t *a, uint8_t *px)
+{
     if (gHdmi.fd >= 0)
         flushTo(gHdmi, a, (const uint16_t *)px);
     lv_display_flush_ready(d);
@@ -355,7 +364,7 @@ void usage()
 {
     fprintf(stderr, "usage: hoptics-zero [--radio NAME=tcp:IP:PORT|serial:/dev/ttyX]... [--fb /dev/fbN] [--size WxH]\n"
                     "                    [--rotate 0|90|180|270] [--data DIR] [--gps /dev/serial0|off]\n"
-                    "                    [--app-port N [--app-lan]] [--hdmi auto|/dev/fbN] [--no-log] [--no-map-download] [--no-grab]\n");
+                    "                    [--app-port N [--app-lan]] [--hdmi auto|/dev/fbN [--hdmi-mirror]] [--no-log] [--no-map-download] [--no-grab]\n");
 }
 } // namespace
 
@@ -366,6 +375,7 @@ int main(int argc, char **argv)
     int uiW = 0, uiH = 0, rot = -1, appPort = 0;
     bool appLan = false, packetLog = true, mapDownload = true;
     std::string gpsDev = "/dev/serial0", hdmiDev;
+    bool hdmiMirror = false;
     for (int i = 1; i < argc; i++) {
         const std::string a = argv[i];
         const bool more = i + 1 < argc;
@@ -394,6 +404,8 @@ int main(int argc, char **argv)
             dataDir = argv[++i];
         } else if (a == "--hdmi" && more) {
             hdmiDev = argv[++i];
+        } else if (a == "--hdmi-mirror") {
+            hdmiMirror = true;
         } else if (a == "--gps" && more) {
             gpsDev = argv[++i];
         } else if (a == "--app-port" && more) {
@@ -458,11 +470,11 @@ int main(int argc, char **argv)
         else if (!fbOpen(dev, gHdmi))
             gHdmi.fd = -1;
         if (gHdmi.fd >= 0) {
-            gHdmi.uiW = gFb.uiW;
-            gHdmi.uiH = gFb.uiH;
+            gHdmi.uiW = hdmiMirror ? gFb.uiW : hz::Dashboard::W; // the dashboard has its own layout
+            gHdmi.uiH = hdmiMirror ? gFb.uiH : hz::Dashboard::H;
             if (place(gHdmi, 0)) {
                 memset(gHdmi.mem, 0, gHdmi.len);
-                fprintf(stderr, "[zero] HDMI mirror %s %dx%d x%d\n", dev.c_str(), gHdmi.w, gHdmi.h, gHdmi.scale);
+                fprintf(stderr, "[zero] HDMI %s %dx%d x%d\n", dev.c_str(), gHdmi.w, gHdmi.h, gHdmi.scale);
             } else {
                 gHdmi.fd = -1;
             }
@@ -511,6 +523,21 @@ int main(int argc, char **argv)
     model.setUi(&app);
     app.begin();
 
+    // the TV: its own dashboard (a second LVGL display), or the same screens mirrored
+    gMirror = hdmiMirror;
+    static hz::Dashboard dash(model);
+    bool dashOn = false;
+    if (gHdmi.fd >= 0 && !hdmiMirror) {
+        lv_display_t *tv = lv_display_create(hz::Dashboard::W, hz::Dashboard::H);
+        static uint16_t tvBuf[hz::Dashboard::W * 60];
+        lv_display_set_buffers(tv, tvBuf, nullptr, sizeof(tvBuf), LV_DISPLAY_RENDER_MODE_PARTIAL);
+        lv_display_set_flush_cb(tv, flushHdmiCb);
+        dash.begin(tv, dataDir);
+        model.packetTap = [](const hx::Packet &p, const char *via) { dash.onPacket(p, via); };
+        dashOn = true;
+        lv_display_set_default(disp); // everything else still builds on the Zero's own screen
+    }
+
     if (fileFb)
         fcntl(0, F_SETFL, fcntl(0, F_GETFL, 0) | O_NONBLOCK);
     uint32_t rescanAt = monoMs() + 5000;
@@ -548,6 +575,8 @@ int main(int argc, char **argv)
             }
         model.poll(ms);
         app.loop(ms);
+        if (dashOn)
+            dash.tick(ms);
         if (!fileFb && (int32_t)(ms - rescanAt) > 0) { // a USB or Bluetooth keyboard plugged in later
             rescanAt = ms + 5000;
             scanKeyboards();

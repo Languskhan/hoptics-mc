@@ -91,6 +91,21 @@ ZeroModel::ZeroModel(std::string dataDir) : dir(std::move(dataDir))
 {
     mkdir(dir.c_str(), 0700);
     loadPrefs();
+    std::string d; // the noise history (see poll): only if recent, whole readings, and sane values
+    if (loadData("noise.bin", d) && d.size() >= 4 && d.size() <= 4 + sizeof(noise) && (d.size() - 4) % 2 == 0) {
+        uint32_t t;
+        memcpy(&t, d.data(), 4);
+        const uint32_t n = now();
+        if (n && t <= n && n - t < 3600) { // older than an hour: a gap the chart would hide, so start fresh
+            int16_t tmp[288];
+            const int cnt = (int)((d.size() - 4) / 2);
+            memcpy(tmp, d.data() + 4, (size_t)cnt * 2);
+            noiseN = 0;
+            for (int i = 0; i < cnt; i++)
+                if (tmp[i] <= -20 && tmp[i] >= -150)
+                    noise[noiseN++] = tmp[i];
+        }
+    }
 }
 
 void ZeroModel::addLink(const std::string &name, const std::string &target)
@@ -280,6 +295,11 @@ void ZeroModel::poll(uint32_t ms)
             noiseN--;
         }
         noise[noiseN++] = st.noiseFloor;
+        // kept on the card (time of the newest + readings), so the 24-hour chart survives a restart
+        std::string d(reinterpret_cast<const char *>(noise), sizeof(noise[0]) * (size_t)noiseN);
+        const uint32_t t = now();
+        d.insert(0, reinterpret_cast<const char *>(&t), 4);
+        saveData("noise.bin", d);
     }
     pump(ms);
 }
@@ -502,7 +522,7 @@ void ZeroModel::onFrame(size_t link, const uint8_t *p, size_t n)
         if (r.bytes(ver, 20)) {
             char v[21];
             safeText(v, sizeof(v), ver, 20);
-            snprintf(fwVersion, sizeof(fwVersion), "Hoptics Zero 0.5 / MeshCore %s", v);
+            snprintf(fwVersion, sizeof(fwVersion), "Hoptics Zero 0.6 / MeshCore %s", v);
         }
         clientRepeat = r.u8() != 0;
         const uint8_t hm = r.u8();
@@ -691,6 +711,8 @@ static const char *typeName(hx::PktType t)
 // ---- packet log: every packet heard, one JSON line each, a file a day, 30 days kept ----
 void ZeroModel::logPacket(const hx::Packet &pk, const std::string &via)
 {
+    if (packetTap)
+        packetTap(pk, via.c_str());
     if (!logOn)
         return;
     const time_t t = time(nullptr);

@@ -6,6 +6,7 @@
 #include "hx_mt.h"
 #include "hx_model.h"
 #include <deque>
+#include <functional>
 #include <map>
 #include <memory>
 #include <string>
@@ -21,6 +22,7 @@ class ZeroModel : public hx::Model
     void addLink(const std::string &name, const std::string &target); // the first one added drives the screens
     void setGps(const std::string &dev) { gps.reset(new Gps(dev)); }
     void setPacketLog(bool on) { logOn = on; }
+    std::function<void(const hx::Packet &, const char *via)> packetTap; // every packet any radio heard (the dashboard)
     // the phone-app relay: serve the companion protocol on this port so the MeshCore app and the screens share the
     // radio. lan: accept private-network addresses (else this Zero only). false: the port couldn't be opened
     bool listenApp(int port, bool lan);
@@ -123,7 +125,7 @@ class ZeroModel : public hx::Model
     std::string summary;
     hx::Ui *ui = nullptr;
     Self self;
-    char fwVersion[64] = "Hoptics Zero 0.5.0-beta";
+    char fwVersion[64] = "Hoptics Zero 0.6.0-beta";
     uint8_t maxChannels = 8;
     bool clientRepeat = false;
     int32_t hashMode = -1;
