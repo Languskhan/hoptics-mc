@@ -3,6 +3,7 @@
 #pragma once
 #include "hx_gps.h"
 #include "hx_link.h"
+#include "hx_mt.h"
 #include "hx_model.h"
 #include <deque>
 #include <map>
@@ -46,7 +47,7 @@ class ZeroModel : public hx::Model
     size_t contactCount() const override { return contacts.size(); }
     bool contactAt(size_t i, hx::Contact &out) const override;
     bool findContact(const uint8_t key[6], hx::Contact &out) const override;
-    size_t channelCount() const override { return maxChannels; }
+    size_t channelCount() const override { return mtLinks.empty() ? maxChannels : (size_t)kMtChan + 1; }
     bool channelAt(size_t i, hx::Channel &out) const override;
     uint32_t contactsVersion() const override { return cver; }
     uint32_t sendText(const hx::ConvKey &to, const char *text) override;
@@ -122,7 +123,7 @@ class ZeroModel : public hx::Model
     std::string summary;
     hx::Ui *ui = nullptr;
     Self self;
-    char fwVersion[64] = "Hoptics Zero 0.2.0-beta";
+    char fwVersion[64] = "Hoptics Zero 0.3.0-beta";
     uint8_t maxChannels = 8;
     bool clientRepeat = false;
     int32_t hashMode = -1;
@@ -141,6 +142,12 @@ class ZeroModel : public hx::Model
     int noiseN = 0;
     std::map<std::string, int> prefs;
     std::unique_ptr<Gps> gps;
+    // Meshtastic radios: their primary channel shows as one more channel in Chats
+    static constexpr uint8_t kMtChan = 39;
+    std::vector<std::unique_ptr<MtLink>> mtLinks;
+    std::map<uint32_t, std::string> mtNames;
+    uint32_t mtSelf = 0;
+    void onMtPacket(size_t link, const MtPacket &p);
     bool logOn = true;
     FILE *logF = nullptr;
     long logDay = -1;

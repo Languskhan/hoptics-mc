@@ -1,6 +1,7 @@
 // Hoptics Zero: hostile-input tests for the radio link parsers. Build and run with test/run_parse.sh (ASan/UBSan).
 // MIT licence, see LICENSE.
 #include "hx_link.h"
+#include "hx_mt.h"
 #include "zero_model.h"
 #include <cassert>
 #include <cstdio>
@@ -156,6 +157,37 @@ int main()
         std::vector<uint8_t> f = {0x88, 20, (uint8_t)-90};
         f.insert(f.end(), raw, raw + i);
         m.injectFrame(0, f.data(), f.size());
+    }
+    // Meshtastic: a built text packet decodes back; random and cut protobufs never read out of bounds
+    {
+        std::vector<uint8_t> tr = mtText("hello mesh", 0xFFFFFFFFu, 0, 77);
+        // ToRadio.packet (field 1) -> the MeshPacket inside
+        Pb r(tr.data(), tr.size());
+        uint32_t f, wt;
+        uint64_t v;
+        const uint8_t *sub = nullptr;
+        size_t sl = 0;
+        CHECK(r.next(f, wt, v, sub, sl) && f == 1 && wt == 2);
+        MtPacket p;
+        CHECK(mtDecodePacket(sub, sl, p) && p.port == 1 && p.text == "hello mesh" && p.to == 0xFFFFFFFFu && p.id == 77);
+        std::mt19937 rng(77);
+        MtLink link("mt0", "mt-serial:/dev/null"); // never opened: frames fed straight in
+        for (int i = 0; i < 200000; i++) {
+            const size_t n = rng() % 120;
+            std::vector<uint8_t> b(n ? n : 1);
+            for (auto &x : b)
+                x = (uint8_t)rng();
+            mtDecodePacket(b.data(), n, p);
+            uint32_t num;
+            std::string a, c;
+            mtDecodeNodeInfo(b.data(), n, num, a, c);
+            if (i % 3 == 0 && n >= 4) {
+                b[0] = 0x94, b[1] = 0xC3, b[2] = 0, b[3] = (uint8_t)(n - 4);
+            }
+            link.feed(b.data(), n);
+        }
+        for (size_t k = 0; k < sl; k++) // every cut of a good packet
+            mtDecodePacket(sub, k, p);
     }
     printf(fails ? "%d FAILED\n" : "parse tests: ok\n", fails);
     return fails ? 1 : 0;

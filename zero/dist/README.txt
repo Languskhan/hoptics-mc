@@ -1,4 +1,4 @@
-Hoptics Zero 0.2 (beta) - Hoptics-MC on the M5Stack Cardputer Zero
+Hoptics Zero 0.3 (beta) - Hoptics-MC on the M5Stack Cardputer Zero
 
 Needs: the MeshCoreRPI companion running on the Zero (raspberrypimc-companion, TCP port 5000).
 
@@ -15,6 +15,12 @@ Keys
 Two radios at once: plug a MeshCore companion board into USB, then add to /etc/hoptics-zero/hoptics-zero.env:
   HOPTICS_ARGS=--radio cap=tcp:127.0.0.1:5000 --radio usb0=serial:/dev/ttyACM0
 Its packets show in the Live tab next to the cap's.
+
+Meshtastic at the same time: plug a Meshtastic radio into USB (or use one on Wi-Fi with its network API on) and add
+  --radio mt0=mt-serial:/dev/ttyACM0      or      --radio mt0=mt-tcp:<its IP>:4403
+Its packets show in Live marked "MT", and its primary channel is the "Meshtastic" chat: read and reply there.
+
+HDMI: add --hdmi auto to mirror the screens on a TV (6x on 1080p).
 
 Offline map: copy map tiles to /var/lib/hoptics-zero/tiles/<zoom>/<x>/<y>.png (owned by the hoptics user).
 

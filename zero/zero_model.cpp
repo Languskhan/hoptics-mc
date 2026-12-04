@@ -95,6 +95,25 @@ ZeroModel::ZeroModel(std::string dataDir) : dir(std::move(dataDir))
 
 void ZeroModel::addLink(const std::string &name, const std::string &target)
 {
+    if (target.rfind("mt-", 0) == 0) { // a Meshtastic radio: mt-serial:/dev/ttyACM0 or mt-tcp:IP:4403
+        const size_t idx = mtLinks.size();
+        mtLinks.emplace_back(new MtLink(name, target));
+        MtLink::Events e;
+        e.packet = [this, idx](const MtPacket &p) { onMtPacket(idx, p); };
+        e.node = [this](uint32_t num, const std::string &ln, const std::string &sn) {
+            if (mtNames.size() < 3000 || mtNames.count(num))
+                mtNames[num] = ln.empty() ? sn : ln;
+        };
+        e.myNode = [this](uint32_t n) { mtSelf = n; };
+        e.state = [this, name](bool up) {
+            if (ui)
+                ui->toast(up ? "Meshtastic radio connected" : "Meshtastic radio lost");
+            cver++;
+        };
+        mtLinks.back()->setEvents(e);
+        cver++;
+        return;
+    }
     const size_t idx = links.size();
     links.emplace_back(new CompanionLink(name, target));
     CompanionLink::Events e;
@@ -106,6 +125,11 @@ void ZeroModel::addLink(const std::string &name, const std::string &target)
 const char *ZeroModel::linkSummary()
 {
     summary.clear();
+    for (auto &l : mtLinks) {
+        if (!summary.empty())
+            summary += "  ";
+        summary += l->name() + (l->up() ? ": up" : ": down");
+    }
     for (auto &l : links) {
         if (!summary.empty())
             summary += "  ";
@@ -121,6 +145,9 @@ void ZeroModel::pollFds(std::vector<int> &out) const
             out.push_back(l->fdForPoll());
     if (gps && gps->fd() >= 0)
         out.push_back(gps->fd());
+    for (auto &l : mtLinks)
+        if (l->up())
+            out.push_back(l->fdForPoll());
     if (appListen >= 0)
         out.push_back(appListen);
     if (appFd >= 0)
@@ -223,6 +250,8 @@ void ZeroModel::poll(uint32_t ms)
         l->poll(ms);
     if (gps)
         gps->poll(ms);
+    for (auto &l : mtLinks)
+        l->poll(ms);
     appPoll();
     if (radioUp() && (statsAt == 0 || (int32_t)(ms - statsAt) > 10000)) {
         statsAt = ms | 1;
@@ -467,7 +496,7 @@ void ZeroModel::onFrame(size_t link, const uint8_t *p, size_t n)
         if (r.bytes(ver, 20)) {
             char v[21];
             safeText(v, sizeof(v), ver, 20);
-            snprintf(fwVersion, sizeof(fwVersion), "Hoptics Zero 0.2 / MeshCore %s", v);
+            snprintf(fwVersion, sizeof(fwVersion), "Hoptics Zero 0.3 / MeshCore %s", v);
         }
         clientRepeat = r.u8() != 0;
         const uint8_t hm = r.u8();
@@ -850,6 +879,11 @@ bool ZeroModel::findContact(const uint8_t key[6], hx::Contact &out) const
 
 bool ZeroModel::channelAt(size_t i, hx::Channel &out) const
 {
+    if (i == kMtChan && !mtLinks.empty()) {
+        out.index = kMtChan;
+        snprintf(out.name, sizeof(out.name), "Meshtastic");
+        return true;
+    }
     if (i >= 40 || !channels[i].set)
         return false;
     out.index = (uint8_t)i;
@@ -877,6 +911,8 @@ uint32_t ZeroModel::sendText(const hx::ConvKey &to, const char *text)
         f.insert(f.end(), to.key, to.key + 6);
         f.insert(f.end(), text, text + len);
         queue(K_DM, f, id);
+    } else if (to.channel == kMtChan && !mtLinks.empty()) { // the Meshtastic primary channel, on the first MT radio
+        return mtLinks[0]->sendText(std::string(text, len), 0xFFFFFFFFu, 0) ? id : 0;
     } else {
         if (to.channel >= 40 || !channels[to.channel].set)
             return 0;
@@ -886,6 +922,56 @@ uint32_t ZeroModel::sendText(const hx::ConvKey &to, const char *text)
         queue(K_CHAN, f, id);
     }
     return id;
+}
+
+void ZeroModel::onMtPacket(size_t link, const MtPacket &p)
+{
+    if (link >= mtLinks.size())
+        return;
+    auto it = mtNames.find(p.from);
+    char who[24];
+    if (it != mtNames.end() && !it->second.empty())
+        snprintf(who, sizeof(who), "%s", it->second.c_str());
+    else
+        snprintf(who, sizeof(who), "!%08x", p.from);
+    // the Live tab: Meshtastic packets next to the MeshCore ones, marked "MT"
+    hx::Packet pk;
+    pk.time = now();
+    pk.type = p.port == 1 ? (p.to == 0xFFFFFFFFu ? hx::PktType::GroupText : hx::PktType::Text)
+              : p.port == 4 ? hx::PktType::Advert
+                            : hx::PktType::Other;
+    pk.pathLen = 0; // Meshtastic doesn't carry the route; the hop count goes after the name instead
+    pk.rssi = (int16_t)(p.rssi < -200 || p.rssi > 50 ? 0 : p.rssi);
+    const float s4 = p.snr * 4.0f;
+    pk.snr4 = (int8_t)(s4 > 127 ? 127 : s4 < -128 ? -128 : s4);
+    pk.len = (uint16_t)(p.payloadLen > 0xffff ? 0xffff : p.payloadLen);
+    if (p.hops > 0)
+        snprintf(pk.from, sizeof(pk.from), "MT %.14s %dh", who, p.hops);
+    else
+        snprintf(pk.from, sizeof(pk.from), "MT %s", who);
+    snprintf(pk.via, sizeof(pk.via), "%s", mtLinks[link]->name().c_str());
+    if (p.hasPos) {
+        pk.hasPos = true;
+        pk.lat = p.lat;
+        pk.lon = p.lon;
+    }
+    logPacket(pk, mtLinks[link]->name());
+    if (ui)
+        ui->onPacket(pk);
+    // text on the primary channel (or to us) goes to the Meshtastic chat
+    if (p.port == 1 && !p.text.empty() && p.from != mtSelf && (p.to == 0xFFFFFFFFu ? p.channel == 0 : p.to == mtSelf)) {
+        hx::Message m;
+        m.conv.channel = kMtChan;
+        snprintf(m.from, sizeof(m.from), "%s", who);
+        std::string body = p.to == 0xFFFFFFFFu ? p.text : "(to you) " + p.text;
+        m.text = body.c_str();
+        m.time = now();
+        m.pathLen = (int8_t)p.hops;
+        const float m4 = p.snr * 4.0f;
+        m.snr4 = (int8_t)(m4 > 127 ? 127 : m4 < -128 ? -128 : m4);
+        if (ui)
+            ui->onMessage(m);
+    }
 }
 
 bool ZeroModel::sendAdvert(bool flood)

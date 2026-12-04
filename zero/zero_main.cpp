@@ -3,7 +3,8 @@
 // the MeshCoreRPI companion (the LoRa cap) and any extra radios on USB. No root needed (see dist/hoptics-zero.service).
 //
 //   hoptics-zero [--radio NAME=TARGET]... [--fb /dev/fbN] [--size WxH] [--rotate 0|90|180|270] [--data DIR] [--no-grab]
-//                [--gps DEV|off] [--app-port N [--app-lan]] [--no-log]
+//                [--gps DEV|off] [--app-port N [--app-lan]] [--hdmi auto|/dev/fbN] [--no-log]
+//     --hdmi: mirror the screens on a TV as well (auto: the first framebuffer that isn't the LCD and is 640+ wide)
 //     --gps: the cap's GPS (default /dev/serial0). --app-port: serve the MeshCore app protocol so a phone app and
 //     the screens share the radio (--app-lan: from the home network too). Packets are logged to DATA/packets.
 //     TARGET: tcp:HOST:PORT (default tcp:127.0.0.1:5000, the cap) or serial:/dev/ttyACM0 (a USB companion)
@@ -57,10 +58,10 @@ struct Fb {
     int w = 0, h = 0, bpp = 0, stride = 0;
     int uiW = 320, uiH = 170, rot = 0, scale = 1, offX = 0, offY = 0;
     fb_var_screeninfo v{};
-} gFb;
+} gFb, gHdmi; // gHdmi: a mirror on a TV (--hdmi), used when its fd >= 0
 
 // a plain file instead of /dev/fbN (tests and screenshots on a PC): RGB565, w x h, made to size
-bool fbOpenFile(const std::string &path, int w, int h)
+bool fbOpenFile(const std::string &path, int w, int h, Fb &o = gFb)
 {
     int fd = open(path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600);
     const size_t len = (size_t)w * h * 2;
@@ -71,24 +72,24 @@ bool fbOpenFile(const std::string &path, int w, int h)
         close(fd);
         return false;
     }
-    gFb.fd = fd;
-    gFb.mem = (uint8_t *)m;
-    gFb.len = len;
-    gFb.w = w;
-    gFb.h = h;
-    gFb.bpp = 16;
-    gFb.stride = w * 2;
+    o.fd = fd;
+    o.mem = (uint8_t *)m;
+    o.len = len;
+    o.w = w;
+    o.h = h;
+    o.bpp = 16;
+    o.stride = w * 2;
     return true;
 }
 
-bool fbOpen(const std::string &dev)
+bool fbOpen(const std::string &dev, Fb &o = gFb)
 {
     int fd = open(dev.c_str(), O_RDWR | O_CLOEXEC);
     if (fd < 0)
         return false;
     fb_fix_screeninfo f{};
-    if (ioctl(fd, FBIOGET_VSCREENINFO, &gFb.v) || ioctl(fd, FBIOGET_FSCREENINFO, &f) ||
-        (gFb.v.bits_per_pixel != 16 && gFb.v.bits_per_pixel != 32)) {
+    if (ioctl(fd, FBIOGET_VSCREENINFO, &o.v) || ioctl(fd, FBIOGET_FSCREENINFO, &f) ||
+        (o.v.bits_per_pixel != 16 && o.v.bits_per_pixel != 32)) {
         close(fd);
         return false;
     }
@@ -97,13 +98,13 @@ bool fbOpen(const std::string &dev)
         close(fd);
         return false;
     }
-    gFb.fd = fd;
-    gFb.mem = (uint8_t *)m;
-    gFb.len = f.smem_len;
-    gFb.w = (int)gFb.v.xres;
-    gFb.h = (int)gFb.v.yres;
-    gFb.bpp = (int)gFb.v.bits_per_pixel;
-    gFb.stride = (int)f.line_length;
+    o.fd = fd;
+    o.mem = (uint8_t *)m;
+    o.len = f.smem_len;
+    o.w = (int)o.v.xres;
+    o.h = (int)o.v.yres;
+    o.bpp = (int)o.v.bits_per_pixel;
+    o.stride = (int)f.line_length;
     return true;
 }
 
@@ -124,44 +125,63 @@ std::string findLcd()
     return "/dev/fb0";
 }
 
-inline void putPx(int x, int y, uint16_t c)
+inline void putPx(Fb &o, int x, int y, uint16_t c)
 {
-    if ((unsigned)x >= (unsigned)gFb.w || (unsigned)y >= (unsigned)gFb.h)
+    if ((unsigned)x >= (unsigned)o.w || (unsigned)y >= (unsigned)o.h)
         return;
-    const size_t off = (size_t)y * gFb.stride + (size_t)x * (gFb.bpp / 8);
-    if (off + gFb.bpp / 8 > gFb.len)
+    const size_t off = (size_t)y * o.stride + (size_t)x * (o.bpp / 8);
+    if (off + o.bpp / 8 > o.len)
         return;
-    if (gFb.bpp == 16) {
-        *(uint16_t *)(gFb.mem + off) = c;
+    if (o.bpp == 16) {
+        *(uint16_t *)(o.mem + off) = c;
     } else { // XRGB8888 from RGB565
         const uint32_t r = (c >> 11) & 31, g = (c >> 5) & 63, b = c & 31;
-        *(uint32_t *)(gFb.mem + off) = 0xFF000000u | ((r << 3 | r >> 2) << 16) | ((g << 2 | g >> 4) << 8) | (b << 3 | b >> 2);
+        *(uint32_t *)(o.mem + off) = 0xFF000000u | ((r << 3 | r >> 2) << 16) | ((g << 2 | g >> 4) << 8) | (b << 3 | b >> 2);
     }
 }
 
-void flushCb(lv_display_t *d, const lv_area_t *a, uint8_t *px)
+void flushTo(Fb &o, const lv_area_t *a, const uint16_t *s)
 {
-    const uint16_t *s = (const uint16_t *)px;
-    const int W = gFb.uiW, H = gFb.uiH, S = gFb.scale;
+    const int W = o.uiW, H = o.uiH, S = o.scale;
     for (int y = a->y1; y <= a->y2; y++)
         for (int x = a->x1; x <= a->x2; x++) {
             const uint16_t c = *s++;
             int fx = x, fy = y; // where this UI pixel lands on the panel
-            switch (gFb.rot) {
+            switch (o.rot) {
             case 90: fx = H - 1 - y, fy = x; break;
             case 180: fx = W - 1 - x, fy = H - 1 - y; break;
             case 270: fx = y, fy = W - 1 - x; break;
             default: break;
             }
             if (S == 1) {
-                putPx(fx + gFb.offX, fy + gFb.offY, c);
+                putPx(o, fx + o.offX, fy + o.offY, c);
             } else {
                 for (int dy = 0; dy < S; dy++)
                     for (int dx = 0; dx < S; dx++)
-                        putPx(gFb.offX + fx * S + dx, gFb.offY + fy * S + dy, c);
+                        putPx(o, o.offX + fx * S + dx, o.offY + fy * S + dy, c);
             }
         }
+}
+
+void flushCb(lv_display_t *d, const lv_area_t *a, uint8_t *px)
+{
+    flushTo(gFb, a, (const uint16_t *)px);
+    if (gHdmi.fd >= 0)
+        flushTo(gHdmi, a, (const uint16_t *)px);
     lv_display_flush_ready(d);
+}
+
+// fits the UI (uiW x uiH) on an output: whole-number scale, centred
+bool place(Fb &o, int rotate)
+{
+    o.rot = rotate;
+    const bool turned = o.rot == 90 || o.rot == 270;
+    const int panelW = turned ? o.h : o.w, panelH = turned ? o.w : o.h;
+    o.scale = std::max(1, std::min(panelW / o.uiW, panelH / o.uiH));
+    const int outW = o.uiW * o.scale, outH = o.uiH * o.scale;
+    o.offX = turned ? (o.w - outH) / 2 : (o.w - outW) / 2;
+    o.offY = turned ? (o.h - outW) / 2 : (o.h - outH) / 2;
+    return o.offX >= 0 && o.offY >= 0;
 }
 
 // ---- console: keep the text console from drawing over us ----
@@ -334,7 +354,7 @@ void usage()
 {
     fprintf(stderr, "usage: hoptics-zero [--radio NAME=tcp:IP:PORT|serial:/dev/ttyX]... [--fb /dev/fbN] [--size WxH]\n"
                     "                    [--rotate 0|90|180|270] [--data DIR] [--gps /dev/serial0|off]\n"
-                    "                    [--app-port N [--app-lan]] [--no-log] [--no-grab]\n");
+                    "                    [--app-port N [--app-lan]] [--hdmi auto|/dev/fbN] [--no-log] [--no-grab]\n");
 }
 } // namespace
 
@@ -344,7 +364,7 @@ int main(int argc, char **argv)
     std::string fbDev, dataDir;
     int uiW = 0, uiH = 0, rot = -1, appPort = 0;
     bool appLan = false, packetLog = true;
-    std::string gpsDev = "/dev/serial0";
+    std::string gpsDev = "/dev/serial0", hdmiDev;
     for (int i = 1; i < argc; i++) {
         const std::string a = argv[i];
         const bool more = i + 1 < argc;
@@ -371,6 +391,8 @@ int main(int argc, char **argv)
             }
         } else if (a == "--data" && more) {
             dataDir = argv[++i];
+        } else if (a == "--hdmi" && more) {
+            hdmiDev = argv[++i];
         } else if (a == "--gps" && more) {
             gpsDev = argv[++i];
         } else if (a == "--app-port" && more) {
@@ -404,19 +426,46 @@ int main(int argc, char **argv)
         return 1;
     }
     // the UI is landscape; a panel that is portrait in memory gets turned
-    const bool panelPortrait = gFb.h > gFb.w;
-    gFb.rot = rot >= 0 ? rot : (panelPortrait ? 90 : 0);
-    const bool turned = gFb.rot == 90 || gFb.rot == 270;
+    const int rotation = rot >= 0 ? rot : (gFb.h > gFb.w ? 90 : 0);
+    const bool turned = rotation == 90 || rotation == 270;
     const int panelW = turned ? gFb.h : gFb.w, panelH = turned ? gFb.w : gFb.h;
     gFb.uiW = uiW ? uiW : (panelW <= 400 ? panelW : 480);
     gFb.uiH = uiH ? uiH : (panelW <= 400 ? panelH : 270); // HDMI: a 480x270 layout, scaled up whole
-    gFb.scale = std::max(1, std::min(panelW / gFb.uiW, panelH / gFb.uiH));
-    const int outW = gFb.uiW * gFb.scale, outH = gFb.uiH * gFb.scale;
-    gFb.offX = turned ? (gFb.w - outH) / 2 : (gFb.w - outW) / 2;
-    gFb.offY = turned ? (gFb.h - outW) / 2 : (gFb.h - outH) / 2;
-    if (gFb.offX < 0 || gFb.offY < 0) {
+    if (!place(gFb, rotation)) {
         fprintf(stderr, "[zero] %dx%d doesn't fit on %s (%dx%d)\n", gFb.uiW, gFb.uiH, fbDev.c_str(), gFb.w, gFb.h);
         return 1;
+    }
+    // the mirror on a TV: the same screens, scaled up whole (6x on 1080p for the LCD's 320x170)
+    if (!hdmiDev.empty()) {
+        std::string dev = hdmiDev;
+        if (dev.rfind("/dev/", 0) != 0 && dev != "auto") { // tests: a 1920x1080 file
+            if (!fbOpenFile(dev, 1920, 1080, gHdmi))
+                gHdmi.fd = -1;
+        } else if (dev == "auto")
+            for (int i = 0; i < 4 && dev == "auto"; i++) {
+                const std::string p = "/dev/fb" + std::to_string(i);
+                if (p != fbDev && fbOpen(p, gHdmi) && gHdmi.w >= 640) {
+                    dev = p;
+                } else if (gHdmi.fd >= 0) {
+                    munmap(gHdmi.mem, gHdmi.len);
+                    close(gHdmi.fd);
+                    gHdmi.fd = -1;
+                }
+            }
+        else if (!fbOpen(dev, gHdmi))
+            gHdmi.fd = -1;
+        if (gHdmi.fd >= 0) {
+            gHdmi.uiW = gFb.uiW;
+            gHdmi.uiH = gFb.uiH;
+            if (place(gHdmi, 0)) {
+                memset(gHdmi.mem, 0, gHdmi.len);
+                fprintf(stderr, "[zero] HDMI mirror %s %dx%d x%d\n", dev.c_str(), gHdmi.w, gHdmi.h, gHdmi.scale);
+            } else {
+                gHdmi.fd = -1;
+            }
+        } else {
+            fprintf(stderr, "[zero] no HDMI framebuffer found (%s)\n", hdmiDev.c_str());
+        }
     }
     fprintf(stderr, "[zero] %s %dx%d %dbpp, UI %dx%d x%d, rotate %d\n", fbDev.c_str(), gFb.w, gFb.h, gFb.bpp, gFb.uiW,
             gFb.uiH, gFb.scale, gFb.rot);
@@ -503,6 +552,8 @@ int main(int argc, char **argv)
             ioctl(k.fd, EVIOCGRAB, 0);
         close(k.fd);
     }
+    if (gHdmi.fd >= 0 && !fileFb)
+        memset(gHdmi.mem, 0, gHdmi.len);
     if (!fileFb) {
         memset(gFb.mem, 0, gFb.len);
         consoleGraphics(false);

@@ -1,0 +1,81 @@
+// Hoptics Zero: a Meshtastic radio as a second protocol, over USB serial or its TCP API (port 4403). Speaks the
+// Meshtastic client API (0x94 0xC3 len16 protobuf frames) with a small hand-written protobuf reader: only the fields
+// Hoptics shows are read, every length is checked, unknown fields are skipped. MIT licence, see LICENSE.
+#pragma once
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <map>
+#include <string>
+#include <vector>
+
+namespace hz
+{
+
+// one Meshtastic packet as heard, in the plain form the model needs
+struct MtPacket {
+    uint32_t from = 0, to = 0, id = 0, channel = 0;
+    int port = -1;          // decoded port number, -1 = still encrypted (another channel)
+    std::string text;       // TEXT_MESSAGE_APP payload (cleaned)
+    float snr = 0;
+    int32_t rssi = 0;
+    int hops = -1;          // hop_start - hop_limit, -1 unknown
+    size_t payloadLen = 0;
+    bool viaMqtt = false;
+    bool hasPos = false;    // POSITION_APP
+    int32_t lat = 0, lon = 0;
+};
+
+// protobuf field reader: one message, bounded
+struct Pb {
+    const uint8_t *p;
+    size_t n, i = 0;
+    bool ok = true;
+    Pb(const uint8_t *p_, size_t n_) : p(p_), n(n_) {}
+    bool varint(uint64_t &v);
+    // next field: its number and wire type; for type 2 the bytes (sub, subLen), for 0 the varint, for 1/5 the fixed
+    bool next(uint32_t &field, uint32_t &wt, uint64_t &v, const uint8_t *&sub, size_t &subLen);
+};
+
+// decoders (public for tests). false: not what was expected / malformed
+bool mtDecodePacket(const uint8_t *p, size_t n, MtPacket &out);
+bool mtDecodeNodeInfo(const uint8_t *p, size_t n, uint32_t &num, std::string &longName, std::string &shortName);
+// builders
+std::vector<uint8_t> mtWantConfig(uint32_t nonce);
+std::vector<uint8_t> mtHeartbeat();
+std::vector<uint8_t> mtText(const std::string &text, uint32_t to, uint32_t channel, uint32_t id);
+
+class MtLink
+{
+  public:
+    struct Events {
+        std::function<void(const MtPacket &)> packet;
+        std::function<void(uint32_t, const std::string &, const std::string &)> node; // num, long, short name
+        std::function<void(uint32_t)> myNode;                                         // our node number
+        std::function<void(bool)> state;
+    };
+    MtLink(std::string name, std::string target) : name_(std::move(name)), target_(std::move(target)) {}
+    ~MtLink();
+    const std::string &name() const { return name_; }
+    bool up() const { return fd >= 0; }
+    int fdForPoll() const { return fd; }
+    void setEvents(Events e) { ev = std::move(e); }
+    void poll(uint32_t ms);
+    bool sendText(const std::string &text, uint32_t to, uint32_t channel);
+    // frames from the radio, fed in (public for tests)
+    void feed(const uint8_t *p, size_t n);
+
+  private:
+    bool open();
+    void close();
+    void onFromRadio(const uint8_t *p, size_t n);
+    bool sendToRadio(const std::vector<uint8_t> &pb);
+    std::string name_, target_;
+    int fd = -1;
+    bool serial = false;
+    uint32_t retryAt = 0, beatAt = 0, nextId = 1;
+    std::vector<uint8_t> in, out;
+    Events ev;
+};
+
+} // namespace hz
