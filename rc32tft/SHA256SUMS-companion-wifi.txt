@@ -1,0 +1,2 @@
+6ba629cd747358d39a3bd9c938588eeba257b2a54bc1bc7659cb4c05d04b6dbb  companion-wifi.factory.bin
+b0eed88b6c454476504ac8034cd24435d038ea1e271cffd0319ca8e730ffc654  companion-wifi.update.bin

@@ -1,0 +1,2 @@
+0209ad46eeded1b5493ff2f5ed813b20bebc8d3aac58d0652cf3a1ab7bf35527  room-observer.factory.bin
+66d34eb5e5223802a7d33bf4f8fe9b162da34f14eba2b824e1adbc42a1f7bcd7  room-observer.update.bin

@@ -1,0 +1,2 @@
+a8c33d5253d9474b39bd6850e18c3ab65fe0cf093170f076f58a5c7dd6982e79  terminal-chat.factory.bin
+c8b50c11dc4311aced282647326028bde82eeb8fcb831c89480b7debf0e05f63  terminal-chat.update.bin
