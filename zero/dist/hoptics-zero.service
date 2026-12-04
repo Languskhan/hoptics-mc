@@ -8,7 +8,7 @@ Conflicts=wadamesh-zero.service
 Type=simple
 User=hoptics
 Group=hoptics
-SupplementaryGroups=video input tty dialout
+SupplementaryGroups=video input tty dialout plugdev
 EnvironmentFile=/etc/hoptics-zero/hoptics-zero.env
 Environment=HOPTICS_DATA_DIR=/var/lib/hoptics-zero
 StateDirectory=hoptics-zero

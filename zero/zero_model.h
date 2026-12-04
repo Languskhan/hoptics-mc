@@ -125,7 +125,7 @@ class ZeroModel : public hx::Model
     std::string summary;
     hx::Ui *ui = nullptr;
     Self self;
-    char fwVersion[64] = "Hoptics Zero 0.6.0-beta";
+    char fwVersion[64] = "Hoptics Zero 0.6.1-beta";
     uint8_t maxChannels = 8;
     bool clientRepeat = false;
     int32_t hashMode = -1;

@@ -522,7 +522,7 @@ void ZeroModel::onFrame(size_t link, const uint8_t *p, size_t n)
         if (r.bytes(ver, 20)) {
             char v[21];
             safeText(v, sizeof(v), ver, 20);
-            snprintf(fwVersion, sizeof(fwVersion), "Hoptics Zero 0.6 / MeshCore %s", v);
+            snprintf(fwVersion, sizeof(fwVersion), "Hoptics Zero 0.6.1 / MeshCore %s", v);
         }
         clientRepeat = r.u8() != 0;
         const uint8_t hm = r.u8();
@@ -1061,6 +1061,10 @@ void ZeroModel::onMtPacket(size_t link, const MtPacket &p)
                 mtAcks.erase(mtAcks.begin() + (long)i);
                 break;
             }
+    // the attached node's own packets (its telemetry, position, status): not something heard over the air, so they
+    // stay out of Live and the dashboard. Only its text (sent from another app on it) is shown
+    if (p.from == mtSelf && mtSelf && p.port != 1)
+        return;
     // the sender joins the node list (or is brought up to date)
     MtNode *node = p.viaMqtt ? mtFind(p.from) : mtUpsert(p.from, link);
     if (node) {

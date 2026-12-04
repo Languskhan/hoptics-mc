@@ -234,6 +234,8 @@ CompanionLink::~CompanionLink() { close(); }
 void CompanionLink::close()
 {
     const bool was = fd >= 0;
+    if (was)
+        fprintf(stderr, "[zero] %s: link closed (%s)\n", name_.c_str(), strerror(errno));
     if (fd >= 0)
         ::close(fd);
     fd = -1;
@@ -252,8 +254,10 @@ bool CompanionLink::open()
         if (dev.rfind("/dev/", 0) != 0 || dev.find("..") != std::string::npos)
             return false; // only real device nodes
         int f = ::open(dev.c_str(), O_RDWR | O_NOCTTY | O_NONBLOCK | O_CLOEXEC);
-        if (f < 0)
+        if (f < 0) {
+            fprintf(stderr, "[zero] %s: can't open %s: %s\n", name_.c_str(), dev.c_str(), strerror(errno));
             return false;
+        }
         termios tio{};
         if (tcgetattr(f, &tio) != 0) {
             ::close(f);
@@ -309,6 +313,7 @@ void CompanionLink::poll(uint32_t ms)
         retryAt = ms + 3000;
         if (!open())
             return;
+        fprintf(stderr, "[zero] %s: connected to %s\n", name_.c_str(), target_.c_str());
         if (ev.state)
             ev.state(true);
     }

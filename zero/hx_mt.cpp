@@ -3,6 +3,7 @@
 #include "hx_mt.h"
 #include "hx_link.h"
 #include <cerrno>
+#include <cstdio>
 #include <cstring>
 #include <ctime>
 #include <fcntl.h>
@@ -277,6 +278,8 @@ MtLink::~MtLink() { close(); }
 void MtLink::close()
 {
     const bool was = fd >= 0;
+    if (was)
+        fprintf(stderr, "[zero] %s: link closed (%s)\n", name_.c_str(), strerror(errno));
     if (fd >= 0)
         ::close(fd);
     fd = -1;
@@ -296,8 +299,10 @@ bool MtLink::open()
         if (t.rfind("/dev/", 0) != 0 || t.find("..") != std::string::npos)
             return false;
         int f = ::open(t.c_str(), O_RDWR | O_NOCTTY | O_NONBLOCK | O_CLOEXEC);
-        if (f < 0)
+        if (f < 0) {
+            fprintf(stderr, "[zero] %s: can't open %s: %s\n", name_.c_str(), t.c_str(), strerror(errno));
             return false;
+        }
         termios tio{};
         if (tcgetattr(f, &tio) == 0) {
             cfmakeraw(&tio);
@@ -407,6 +412,8 @@ void MtLink::onFromRadio(const uint8_t *p, size_t n)
             MtPacket pk;
             if (mtDecodePacket(sub, sl, pk) && ev.packet)
                 ev.packet(pk);
+        } else if (f == 7 && wt == 0) { // config_complete_id: the node list is all here
+            fprintf(stderr, "[zero] %s: node list received\n", name_.c_str());
         } else if (f == 3 && wt == 2) { // my_info: my_node_num = 1
             Pb m(sub, sl);
             uint32_t mf, mwt;
@@ -433,6 +440,7 @@ void MtLink::poll(uint32_t ms)
         if (!open())
             return;
         beatAt = ms + 60000;
+        fprintf(stderr, "[zero] %s: connected to %s, asking for its node list\n", name_.c_str(), target_.c_str());
         if (ev.state)
             ev.state(true);
     }
