@@ -22,6 +22,8 @@ const char *boardName(void)
     return "Heltec RC32";
 #elif defined(STATION_G2)
     return "Station G2";
+#elif defined(HELTEC_LORA_V3)
+    return "Heltec V3";
 #elif defined(HELTEC_V4_R8)
     return "Heltec V4-R8";
 #else

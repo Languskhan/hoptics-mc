@@ -1,0 +1,168 @@
+name: Build Heltec V3 roles
+
+# Every role for the Heltec WiFi LoRa 32 V3 (ESP32-S3, 8 MB flash, no PSRAM, SX1262, 0.96" OLED), laid out like the
+# RC32 and Station G2 builds: <env>/<env>.update.bin (+ .factory.bin for a first USB install at 0x0), SHA256SUMS.txt,
+# version.txt and latest.json in each folder.
+#   Hoptics_V3_companion
+#                   Hoptics-MC Lite (this repo: MeshCore at MESHCORE_PIN + hoptics/): Bluetooth companion with the
+#                   Hoptics-MC web page, two 3.44 MB app slots (hoptics/partitions/hx_8MB_ota.csv)
+#   Heltec_v3_*     the observer firmware's own V3 roles, built as they are (observer + repeater and observer + room
+#                   server over MQTT, USB companion, repeater, room server, sensor, terminal chat); the ESP-NOW bridge
+#                   from stock MeshCore at MESHCORE_PIN
+# Every image carries HXBOARD:v3. A push to main publishes to v3-builds; a pull request from this repository or a
+# manual run to v3-beta.
+on:
+  push:
+    branches: [main]
+    paths: ['hoptics/**', 'patches/**', 'platformio.local.ini', 'MESHCORE_PIN', 'm7/**', '.github/workflows/v3.yml']
+  pull_request:
+    paths: ['.github/workflows/v3.yml', 'm7/**', 'hoptics/**', 'platformio.local.ini']
+  workflow_dispatch:
+
+permissions:
+  contents: write # publish the images to the v3-builds / v3-beta branch
+
+jobs:
+  build:
+    name: ${{ matrix.env }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { env: Hoptics_V3_companion,                     src: hoptics, pio: hoptics_heltec_v3_companion }
+          - { env: Heltec_v3_repeater_observer_mqtt,         src: observer }
+          - { env: Heltec_v3_room_server_observer_mqtt,      src: observer }
+          - { env: Heltec_v3_companion_radio_usb,            src: observer }
+          - { env: Heltec_v3_repeater,                       src: observer }
+          - { env: Heltec_v3_room_server,                    src: observer }
+          - { env: Heltec_v3_sensor,                         src: observer }
+          - { env: Heltec_v3_terminal_chat,                  src: observer }
+          - { env: Heltec_v3_repeater_bridge_espnow,         src: stock }
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Fetch the source
+        run: |
+          if [ "${{ matrix.src }}" = hoptics ] || [ "${{ matrix.src }}" = stock ]; then
+            URL=https://github.com/meshcore-dev/MeshCore.git; PIN=$(cat MESHCORE_PIN)
+          else
+            URL=https://github.com/agessaman/MeshCore.git; PIN=$(cat m7/OBSERVER_PIN)
+          fi
+          git init -q mc && cd mc
+          git remote add origin "$URL"
+          git fetch -q --depth 1 origin "$PIN"
+          git checkout -q FETCH_HEAD
+
+      - name: Add Hoptics-MC
+        if: matrix.src == 'hoptics'
+        run: |
+          cd mc
+          git apply --whitespace=nowarn ../patches/meshcore.patch
+          cp -r ../hoptics ./hoptics
+          cp ../platformio.local.ini ./platformio.local.ini
+          cd ..
+          python tools/make_web.py --out mc/hoptics/net/hx_web_files.h
+          pip install --quiet pillow
+          python tools/png_to_lvgl.py mc/hoptics/ui/hx_boot_bg.h assets/boot_bg_ridgelines.png \
+            assets/boot_bg_constellation.png assets/boot_bg_aurora.png
+
+      - name: Add the Hoptics dashboard
+        if: matrix.src == 'dash' || matrix.src == 'observer'
+        run: |
+          cd mc
+          for p in ../m7/patches/*.patch; do git apply --whitespace=nowarn "$p"; done
+          cp ../m7/src/* src/helpers/esp32/
+          python ../m7/tools/make_page.py ../m7/web/hoptics.html src/helpers/esp32/HopticsPage.h
+
+      - name: Tag the image for this board
+        if: matrix.src == 'observer' || matrix.src == 'stock'
+        run: |
+          printf '%s\n' '// added by the Hoptics Heltec V3 build: which board this image is for (see m7/src/HopticsTag.h)' \
+            'extern "C" __attribute__((used)) const char hxBoardTag[] = "HXBOARD:v3;";' > mc/src/hx_board_tag.cpp
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.platformio
+            ~/.cache/pip
+          key: pio-v3-${{ matrix.env }}-${{ hashFiles('MESHCORE_PIN', 'm7/OBSERVER_PIN', 'm7/patches/*', 'platformio.local.ini') }}
+          restore-keys: pio-v3-${{ matrix.env }}-
+
+      - name: Build
+        working-directory: mc
+        env:
+          PLATFORMIO_BUILD_FLAGS: -Wl,-u,hxBoardTag # keep the tag in the image, unused as it is
+        run: |
+          pip install --quiet platformio
+          E=${{ matrix.pio || matrix.env }}
+          rc=0; pio run -e $E || rc=$?
+          if [ "${{ matrix.src }}" = hoptics ]; then # where the flash goes (the Lite image has to fit a 3.44 MB slot)
+            T=~/.platformio/packages/toolchain-xtensa-esp32s3/bin
+            ELF=.pio/build/$E/firmware.elf
+            if [ -f $ELF ]; then
+              $T/xtensa-esp32s3-elf-size -A $ELF | sort -k2 -n -r | head -12
+              echo "--- largest symbols"; $T/xtensa-esp32s3-elf-nm -S --size-sort -r -C $ELF | head -45
+              echo "--- by source file"
+              $T/xtensa-esp32s3-elf-nm -S -l $ELF 2>/dev/null | awk 'NF>=5 { f=$NF; sub(/:[0-9]+$/, "", f); n=split(f, a, "/"); k=(n>2 ? a[n-2] "/" a[n-1] : f); s[k]+=strtonum("0x" $2) } END { for (k in s) printf "%9d %s\n", s[k], k }' | sort -n -r | head -30
+            fi
+          fi
+          [ $rc = 0 ] || exit $rc
+          pio run -e $E -t mergebin # one image for a first install at 0x0
+          grep -aq "HXBOARD:v3;" .pio/build/$E/firmware.bin || { echo "::error::no HXBOARD:v3 tag in the image"; exit 1; }
+
+      - name: Collect
+        run: |
+          E=${{ matrix.pio || matrix.env }}
+          OUT=out/${{ matrix.env }}
+          mkdir -p $OUT
+          B=mc/.pio/build/$E
+          cp $B/firmware.bin $OUT/${{ matrix.env }}.update.bin
+          cp $B/firmware-merged.bin $OUT/${{ matrix.env }}.factory.bin
+          (cd $OUT && sha256sum *.bin > SHA256SUMS.txt && cat SHA256SUMS.txt)
+          # the dashboard reads this to offer updates
+          if [ "${{ matrix.src }}" = dash ]; then
+            sed -n "s/.*HOPTICS_M7_VERSION='\"\([0-9.]*\)\"'.*/\1/p" mc/variants/thinknode_m7/platformio.ini | head -1 > $OUT/version.txt
+          else
+            sed -n "s/.*HOPTICS_VERSION='\"\([0-9.]*\)[^']*'.*/\1/p" platformio.local.ini | head -1 > $OUT/version.txt
+          fi
+          echo "version $(cat $OUT/version.txt)"
+          # what the pages' "Check for updates" reads
+          python tools/latest_json.py "$OUT/${{ matrix.env }}.update.bin" "$(cat $OUT/version.txt | grep -E '^[0-9A-Za-z.+-]+$' || echo 1)" "$OUT/latest.json"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.env }}
+          path: out/${{ matrix.env }}
+          retention-days: 30
+
+  # the images, on a branch of their own (replaced on every build): the dashboard and the flasher page install from it
+  publish:
+    needs: build
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    env:
+      DEST: ${{ github.event_name == 'push' && github.ref_name == 'main' && 'v3-builds' || 'v3-beta' }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+      - name: Push the images
+        run: |
+          cd out
+          # a whole set or nothing: the dashboard offers every one of these
+          for d in Hoptics_V3_companion Heltec_v3_repeater_observer_mqtt Heltec_v3_room_server_observer_mqtt \
+                   Heltec_v3_companion_radio_usb Heltec_v3_repeater Heltec_v3_room_server Heltec_v3_sensor \
+                   Heltec_v3_terminal_chat Heltec_v3_repeater_bridge_espnow; do
+            [ -s "$d/$d.update.bin" ] && [ -s "$d/$d.factory.bin" ] && [ -s "$d/SHA256SUMS.txt" ] || { echo "missing $d, not publishing"; exit 1; }
+          done
+          git init -q -b "$DEST"
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -qm "Heltec V3 images from ${GITHUB_SHA::7}"
+          git push -qf "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${GITHUB_REPOSITORY}.git" "$DEST"

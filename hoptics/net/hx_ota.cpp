@@ -12,6 +12,8 @@
 #define HX_BOARD_ID "stationg2"
 #elif defined(HOPTICS_LITE) && defined(HELTEC_RC32)
 #define HX_BOARD_ID "rc32"
+#elif defined(HOPTICS_LITE) && defined(HELTEC_LORA_V3)
+#define HX_BOARD_ID "v3"
 #elif defined(HOPTICS_LITE) && defined(HELTEC_V4_R8) // the bare boards: a kit's image must never land on one, nor theirs on a kit
 #define HX_BOARD_ID "v4r8bare"
 #elif defined(HOPTICS_LITE)
