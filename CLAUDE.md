@@ -26,6 +26,7 @@ bash harness/parse/run.sh          # web server text helpers, ASan/UBSan
 bash harness/feed/run.sh           # feed parser and WebSocket client
 bash harness/fuzz/run.sh 60        # libFuzzer (needs clang with compiler-rt)
 node harness/web/core_test.js      # the page's crypto and decoder
+node harness/web/scene_test.js     # chat links and pictures
 for f in hoptics/web/*.js; do node --check "$f"; done
 ```
 

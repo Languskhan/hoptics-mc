@@ -411,6 +411,7 @@ const UI = {
     if (v === "messages") S.unread.delete(this.chan);
     this.render();
     if (v === "map" && this.map) this.map.render();
+    HxScene.pause(v === "map"); // the map covers it: no drawing behind it
   },
   render() { if (!S.snap) return; this.chips(); this.badges(); const v = V[this.view]; if (v && this.built.has(this.view)) v.render(); },
   chips() {
@@ -853,7 +854,8 @@ V.messages = {
         meta.append(rb);
       }
       if (!m.me && mentions(m.x, me().name)) { r.classList.add("mention"); meta.append(el("span", "tag at", "@ you")); }
-      bub.append(meta, el("div", "txt", m.x));
+      const tx = el("div", "txt"); tx.append(HxRich.render(m.x)); // links open in a new tab; a picture link shows the picture
+      bub.append(meta, tx);
       r.append(avatar(m.f, m.me ? me().name : m.f), bub); this.box.append(r);
     }
     if (atEnd || !this.scrolled) { this.box.scrollTop = this.box.scrollHeight; this.scrolled = true; }
@@ -1837,41 +1839,17 @@ const Poll = {
 };
 function showApp() {
   $("login").classList.add("hidden"); $("app").classList.remove("hidden"); document.body.classList.add("app");
-  Mesh.stop();
   UI.go((location.hash || "#overview").slice(1));
 }
 function showLogin() {
   Feed.stop(); S.snap = null;
   $("app").classList.add("hidden"); $("login").classList.remove("hidden"); document.body.classList.remove("app");
-  Mesh.start();
   const first = document.querySelector(".pin input"); if (first) setTimeout(() => first.focus(), 50);
 }
-// the sign-in background: a slow mesh of nodes passing packets
-const Mesh = {
-  raf: 0,
-  start() {
-    const c = $("mesh"); if (!c || this.raf) return;
-    const N = 34, pts = Array.from({ length: N }, () => ({ x: Math.random(), y: Math.random(), vx: (Math.random() - 0.5) * 0.00012, vy: (Math.random() - 0.5) * 0.00012 })), pulses = [];
-    const step = (t) => {
-      const [g, w, h] = fitCanvas(c, c.getBoundingClientRect().height || innerHeight);
-      g.clearRect(0, 0, w, h);
-      for (const p of pts) { p.x += p.vx * 16; p.y += p.vy * 16; if (p.x < 0 || p.x > 1) p.vx *= -1; if (p.y < 0 || p.y > 1) p.vy *= -1; }
-      const lim = Math.min(w, h) * 0.22, col = css("--cyan");
-      g.lineWidth = 1;
-      for (let i = 0; i < N; i++) for (let j = i + 1; j < N; j++) {
-        const a = pts[i], b = pts[j], d = Math.hypot((a.x - b.x) * w, (a.y - b.y) * h);
-        if (d < lim) { g.strokeStyle = col; g.globalAlpha = (1 - d / lim) * 0.22; g.beginPath(); g.moveTo(a.x * w, a.y * h); g.lineTo(b.x * w, b.y * h); g.stroke(); }
-      }
-      if (Math.random() < 0.03) { const a = Math.floor(Math.random() * N); let b = -1, bd = lim; pts.forEach((p, j) => { const d = Math.hypot((p.x - pts[a].x) * w, (p.y - pts[a].y) * h); if (j !== a && d < bd) { bd = d; b = j; } }); if (b >= 0) pulses.push({ a, b, t0: t }); }
-      for (let k = pulses.length - 1; k >= 0; k--) { const p = pulses[k], f = (t - p.t0) / 900; if (f > 1) { pulses.splice(k, 1); continue; } const A = pts[p.a], B = pts[p.b]; g.globalAlpha = 1 - f * 0.5; g.fillStyle = col; g.beginPath(); g.arc((A.x + (B.x - A.x) * f) * w, (A.y + (B.y - A.y) * f) * h, 2.2, 0, 7); g.fill(); }
-      g.globalAlpha = 0.8; g.fillStyle = col; for (const p of pts) { g.beginPath(); g.arc(p.x * w, p.y * h, 1.8, 0, 7); g.fill(); }
-      g.globalAlpha = 1;
-      this.raf = requestAnimationFrame(step);
-    };
-    this.raf = requestAnimationFrame(step);
-  },
-  stop() { cancelAnimationFrame(this.raf); this.raf = 0; },
-};
+// the background and header art (scene.js), in this page's colours
+const sceneColors = () => ({ line: css("--cyan"), acc: css("--cyan"), text: css("--text"), soft: css("--muted"), glow: document.body.classList.contains("day") ? 0.35 : 1 });
+HxScene.backdrop($("bg"), sceneColors);
+HxScene.badge($("mark"), sceneColors);
 function loginNote(t) { const e = $("loginErr"); if (e) e.textContent = t; }
 function buildLogin() {
   const boxes = [...document.querySelectorAll(".pin input")], err = $("loginErr"), btn = $("loginBtn");
@@ -1903,7 +1881,7 @@ function buildShell() {
   const theme = () => { const day = document.body.classList.contains("day"); $("themeBtn").replaceChildren(svgIcon(day ? "M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z" : "M12 4V2m0 20v-2m8-8h2M2 12h2m13.7-5.7 1.4-1.4M4.9 19.1l1.4-1.4m0-11.4L4.9 4.9m14.2 14.2-1.4-1.4M12 7a5 5 0 1 1 0 10 5 5 0 0 1 0-10z")); };
   if (store("day") === "1") document.body.classList.add("day");
   theme();
-  $("themeBtn").onclick = () => { document.body.classList.toggle("day"); store("day", document.body.classList.contains("day") ? "1" : "0"); theme(); charts.forEach((c) => c.draw()); UI.render(); };
+  $("themeBtn").onclick = () => { document.body.classList.toggle("day"); store("day", document.body.classList.contains("day") ? "1" : "0"); theme(); charts.forEach((c) => c.draw()); HxScene.recolor(); UI.render(); };
   $("logoutBtn").onclick = async () => { await API.logout(); showLogin(); };
   window.addEventListener("hashchange", () => { if (S.snap) UI.go(location.hash.slice(1)); });
   document.addEventListener("visibilitychange", () => { if (!document.hidden && S.snap) Poll.tick(); });

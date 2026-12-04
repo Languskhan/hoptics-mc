@@ -16,13 +16,13 @@ def read(name):
 
 
 def app_js():
-    return read("core.js") + "\n" + read("app.js")
+    return read("core.js") + "\n" + read("scene.js") + "\n" + read("app.js")
 
 
 def preview(out):
     html = read("index.html")
     html = html.replace('<link rel="stylesheet" href="app.css">', "<style>\n" + read("app.css") + "\n</style>")
-    js = read("core.js") + "\n" + read("demo.js") + "\n" + read("app.js")
+    js = read("core.js") + "\n" + read("scene.js") + "\n" + read("demo.js") + "\n" + read("app.js")
     js = js.replace("</script", "<\\/script")
     html = html.replace('<script src="app.js"></script>', "<script>\n" + js + "\n</script>")
     html = html.replace('id="loginHint">', 'id="loginHint"><b>Demo:</b> any six digits sign you in. Everything on this page is made up. ')

@@ -118,11 +118,13 @@ std::string *reply = nullptr;
 // server only (setFeed). Kept whole between changes: the server sends the header from this buffer (one server task; setFeed runs
 // on the main loop, so it's written under the lock and copied out per request)
 char csp[480] = "";
+// img-src https: lets chat show pictures people link to (GIFs and the like) and the map tiles; scripts and
+// connections stay limited to this node and the few sites named here
 void makeCsp(const char *feedOrigin)
 {
     snprintf(csp, sizeof(csp),
              "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: "
-             "https://tile.openstreetmap.org; connect-src 'self'%s%s https://api.open-meteo.com https://raw.githubusercontent.com; frame-ancestors 'none'; "
+             "https:; connect-src 'self'%s%s https://api.open-meteo.com https://raw.githubusercontent.com; frame-ancestors 'none'; "
              "base-uri 'none'; form-action 'none'",
              feedOrigin[0] ? " " : "", feedOrigin);
 }
