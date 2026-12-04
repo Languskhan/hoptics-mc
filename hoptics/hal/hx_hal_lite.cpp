@@ -1,5 +1,5 @@
 // Hoptics-MC Lite hardware layer: the bare Heltec V4 and V4-R8 (the board on its own, with or without its 0.96"
-// screen) and the Heltec RC32 (with or without its 1.08" TFT). There is no touch panel, so LVGL gets a display that is
+// screen), the Heltec RC32 (with or without its 1.08" TFT) and the B&Q Station G2 (its 1.3" OLED). There is no touch panel, so LVGL gets a display that is
 // never drawn: the screens (hx_ui.cpp) still keep the packets, messages and contacts the web page shows, and none of
 // the time goes on drawing. The small screen, the button and the LED are hx_lite.cpp's. MIT licence.
 #if defined(HOPTICS_LITE) && defined(HOPTICS_UI)
@@ -20,6 +20,8 @@ const char *boardName(void)
 {
 #if defined(HELTEC_RC32)
     return "Heltec RC32";
+#elif defined(STATION_G2)
+    return "Station G2";
 #elif defined(HELTEC_V4_R8)
     return "Heltec V4-R8";
 #else
