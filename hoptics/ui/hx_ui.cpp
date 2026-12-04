@@ -2002,6 +2002,23 @@ std::string App::webSettings(const char *name, const Radio *radio, int hash)
     return "{\"ok\":true}";
 }
 
+std::string App::webAdvert(bool flood)
+{
+    static uint32_t lastFlood = 0, lastZero = 0; // 0: none sent yet
+    const uint32_t now = lv_tick_get(), gap = flood ? 60000 : 10000;
+    uint32_t &last = flood ? lastFlood : lastZero;
+    if (last && now - last < gap) {
+        char b[96];
+        snprintf(b, sizeof(b), "{\"error\":\"Wait %lu s: adverts are spaced out to keep the channel clear\"}",
+                 (unsigned long)((gap - (now - last)) / 1000 + 1));
+        return b;
+    }
+    if (!m.sendAdvert(flood))
+        return "{\"error\":\"The radio is busy, try again\"}";
+    last = now ? now : 1;
+    return "{\"ok\":true}";
+}
+
 // a direct chat with a room server: its posts come from many people
 bool App::isRoom(const ConvKey &k) const
 {

@@ -120,7 +120,7 @@ int fetchPage(const char* role, int offset, bool* more, char* err, size_t err_le
   http.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);
   http.useHTTP10(true);  // plain, unchunked body for the stream parser
   http.setTimeout(15000);
-  http.setUserAgent("Hoptics-M7");
+  http.setUserAgent("Hoptics-" HX_BOARD_ID);
   const int code = http.GET();
   if (code != 200) { snprintf(err, err_len, "HTTP %d", code); http.end(); return -1; }
 
@@ -187,7 +187,7 @@ bool getJson(const char* path, JsonDocument& filter, JsonDocument& doc, size_t c
   http.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);
   http.useHTTP10(true);
   http.setTimeout(15000);
-  http.setUserAgent("Hoptics-M7");
+  http.setUserAgent("Hoptics-" HX_BOARD_ID);
   bool ok = false;
   if (http.GET() == 200) {
     CappedStream body(http.getStream(), cap);
@@ -285,7 +285,7 @@ void fetchFeed() {
     http.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);
     http.useHTTP10(true);
     http.setTimeout(15000);
-    http.setUserAgent("Hoptics-M7");
+    http.setUserAgent("Hoptics-" HX_BOARD_ID);
     const int code = http.GET();
     if (code != 200) snprintf(err, sizeof(err), "HTTP %d", code);
     else {

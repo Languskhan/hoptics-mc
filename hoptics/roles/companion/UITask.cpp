@@ -304,6 +304,8 @@ void UITask::loop()
             body = wq.dm ? app->webPost(wq.key, wq.text) : app->webSend(wq.channel, wq.text);
         else if (wq.kind == hxweb::Query::JOIN)
             body = app->webJoin(wq.text);
+        else if (wq.kind == hxweb::Query::ADVERT)
+            body = app->webAdvert(wq.flood);
         else if (wq.kind == hxweb::Query::NODE_SET) {
             hx::Radio r;
             r.freq = wq.freq, r.bw = wq.bw, r.sf = wq.sf, r.cr = wq.cr, r.txPower = wq.tx;

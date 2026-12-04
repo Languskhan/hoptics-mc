@@ -1,4 +1,16 @@
 #pragma once
+
+// which board this dashboard build is for (the M7 unless the env says otherwise): the name it goes by in alerts and
+// Home Assistant, and the id its firmware images carry ("HXBOARD:<id>;"), checked before any update is taken
+#ifndef HX_BOARD_ID
+#define HX_BOARD_ID "m7"
+#endif
+#ifndef HX_BRAND
+#define HX_BRAND "Hoptics M7"
+#endif
+#ifndef HX_MODEL
+#define HX_MODEL "ThinkNode M7"
+#endif
 // Hoptics M7: what the dashboard shows. The mesh loop records packets, adverts, neighbours and a sample every
 // 5 minutes; the web server (async_tcp task) writes them as JSON. One mutex guards it all; the buffers live in PSRAM.
 #include <Arduino.h>

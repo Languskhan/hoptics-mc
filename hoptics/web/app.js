@@ -44,6 +44,11 @@ const API = DEMO ? DEMO.api : {
     const j = await r.json().catch(() => ({}));
     return r.ok ? { ok: true, i: j.i } : { ok: false, error: j.error || "No answer (" + r.status + ")" };
   },
+  async advert(flood) { // this node's advert: to the whole mesh, or zero hop (direct range only)
+    const r = await fetch("/api/advert", { method: "POST", headers: { "Content-Type": "application/json", "X-Hoptics": "1" }, body: JSON.stringify({ flood }) });
+    const j = await r.json().catch(() => ({}));
+    return r.ok ? { ok: true } : { ok: false, error: j.error || "No answer (" + r.status + ")" };
+  },
   async settings(body) { // the node's name, radio and path hash size (any of them)
     const r = await fetch("/api/settings", { method: "POST", headers: { "Content-Type": "application/json", "X-Hoptics": "1" }, body: JSON.stringify(body) });
     const j = await r.json().catch(() => ({}));
@@ -1284,7 +1289,12 @@ const NodeSet = {
       f("Bandwidth", this.bw), f("Spreading factor", this.sf), f("Coding rate", this.cr), f("Transmit power (dBm)", this.tx), this.hashRow);
     const save = el("button", "btn sm primary", "Save"), undo = el("button", "btn sm", "Undo changes");
     this.msg = el("p", "muted"); this.msg.style.cssText = "margin:8px 0 0;font-size:12.5px";
-    const row = el("div"); row.style.cssText = "display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px"; row.append(save, undo);
+    const row = el("div"); row.style.cssText = "display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px"; row.append(save, undo, el("span", "grow"));
+    for (const [flood, label, tip] of [[false, "Zero-hop advert", "Only nodes in direct range hear it"], [true, "Flood advert", "Repeaters carry it across the mesh (at most one a minute)"]]) {
+      const b = el("button", "btn sm", label); b.title = tip;
+      b.onclick = async () => { if (DEMO) { toast("Not in the demo"); return; } b.disabled = true; const a = await API.advert(flood); b.disabled = false; toast(a.ok ? label + " sent" : a.error); };
+      row.append(b);
+    }
     let armed = false;
     undo.onclick = () => { this.dirty = false; armed = false; save.textContent = "Save"; this.fill(); this.msg.textContent = ""; };
     save.onclick = async () => {

@@ -543,7 +543,7 @@ index 2ce010d..4f4cab2 100644
    void end() override;
    void loop() override;
 diff --git a/src/helpers/esp32/WebConfigServer.cpp b/src/helpers/esp32/WebConfigServer.cpp
-index 167e5cd..4e70691 100644
+index 167e5cd..654eefb 100644
 --- a/src/helpers/esp32/WebConfigServer.cpp
 +++ b/src/helpers/esp32/WebConfigServer.cpp
 @@ -11,6 +11,7 @@
@@ -710,13 +710,14 @@ index 167e5cd..4e70691 100644
    uint32_t until = millis() + 15000;
    if (until == 0) until = 1;
    _stats_wanted_until = until;  // tick() refreshes the snapshot while polled
-@@ -1631,3 +1739,517 @@ void WebConfigServer::handleNotFound(AsyncWebServerRequest* req) {
+@@ -1631,3 +1739,536 @@ void WebConfigServer::handleNotFound(AsyncWebServerRequest* req) {
  }
  
  #endif  // ESP_PLATFORM && WITH_MQTT_BRIDGE
 +
 +#ifdef HOPTICS_M7
 +#include "HopticsData.h"
++#include "HopticsTag.h"
 +#include "HopticsPage.h"  // HX_PAGE_GZ / HX_PAGE_GZ_LEN: the dashboard, gzipped at build time
 +#include <Update.h>
 +
@@ -795,6 +796,7 @@ index 167e5cd..4e70691 100644
 +static AsyncWebServerRequest* volatile s_hx_up_req = nullptr;  // the one upload allowed at a time
 +static volatile bool s_hx_up_ok = false;
 +static char s_hx_up_err[64] = "";
++static hx::BoardTagScan s_hx_tag;  // which board the upload is for (HopticsTag.h)
 +
 +static void hxSecurityHeaders(AsyncWebServerResponse* res) {
 +  res->addHeader("X-Frame-Options", "DENY");
@@ -803,7 +805,8 @@ index 167e5cd..4e70691 100644
 +}
 +
 +// Firmware update from the dashboard. Only the signed-in admin, from this page, one upload at a time; the image
-+// must be an ESP32-S3 app. It is streamed into the spare slot and the node restarts on it only if the whole
++// must be an ESP32-S3 app and, where HX_REQUIRE_BOARD_TAG is set, carry this board's own tag (HopticsTag.h); an
++// image tagged for another board is refused everywhere. It is streamed into the spare slot and the node restarts on it only if the whole
 +// file arrived and its checksum verified (Update.end); otherwise the running firmware is untouched.
 +void WebConfigServer::hxUpload(AsyncWebServerRequest* req, size_t index, uint8_t* data, size_t len, bool final) {
 +  if (index == 0) {
@@ -818,6 +821,7 @@ index 167e5cd..4e70691 100644
 +    if (Update.isRunning()) Update.abort();
 +    s_hx_up_req = req;
 +    s_hx_up_err[0] = 0;
++    s_hx_tag = hx::BoardTagScan();
 +    s_hx_up_ok = Update.begin(UPDATE_SIZE_UNKNOWN, U_FLASH);
 +    if (!s_hx_up_ok) { snprintf(s_hx_up_err, sizeof(s_hx_up_err), "can't start: %s", Update.errorString()); return; }
 +    req->onDisconnect([req]() {  // dropped mid-way: discard what arrived
@@ -830,15 +834,30 @@ index 167e5cd..4e70691 100644
 +  }
 +  if (req != s_hx_up_req || !s_hx_up_ok) return;
 +  _last_activity = millis();
++  s_hx_tag.feed(data, len, HX_BOARD_ID);
 +  if (len && Update.write(data, len) != len) {
 +    snprintf(s_hx_up_err, sizeof(s_hx_up_err), "write failed: %s", Update.errorString());
 +    Update.abort();
 +    s_hx_up_ok = false;
 +    return;
 +  }
-+  if (final && !Update.end(true)) {
-+    snprintf(s_hx_up_err, sizeof(s_hx_up_err), "not a valid image: %s", Update.errorString());
-+    s_hx_up_ok = false;
++  if (final) {
++    // judged before Update.end(), which would make the new image the one to start
++#ifdef HX_REQUIRE_BOARD_TAG
++    const bool boardOk = s_hx_tag.ok();
++#else
++    const bool boardOk = !s_hx_tag.other;
++#endif
++    if (!boardOk) {
++      strcpy(s_hx_up_err, s_hx_tag.other ? "that firmware is for another board" : "not a firmware for this board");
++      Update.abort();
++      s_hx_up_ok = false;
++      return;
++    }
++    if (!Update.end(true)) {
++      snprintf(s_hx_up_err, sizeof(s_hx_up_err), "not a valid image: %s", Update.errorString());
++      s_hx_up_ok = false;
++    }
 +  }
 +}
 +
@@ -1269,8 +1288,59 @@ index bdd3e27..f636f3d 100644
  };
  
  #endif  // ESP_PLATFORM && WITH_MQTT_BRIDGE
+diff --git a/variants/heltec_rc32/platformio.ini b/variants/heltec_rc32/platformio.ini
+index 0823abd..a695b58 100644
+--- a/variants/heltec_rc32/platformio.ini
++++ b/variants/heltec_rc32/platformio.ini
+@@ -513,3 +513,46 @@ lib_deps =
+   JChristensen/Timezone
+   paulstoffregen/Time@1.6.1
+   0neblock/SNMP_Agent
++
++; ---------------------------------------------------------------- Hoptics dashboard builds (as on the ThinkNode M7)
++; The RC32 with the Hoptics dashboard: observer / repeater and room server. The screen is optional (the base envs
++; draw on it when it is there). Every image carries HXBOARD:rc32 and the dashboard takes no other.
++[hoptics_rc32]
++build_flags =
++  ${hoptics_m7.build_flags}
++  -D HX_BOARD_ID='"rc32"'
++  -D HX_BRAND='"Hoptics RC32"'
++  -D HX_MODEL='"Heltec RC32"'
++  -D HX_REQUIRE_BOARD_TAG
++  -Wl,-u,hxBoardTag
++hoptics_src =
++  +<helpers/esp32/HopticsData.cpp>
++  +<helpers/esp32/HopticsRegion.cpp>
++  +<helpers/esp32/HopticsAlerts.cpp>
++  +<helpers/esp32/HopticsSafety.cpp>
++  +<helpers/esp32/HopticsDm.cpp>
++  +<helpers/esp32/HopticsHA.cpp>
++
++[env:Hoptics_RC32_repeater_observer]
++extends = env:heltec_rc32_repeater_observer_mqtt
++build_flags =
++  ${env:heltec_rc32_repeater_observer_mqtt.build_flags}
++  ${hoptics_rc32.build_flags}
++  -D HOPTICS_M7_ROLE='"repeater"'
++  -UADVERT_NAME
++  -D ADVERT_NAME='"Hoptics RC32"'
++build_src_filter =
++  ${env:heltec_rc32_repeater_observer_mqtt.build_src_filter}
++  ${hoptics_rc32.hoptics_src}
++
++[env:Hoptics_RC32_room_observer]
++extends = env:heltec_rc32_room_server_observer_mqtt
++build_flags =
++  ${env:heltec_rc32_room_server_observer_mqtt.build_flags}
++  ${hoptics_rc32.build_flags}
++  -D HOPTICS_M7_ROLE='"room"'
++  -UADVERT_NAME
++  -D ADVERT_NAME='"Hoptics RC32 Room"'
++build_src_filter =
++  ${env:heltec_rc32_room_server_observer_mqtt.build_src_filter}
++  ${hoptics_rc32.hoptics_src}
 diff --git a/variants/thinknode_m7/platformio.ini b/variants/thinknode_m7/platformio.ini
-index 4bd316b..f3f10c2 100644
+index 3e035a9..30fd37a 100644
 --- a/variants/thinknode_m7/platformio.ini
 +++ b/variants/thinknode_m7/platformio.ini
 @@ -290,3 +290,46 @@ lib_deps =

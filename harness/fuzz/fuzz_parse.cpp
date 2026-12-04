@@ -30,6 +30,8 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
         hxparse::remoteBody(p, end, act, key, t, sizeof(t));
         hxparse::remoteBody(p, end, act, key, small, sizeof(small));
         hxparse::sendBody(p, end, ch, room, key, t, sizeof(t), tooLong);
+        bool fl = false;
+        hxparse::advertBody(p, end, fl);
         hxparse::Settings st;
         if (hxparse::settingsBody(p, end, st)) { // what it takes is always in range and terminated
             if (st.hasName && (!st.name[0] || strnlen(st.name, sizeof(st.name)) >= sizeof(st.name)))

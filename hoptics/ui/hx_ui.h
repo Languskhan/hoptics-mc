@@ -66,6 +66,8 @@ class App : public Ui
     std::string webJoin(const char *name);                  // join a #channel from the web page: JSON answer
     // the node's name, radio and path hash size from the web page (nullptr / -1: unchanged), all or nothing
     std::string webSettings(const char *name, const Radio *radio, int hash);
+    // this node's advert from the web page: flood or zero hop, at most one flood a minute and one zero hop in 10 s
+    std::string webAdvert(bool flood);
     bool isRoom(const ConvKey &k) const;                    // a direct chat with a room server
     std::string webPost(const uint8_t key[6], const char *text); // a post to a room server from the web page
     // managing a repeater / room server from the web page (hx_ui_remote.inc): one action, answered at once (JSON);

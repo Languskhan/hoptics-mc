@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="color-scheme" content="dark">
-<title>Hoptics M7</title>
+<title>Hoptics</title>
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://unpkg.com; style-src 'self' 'unsafe-inline' https://unpkg.com; img-src 'self' data: blob: https://*.basemaps.cartocdn.com https://server.arcgisonline.com https://services.arcgisonline.com https://tile.openstreetmap.org https://*.tile.opentopomap.org https://unpkg.com; connect-src 'self' https://raw.githubusercontent.com; form-action 'self'; base-uri 'none'; object-src 'none'">
 <meta name="referrer" content="no-referrer">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="anonymous">
@@ -69,7 +69,7 @@ details{margin-top:6px}summary{cursor:pointer;color:var(--cyan);font-size:13px}
 <canvas id="sky"></canvas>
 <div id="login" class="glass" hidden>
   <svg class="logo" viewBox="0 0 32 32" style="width:46px;height:46px"><use href="#mark"/></svg>
-  <h2 style="margin:8px 0 2px">Hoptics M7</h2>
+  <h2 style="margin:8px 0 2px" id="lbrand">Hoptics</h2>
   <p class="dim">Enter this node's admin password, or the viewer password to watch.</p>
   <input id="pw" type="password" autocomplete="current-password">
   <button class="b p" id="go" style="width:100%">Sign in</button>
@@ -85,7 +85,7 @@ details{margin-top:6px}summary{cursor:pointer;color:var(--cyan);font-size:13px}
 <div id="app" hidden>
 <header class="glass">
   <svg class="logo"><use href="#mark"/></svg>
-  <div><h1 id="name">Hoptics M7</h1><div class="sub" id="hsub"></div></div>
+  <div><h1 id="name">Hoptics</h1><div class="sub" id="hsub"></div></div>
   <span class="sp"></span><span class="sub" id="hnet"></span><span class="pill viewer-only" id="vbadge">View only</span><button class="b viewer-only" id="vout">Sign out</button><a class="b admin-only" href="/" style="padding:6px 12px;border-radius:10px;background:rgba(255,255,255,.08);color:var(--text)">Settings</a>
 </header>
 <nav id="tabs" class="glass"></nav>
@@ -229,10 +229,10 @@ details{margin-top:6px}summary{cursor:pointer;color:var(--cyan);font-size:13px}
       <div id="bkmsg" class="dim" style="margin-top:8px;font-size:13px"></div></div>
     <div class="card glass"><h3>Firmware</h3><div id="sysinfo"></div></div>
     <div class="card glass"><h3>Update</h3>
-      <p class="dim">Choose a Hoptics M7 <b>.update.bin</b> file. Settings, keys and MQTT servers are kept. The node restarts when it's done.</p>
+      <p class="dim">Choose a <span class="hxbrand">Hoptics</span> <b>.update.bin</b> file. Settings, keys and MQTT servers are kept. The node restarts when it's done.</p>
       <div class="row"><input type="file" id="upfile" accept=".bin"><button class="b p" id="upgo">Update</button></div>
       <div class="bar" style="margin:8px 0"><i id="upbar" style="width:0"></i></div><div id="upmsg" class="dim"></div>
-      <p class="dim">New builds: <a href="https://github.com/Languskhan/hoptics-mc/tree/m7-builds/Hoptics_M7_repeater_observer" target="_blank" rel="noopener">Hoptics M7 downloads ↗</a></p>
+      <p class="dim">New builds: <a id="dlink" href="https://github.com/Languskhan/hoptics-mc/tree/m7-builds/Hoptics_M7_repeater_observer" target="_blank" rel="noopener"><span class="hxbrand">Hoptics</span> downloads ↗</a></p>
       <p class="dim">Something wrong? Post what happened (and the Console's output) in #bug-reports on the <a href="https://discord.gg/sPsYFkdVFq" target="_blank" rel="noopener noreferrer">Hoptics Discord ↗</a>.</p></div>
   </div>
   <div class="card glass"><h3>Role</h3><div id="rolecard"><span class="dim">Loading...</span></div></div>
@@ -441,7 +441,7 @@ async function renderHa(){let h,cfg;try{h=await api("/api/hx?k=ha");cfg=await ap
   const sel=$("hasel"),opts=cust.map(c=>`<option value="${c.n}">Server ${c.n}</option>`).join("");
   if(sel.dataset.o!==opts){sel.innerHTML=opts||'<option value="">No Custom server set up</option>';sel.dataset.o=opts}
   if(h.slot)sel.value=String(h.slot);$("haset").disabled=!cust.length;
-  $("hamsg").textContent=h.err?"Problem: "+h.err:h.slot?(h.sent?`On: ${h.sensors} sensors announced to server ${h.slot}. Look for a "Hoptics M7" device in Home Assistant.`:`On for server ${h.slot}; announcing when that server next connects.`):cust.length?"Off.":"Off. Add your Home Assistant broker as a Custom server on the Settings page first.";}
+  $("hamsg").textContent=h.err?"Problem: "+h.err:h.slot?(h.sent?`On: ${h.sensors} sensors announced to server ${h.slot}. Look for a "${BRD().brand}" device in Home Assistant.`:`On for server ${h.slot}; announcing when that server next connects.`):cust.length?"Off.":"Off. Add your Home Assistant broker as a Custom server on the Settings page first.";}
 async function haPost(body){const r=await fetch("/api/hx/ha",{method:"POST",body:new URLSearchParams(body)});if(r.status===401){showLogin();return"sign in again"}
   const j=await r.json().catch(()=>({}));return r.ok?null:(j.error||String(r.status))}
 $("haset").onclick=async()=>{const v=$("hasel").value;if(!v){$("hamsg").textContent="Add your broker as a Custom server first.";return}
@@ -515,7 +515,7 @@ function nodeByPrefix(h2){const heard=S.nodes.filter(n=>n.id.startsWith(h2)).sor
   return S.region.filter(n=>n.id.startsWith(h2)).sort((a,b)=>(b.type===2)-(a.type===2)||b.relays-a.relays)[0]}
 const pfx=b=>b.toString(16).padStart(2,"0");
 async function pollStats(){try{const j=await api("/api/stats");if(j.uptime_s!==undefined)S.stats=j}catch(e){}}
-async function pollSelf(){try{S.self=await api("/api/hx?k=self")}catch(e){}}
+async function pollSelf(){try{S.self=await api("/api/hx?k=self");brandUI()}catch(e){}}
 async function pollNodes(){try{const j=await api("/api/hx?k=nodes");S.nodes=j.nodes;S.nbrs=j.nbrs}catch(e){}}
 // Areas from the regional analyzer: each region node goes to the nearest area centre (within 150 km), and the map
 // shows only the areas ticked. Remembered in this browser.
@@ -1041,7 +1041,7 @@ function renderSystem(){const st=S.stats,sf=S.self;if(!st||!sf)return;
   $("sysinfo").innerHTML=kv([["Version","Hoptics M7 "+esc(sf.version)],["Name",esc(sf.name)],["Uptime",dur(st.uptime_s)],["Network",esc(st.network_medium)+" "+esc(st.ip)],
     ["Free memory",Math.round(st.heap_free/1024)+" KB (lowest "+Math.round(st.heap_min/1024)+" KB)"],["Free PSRAM",Math.round(sf.psram/1024)+" KB"],["Public key",`<code style="word-break:break-all">${esc(sf.id)}</code>`]])}
 $("upgo").onclick=()=>{const f=$("upfile").files[0];if(!f){$("upmsg").textContent="Choose a file first.";return}
-  if(!/\.bin$/i.test(f.name)||f.size<500000||f.size>3300000){$("upmsg").textContent="That doesn't look like a firmware .update.bin file.";return}
+  if(!/\.bin$/i.test(f.name)||f.size<500000||f.size>BRD().maxBin){$("upmsg").textContent="That doesn't look like a firmware .update.bin file.";return}
   if(/factory/i.test(f.name)){$("upmsg").textContent="Use the .update.bin file, not the factory one.";return}
   sendFirmware(f,f.name)};
 function sendFirmware(blob,name){
@@ -1060,15 +1060,29 @@ function sendFirmware(blob,name){
 // ---- builds on GitHub: the browser downloads them over HTTPS, checks the SHA-256 against the published list,
 // then hands them to the node, which checks the image again before switching to it.
 let CHAN="stable";try{CHAN=localStorage.getItem("hx.chan")==="beta"?"beta":"stable"}catch(e){}
-const buildsUrl=()=>"https://raw.githubusercontent.com/Languskhan/hoptics-mc/"+(CHAN==="beta"?"m7-beta":"m7-builds")+"/";
-const ROLES=[
- {id:"observer",env:"Hoptics_M7_repeater_observer",name:"Observer only",dash:1,repeat:false,desc:"Listens and uploads to MQTT; doesn't resend anything. The safest choice where repeaters already cover the area."},
- {id:"repeater",env:"Hoptics_M7_repeater_observer",name:"Observer + repeater",dash:1,repeat:true,desc:"Uploads to MQTT and resends packets for others. Helps where coverage is thin."},
- {id:"room",env:"Hoptics_M7_room_observer",name:"Observer + room server",dash:1,desc:"Uploads to MQTT and hosts a message board people can log in to."},
- {id:"comp_eth",env:"ThinkNode_M7_companion_radio_ethernet",name:"Companion (Ethernet)",desc:"Your own radio for the MeshCore app, over the network (port 5000)."},
- {id:"comp_ble",env:"ThinkNode_M7_companion_radio_ble",name:"Companion (Bluetooth)",desc:"Your own radio for the MeshCore app, over Bluetooth."},
- {id:"comp_usb",env:"ThinkNode_M7_companion_radio_usb",name:"Companion (USB)",desc:"Your own radio for the MeshCore app or a computer, over USB."},
- {id:"kiss",env:"ThinkNode_M7_kiss_modem",name:"KISS modem",desc:"A plain radio modem for other software (no mesh logic)."}];
+// ---- the boards this dashboard runs on: the node says which it is (its "board" field), and only that board's
+// builds are offered. A board is added here with its builds branch and roles; its images carry HXBOARD:<id>.
+const OBS_DESC={observer:"Listens and uploads to MQTT; doesn't resend anything. The safest choice where repeaters already cover the area.",
+ repeater:"Uploads to MQTT and resends packets for others. Helps where coverage is thin.",room:"Uploads to MQTT and hosts a message board people can log in to."};
+const dashRoles=(rep,room)=>[
+ {id:"observer",env:rep,name:"Observer only",dash:1,repeat:false,desc:OBS_DESC.observer},
+ {id:"repeater",env:rep,name:"Observer + repeater",dash:1,repeat:true,desc:OBS_DESC.repeater},
+ {id:"room",env:room,name:"Observer + room server",dash:1,desc:OBS_DESC.room}];
+const BOARDS={
+ m7:{brand:"Hoptics M7",builds:"m7-builds",beta:"m7-beta",maxBin:3300000,rep:"Hoptics_M7_repeater_observer",room:"Hoptics_M7_room_observer",
+  more:[{id:"comp_eth",env:"ThinkNode_M7_companion_radio_ethernet",name:"Companion (Ethernet)",desc:"Your own radio for the MeshCore app, over the network (port 5000)."},
+   {id:"comp_ble",env:"ThinkNode_M7_companion_radio_ble",name:"Companion (Bluetooth)",desc:"Your own radio for the MeshCore app, over Bluetooth."},
+   {id:"comp_usb",env:"ThinkNode_M7_companion_radio_usb",name:"Companion (USB)",desc:"Your own radio for the MeshCore app or a computer, over USB."},
+   {id:"kiss",env:"ThinkNode_M7_kiss_modem",name:"KISS modem",desc:"A plain radio modem for other software (no mesh logic)."}]},
+ rc32:{brand:"Hoptics RC32",builds:"rc32-builds",beta:"rc32-beta",maxBin:6500000,rep:"Hoptics_RC32_repeater_observer",room:"Hoptics_RC32_room_observer",
+  more:[{id:"comp_hx",env:"Hoptics_RC32_companion",name:"Companion (Bluetooth) + Hoptics-MC page",web:1,desc:"Your own radio for the MeshCore app over Bluetooth, with the Hoptics-MC web page (chat, map, settings). No MQTT uploading."},
+   {id:"comp_usb",env:"heltec_rc32_companion_radio_usb",name:"Companion (USB)",desc:"Your own radio for the MeshCore app or a computer, over USB."},
+   {id:"kiss",env:"heltec_rc32_kiss_modem",name:"KISS modem",desc:"A plain radio modem for other software (no mesh logic)."}]}};
+const BRD=()=>BOARDS[(S.self&&S.self.board)||"m7"]||BOARDS.m7;
+const buildsUrl=()=>"https://raw.githubusercontent.com/Languskhan/hoptics-mc/"+(CHAN==="beta"?BRD().beta:BRD().builds)+"/";
+const ROLES_OF=()=>{const b=BRD();return dashRoles(b.rep,b.room).concat(b.more)};
+function brandUI(){const b=BRD();document.title=b.brand;document.querySelectorAll(".hxbrand").forEach(e=>e.textContent=b.brand);
+  const d=$("dlink");if(d)d.href="https://github.com/Languskhan/hoptics-mc/tree/"+b.builds+"/"+b.rep}
 async function fetchBuild(env,msg){
   msg("Downloading the "+env+" build...");
   const sums=await (await fetch(buildsUrl()+env+"/SHA256SUMS.txt",{cache:"no-store"})).text();
@@ -1086,17 +1100,17 @@ function roleImpact(t){const nb=strongNbrs().length,air=airLastHour(),W=[];
   if(t.repeat===false){if(S.nbrs.length<=1)W.push(["warn",`This node hears ${S.nbrs.length} other repeater${S.nbrs.length===1?"":"s"} directly. If nothing else covers this area, people nearby lose a link.`]);
     else W.push(["ok","Other repeaters are heard here, so turning repeat off shouldn't leave anyone stranded."])}
   if(t.id==="room")W.push(["info","MeshCore advises running a room server and a busy repeater on separate devices. This build keeps the observer; check repeat stays off in a crowded spot."]);
-  if(!t.dash)W.push(["bad","This build has no Hoptics dashboard and no web update. It stops uploading to MQTT. Coming back to Hoptics needs a USB cable and the install page."]);
+  if(t.web)W.push(["warn","This build has the Hoptics-MC page instead of this dashboard, and stops uploading to MQTT. You can come back from its Device tab (Firmware update). A companion keeps its own name and radio settings: check them on its page after the switch."]);else if(!t.dash)W.push(["bad","This build has no Hoptics dashboard and no web update. It stops uploading to MQTT. Coming back to Hoptics needs a USB cable and the install page."]);
   W.push(["info","Keeps: the node's key (same ID on the mesh), name, radio settings and passwords. Builds are downloaded from GitHub and checked before installing."]);
   return W.map(([c,t])=>`<div class="msg ${c==="warn"?"":c}"><div class="why" style="margin:0">${t}</div></div>`).join("")}
 function renderRole(){const now=roleNow();
-  $("rolecard").innerHTML=`<p>Now: <b>${esc((ROLES.find(r=>r.id===now)||{}).name||now)}</b></p><div class="row"><select id="rolesel">${ROLES.map(r=>`<option value="${r.id}" ${r.id===now?"selected":""}>${esc(r.name)}${r.dash?"":" (no dashboard)"}</option>`).join("")}</select><button class="b p" id="rolego">Switch</button></div><div id="roledesc"></div><div id="rolemsg" class="dim"></div>`;
-  const show=()=>{const t=ROLES.find(r=>r.id===$("rolesel").value);$("roledesc").innerHTML=`<p class="dim">${esc(t.desc)}</p>`+(t.id===now?"":roleImpact(t))};
+  $("rolecard").innerHTML=`<p>Now: <b>${esc((ROLES_OF().find(r=>r.id===now)||{}).name||now)}</b></p><div class="row"><select id="rolesel">${ROLES_OF().map(r=>`<option value="${r.id}" ${r.id===now?"selected":""}>${esc(r.name)}${r.dash?"":" (no dashboard)"}</option>`).join("")}</select><button class="b p" id="rolego">Switch</button></div><div id="roledesc"></div><div id="rolemsg" class="dim"></div>`;
+  const show=()=>{const t=ROLES_OF().find(r=>r.id===$("rolesel").value);$("roledesc").innerHTML=`<p class="dim">${esc(t.desc)}</p>`+(t.id===now?"":roleImpact(t))};
   $("rolesel").onchange=show;show();
-  $("rolego").onclick=async()=>{const t=ROLES.find(r=>r.id===$("rolesel").value);if(t.id===now)return;const msg=x=>$("rolemsg").textContent=x;
-    if(!t.dash&&!confirm(t.name+" has no dashboard. You'll need USB to come back to Hoptics. Continue?"))return;
+  $("rolego").onclick=async()=>{const t=ROLES_OF().find(r=>r.id===$("rolesel").value);if(t.id===now)return;const msg=x=>$("rolemsg").textContent=x;
+    if(!t.dash&&!t.web&&!confirm(t.name+" has no dashboard. You'll need USB to come back to Hoptics. Continue?"))return;
     if(!confirm("Switch this node to "+t.name+"?"))return;
-    try{const sameImage=(S.self.role!=="room")===(t.env==="Hoptics_M7_repeater_observer");
+    try{const sameImage=(S.self.role!=="room")===(t.env===BRD().rep);
       if(sameImage&&t.repeat!=null){msg("Applying...");const r=await cli(["set repeat "+(t.repeat?"on":"off")]);S.repeat=t.repeat;msg(val(r[0])||"Done");setTimeout(renderRole,800);return}
       const blob=await fetchBuild(t.env,msg);if(t.repeat!=null)await cli(["set repeat "+(t.repeat?"on":"off")]).catch(()=>{});
       setTab("system");sendFirmware(blob,t.env+".update.bin");msg("Installing; the node restarts in its new role.")}
@@ -1140,7 +1154,7 @@ async function renderStats(token){let on=false;try{on=(await api("/api/hx?k=stat
   $("stnew").onclick=()=>{if(on&&!confirm("Make a new token? The old one stops working."))return;call({})};
   if(on)$("stoff").onclick=()=>call({off:1})}
 {const c=$("chan");if(c){c.value=CHAN;c.onchange=()=>{CHAN=c.value==="beta"?"beta":"stable";try{localStorage.setItem("hx.chan",CHAN)}catch(e){}$("chkmsg").textContent=CHAN==="beta"?"Beta: newest changes first, may have rough edges. Rollback still protects you.":"Stable: tested releases."}}}
-$("chk").onclick=async()=>{const env=S.self&&S.self.role==="room"?"Hoptics_M7_room_observer":"Hoptics_M7_repeater_observer";const msg=x=>$("chkmsg").innerHTML=x;
+$("chk").onclick=async()=>{const env=S.self&&S.self.role==="room"?BRD().room:BRD().rep;const msg=x=>$("chkmsg").innerHTML=x;
   msg("Checking...");try{const v=(await (await fetch(buildsUrl()+env+"/version.txt",{cache:"no-store"})).text()).trim();
     if(!/^[0-9.]+$/.test(v))throw new Error("no version published");
     const newer=v.split(".").map(Number).some((n,i,a)=>{const c=(S.self.version||"0").split(".").map(Number);for(let k=0;k<a.length;k++){if((a[k]||0)!==(c[k]||0))return(a[k]||0)>(c[k]||0)}return false});

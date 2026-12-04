@@ -71,7 +71,7 @@ void plain(char* dst, size_t n, const char* src) {
     if (c >= 0x20 && c != '"' && c != '\\') dst[o++] = (char)c;
   }
   dst[o] = 0;
-  if (!dst[0]) strlcpy(dst, "Hoptics M7", n);
+  if (!dst[0]) strlcpy(dst, HX_BRAND, n);
 }
 
 }  // namespace
@@ -114,7 +114,7 @@ void haTick(MQTTBridge& bridge) {
     if (s.icon) n += snprintf(payload + n, sizeof(payload) - n, ",\"ic\":\"%s\"", s.icon);
     if (s.diagnostic) n += snprintf(payload + n, sizeof(payload) - n, ",\"ent_cat\":\"diagnostic\"");
     n += snprintf(payload + n, sizeof(payload) - n,
-                  ",\"dev\":{\"ids\":[\"%s\"],\"name\":\"%s\",\"mf\":\"Hoptics\",\"mdl\":\"ThinkNode M7\",\"sw\":\"%s\"}}",
+                  ",\"dev\":{\"ids\":[\"%s\"],\"name\":\"%s\",\"mf\":\"Hoptics\",\"mdl\":\"" HX_MODEL "\",\"sw\":\"%s\"}}",
                   obj, name, HOPTICS_M7_VERSION);
     if (n > 0 && n < (int)sizeof(payload) && bridge.hxPublishToSlot(idx, topic, payload, (size_t)n, true, 1)) done++;
   }

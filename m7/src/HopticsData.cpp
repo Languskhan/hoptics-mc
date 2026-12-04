@@ -600,6 +600,9 @@ void writeMetrics(Print& out) {
   for (const M& x : m) out.printf("# TYPE %s %s\n%s %.3f\n", x.name, x.type, x.name, x.v);
 }
 
+// the board this image is for (HopticsTag.h): read by the dashboard's own update check, so it is never dropped
+extern "C" __attribute__((used)) const char hxBoardTag[] = "HXBOARD:" HX_BOARD_ID ";";
+
 void writeSelf(Print& out) {
   if (!mu) { out.print("{}"); return; }
   Lock l;
@@ -607,7 +610,7 @@ void writeSelf(Print& out) {
   jsonStr(out, self_name);
   out.print(",\"id\":\"");
   for (int i = 0; i < 32; i++) out.printf("%02x", self_pub[i]);
-  out.printf("\",\"role\":\"%s\",\"lat\":%.6f,\"lon\":%.6f,\"uptime\":%lu,\"psram\":%u,\"version\":\"%s\"}",
+  out.printf("\",\"board\":\"" HX_BOARD_ID "\",\"role\":\"%s\",\"lat\":%.6f,\"lon\":%.6f,\"uptime\":%lu,\"psram\":%u,\"version\":\"%s\"}",
 #ifdef HOPTICS_M7_ROLE
              HOPTICS_M7_ROLE,
 #else

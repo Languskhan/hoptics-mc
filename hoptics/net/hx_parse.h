@@ -128,4 +128,7 @@ struct Settings {
     int8_t hash = -1; // -1: not given
 };
 bool settingsBody(const char *p, const char *end, Settings &out);
+// POST /api/advert: {"flood":true} (out to the whole mesh) or {"flood":false} (zero hop: only nodes in direct range).
+// False: not that shape, or flood given twice or not true/false
+bool advertBody(const char *p, const char *end, bool &flood);
 } // namespace hxparse

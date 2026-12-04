@@ -395,6 +395,18 @@ int main()
             OK(!hxparse::settingsBody(cut, cut + i, st)); // any cut is refused, and nothing is read past it
         OK(hxparse::settingsBody(cut, cut + sizeof(cut) - 1, st) && st.hasName && st.hasRadio && st.hash == 1);
     }
+    { // POST /api/advert
+        bool fl = true;
+        auto ab = [&fl](const char *j) { return hxparse::advertBody(j, j + strlen(j), fl); };
+        OK(ab("{\"flood\":true}") && fl);
+        OK(ab("{\"flood\":false}") && !fl);
+        OK(ab(" { \"x\":1, \"flood\" : true } ") && fl);
+        OK(!ab("{}") && !fl && !ab("{\"flood\":1}") && !ab("{\"flood\":\"true\"}") && !ab("{\"flood\":null}"));
+        OK(!ab("{\"flood\":true,\"flood\":false}") && !fl && !ab("[true]") && !ab("{\"flood\":tru}") && !ab(""));
+        const char cut[] = "{\"flood\":true}";
+        for (size_t i = 0; i + 1 < sizeof(cut); i++)
+            OK(!hxparse::advertBody(cut, cut + i, fl) && !fl);
+    }
     printf("hx_parse: %d checks passed\n", n);
     return 0;
 }

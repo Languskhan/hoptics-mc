@@ -454,4 +454,25 @@ bool settingsBody(const char *p, const char *end, Settings &out)
     }
     return true;
 }
+
+bool advertBody(const char *p, const char *end, bool &flood)
+{
+    int seen = 0;
+    bool bad = false;
+    flood = false;
+    const bool parsed = object(p, end, [&](const Value &k, const Value &v) {
+        if (!is(k, "flood"))
+            return; // anything else is left alone
+        if (seen++ || v.kind != 'b') {
+            bad = true;
+            return;
+        }
+        flood = v.p[0] == 't';
+    });
+    if (!parsed || bad || seen != 1) {
+        flood = false;
+        return false;
+    }
+    return true;
+}
 } // namespace hxparse
