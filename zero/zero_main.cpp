@@ -522,8 +522,10 @@ int main(int argc, char **argv)
         else if (!fbOpen(dev, gHdmi))
             gHdmi.fd = -1;
         if (gHdmi.fd >= 0) {
-            gHdmi.uiW = hdmiMirror ? gFb.uiW : hz::Dashboard::W; // the dashboard has its own layout
-            gHdmi.uiH = hdmiMirror ? gFb.uiH : hz::Dashboard::H;
+            int dw, dh; // the dashboard draws at the TV's own size (crisp), the mirror scales the Zero's screens up
+            hz::Dashboard::sizeFor(gHdmi.w, gHdmi.h, dw, dh);
+            gHdmi.uiW = hdmiMirror ? gFb.uiW : dw;
+            gHdmi.uiH = hdmiMirror ? gFb.uiH : dh;
             if (place(gHdmi, 0)) {
                 memset(gHdmi.mem, 0, gHdmi.len);
                 fprintf(stderr, "[zero] HDMI %s %dx%d x%d\n", dev.c_str(), gHdmi.w, gHdmi.h, gHdmi.scale);
@@ -582,9 +584,9 @@ int main(int argc, char **argv)
     static hz::Dashboard dash(model);
     bool dashOn = false;
     if (gHdmi.fd >= 0 && !hdmiMirror) {
-        lv_display_t *tv = lv_display_create(hz::Dashboard::W, hz::Dashboard::H);
-        static uint16_t tvBuf[hz::Dashboard::W * 60];
-        lv_display_set_buffers(tv, tvBuf, nullptr, sizeof(tvBuf), LV_DISPLAY_RENDER_MODE_PARTIAL);
+        lv_display_t *tv = lv_display_create(gHdmi.uiW, gHdmi.uiH);
+        static std::vector<uint16_t> tvBuf((size_t)gHdmi.uiW * 80);
+        lv_display_set_buffers(tv, tvBuf.data(), nullptr, (uint32_t)(tvBuf.size() * 2), LV_DISPLAY_RENDER_MODE_PARTIAL);
         lv_display_set_flush_cb(tv, flushHdmiCb);
         dash.begin(tv, dataDir);
         model.packetTap = [](const hx::Packet &p, const char *via) { dash.onPacket(p, via); };

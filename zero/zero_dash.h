@@ -17,9 +17,10 @@ class ZeroModel;
 class Dashboard
 {
   public:
-    static constexpr int W = 960, H = 540; // drawn at this size, scaled up whole on the TV (2x on 1080p)
     explicit Dashboard(ZeroModel &m) : model(m) {}
-    void begin(lv_display_t *disp, const std::string &dataDir); // builds the screen on that display
+    // the size to draw at on a w x h screen: the screen's own size (crisp), up to 1920x1080
+    static void sizeFor(int w, int h, int &dw, int &dh);
+    void begin(lv_display_t *disp, const std::string &dataDir); // builds the screen on that display, at its size
     void onPacket(const hx::Packet &p, const char *via);          // every packet any radio heard
     void tick(uint32_t ms);                                        // refreshes the screen about once a second
     // for tests: one packet-log line (our own JSON), as read back at start
@@ -39,10 +40,15 @@ class Dashboard
     void add(uint32_t t, const std::string &type, const std::string &from, const std::string &via, int hops, int rssi,
              int snr4, const std::string &lastHop, bool live);
     void render();
-    lv_obj_t *card(lv_obj_t *parent, int x, int y, int w, int h, const char *title);
+    lv_obj_t *card(lv_obj_t *parent, int x, int y, int w, int h, const char *title, lv_color_t accent);
+    int px(int v) const { return v * H / 540; } // layout units (a 960x540 design) to pixels
+    int W = 960, H = 540;
+    std::vector<uint8_t> bgPixels; // the aurora background, made once
+    lv_image_dsc_t bgImg{};
 
     ZeroModel &model;
     lv_display_t *disp = nullptr;
+    const lv_font_t *fSmall = nullptr, *fBody = nullptr, *fHead = nullptr, *fValue = nullptr;
     lv_obj_t *scr = nullptr, *hdrRight = nullptr, *hdrLinks = nullptr;
     lv_obj_t *tileVal[5] = {}, *tileSub[5] = {};
     lv_obj_t *chartRate = nullptr, *chartNoise = nullptr;

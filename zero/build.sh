@@ -14,7 +14,7 @@ L="$D/lvgl"; P="$D/PNGdec"
 [ -d "$L/src" ] || git clone -q --depth 1 -b v9.6.0 https://github.com/lvgl/lvgl.git "$L"
 [ -d "$P/src" ] || git clone -q --depth 1 -b 1.1.7 https://github.com/bitbank2/PNGdec.git "$P"
 OPT="-O2 $CPU ${EXTRA_FLAGS:-}"
-DEFS="-DLV_CONF_INCLUDE_SIMPLE -D__LINUX__ -DLV_USE_QRCODE=1 -DHOPTICS_MAP_CACHE_KB=512000 -DHOPTICS_MAP_FS_RESERVE_KB=262144"
+DEFS="-DLV_CONF_INCLUDE_SIMPLE -D__LINUX__ -DLV_USE_QRCODE=1 -DLV_FONT_MONTSERRAT_18=1 -DLV_FONT_MONTSERRAT_24=1 -DLV_FONT_MONTSERRAT_32=1 -DLV_FONT_MONTSERRAT_40=1 -DHOPTICS_MAP_CACHE_KB=512000 -DHOPTICS_MAP_FS_RESERVE_KB=262144"
 INC="-I$R/hoptics/config -I$R/hoptics/ui -I$R/hoptics/ui/map -I$L -I$L/src -I$P/src -I$Z"
 # LVGL (once per lv_conf.h change)
 STAMP="$B/lvgl.defs"; [ "$(cat "$STAMP" 2>/dev/null)" = "$DEFS" ] || rm -f "$B/liblvgl.a" # LVGL again when its options change

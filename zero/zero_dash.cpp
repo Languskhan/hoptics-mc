@@ -89,29 +89,60 @@ bool jsonNum(const char *line, size_t n, const char *key, double &out)
 }
 } // namespace
 
-lv_obj_t *Dashboard::card(lv_obj_t *parent, int x, int y, int w, int h, const char *title)
+lv_obj_t *Dashboard::card(lv_obj_t *parent, int x, int y, int w, int h, const char *title, lv_color_t accent)
 {
+    // Hoptics Glass: a dark card the background shows through a little, a rounder corner, a thin rim in the card's
+    // accent, and a slim accent stripe along the top
     lv_obj_t *c = lv_obj_create(parent);
     lv_obj_remove_style_all(c);
-    lv_obj_set_pos(c, x, y);
-    lv_obj_set_size(c, w, h);
+    lv_obj_set_pos(c, px(x), px(y));
+    lv_obj_set_size(c, px(w), px(h));
     lv_obj_set_style_bg_color(c, CARD, 0);
-    lv_obj_set_style_bg_opa(c, LV_OPA_COVER, 0);
-    lv_obj_set_style_radius(c, 10, 0);
-    lv_obj_set_style_border_width(c, 1, 0);
-    lv_obj_set_style_border_color(c, LINE, 0);
-    lv_obj_set_style_pad_all(c, 10, 0);
+    lv_obj_set_style_bg_opa(c, LV_OPA_80, 0);
+    lv_obj_set_style_radius(c, px(14), 0);
+    lv_obj_set_style_border_width(c, px(1) < 1 ? 1 : px(1), 0);
+    lv_obj_set_style_border_color(c, lv_color_mix(accent, LINE, 110), 0);
+    lv_obj_set_style_border_opa(c, LV_OPA_COVER, 0);
+    lv_obj_set_style_pad_all(c, px(10), 0);
+    lv_obj_set_style_clip_corner(c, true, 0);
     lv_obj_remove_flag(c, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_t *stripe = lv_obj_create(c);
+    lv_obj_remove_style_all(stripe);
+    lv_obj_set_size(stripe, px(w) - 2 * px(10) - 2 * px(14), px(2) < 2 ? 2 : px(2));
+    lv_obj_set_pos(stripe, px(14), -px(10));
+    lv_obj_set_style_bg_color(stripe, accent, 0);
+    lv_obj_set_style_bg_opa(stripe, LV_OPA_70, 0);
+    lv_obj_set_style_radius(stripe, px(1), 0);
     if (title) {
-        lv_obj_t *t = label(c, &lv_font_montserrat_12, MUTED, title);
-        lv_obj_set_pos(t, 0, 0);
+        lv_obj_t *t = label(c, fSmall, MUTED, title);
+        lv_obj_set_pos(t, 0, px(2));
+        lv_obj_set_style_text_letter_space(t, 1, 0);
     }
     return c;
+}
+
+void Dashboard::sizeFor(int w, int h, int &dw, int &dh)
+{
+    dw = w > 1920 ? 1920 : w;
+    dh = h > 1080 ? 1080 : h;
+    if (dw * 9 > dh * 16) // keep 16:9 (the layout's shape), centred
+        dw = dh * 16 / 9;
+    else
+        dh = dw * 9 / 16;
 }
 
 void Dashboard::begin(lv_display_t *d, const std::string &dataDir)
 {
     disp = d;
+    W = lv_display_get_horizontal_resolution(d);
+    H = lv_display_get_vertical_resolution(d);
+    // fonts for this size: 1080p gets the big ones (crisp, nothing scaled up)
+    const bool big = H >= 900, mid = H >= 700;
+    fSmall = big ? &lv_font_montserrat_18 : mid ? &lv_font_montserrat_14 : &lv_font_montserrat_12;
+    fBody = big ? &lv_font_montserrat_24 : mid ? &lv_font_montserrat_18 : &lv_font_montserrat_14;
+    fHead = big ? &lv_font_montserrat_32 : mid ? &lv_font_montserrat_24 : &lv_font_montserrat_20;
+    fValue = big ? &lv_font_montserrat_48 : mid ? &lv_font_montserrat_40 : &lv_font_montserrat_28;
+
     lv_display_t *prev = lv_display_get_default();
     lv_display_set_default(disp);
     scr = lv_obj_create(nullptr);
@@ -119,98 +150,129 @@ void Dashboard::begin(lv_display_t *d, const std::string &dataDir)
     lv_obj_set_style_bg_color(scr, BG, 0);
     lv_obj_set_style_bg_opa(scr, LV_OPA_COVER, 0);
     lv_obj_remove_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
+    // the aurora: dark navy, a cyan glow low on the left and a violet one high on the right, dithered so the
+    // 16-bit screen shows no bands. Made once, here
+    {
+        bgPixels.assign((size_t)W * H * 2, 0);
+        uint16_t *pxl = (uint16_t *)bgPixels.data();
+        static const uint8_t bayer[4][4] = {{0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
+        for (int y = 0; y < H; y++)
+            for (int x = 0; x < W; x++) {
+                const float u = (float)x / W, v = (float)y / H;
+                const float c1 = std::max(0.f, 1.f - ((u - .18f) * (u - .18f) * 3.f + (v - .95f) * (v - .95f) * 4.f));
+                const float c2 = std::max(0.f, 1.f - ((u - .85f) * (u - .85f) * 3.5f + (v - .05f) * (v - .05f) * 5.f));
+                float r = 10 + 34 * c2 * c2 + 6 * c1, g = 15 + 60 * c1 * c1 + 10 * c2, b = 20 + 70 * c1 * c1 + 80 * c2 * c2;
+                const float t = bayer[y & 3][x & 3] / 16.f;
+                const int R = std::min(31, (int)(r / 8.f + t)), G = std::min(63, (int)(g / 4.f + t)),
+                          B = std::min(31, (int)(b / 8.f + t));
+                pxl[(size_t)y * W + x] = (uint16_t)(R << 11 | G << 5 | B);
+            }
+        bgImg.header.magic = LV_IMAGE_HEADER_MAGIC;
+        bgImg.header.cf = LV_COLOR_FORMAT_RGB565;
+        bgImg.header.w = (uint32_t)W;
+        bgImg.header.h = (uint32_t)H;
+        bgImg.header.stride = (uint32_t)W * 2;
+        bgImg.data = bgPixels.data();
+        bgImg.data_size = (uint32_t)bgPixels.size();
+        lv_obj_set_style_bg_image_src(scr, &bgImg, 0);
+    }
 
-    // header
+    // header: a glass bar
     lv_obj_t *hdr = lv_obj_create(scr);
     lv_obj_remove_style_all(hdr);
-    lv_obj_set_size(hdr, W, 40);
+    lv_obj_set_size(hdr, W, px(44));
     lv_obj_set_style_bg_color(hdr, BAR, 0);
-    lv_obj_set_style_bg_opa(hdr, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_opa(hdr, LV_OPA_70, 0);
     lv_obj_set_style_border_side(hdr, LV_BORDER_SIDE_BOTTOM, 0);
     lv_obj_set_style_border_width(hdr, 1, 0);
-    lv_obj_set_style_border_color(hdr, LINE, 0);
+    lv_obj_set_style_border_color(hdr, lv_color_mix(CYAN, LINE, 90), 0);
     lv_obj_t *dot = lv_obj_create(hdr);
     lv_obj_remove_style_all(dot);
-    lv_obj_set_size(dot, 10, 10);
-    lv_obj_set_style_radius(dot, 5, 0);
+    lv_obj_set_size(dot, px(10), px(10));
+    lv_obj_set_style_radius(dot, LV_RADIUS_CIRCLE, 0);
     lv_obj_set_style_bg_color(dot, CYAN, 0);
     lv_obj_set_style_bg_opa(dot, LV_OPA_COVER, 0);
-    lv_obj_align(dot, LV_ALIGN_LEFT_MID, 14, 0);
-    lv_obj_t *t = label(hdr, &lv_font_montserrat_20, CYAN, "HOPTICS ZERO");
-    lv_obj_align(t, LV_ALIGN_LEFT_MID, 32, 0);
-    hdrLinks = label(hdr, &lv_font_montserrat_14, MUTED, "");
-    lv_obj_align(hdrLinks, LV_ALIGN_LEFT_MID, 210, 1);
-    hdrRight = label(hdr, &lv_font_montserrat_16, TEXT, "");
-    lv_obj_align(hdrRight, LV_ALIGN_RIGHT_MID, -14, 0);
+    lv_obj_align(dot, LV_ALIGN_LEFT_MID, px(16), 0);
+    lv_obj_t *t = label(hdr, fHead, CYAN, "HOPTICS ZERO");
+    lv_obj_align(t, LV_ALIGN_LEFT_MID, px(34), 0);
+    hdrLinks = label(hdr, fSmall, MUTED, "");
+    lv_obj_align(hdrLinks, LV_ALIGN_LEFT_MID, px(230), px(1));
+    hdrRight = label(hdr, fBody, TEXT, "");
+    lv_obj_align(hdrRight, LV_ALIGN_RIGHT_MID, -px(16), 0);
 
-    // five tiles
+    // five tiles, each with its own accent
     static const char *tiles[5] = {"PACKETS 24H", "NODES HEARD 24H", "NOISE FLOOR", "LAST SIGNAL", "TX AIRTIME"};
-    const int tw = (W - 12 * 6) / 5;
+    const lv_color_t tileAcc[5] = {CYAN, GREEN, AMBER, lv_color_hex(0x60A5FA), lv_color_hex(0xA78BFA)};
+    const int tw = (960 - 12 * 6) / 5;
     for (int i = 0; i < 5; i++) {
-        lv_obj_t *c = card(scr, 12 + i * (tw + 12), 52, tw, 84, tiles[i]);
-        tileVal[i] = label(c, &lv_font_montserrat_28, i == 2 ? AMBER : i == 4 ? GREEN : CYAN, "-");
-        lv_obj_set_pos(tileVal[i], 0, 18);
-        tileSub[i] = label(c, &lv_font_montserrat_12, DIM, "");
-        lv_obj_align(tileSub[i], LV_ALIGN_BOTTOM_LEFT, 0, 0);
+        lv_obj_t *c = card(scr, 12 + i * (tw + 12), 56, tw, 88, tiles[i], tileAcc[i]);
+        tileVal[i] = label(c, fValue, i == 2 ? AMBER : i == 1 ? GREEN : i == 4 ? lv_color_hex(0xC4B5FD) : CYAN, "-");
+        lv_obj_set_pos(tileVal[i], 0, px(18));
+        tileSub[i] = label(c, fSmall, DIM, "");
+        lv_obj_align(tileSub[i], LV_ALIGN_BOTTOM_LEFT, 0, px(2));
     }
 
     // charts: traffic per minute (MeshCore cyan, Meshtastic green) and the noise floor
-    const int cw = (W - 36) / 2;
-    lv_obj_t *c1 = card(scr, 12, 148, cw, 170, "PACKETS PER MINUTE, LAST HOUR   MeshCore / Meshtastic");
+    const int cw = (960 - 36) / 2;
+    lv_obj_t *c1 = card(scr, 12, 156, cw, 168, "PACKETS PER MINUTE, LAST HOUR   MeshCore / Meshtastic", CYAN);
     chartRate = lv_chart_create(c1);
-    lv_obj_set_pos(chartRate, 0, 20);
-    lv_obj_set_size(chartRate, cw - 20, 128);
+    lv_obj_set_pos(chartRate, 0, px(24));
+    lv_obj_set_size(chartRate, px(cw - 20), px(122));
     lv_chart_set_type(chartRate, LV_CHART_TYPE_STACKED); // MeshCore and Meshtastic in one bar
     lv_chart_set_point_count(chartRate, 60);
     lv_obj_set_style_bg_opa(chartRate, LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_width(chartRate, 0, 0);
     lv_obj_set_style_line_color(chartRate, LINE, LV_PART_MAIN);
-    lv_obj_set_style_pad_column(chartRate, 1, 0);
+    lv_obj_set_style_line_opa(chartRate, LV_OPA_60, LV_PART_MAIN);
+    lv_obj_set_style_pad_column(chartRate, px(2), 0);
+    lv_obj_set_style_radius(chartRate, px(2), LV_PART_ITEMS);
     lv_obj_set_style_pad_all(chartRate, 0, 0);
     lv_chart_set_div_line_count(chartRate, 3, 0);
     serMc = lv_chart_add_series(chartRate, CYAN, LV_CHART_AXIS_PRIMARY_Y);
     serMt = lv_chart_add_series(chartRate, GREEN, LV_CHART_AXIS_PRIMARY_Y);
 
-    lv_obj_t *c2 = card(scr, 24 + cw, 148, cw, 170, "NOISE FLOOR, LAST 24 HOURS (dBm)");
+    lv_obj_t *c2 = card(scr, 24 + cw, 156, cw, 168, "NOISE FLOOR, LAST 24 HOURS (dBm)", AMBER);
     chartNoise = lv_chart_create(c2);
-    lv_obj_set_pos(chartNoise, 0, 20);
-    lv_obj_set_size(chartNoise, cw - 20, 128);
+    lv_obj_set_pos(chartNoise, 0, px(24));
+    lv_obj_set_size(chartNoise, px(cw - 20), px(122));
     lv_chart_set_type(chartNoise, LV_CHART_TYPE_LINE);
     lv_chart_set_point_count(chartNoise, 288);
     lv_chart_set_range(chartNoise, LV_CHART_AXIS_PRIMARY_Y, -125, -60);
     lv_obj_set_style_bg_opa(chartNoise, LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_width(chartNoise, 0, 0);
     lv_obj_set_style_line_color(chartNoise, LINE, LV_PART_MAIN);
+    lv_obj_set_style_line_opa(chartNoise, LV_OPA_60, LV_PART_MAIN);
     lv_obj_set_style_size(chartNoise, 0, 0, LV_PART_INDICATOR);
-    lv_obj_set_style_line_width(chartNoise, 2, LV_PART_ITEMS);
+    lv_obj_set_style_line_width(chartNoise, px(2), LV_PART_ITEMS);
     lv_obj_set_style_pad_all(chartNoise, 0, 0);
     lv_chart_set_div_line_count(chartNoise, 3, 0);
     serNoise = lv_chart_add_series(chartNoise, AMBER, LV_CHART_AXIS_PRIMARY_Y);
-    noiseNote = label(c2, &lv_font_montserrat_12, DIM, "");
-    lv_obj_align(noiseNote, LV_ALIGN_TOP_RIGHT, 0, 0);
+    noiseNote = label(c2, fSmall, DIM, "");
+    lv_obj_align(noiseNote, LV_ALIGN_TOP_RIGHT, 0, px(2));
 
     // three lists
-    const int lw3 = (W - 48) / 3;
-    lv_obj_t *c3 = card(scr, 12, 330, lw3 + 60, 198, "MOST HEARD, 24H");
-    lv_obj_t *c4 = card(scr, 24 + lw3 + 60, 330, lw3 - 60, 198, "HEARD THROUGH (LAST HOP)");
-    lv_obj_t *c5 = card(scr, 36 + 2 * lw3, 330, lw3, 198, "LIVE");
+    const int lw3 = (960 - 48) / 3;
+    lv_obj_t *c3 = card(scr, 12, 336, lw3 + 60, 192, "MOST HEARD, 24H", GREEN);
+    lv_obj_t *c4 = card(scr, 24 + lw3 + 60, 336, lw3 - 60, 192, "HEARD THROUGH (LAST HOP)", lv_color_hex(0x60A5FA));
+    lv_obj_t *c5 = card(scr, 36 + 2 * lw3, 336, lw3, 192, "LIVE", lv_color_hex(0xA78BFA));
     nodesBox = c3;
     hopsBox = c4;
     recentBox = c5;
+    const int rowH = 19;
     for (int i = 0; i < 8; i++) {
-        lv_obj_t *r = label(c3, &lv_font_montserrat_14, TEXT, "");
-        lv_obj_set_pos(r, 0, 20 + i * 20);
-        lv_obj_set_width(r, lw3 + 40);
+        lv_obj_t *r = label(c3, fBody, TEXT, "");
+        lv_obj_set_pos(r, 0, px(22 + i * rowH));
+        lv_obj_set_width(r, px(lw3 + 40));
         lv_label_set_long_mode(r, LV_LABEL_LONG_CLIP);
         nodeRows.push_back(r);
-        lv_obj_t *h = label(c4, &lv_font_montserrat_14, TEXT, "");
-        lv_obj_set_pos(h, 0, 20 + i * 20);
-        lv_obj_set_width(h, lw3 - 80);
+        lv_obj_t *h = label(c4, fBody, TEXT, "");
+        lv_obj_set_pos(h, 0, px(22 + i * rowH));
+        lv_obj_set_width(h, px(lw3 - 80));
         lv_label_set_long_mode(h, LV_LABEL_LONG_CLIP);
         hopRows.push_back(h);
-        lv_obj_t *e = label(c5, &lv_font_montserrat_14, TEXT, "");
-        lv_obj_set_pos(e, 0, 20 + i * 20);
-        lv_obj_set_width(e, lw3 - 20);
+        lv_obj_t *e = label(c5, fBody, TEXT, "");
+        lv_obj_set_pos(e, 0, px(22 + i * rowH));
+        lv_obj_set_width(e, px(lw3 - 20));
         lv_label_set_long_mode(e, LV_LABEL_LONG_CLIP);
         recentRows.push_back(e);
     }
