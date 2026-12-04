@@ -573,7 +573,7 @@ esp_err_t onSettings(httpd_req_t *r)
     if (!hxparse::settingsBody(body, body + got, st))
         return sendJson(r, "400 Bad Request", "{\"error\":\"Those settings aren't valid\"}");
     Query q;
-    q.kind = Query::SETTINGS;
+    q.kind = Query::NODE_SET;
     q.hasName = st.hasName;
     if (st.hasName)
         memcpy(q.text, st.name, sizeof(st.name)); // NUL-terminated by the parser; text is bigger
