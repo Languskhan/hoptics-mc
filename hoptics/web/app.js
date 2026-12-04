@@ -44,6 +44,11 @@ const API = DEMO ? DEMO.api : {
     const j = await r.json().catch(() => ({}));
     return r.ok ? { ok: true, i: j.i } : { ok: false, error: j.error || "No answer (" + r.status + ")" };
   },
+  async settings(body) { // the node's name, radio and path hash size (any of them)
+    const r = await fetch("/api/settings", { method: "POST", headers: { "Content-Type": "application/json", "X-Hoptics": "1" }, body: JSON.stringify(body) });
+    const j = await r.json().catch(() => ({}));
+    return r.ok ? { ok: true } : { ok: false, error: j.error || "No answer (" + r.status + ")" };
+  },
   async clearTiles() { const r = await fetch("/api/tiles/clear", { method: "POST", headers: { "X-Hoptics": "1" } }); return r.ok; },
   // the microSD card
   async files(path, from) {
@@ -1250,6 +1255,77 @@ V.manage = {
   },
 };
 
+// LoRa presets: the same list as the node's own screen (PRESETS in hoptics/ui/hx_ui.cpp; keep the two in step)
+const PRESETS = [
+  ["USA / Canada (recommended)", 910.525, 62.5, 7, 5], ["USA: Southern California", 927.875, 62.5, 7, 5],
+  ["USA: Sacramento / Foothills (SMF)", 909.875, 62.5, 9, 5], ["USA: Florida / Gulf Coast (CR 8)", 910.525, 62.5, 7, 8],
+  ["USA: Philadelphia (500 kHz)", 919.5, 500, 10, 5], ["USA off-grid 918.000 (companions repeat)", 918, 62.5, 7, 5],
+  ["EU / UK narrow", 869.618, 62.5, 8, 8], ["Australia", 915.8, 250, 10, 5], ["New Zealand (narrow)", 917.375, 62.5, 7, 5]];
+const BWS = [7.8, 10.4, 15.6, 20.8, 31.25, 41.7, 62.5, 125, 250, 500];
+const utf8Len = (t) => new TextEncoder().encode(t).length;
+// the node's own settings, so a board with no screen can be set up here (POST /api/settings)
+const NodeSet = {
+  build() {
+    const c = card("Node settings", "c12", el("span", "dim", "name, radio and path hash size"));
+    const f = (label, inp, hint) => { const r = el("div", "field"); r.append(el("label", "", label), inp); if (hint) r.append(el("div", "dim", hint)); return r; };
+    const sel = (opts) => { const s = el("select"); for (const [v, t] of opts) { const o = el("option", "", t); o.value = String(v); s.append(o); } return s; };
+    const num = (step) => { const i = el("input"); i.type = "number"; i.step = step; i.inputMode = "decimal"; return i; };
+    this.name = el("input"); this.name.maxLength = 31; this.name.autocomplete = "off";
+    this.preset = sel([["", "Custom"]].concat(PRESETS.map((p, i) => [i, p[0]])));
+    this.freq = num("0.001"); this.bw = sel(BWS.map((b) => [b, b + " kHz"]));
+    this.sf = sel([5, 6, 7, 8, 9, 10, 11, 12].map((x) => [x, "SF" + x])); this.cr = sel([5, 6, 7, 8].map((x) => [x, "4/" + x]));
+    this.tx = num("1"); this.tx.min = -9; this.tx.max = 30;
+    this.hash = sel([[0, "1 byte"], [1, "2 bytes"], [2, "3 bytes"]]);
+    this.preset.onchange = () => { const p = PRESETS[+this.preset.value]; if (p) { this.freq.value = p[1]; this.bw.value = String(p[2]); this.sf.value = String(p[3]); this.cr.value = String(p[4]); } this.dirty = true; };
+    for (const i of [this.name, this.freq, this.bw, this.sf, this.cr, this.tx, this.hash]) i.oninput = i.onchange = () => { this.dirty = true; if (i !== this.name) this.matchPreset(); };
+    const grid = el("div"); grid.style.cssText = "display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:4px 14px";
+    this.hashRow = f("Path hash size", this.hash, "Use what your mesh uses (SMF: 2 bytes). Older MeshCore radios only read 1-byte paths.");
+    grid.append(f("Node name", this.name, "Up to 31 characters. Send an advert afterwards so others see it."), f("Preset", this.preset), f("Frequency (MHz)", this.freq),
+      f("Bandwidth", this.bw), f("Spreading factor", this.sf), f("Coding rate", this.cr), f("Transmit power (dBm)", this.tx), this.hashRow);
+    const save = el("button", "btn sm primary", "Save"), undo = el("button", "btn sm", "Undo changes");
+    this.msg = el("p", "muted"); this.msg.style.cssText = "margin:8px 0 0;font-size:12.5px";
+    const row = el("div"); row.style.cssText = "display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px"; row.append(save, undo);
+    let armed = false;
+    undo.onclick = () => { this.dirty = false; armed = false; save.textContent = "Save"; this.fill(); this.msg.textContent = ""; };
+    save.onclick = async () => {
+      const r = this.read(); if (r.error) { this.msg.textContent = r.error; return; }
+      if (!Object.keys(r.body).length) { this.msg.textContent = "Nothing has changed."; return; }
+      if (r.body.radio && !armed) { armed = true; save.textContent = "Tap again to change the radio"; this.msg.textContent = "The radio changes at once. Settings that don't match your mesh cut this node off from it (this page keeps working over Wi-Fi)."; return; }
+      armed = false; save.textContent = "Save";
+      if (DEMO) { toast("Not in the demo"); return; }
+      save.disabled = true; const a = await API.settings(r.body); save.disabled = false;
+      if (a.ok) { this.dirty = false; this.msg.textContent = "Saved."; toast("Settings saved"); Poll.tick(); }
+      else this.msg.textContent = "Not saved: " + a.error;
+    };
+    c.append(grid, row, this.msg);
+    return c;
+  },
+  matchPreset() { const i = PRESETS.findIndex((p) => Math.abs(p[1] - +this.freq.value) < 0.0005 && p[2] === +this.bw.value && p[3] === +this.sf.value && p[4] === +this.cr.value); this.preset.value = i < 0 ? "" : String(i); },
+  fill() { // from the node, unless the owner is part way through a change
+    if (this.dirty || !S.snap) return;
+    const n = S.snap.node || {}, r = S.snap.radio || {};
+    this.name.value = n.name || ""; this.freq.value = r.freq ? r.freq.toFixed(3) : ""; if (r.bw) this.bw.value = String(r.bw);
+    if (r.sf) this.sf.value = String(r.sf); if (r.cr) this.cr.value = String(r.cr); this.tx.value = r.tx !== undefined ? r.tx : "";
+    this.hashRow.style.display = r.hash >= 0 ? "" : "none"; if (r.hash >= 0) this.hash.value = String(r.hash);
+    this.matchPreset();
+  },
+  read() { // only what differs from the node, checked the way the node checks it
+    const n = S.snap.node || {}, r = S.snap.radio || {}, body = {};
+    const name = this.name.value.trim();
+    if (name !== (n.name || "")) {
+      if (!name) return { error: "Give the node a name." };
+      if (utf8Len(name) > 31 || /[\u0000-\u001f]/.test(name)) return { error: "The name is too long (31 bytes at most)." };
+      body.name = name;
+    }
+    const freq = +this.freq.value, bw = +this.bw.value, sf = +this.sf.value, cr = +this.cr.value, tx = +this.tx.value;
+    if (!(freq >= 150 && freq <= 2500)) return { error: "Enter a frequency in MHz, such as 909.875." };
+    if (!Number.isInteger(tx) || tx < -9 || tx > 30) return { error: "Transmit power is a whole number of dBm, -9 to 30." };
+    if (Math.abs(freq - r.freq) > 0.0005 || bw !== r.bw || sf !== r.sf || cr !== r.cr || tx !== r.tx) body.radio = { freq: Math.round(freq * 1000) / 1000, bw, sf, cr, tx };
+    const h = +this.hash.value; if (r.hash >= 0 && h !== r.hash) body.hash = h;
+    return { body };
+  },
+};
+
 V.device = {
   build() {
     const v = $("v-device"), grid = el("div", "grid");
@@ -1381,10 +1457,11 @@ V.device = {
     };
     rrow.append(from, this.bkSel, restore);
     bk.append(bnote, brow, rrow, boxes, this.bkMsg);
-    grid.append(id, radio, sys, bat, mem, load, net, fw, tl, bk);
+    grid.append(NodeSet.build(), id, radio, sys, bat, mem, load, net, fw, tl, bk);
     v.append(grid);
   },
   render() {
+    NodeSet.fill();
     const d = S.snap, n = d.node, r = d.radio || {}, h = d.hist || {}, st = d.stats || {};
     const kv = (box, rows) => { box.replaceChildren(); for (const [k, v] of rows) if (v !== undefined && v !== null && v !== "") box.append(el("span", "", k), el("span", "", v)); };
     const up = d.up || 0;

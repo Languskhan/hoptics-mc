@@ -304,6 +304,11 @@ void UITask::loop()
             body = wq.dm ? app->webPost(wq.key, wq.text) : app->webSend(wq.channel, wq.text);
         else if (wq.kind == hxweb::Query::JOIN)
             body = app->webJoin(wq.text);
+        else if (wq.kind == hxweb::Query::SETTINGS) {
+            hx::Radio r;
+            r.freq = wq.freq, r.bw = wq.bw, r.sf = wq.sf, r.cr = wq.cr, r.txPower = wq.tx;
+            body = app->webSettings(wq.hasName ? wq.text : nullptr, wq.hasRadio ? &r : nullptr, wq.hash);
+        }
         else if (wq.kind == hxweb::Query::REMOTE) {
             body = app->webRemote(wq.action, wq.key, wq.text);
             memset(wq.text, 0, sizeof(wq.text)); // may hold a password

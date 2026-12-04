@@ -64,6 +64,8 @@ class App : public Ui
     std::string webSiteRun(void);    // the web page asks for a site check
     std::string webSend(uint8_t channel, const char *text); // a channel message from the web page: JSON answer
     std::string webJoin(const char *name);                  // join a #channel from the web page: JSON answer
+    // the node's name, radio and path hash size from the web page (nullptr / -1: unchanged), all or nothing
+    std::string webSettings(const char *name, const Radio *radio, int hash);
     bool isRoom(const ConvKey &k) const;                    // a direct chat with a room server
     std::string webPost(const uint8_t key[6], const char *text); // a post to a room server from the web page
     // managing a repeater / room server from the web page (hx_ui_remote.inc): one action, answered at once (JSON);

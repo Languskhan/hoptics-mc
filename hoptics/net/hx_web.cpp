@@ -548,6 +548,43 @@ esp_err_t onRemoteState(httpd_req_t *r)
     return httpd_resp_send(r, body.data(), body.size());
 }
 
+// the node's own settings, so a board with no screen can be set up from the page: POST /api/settings
+// {"name":"...","radio":{"freq":,"bw":,"sf":,"cr":,"tx":},"hash":0-2} (hx_parse.h). Applied by the main loop, which
+// owns them, all or nothing: the radio first (the board's power limit can still turn it down), then the rest
+esp_err_t onSettings(httpd_req_t *r)
+{
+    headers(r);
+    if (sessionOf(r) < 0)
+        return sendJson(r, "401 Unauthorized", "{\"error\":\"Sign in\"}");
+    char x[4], body[256];
+    if (httpd_req_get_hdr_value_str(r, "X-Hoptics", x, sizeof(x)) != ESP_OK)
+        return sendJson(r, "403 Forbidden", "{\"error\":\"Send it from the Hoptics page\"}");
+    if (r->content_len <= 0 || r->content_len >= sizeof(body))
+        return sendJson(r, "400 Bad Request", "{\"error\":\"Bad request\"}");
+    size_t got = 0;
+    while (got < (size_t)r->content_len) {
+        const int n = httpd_req_recv(r, body + got, r->content_len - got);
+        if (n <= 0)
+            return sendJson(r, "400 Bad Request", "{\"error\":\"Bad request\"}");
+        got += n;
+    }
+    body[got] = 0;
+    hxparse::Settings st;
+    if (!hxparse::settingsBody(body, body + got, st))
+        return sendJson(r, "400 Bad Request", "{\"error\":\"Those settings aren't valid\"}");
+    Query q;
+    q.kind = Query::SETTINGS;
+    q.hasName = st.hasName;
+    if (st.hasName)
+        memcpy(q.text, st.name, sizeof(st.name)); // NUL-terminated by the parser; text is bigger
+    q.hasRadio = st.hasRadio;
+    q.freq = st.freq, q.bw = st.bw, q.sf = st.sf, q.cr = st.cr, q.tx = st.tx, q.hash = st.hash;
+    std::string out;
+    if (!ask(q, out))
+        return sendJson(r, "503 Service Unavailable", "{\"error\":\"The node is busy, try again\"}");
+    return sendJson(r, out.find("\"ok\"") != std::string::npos ? "200 OK" : "400 Bad Request", out.c_str());
+}
+
 // join a #hashtag channel: POST /api/channel {"name":"#test"}. Done by the main loop, which owns the channels
 esp_err_t onJoin(httpd_req_t *r)
 {
@@ -1042,7 +1079,7 @@ bool start(uint16_t port, const char *tlsHost)
     c.stack_size = 6144;
     c.max_open_sockets = 7; // a browser opens up to 6 at once; fewer made it drop live requests (page flapping)
     c.lru_purge_enable = true;
-    c.max_uri_handlers = 28; // 3 files, 20 API calls, the certificate, and room to spare
+    c.max_uri_handlers = 28; // 3 files, 21 API calls, the certificate, and room to spare
     c.recv_wait_timeout = 10; // an update arrives over a slow link sometimes
     c.max_resp_headers = 12;
     c.core_id = secure ? 0 : tskNO_AFFINITY; // HTTPS: handshakes are heavy maths, kept off the core the screen and radio run on
@@ -1064,6 +1101,7 @@ bool start(uint16_t port, const char *tlsHost)
                                {"/api/tile", HTTP_POST, onTile, nullptr},
                                {"/api/send", HTTP_POST, onSend, nullptr},
                                {"/api/channel", HTTP_POST, onJoin, nullptr},
+                               {"/api/settings", HTTP_POST, onSettings, nullptr},
                                {"/api/tiles/clear", HTTP_POST, onTilesClear, nullptr},
                                {"/api/files", HTTP_GET, onFiles, nullptr},
                                {"/api/files/get", HTTP_GET, onFileGet, nullptr},

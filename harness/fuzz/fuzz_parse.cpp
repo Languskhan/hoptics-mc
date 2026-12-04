@@ -30,6 +30,15 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
         hxparse::remoteBody(p, end, act, key, t, sizeof(t));
         hxparse::remoteBody(p, end, act, key, small, sizeof(small));
         hxparse::sendBody(p, end, ch, room, key, t, sizeof(t), tooLong);
+        hxparse::Settings st;
+        if (hxparse::settingsBody(p, end, st)) { // what it takes is always in range and terminated
+            if (st.hasName && (!st.name[0] || strnlen(st.name, sizeof(st.name)) >= sizeof(st.name)))
+                __builtin_trap();
+            if (st.hasRadio && (!(st.freq >= 150 && st.freq <= 2500) || st.sf < 5 || st.sf > 12 || st.cr < 5 || st.cr > 8 || st.tx < -9 || st.tx > 30))
+                __builtin_trap();
+            if (st.hash > 2 || (!st.hasName && !st.hasRadio && st.hash < 0))
+                __builtin_trap();
+        }
         hxparse::sendBody(p, end, ch, room, key, small, sizeof(small), tooLong);
         if (hxparse::sendBody(p, end, ch, room, key, t, sizeof(t), tooLong) && !room && (ch < 0 || ch > 255))
             __builtin_trap(); // a channel out of range must never get through
