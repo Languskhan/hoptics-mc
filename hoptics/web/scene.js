@@ -1,6 +1,6 @@
 /* Hoptics-MC web dashboard: background and header art, chat links and pictures. MIT licence. */
-// ---- Hoptics scene: the background and header art, as on the Hoptics site's front page. A wireframe of hills with
-// radios on the high ground passing packets along, hop by hop. All made-up; nothing is fetched. It draws at most
+// ---- Hoptics scene: the background and header art. A 3D model of the Sacramento Valley with radios on its towns
+// and hilltops passing packets along, hop by hop, in the Hoptics wireframe style. All made-up; nothing is fetched. It draws at most
 // 30 times a second, stops while the tab is hidden, and holds still for people who ask for reduced motion.
 const HxScene = (() => {
   "use strict";
@@ -38,93 +38,153 @@ const HxScene = (() => {
   const bez = (a, m, b, k) => (1 - k) ** 2 * a + 2 * (1 - k) * k * m + k * k * b;
   const ease = (u) => 1 - (1 - u) ** 3;
 
-  // the page background: colors() returns { line, acc, text, soft, glow (0..1) } from the page's own theme
+  // the page background: colors() returns { line, acc, text, soft, bg, glow (0..1) } from the page's own theme
+  // ---- the Sacramento Valley in 3D, seen from the south: the Coast Range on the left, the Sutter Buttes in the
+  // middle, the Sierra foothills rising on the right, cut by their river canyons. Real heights
+  // (below), stretched 6x so the hills read. Radios sit on real towns and hilltops.
+  const LAT0 = 38.25, LAT1 = 39.45, LON0 = -122.45, LON1 = -120.35, KX = 86.6, KZ = 111; // km per degree here
+  const RIVERS = { // [lat, lon] down to the mouth, roughly
+    sac: [[39.45, -122.02], [39.21, -122.0], [39.0, -121.93], [38.8, -121.72], [38.68, -121.6], [38.58, -121.51], [38.42, -121.52], [38.25, -121.57]],
+    feather: [[39.45, -121.6], [39.14, -121.6], [38.98, -121.57], [38.79, -121.61]],
+    yuba: [[39.42, -120.8], [39.27, -121.2], [39.18, -121.45], [39.14, -121.59]],
+    bear: [[39.12, -120.75], [39.03, -121.2], [38.94, -121.5], [38.94, -121.58]],
+    american: [[38.72, -121.15], [38.64, -121.27], [38.6, -121.42], [38.6, -121.51]],
+  };
+  const RADIOS = [ // name, lat, lon, repeater? (repeaters stand on high ground), label?
+    ["Sutter Buttes", 39.206, -121.82, 1, 1], ["Mt Vaca", 38.4, -122.105, 1, 1], ["Blue Ridge", 38.75, -122.14, 1, 0],
+    ["Pine Hill", 38.716, -120.985, 1, 1], ["Auburn", 38.9, -121.07, 1, 1], ["Grass Valley", 39.22, -121.06, 1, 1],
+    ["Placerville", 38.73, -120.8, 1, 1], ["Georgetown", 38.91, -120.84, 1, 0], ["Sacramento", 38.58, -121.49, 1, 1],
+    ["Davis", 38.545, -121.74, 0, 1], ["Woodland", 38.68, -121.77, 0, 0], ["Dixon", 38.45, -121.82, 0, 0],
+    ["Vacaville", 38.36, -121.99, 0, 0], ["Elk Grove", 38.41, -121.37, 0, 0], ["Rancho Cordova", 38.59, -121.3, 0, 0],
+    ["Folsom", 38.68, -121.17, 0, 1], ["Orangevale", 38.68, -121.22, 0, 0], ["Citrus Heights", 38.71, -121.28, 0, 0],
+    ["Roseville", 38.75, -121.29, 0, 1], ["Rocklin", 38.79, -121.24, 0, 0], ["Lincoln", 38.89, -121.29, 0, 0],
+    ["Yuba City", 39.14, -121.62, 0, 1], ["Marysville", 39.15, -121.58, 0, 0], ["Natomas", 38.65, -121.52, 0, 0],
+    ["Cameron Park", 38.67, -120.99, 0, 0], ["Wheatland", 39.01, -121.42, 0, 0], ["Colusa", 39.21, -122.01, 0, 0],
+    ["Williams", 39.15, -122.15, 0, 0], ["Galt", 38.26, -121.3, 0, 0], ["Winters", 38.52, -121.97, 0, 0],
+  ];
+  // real heights: a 60 x 40 grid over the area above, south to north, west to east, in metres (Open-Meteo elevation API,
+  // 90 m Copernicus DEM; sampled Dec 2026), two base-64 characters a point
+  const DEM = (() => {
+    const A = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_", s = "AHAUBZAyAMAGDkF9AgB9AQAJAHAIAKAKAJAIAEACAAAAACAAAAAAAAAAAAACAFAJAOAQAVAWAcAjA8A9BsCOBdCnCKCtEgGJH5GJGDJJJdKdMUMwN8O8T9UlAWBJCpBqAoAMBGE0DWA-AfBRAaAMAcATAMAHAEACABAAAAAAAAABAAAAACAEANAJAPASAWAaAoApA1A8BsBjBQBQCECxCqFlEaGCE0GnKBMfM9LsN3OyRxVHB0D9DGBAAXAdBqGyHVBMBBD4CaD3AdAUAQAAAFADABAAAAAAAAAAAAACADAHAHAKANASATAWAnA3BFA9BDA8BYBqCbE2EWGbE4FtIAHcK5M2MpN1Q2RiRoTjFKE8ClAqAUATDnHCCiB1CKGDBGAxAiAXAPALAIAFADACABAAABAAAAABAEAHAKAKAOASAWAbAeAoBMBXBcBFBRCQDGFWFSGLGjIHIiFvMwM4NoNYNYP2TQX3LuGICwAaAXB0EsDfEYCaGvDrBRBWAfAZARAOAKAHAFAEAEADAAABAJADAFAHALAPASARAXAdAiA2AyBDBqBZBeDADWDmG0GqHYH1JrMZGEJZMMM3O_RPUOYGFZFyA3AZDGIbGxFMHpGBI8HfCQBSAjAaAUAQAMAJAIAHAEABAAAAABACAEAJAOASATAXAjAlAnAoBBA6BEBLCKCWDMFHGzHvH5JWLEMKMJMiNWPTQkQtUlTlIPA7AjCVG7G-IGEhEnKmFHCaCxA6AnAdAXAZAQAMALAHAEADAAAAAAADAFAGANAPAYAdAYAkAsA6AyA8BABoC7DcDaE2FVHdI6HyJmMDOjPJPORDR6UVVAXSBUAuAtGMIYJlE1EcFXHcH5CeBxBKAtAdAZAZAaAOALAHAGADABABACACAFAIANAcAXAcApAcAtAtBKA2BSCXCrDaDyFHGYH_I4JpMdOLL1OyRTRQRdUqOEOvBBBsBfCeGaHKE9B_D0EVEUDsBTAwAnAkAcAXATAQAMAJAHAEACAFADAEAHALAOAQAWAkAiAwAgA0AvA5CMCCCvDwEZEoGwH6JjK6L8N4OIQsSETbVNWPUkWSETD_GqDAGMExGHB_B_ChHREDB2AyAoAjAdAYAWARAMANAGAGADACADAHALALATASASAnAvA1AoAvBHBpCICuB5DSC2EeHZI2KmKRK2MMOTO_Q5S4U9WqZOZqHcIrE0FvFQIzDJB_E0FvHpCkBSBBAoAiAdAbATARAOAMAHAEADAEAGARALAOANASAZAkAzA9A-AxBbCdCeEHEhCxEyEYGNHuKGLkMDOUO-RrR5S-VVVVXcZgJMFqGhDcIAEWB_CmGuKqHoCCBtA6AqAjAgAZAUARAPAGAFAFADAFAGAJATANAWAbAaAjAyA6BXBJB-CKExEbFgD_FXEwHTIiJtKDLlMzQgNcRRT3VRW6ZEYaEsDODSChEQB_B_GcLfIcIWB5BhA1AvAlAgAZAUARALAIAGAEAEAJADAFAJASAYAhArAeAoA8BYBxCJCVE1E5GOEgGuIgE7HcJzJLKcJIPHRvTMUzVIX6Z5cND6DTDpFyC4B_DVI_KzGsFfBnBHA2AsAlAiAaAVAUAMAIAIADAGAEAIAHALASAaAeAsA4BHAyBSBpDeC6FkFGGWGlFxJAGEKXGIIwKlKAMaQFTPW3X-ZIZvbgGVGyDYCqETCCEiLaG5FiCEBdA4AxArAnAkAgAaAVAMAQAHABAFABAIAIANASAcAuAuA0BHBTBXBwDdE6F7F3HJGjHPH4ILKBLRMvL7MsOxRyVeVHXXWjZbanFNEWDqFfDxE4FCHZDuBkBGBCAzAwAuApAiAbAWAPALAKAHAFAGAFAEAIARAZAbAzAxA1BABfCECECiDvFTH7GHFqHBIJIWKZKOLAMTN0P0RMTaTuXdYFZJasFgC8FaG8FrDfKxFyBsBSC5BNA6A1A3BEA6AWAUAQAKAIAIAFAOAFAFALAQAYAhAmArA0BGBeCBCECiCrE2F2E-EzFmHUIVKJM7OIPaP9QfTeRiUnVDV8X2ZJFUDwJfJzEbETIsESBdEcCqBkBEBDA-A8AVARAMALAKAIAGAMAIAFAJALARAWAhAlAsA1BCClCNChD8DWCwD-GNGoHeEYF4GcIxKGO-PeRvQeS1Q6PvQ_SBWUFyE2FJHqHHJgIhCACrHbCSByBLA2AzAdALALAJAJAIAOAGAKAGAGAIAMASAXAaAjAhA8ByBpCpClCEF4GPD7GHDiE2HgKdIgMQOcNpOdRMSYVyW3XtXwaMaMIqG-HoH2J7KBF2B1E7GhC0BrBdAzAtALAHAHAHAHAHAFAFAIAHAIAJANARAYAdAnAoBLBzB3CJDUDrFyGVFBEPG4JRJUK4KULaPuRCT0TaV0SPV7XwYcZmZNK-KDKkIXGcLDDaCrHYD4C-BuBaA-AQAJAGAGAIAHAHAGAFAJAMAIALAPASAYAbAhAqBJCODADEDvFRDrG2HBHdIbKCJ9LRMsNtOtR3T-WqXGWYZ_WYXBX6Y2LdMDGVKZF4H5CeIAG9DyCbBnBQAeAQAIAGAGAJAHAFAFAGAIAKAKANAPAUAZAeAjArA7BZBrCjECFlGgHSHdIiI7KNLrMaNwO2TcTfUrU2U2WGYPZNazYDbUL8FkEBFzLuG7GDFNEkDmCCBcA6AmATAIAGALAIAHAGAGAHAKARALARARAUAaAdAkAtA-BaBrCzF0GuHeHiDAJCKkLnLLNcPGP1TpSVTeSvUkRNYHaKbGa1bwGKHpHTECJrDkEZFOETChBqBLAuAXAOAIAHAKAIAGAGAHAIAKAMAOAQATAWAZAcAfAsBICTDeEwGIGkGxH6GaJIDwDvFkLvLWPsSBIbUHS9V5YCTAViXMZvaiGjJUI7IiIkDMDxEGDKBzBPA5AfAMAIAHAHAIAIAIAIAJAJALANAMAPAVAcAZAhAoBEBJCKDZG7GTGbIIIkIyE2JwL2LXHkP5Q0L8J4Q2UET0YqY3Thb1aKa-KBJcIRHkHUDMC1DjCbBPA3ApAVAJAIAIAIAJALAJAQAKAKAOAOANAQAVAVAZAhAlBWB3CJEaDLG1G0ILH-JwJUEsMIOhPpMBLIM8IaTKP7W3UlZBYgblc-eOIHG8F8FgGACqCeBdBBA6AoAZAQAJALAJALAMAJAJAKALANAQAMAQARAWAZAeAmA0BaChEcF0FUHJG-HcJfKMKXKXI1KzOrRnSxKPPTUPVga6SIZ-YhYPgWlJLFGJGBD8DzBmB9BQAxAkAZATANAJAMALAMALAKAKALAMAOAQAUARASAVAZAeAjA1B6CnEZE0G9HmGoHEIuJWKvImM1MlMLRKTpPQT8V_YDa9WsZqb7arVtV3H8GVDDD8CxBQBJAtAnAfAXASAMALANAQALAKAKALAMANAQASAWATAVAXAYAjApBGBPBmDREMFhIDHkKiJTI_MTHsJJNsRTRUT-TTWBRxXgYzcparYwaJgKh8GzIREhCNBWA1AqAgAeAZATAPAMALAOATAMAOANANAPARARASATAWAXAZAcAsAyB7B7DaG0GhHCIkL7KcJILRLCNKNuIfR1SYT7UuXfXcXXW_ded8dacpbWgdGeHiDhIzBVAvAoAeAWATAQAOANANAPANAUBfCQBWAUARASATATAVAaAeAjA1BbCCD_EQGHHSIcK4KSK7MSMhMPNHNDOERiM0OzQsYxZlaRcLe8bofkg6afhjHiJqG4HAA7AoAfAZAVASAPAOAPASARANAcE1ELCSAhASAUAWAVAVAaAeAmAmBgC0DJE1GNHOGyJELOLbN3MnL8NuOhOPQxU3NgUbLqQxO6VWd7T1awf_d8iJG6J-FTGrBUAqAgAaAUARAPAPARARAQATAiBMC9DEAlAUAVAUAfAYAZAcAjBwBCB3CECqFLGaH8KBLZMhNWPbPVOjPASoRTV0UkVGWRaGc-WzUvdDj9cmhwdnJOIxEtDeBbAqAiAbAWARAQAQAZASAPAPASA7BTAeAUAXAWAdAZAaAeAgBLBuCQCeEaFZHkFuIVKzJ-L1MrM-QGPbPUTNS_VLUpXkZCa4a_drdKbCgmcId8fCI-EjC_CgBPAvAjAeAWATARASAUARAQAQAQAUAXAYAWAYAYAYAcAbAiAlBXBnDBETFsHyHQDvIYFEHmLZMWOPPSSlP0STVqXAXwVbYIaCbXd1clgMgrgOhElJINFwCxBnBmAxAsAbAYATARASAcATASASASATAWAYAYAbAaAdAbAaAjA2BJB2CxEmFkJGJ-EYKsJrJeMrJOL4LkO7TWSySDSpXFWKTeXzZ5bgeGghgHd1gJkXG4DbD0BgB2A3AiAaAZAUATATAXAUATATASAUAVAWAZAbAeAdAcAdAhBABlC3DMEwGcHYIuH2L1JlLTLdNBN_OuPYRCQ_OMNePBUSZ7cOZlapcJhhjgiRikmPJIF4CJB9CIAuAhAcAZAVAUAUAWAWAUAUAUAUAWAWAZAcAfApAgAiAyBXB6DaEiGlI5JMI0KuODLSHsJGJgOUTWUpSzWeWNQ8X1bbbdfDgdhri7gGgThtkQmLGJFaCUCNBgArAkAeAZAZAXAWAXAYAWAVAWAWAXAZAaAhAgAjAjAuA1B6CcDPHSEsLENSKVMTK-JMKDJaP7PVNrNBTcUxXfUjZedubgeZfrecgvinjqm-lPi2EvFYC0B8BkAtAoAjAcAcAZAYAaAYAZAXAYAYAZAbAdAhAiAkA7A1BmCdD9FwGeHfJPJ2MhMbMoKGKDNXQKSZTVU1SLVWScQFXTbcdOaZbtjKgCfdjVh4hVlj";
+    const v = new Float32Array(s.length / 2);
+    for (let i = 0; i < v.length; i++) v[i] = A.indexOf(s[2 * i]) * 64 + A.indexOf(s[2 * i + 1]);
+    return v;
+  })(), DC = 60, DR = 40;
+  const hash = (x, y) => { const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return s - Math.floor(s); };
+  const vnoise = (x, y) => {
+    const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi, u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
+    const a = hash(xi, yi), b = hash(xi + 1, yi), c = hash(xi, yi + 1), d = hash(xi + 1, yi + 1);
+    return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+  };
+  const elev = (lat, lon) => { // the real grid, smoothly in between, with a little roughness that grows with height
+    const fx = Math.max(0, Math.min(DC - 1.001, (lon - LON0) / (LON1 - LON0) * (DC - 1))), fy = Math.max(0, Math.min(DR - 1.001, (lat - LAT0) / (LAT1 - LAT0) * (DR - 1)));
+    const i = Math.floor(fx), j = Math.floor(fy), u = fx - i, v = fy - j, g = (x, y) => DEM[y * DC + x];
+    const h = (g(i, j) * (1 - u) + g(i + 1, j) * u) * (1 - v) + (g(i, j + 1) * (1 - u) + g(i + 1, j + 1) * u) * v;
+    return h + Math.min(h, 1500) * .05 * (vnoise(lat * 45, lon * 35) - .5);
+  };
+
   function backdrop(cv, colors) {
-    const ctx = cv.getContext("2d"), rnd = seeded(11);
-    const nodes = [], near = [];
-    const add = (x, z, rpt) => nodes.push({ x, z, h: height(x, z), rpt });
-    for (let i = 0; i < 14; i++) { // repeaters: the highest of a few random spots, so they sit on the ridges
-      let best = null;
-      for (let k = 0; k < 40; k++) {
-        const x = -1.15 + rnd() * 2.3, z = .1 + rnd() * .82;
-        if (nodes.some((n) => Math.hypot(n.x - x, (n.z - z) * 1.6) < .3)) continue;
-        const h = height(x, z);
-        if (!best || h > best.h) best = { x, z, h };
-      }
-      if (best) add(best.x, best.z, true);
-    }
-    for (let i = 0, tries = 0; i < 16 && tries < 400; tries++) { // chat radios in the low ground
-      const x = -1.2 + rnd() * 2.4, z = .05 + rnd() * .9;
-      if (nodes.some((n) => Math.hypot(n.x - x, (n.z - z) * 1.6) < .18)) continue;
-      add(x, z, false); i++;
-    }
-    nodes.forEach(() => near.push([]));
+    const ctx = cv.getContext("2d"), NX = 150, NZ = 100;
+    const grid = new Float32Array((NX + 1) * (NZ + 1)), at = (i, j) => grid[j * (NX + 1) + i];
+    for (let j = 0; j <= NZ; j++) for (let i = 0; i <= NX; i++) grid[j * (NX + 1) + i] = elev(LAT0 + (LAT1 - LAT0) * j / NZ, LON0 + (LON1 - LON0) * i / NX);
+    const lerpH = (lat, lon) => { // from the grid, so radios sit exactly on the drawn ground
+      const fi = Math.max(0, Math.min(NX - 1e-6, (lon - LON0) / (LON1 - LON0) * NX)), fj = Math.max(0, Math.min(NZ - 1e-6, (lat - LAT0) / (LAT1 - LAT0) * NZ));
+      const i = Math.floor(fi), j = Math.floor(fj), u = fi - i, v = fj - j;
+      return (at(i, j) * (1 - u) + at(i + 1, j) * u) * (1 - v) + (at(i, j + 1) * (1 - u) + at(i + 1, j + 1) * u) * v;
+    };
+    const XMID = (LON0 + LON1) / 2, XMAX = (LON1 - LON0) / 2 * KX, ZMAX = (LAT1 - LAT0) * KZ, EX = 6, CY = 62, CZ = 70;
+    const nodes = RADIOS.map(([name, lat, lon, rpt, label]) => ({ name, lat, lon, rpt: !!rpt, label: !!label, h: lerpH(lat, lon) }));
+    const near = nodes.map(() => []);
     nodes.forEach((a, i) => nodes.forEach((b, j) => {
       if (j <= i) return;
-      const d = Math.hypot(a.x - b.x, (a.z - b.z) * 1.6), reach = .32 + .22 * Math.min(a.h, b.h) + (a.rpt && b.rpt ? .14 : 0);
+      const d = Math.hypot((a.lon - b.lon) * KX, (a.lat - b.lat) * KZ), reach = a.rpt && b.rpt ? 62 : a.rpt || b.rpt ? 20 + (a.h + b.h) / 90 : 10;
       if (d < reach) { near[i].push(j); near[j].push(i); }
     }));
-    nodes.forEach((n, i) => { // every radio hears at least one other
-      if (near[i].length) return;
-      let b = -1, bd = 9;
-      nodes.forEach((m, j) => { const d = Math.hypot(n.x - m.x, n.z - m.z); if (j !== i && d < bd) { bd = d; b = j; } });
+    nodes.forEach((n, i) => { // every radio hears at least one repeater
+      if (near[i].some((j) => nodes[j].rpt)) return;
+      let b = -1, bd = 1e9;
+      nodes.forEach((m, j) => { const d = Math.hypot((n.lon - m.lon) * KX, (n.lat - m.lat) * KZ); if (m.rpt && j !== i && d < bd) { bd = d; b = j; } });
       near[i].push(b); near[b].push(i);
     });
 
-    let W = 0, H = 0, dpr = 1, col = {}, hills = null;
-    const proj = (x, z, h) => {
-      const p = 1 / (1 + z * 2.3), y0 = H * .14, s = Math.max(W, H * 1.2) * .5;
-      return [W * .5 + x * s * p, y0 + (H * 1.04 - y0) * p - h * H * .2 * p, p];
+    let W = 0, H = 0, dpr = 1, col = {}, hills = null, F = 1, FX = 1, HZ = 0;
+    const proj = (lat, lon, hm) => {
+      const x = (lon - XMID) * KX, z = (lat - LAT0) * KZ, d = z + CZ;
+      return [W / 2 + x * FX / d, HZ + (CY - hm / 1000 * EX) * F / d, CZ / d];
     };
+    const rgb = (c) => { const t = document.createElement("canvas").getContext("2d"); t.fillStyle = c; t.fillRect(0, 0, 1, 1); return [...t.getImageData(0, 0, 1, 1).data].slice(0, 3); };
     function drawHills() {
       hills = document.createElement("canvas"); fit(hills, W, H);
-      const t = hills.getContext("2d"); t.scale(dpr, dpr); t.strokeStyle = col.line;
-      const COLS = 84, ROWS = 40, X = 2.9, g = .4 + .6 * col.glow;
-      for (let r = ROWS; r >= 0; r--) {
-        const z = r / ROWS;
-        t.globalAlpha = (.06 + .42 * (1 - z)) * g; t.lineWidth = .6 + (1 - z) * .6;
-        t.beginPath();
-        for (let c = 0; c <= COLS; c++) { const x = -X / 2 + X * c / COLS, [sx, sy] = proj(x, z, height(x, z)); c ? t.lineTo(sx, sy) : t.moveTo(sx, sy); }
+      const t = hills.getContext("2d"); t.scale(dpr, dpr);
+      const bg = rgb(col.bg), ln = rgb(col.line), g = .4 + .6 * col.glow, dx = (LON1 - LON0) / NX * KX, dz = (LAT1 - LAT0) / NZ * KZ;
+      const P = new Array((NX + 1) * (NZ + 1));
+      for (let j = 0; j <= NZ; j++) for (let i = 0; i <= NX; i++) P[j * (NX + 1) + i] = proj(LAT0 + (LAT1 - LAT0) * j / NZ, LON0 + (LON1 - LON0) * i / NX, at(i, j));
+      const L = [-.55, .62, .56]; // light from the north-west, above
+      for (let j = NZ - 1; j >= 0; j--) { // far to near, so nearer ground covers what's behind it
+        const fade = .35 + .65 * (1 - j / NZ);
+        for (let i = 0; i < NX; i++) {
+          const hx = (at(i + 1, j) - at(i, j)) / 1000 * EX / dx, hz = (at(i, j + 1) - at(i, j)) / 1000 * EX / dz;
+          const nl = Math.hypot(hx, 1, hz), shade = Math.max(0, (-hx * L[0] + L[1] - hz * L[2]) / nl), up = Math.min(1, at(i, j) / 1600);
+          const k = Math.max(.05 + .15 * up, Math.min(.75, .08 + .3 * up + 1.0 * (shade - .62))) * fade * g;
+          t.fillStyle = `rgb(${bg.map((c, n) => Math.round(c + (ln[n] - c) * k)).join(",")})`;
+          const a = P[j * (NX + 1) + i], b = P[j * (NX + 1) + i + 1], c = P[(j + 1) * (NX + 1) + i + 1], d = P[(j + 1) * (NX + 1) + i];
+          t.beginPath(); t.moveTo(a[0], a[1]); t.lineTo(b[0], b[1]); t.lineTo(c[0], c[1]); t.lineTo(d[0], d[1]); t.closePath(); t.fill(); t.strokeStyle = t.fillStyle; t.lineWidth = .6; t.stroke();
+        }
+      }
+      t.strokeStyle = col.line; // the Hoptics wireframe over the ground
+      for (let j = NZ; j >= 0; j -= 2) {
+        t.globalAlpha = (.05 + .22 * (1 - j / NZ)) * g; t.lineWidth = .5 + .5 * (1 - j / NZ);
+        t.beginPath(); for (let i = 0; i <= NX; i++) { const p = P[j * (NX + 1) + i]; i ? t.lineTo(p[0], p[1]) : t.moveTo(p[0], p[1]); } t.stroke();
+      }
+      t.globalAlpha = .07 * g; t.lineWidth = .5;
+      for (let i = 0; i <= NX; i += 3) { t.beginPath(); for (let j = 0; j <= NZ; j++) { const p = P[j * (NX + 1) + i]; j ? t.lineTo(p[0], p[1]) : t.moveTo(p[0], p[1]); } t.stroke(); }
+      t.strokeStyle = col.acc; t.lineCap = t.lineJoin = "round"; // rivers, following the ground
+      for (const r of Object.values(RIVERS)) {
+        t.globalAlpha = .4 * g; t.beginPath();
+        for (let k = 1, first = 1; k < r.length; k++) for (let s = 0; s <= 12; s++) {
+          const la = r[k - 1][0] + (r[k][0] - r[k - 1][0]) * s / 12, lo = r[k - 1][1] + (r[k][1] - r[k - 1][1]) * s / 12;
+          if (la < LAT0 || la > LAT1 || lo < LON0 || lo > LON1) { first = 1; continue; }
+          const p = proj(la, lo, lerpH(la, lo) + 15); t.lineWidth = .6 + 1.1 * p[2];
+          first ? t.moveTo(p[0], p[1]) : t.lineTo(p[0], p[1]); first = 0;
+        }
         t.stroke();
       }
-      t.globalAlpha = .06 * g;
-      for (let c = 0; c <= COLS; c += 2) {
-        const x = -X / 2 + X * c / COLS;
-        t.beginPath();
-        for (let r = 0; r <= ROWS; r++) { const z = r / ROWS, [sx, sy] = proj(x, z, height(x, z)); r ? t.lineTo(sx, sy) : t.moveTo(sx, sy); }
-        t.stroke();
-      }
+      const lake = proj(38.74, -121.12, 160); // Folsom Lake
+      t.globalAlpha = .35 * g; t.fillStyle = col.acc; t.beginPath(); t.ellipse(lake[0], lake[1], 16 * lake[2], 5 * lake[2], -.4, 0, 7); t.fill();
+      t.globalAlpha = 1;
     }
     function resize() {
       W = cv.clientWidth || innerWidth; H = cv.clientHeight || innerHeight;
-      dpr = fit(cv, W, H); col = colors(); drawHills();
-      nodes.forEach((n) => { [n.sx, n.sy, n.p] = proj(n.x, n.z, n.h + .02); });
+      dpr = fit(cv, W, H); col = colors();
+      const yFar = H * (W < 720 ? .3 : .24), yNear = H * 1.02; // where the far and near edges of the flat valley fall
+      F = (yNear - yFar) / (CY / CZ - CY / (CZ + ZMAX)); HZ = yFar - CY * F / (CZ + ZMAX); FX = (W < 720 ? .95 : .62) * W * CZ / XMAX;
+      drawHills();
+      nodes.forEach((n) => { [n.gx, n.gy, n.p] = proj(n.lat, n.lon, n.h); n.sx = n.gx; n.sy = n.gy - (n.rpt ? 16 : 8) * n.p; });
     }
 
-    // a packet starts at one radio and spreads three hops; a new one every couple of seconds
-    const HOP = 700, waves = [];
+    // a packet leaves a radio in town; repeaters pass it on, up to three hops, as MeshCore does
+    const HOP = 650, waves = [];
     let next = 0, from = 0;
     function wave(now) {
-      from = (from + 7) % nodes.length;
+      do from = (from + 11) % nodes.length; while (nodes[from].rpt);
       const at = new Map([[from, { t: 0, by: -1, hop: 0 }]]), q = [from];
       while (q.length) {
         const i = q.shift(), me = at.get(i);
-        if (me.hop >= 3 || (me.hop && !nodes[i].rpt && me.hop > 1)) continue;
-        for (const j of near[i]) if (!at.has(j)) { at.set(j, { t: me.t + HOP + ((j * 97) % 23) * 11, by: i, hop: me.hop + 1 }); q.push(j); }
+        if (me.hop >= 3 || (i !== from && !nodes[i].rpt)) continue;
+        for (const j of near[i]) if (!at.has(j)) { at.set(j, { t: me.t + HOP + ((j * 97) % 23) * 12, by: i, hop: me.hop + 1 }); q.push(j); }
       }
-      waves.push({ at, t0: now, end: Math.max(...[...at.values()].map((v) => v.t)) + 1200 });
+      waves.push({ at, t0: now, end: Math.max(...[...at.values()].map((v) => v.t)) + 1300 });
     }
     function frame(now) {
       if (!W) resize();
-      const quiet = still.matches;
-      if (quiet) { waves.length = 0; wave(0); now = 1500; waves[0].t0 = 0; } // one packet, caught mid-way
-      else if (now >= next) { wave(now); next = now + 2300; }
+      if (still.matches) { waves.length = 0; wave(0); now = 1600; waves[0].t0 = 0; } // one packet, caught mid-way
+      else if (now >= next) { wave(now); next = now + 2800; }
       while (waves.length && now - waves[0].t0 > waves[0].end) waves.shift();
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H); ctx.drawImage(hills, 0, 0, W, H);
-      ctx.lineWidth = 1; ctx.strokeStyle = col.soft;
+      ctx.lineWidth = 1; ctx.strokeStyle = col.soft; // who can hear whom
       nodes.forEach((a, i) => near[i].forEach((j) => {
         if (j < i) return; const b = nodes[j];
-        ctx.globalAlpha = .14 * Math.min(a.p, b.p) + .04; ctx.beginPath(); ctx.moveTo(a.sx, a.sy); ctx.lineTo(b.sx, b.sy); ctx.stroke();
+        ctx.globalAlpha = .12 * Math.min(a.p, b.p) + .05; ctx.beginPath(); ctx.moveTo(a.sx, a.sy); ctx.lineTo(b.sx, b.sy); ctx.stroke();
       }));
       const lit = new Map();
       for (const w of waves) {
@@ -134,29 +194,37 @@ const HxScene = (() => {
           if (v.by < 0) continue;
           const a = nodes[v.by], b = nodes[j], t0 = w.at.get(v.by).t, u = Math.min(1, Math.max(0, (t - t0) / (v.t - t0)));
           if (u <= 0) continue;
-          const mx = (a.sx + b.sx) / 2, my = Math.min(a.sy, b.sy) - 28 * Math.min(a.p, b.p) - 6, e = ease(u), n = Math.ceil(16 * e);
-          ctx.strokeStyle = col.acc; ctx.lineWidth = 1.4; ctx.globalAlpha = .6 * fade;
+          const mx = (a.sx + b.sx) / 2, my = Math.min(a.sy, b.sy) - 40 * Math.min(a.p, b.p) - 6, e = ease(u), n = Math.ceil(18 * e);
+          ctx.strokeStyle = col.acc; ctx.lineWidth = 1.5; ctx.globalAlpha = .7 * fade;
           ctx.beginPath(); ctx.moveTo(a.sx, a.sy);
-          for (let s = 1; s <= n; s++) { const k = Math.min(e, s / 16); ctx.lineTo(bez(a.sx, mx, b.sx, k), bez(a.sy, my, b.sy, k)); }
+          for (let s = 1; s <= n; s++) { const k = Math.min(e, s / 18); ctx.lineTo(bez(a.sx, mx, b.sx, k), bez(a.sy, my, b.sy, k)); }
           ctx.stroke();
           if (u < 1) {
-            ctx.globalAlpha = fade; ctx.fillStyle = col.text; ctx.shadowColor = col.acc; ctx.shadowBlur = 12 * col.glow;
-            ctx.beginPath(); ctx.arc(bez(a.sx, mx, b.sx, e), bez(a.sy, my, b.sy, e), 2.6, 0, 7); ctx.fill(); ctx.shadowBlur = 0;
+            ctx.globalAlpha = fade; ctx.fillStyle = col.text; ctx.shadowColor = col.acc; ctx.shadowBlur = 14 * col.glow;
+            ctx.beginPath(); ctx.arc(bez(a.sx, mx, b.sx, e), bez(a.sy, my, b.sy, e), 2.8, 0, 7); ctx.fill(); ctx.shadowBlur = 0;
           }
         }
       }
+      const font = (p) => `${Math.round(9 + 4 * p)}px system-ui,-apple-system,"Segoe UI",sans-serif`;
       nodes.forEach((n, i) => {
-        const age = lit.has(i) ? lit.get(i) : -1, on = age >= 0 && age < 2400, r = (n.rpt ? 4.6 : 3) * (.5 + .6 * n.p);
-        if (age >= 0 && age < 1100) {
-          ctx.strokeStyle = col.acc; ctx.globalAlpha = (1 - age / 1100) * .8; ctx.lineWidth = 1.3;
-          ctx.beginPath(); ctx.arc(n.sx, n.sy, r + age / 1100 * 26 * n.p + 2, 0, 7); ctx.stroke();
+        const age = lit.has(i) ? lit.get(i) : -1, on = age >= 0 && age < 2400, r = (n.rpt ? 4.4 : 2.8) * (.55 + .7 * n.p);
+        ctx.globalAlpha = .5; ctx.strokeStyle = on ? col.acc : col.soft; ctx.lineWidth = 1; // the pin, from the ground up
+        ctx.beginPath(); ctx.moveTo(n.gx, n.gy); ctx.lineTo(n.sx, n.sy); ctx.stroke();
+        ctx.beginPath(); ctx.ellipse(n.gx, n.gy, 4 * n.p + 1, 1.6 * n.p + .5, 0, 0, 7); ctx.stroke();
+        if (age >= 0 && age < 1200) {
+          ctx.strokeStyle = col.acc; ctx.globalAlpha = (1 - age / 1200) * .85; ctx.lineWidth = 1.4;
+          ctx.beginPath(); ctx.ellipse(n.gx, n.gy, r + age / 1200 * 34 * n.p + 2, (r + age / 1200 * 34 * n.p + 2) * .38, 0, 0, 7); ctx.stroke();
         }
-        ctx.globalAlpha = on ? .95 : .55; ctx.fillStyle = on ? col.acc : col.soft;
-        ctx.shadowColor = col.acc; ctx.shadowBlur = on ? 12 * col.glow : 0;
+        ctx.globalAlpha = on ? 1 : .7; ctx.fillStyle = on ? col.acc : col.soft;
+        ctx.shadowColor = col.acc; ctx.shadowBlur = on ? 14 * col.glow : 0;
         ctx.beginPath();
         if (n.rpt) { ctx.moveTo(n.sx, n.sy - r * 1.3); ctx.lineTo(n.sx + r, n.sy); ctx.lineTo(n.sx, n.sy + r * 1.3); ctx.lineTo(n.sx - r, n.sy); ctx.closePath(); }
         else ctx.arc(n.sx, n.sy, r, 0, 7);
         ctx.fill(); ctx.shadowBlur = 0;
+        if (n.label && n.p > .36) {
+          ctx.globalAlpha = on ? .95 : .55; ctx.fillStyle = on ? col.text : col.soft; ctx.font = font(n.p);
+          ctx.fillText(n.name, n.sx + r + 5, n.sy + 3);
+        }
       });
       ctx.globalAlpha = 1;
     }

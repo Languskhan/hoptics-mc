@@ -1847,7 +1847,7 @@ function showLogin() {
   const first = document.querySelector(".pin input"); if (first) setTimeout(() => first.focus(), 50);
 }
 // the background and header art (scene.js), in this page's colours
-const sceneColors = () => ({ line: css("--cyan"), acc: css("--cyan"), text: css("--text"), soft: css("--muted"), glow: document.body.classList.contains("day") ? 0.35 : 1 });
+const sceneColors = () => ({ line: css("--cyan"), acc: css("--cyan"), text: css("--text"), soft: css("--muted"), bg: css("--bg"), glow: document.body.classList.contains("day") ? 0.35 : 1 });
 HxScene.backdrop($("bg"), sceneColors);
 HxScene.badge($("mark"), sceneColors);
 function loginNote(t) { const e = $("loginErr"); if (e) e.textContent = t; }
