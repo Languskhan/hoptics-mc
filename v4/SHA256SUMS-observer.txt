@@ -1,0 +1,2 @@
+4eb531c45880d40ea766dbf338dd35a55f48692ea255488a13f76305bed1792d  observer.factory.bin
+561f491e2d46a3d96e25835c72e00b95fdede9971aeca8134da16c78e5cd224b  observer.update.bin
