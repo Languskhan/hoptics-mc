@@ -30,6 +30,10 @@ def handle(c):
             try:
                 c.sendall(b"[debug text the radio prints between frames]\r\n")
                 c.sendall(frame(packet(0x22222222, 0xffffffff, 1, f"MT ping {i} from Dave".encode())))
+                f32 = lambda f, v: tag(f, 5) + struct.pack("<f", v)
+                dev = vf(1, 87) + f32(2, 4.05) + f32(3, 18.4) + f32(4, 2.1) + vf(5, 7200 + i)
+                loc = vf(1, 7200 + i) + f32(2, 18.4) + f32(3, 2.1) + vf(4, 120 + i) + vf(5, 3400 + 10 * i) + vf(6, 12) + vf(7, 31) + vf(8, 214) + vf(9, 640) + vf(10, 88) + vf(15, -101 & 0xffffffffffffffff)
+                c.sendall(frame(packet(ME, 0xffffffff, 67, ln(2, dev) if i % 2 else ln(6, loc))))
                 if i == 2:
                     c.sendall(frame(packet(0x22222222, ME, 1, b"DM to the Zero from Dave")))
                 pos = fx32(1, 386700000) + fx32(2, -1211700000 & 0xffffffff)

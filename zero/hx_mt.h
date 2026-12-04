@@ -12,6 +12,15 @@
 namespace hz
 {
 
+// the radio's own numbers, from its TELEMETRY_APP packets (DeviceMetrics and LocalStats)
+struct MtStats {
+    bool device = false, local = false;
+    int battery = -1;     // %, 101 = powered
+    float voltage = 0, chUtil = -1, airTx = -1;
+    uint32_t uptime = 0, pktTx = 0, pktRx = 0, pktRxBad = 0, online = 0, total = 0, rxDupe = 0, txRelay = 0;
+    int noise = 0; // dBm, 0 unknown
+};
+
 // one Meshtastic packet as heard, in the plain form the model needs
 struct MtPacket {
     uint32_t from = 0, to = 0, id = 0, channel = 0;
@@ -28,6 +37,7 @@ struct MtPacket {
     int role = 0;
     uint32_t requestId = 0; // Data.request_id: ROUTING_APP answers name the packet they are about
     int routingError = -1;  // ROUTING_APP: Routing.error_reason, 0 = delivered
+    MtStats tele;           // TELEMETRY_APP: device metrics / local stats, when it carries them
 };
 
 // one entry of the radio's node list (NodeInfo)

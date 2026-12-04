@@ -186,6 +186,60 @@ bool mtDecodePacket(const uint8_t *p, size_t n, MtPacket &out)
                 out.text = t;
             } else if (out.port == 3 && payload) { // POSITION_APP
                 out.hasPos = mtDecodePosition(payload, plen, out.lat, out.lon);
+            } else if (out.port == 67 && payload) { // TELEMETRY_APP: device_metrics = 2, local_stats = 6
+                Pb q(payload, plen);
+                uint32_t qf, qwt;
+                uint64_t qv;
+                const uint8_t *qs;
+                size_t qsl;
+                auto pct = [](uint64_t v) { const float f = asFloat(v); return f >= 0 && f <= 100 ? f : -1.f; };
+                while (q.next(qf, qwt, qv, qs, qsl)) {
+                    if ((qf != 2 && qf != 6) || qwt != 2)
+                        continue;
+                    Pb m(qs, qsl);
+                    uint32_t mf, mwt;
+                    uint64_t mv;
+                    const uint8_t *ms;
+                    size_t msl;
+                    MtStats &t = out.tele;
+                    if (qf == 2)
+                        t.device = true;
+                    else
+                        t.local = true;
+                    while (m.next(mf, mwt, mv, ms, msl)) {
+                        if (qf == 2) {
+                            if (mf == 1 && mwt == 0) t.battery = mv <= 101 ? (int)mv : -1;
+                            else if (mf == 2 && mwt == 5) { const float v = asFloat(mv); t.voltage = v > 0 && v < 30 ? v : 0; }
+                            else if (mf == 3 && mwt == 5) t.chUtil = pct(mv);
+                            else if (mf == 4 && mwt == 5) t.airTx = pct(mv);
+                            else if (mf == 5 && mwt == 0) t.uptime = (uint32_t)mv;
+                        } else {
+                            if (mwt == 0 && mf >= 1 && mf <= 15 && mv <= 0xFFFFFFFFull) {
+                                const uint32_t v = (uint32_t)mv;
+                                switch (mf) {
+                                case 1: t.uptime = v; break;
+                                case 4: t.pktTx = v; break;
+                                case 5: t.pktRx = v; break;
+                                case 6: t.pktRxBad = v; break;
+                                case 7: t.online = v; break;
+                                case 8: t.total = v; break;
+                                case 9: t.rxDupe = v; break;
+                                case 10: t.txRelay = v; break;
+                                default: break;
+                                }
+                            } else if (mf == 15 && mwt == 0) {
+                                const int32_t nf = (int32_t)(uint32_t)mv; // int32: negatives come as 10-byte varints
+                                t.noise = nf >= -160 && nf <= 0 ? nf : 0;
+                            } else if (mf == 2 && mwt == 5) {
+                                t.chUtil = pct(mv);
+                            } else if (mf == 3 && mwt == 5) {
+                                t.airTx = pct(mv);
+                            }
+                        }
+                    }
+                    if (!m.ok)
+                        return false;
+                }
             } else if (out.port == 5) { // ROUTING_APP: error_reason = 3 (absent = 0, delivered)
                 out.routingError = 0;
                 Pb q(payload ? payload : (const uint8_t *)"", payload ? plen : 0);

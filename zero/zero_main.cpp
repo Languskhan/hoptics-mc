@@ -589,7 +589,7 @@ int main(int argc, char **argv)
         lv_display_set_buffers(tv, tvBuf.data(), nullptr, (uint32_t)(tvBuf.size() * 2), LV_DISPLAY_RENDER_MODE_PARTIAL);
         lv_display_set_flush_cb(tv, flushHdmiCb);
         dash.begin(tv, dataDir);
-        model.packetTap = [](const hx::Packet &p, const char *via) { dash.onPacket(p, via); };
+        model.packetTap = [](const hx::Packet &p, const char *via, const char *kind) { dash.onPacket(p, via, kind); };
         dashOn = true;
         lv_display_set_default(disp); // everything else still builds on the Zero's own screen
     }

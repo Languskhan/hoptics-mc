@@ -22,7 +22,8 @@ class ZeroModel : public hx::Model
     void addLink(const std::string &name, const std::string &target); // the first one added drives the screens
     void setGps(const std::string &dev) { gps.reset(new Gps(dev)); }
     void setPacketLog(bool on) { logOn = on; }
-    std::function<void(const hx::Packet &, const char *via)> packetTap; // every packet any radio heard (the dashboard)
+    // every packet any radio heard (the dashboard): kind is the packet type's name (Meshtastic: its port, e.g. POSITION)
+    std::function<void(const hx::Packet &, const char *via, const char *kind)> packetTap;
     // the phone-app relay: serve the companion protocol on this port so the MeshCore app and the screens share the
     // radio. lan: accept private-network addresses (else this Zero only). false: the port couldn't be opened
     bool listenApp(int port, bool lan);
@@ -79,6 +80,9 @@ class ZeroModel : public hx::Model
     int addChannelKey(const char *name, const uint8_t secret[16]);              // a channel from a QR code: its slot, -1
     int channelByName(const char *name) const;                                  // -1: not joined
     uint32_t meshtasticSelf() const { return mtSelf; }                          // the attached node's number, 0 unknown
+    bool meshtasticUp() const;                                                  // a Meshtastic radio is connected
+    const MtStats &meshtasticStats() const { return mtStats; }                  // its own numbers (telemetry)
+    size_t meshtasticNodes() const { return mtNodes.size(); }
     std::vector<std::string> serialPorts() const;                                // ports the radios use (not to flash)
 
     // for tests: feed a frame as if it came from link i
@@ -111,7 +115,7 @@ class ZeroModel : public hx::Model
 
     void onFrame(size_t link, const uint8_t *p, size_t n);
     void onMessageFrame(Reader &r, uint8_t code);
-    void logPacket(const hx::Packet &pk, const std::string &via);
+    void logPacket(const hx::Packet &pk, const std::string &via, const char *kind = nullptr);
     void appPoll();
     void appSend(const uint8_t *p, size_t n);
     void appClose();
@@ -132,7 +136,7 @@ class ZeroModel : public hx::Model
     std::string summary;
     hx::Ui *ui = nullptr;
     Self self;
-    char fwVersion[64] = "Hoptics Zero 0.8.0-beta";
+    char fwVersion[64] = "Hoptics Zero 0.9.0-beta";
     uint8_t maxChannels = 8;
     bool clientRepeat = false;
     int32_t hashMode = -1;
@@ -164,6 +168,7 @@ class ZeroModel : public hx::Model
     std::vector<MtNode> mtNodes;
     std::vector<PendingAck> mtAcks; // DMs to Meshtastic nodes waiting for their ROUTING_APP answer
     uint32_t mtSelf = 0;
+    MtStats mtStats;
     static void mtKey(uint32_t num, uint8_t out[6]);
     MtNode *mtFind(uint32_t num);
     const MtNode *mtByKey(const uint8_t key[6]) const;

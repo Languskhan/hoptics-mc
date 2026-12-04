@@ -523,7 +523,7 @@ void ZeroModel::onFrame(size_t link, const uint8_t *p, size_t n)
         if (r.bytes(ver, 20)) {
             char v[21];
             safeText(v, sizeof(v), ver, 20);
-            snprintf(fwVersion, sizeof(fwVersion), "Hoptics Zero 0.8 / MeshCore %s", v);
+            snprintf(fwVersion, sizeof(fwVersion), "Hoptics Zero 0.9 / MeshCore %s", v);
         }
         clientRepeat = r.u8() != 0;
         const uint8_t hm = r.u8();
@@ -710,10 +710,12 @@ static const char *typeName(hx::PktType t)
 }
 
 // ---- packet log: every packet heard, one JSON line each, a file a day, 30 days kept ----
-void ZeroModel::logPacket(const hx::Packet &pk, const std::string &via)
+void ZeroModel::logPacket(const hx::Packet &pk, const std::string &via, const char *kind)
 {
+    if (!kind)
+        kind = typeName(pk.type);
     if (packetTap)
-        packetTap(pk, via.c_str());
+        packetTap(pk, via.c_str(), kind);
     if (!logOn)
         return;
     const time_t t = time(nullptr);
@@ -771,7 +773,7 @@ void ZeroModel::logPacket(const hx::Packet &pk, const std::string &via)
     const int w = fprintf(logF,
                           "{\"t\":%u,\"via\":\"%s\",\"type\":\"%s\",\"route\":\"%s\",\"hops\":%u,\"hs\":%u,\"path\":\"%s\","
                           "\"rssi\":%d,\"snr\":%.2f,\"len\":%u,\"hash\":\"%s\",\"key\":\"%s\",\"name\":\"%s\"",
-                          (unsigned)pk.time, esc(via.c_str()).c_str(), typeName(pk.type), pk.direct ? "direct" : "flood",
+                          (unsigned)pk.time, esc(via.c_str()).c_str(), kind, pk.direct ? "direct" : "flood",
                           pk.pathLen, pk.hashSize, path, pk.rssi, pk.snr4 / 4.0, pk.len, hash, from, esc(pk.from).c_str());
     const int w2 = pk.hasPos ? fprintf(logF, ",\"lat\":%.6f,\"lon\":%.6f}\n", pk.lat / 1e6, pk.lon / 1e6) : fprintf(logF, "}\n");
     fflush(logF);
@@ -1064,8 +1066,27 @@ void ZeroModel::onMtPacket(size_t link, const MtPacket &p)
             }
     // the attached node's own packets (its telemetry, position, status): not something heard over the air, so they
     // stay out of Live and the dashboard. Only its text (sent from another app on it) is shown
-    if (p.from == mtSelf && mtSelf && p.port != 1)
+    if (p.from == mtSelf && mtSelf && p.port != 1) {
+        if (p.port == 67) { // its own telemetry: kept for the dashboard, field by field (each packet has one part)
+            const MtStats &t = p.tele;
+            if (t.device) {
+                mtStats.device = true;
+                mtStats.battery = t.battery;
+                mtStats.voltage = t.voltage;
+                if (t.chUtil >= 0) mtStats.chUtil = t.chUtil;
+                if (t.airTx >= 0) mtStats.airTx = t.airTx;
+                mtStats.uptime = t.uptime;
+            }
+            if (t.local) {
+                const bool dev = mtStats.device;
+                const int bat = mtStats.battery;
+                const float volt = mtStats.voltage;
+                mtStats = t;
+                mtStats.device = dev, mtStats.battery = bat, mtStats.voltage = volt;
+            }
+        }
         return;
+    }
     // the sender joins the node list (or is brought up to date)
     MtNode *node = p.viaMqtt ? mtFind(p.from) : mtUpsert(p.from, link);
     if (node) {
@@ -1111,7 +1132,10 @@ void ZeroModel::onMtPacket(size_t link, const MtPacket &p)
         pk.lat = p.lat;
         pk.lon = p.lon;
     }
-    logPacket(pk, mtLinks[link]->name());
+    const char *kind = p.port == 1 ? "TEXT" : p.port == 3 ? "POSITION" : p.port == 4 ? "NODEINFO" : p.port == 5 ? "ROUTING"
+                       : p.port == 67 ? "TELEMETRY" : p.port == 70 ? "TRACEROUTE" : p.port == 71 ? "NEIGHBORINFO"
+                       : p.port < 0 ? "ENCRYPTED" : "OTHER";
+    logPacket(pk, mtLinks[link]->name(), kind);
     if (ui)
         ui->onPacket(pk);
     // text on the primary channel goes to the Meshtastic chat; text to us, to that node's own direct chat
@@ -1326,6 +1350,14 @@ int ZeroModel::channelByName(const char *name) const
         if (channels[i].set && !strcasecmp(channels[i].name, name))
             return i;
     return -1;
+}
+
+bool ZeroModel::meshtasticUp() const
+{
+    for (auto &l : mtLinks)
+        if (l->up())
+            return true;
+    return false;
 }
 
 std::vector<std::string> ZeroModel::serialPorts() const

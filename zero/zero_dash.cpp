@@ -2,9 +2,9 @@
 #include "zero_dash.h"
 #include "zero_model.h"
 #include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <cstdlib>
-#include <cctype>
 #include <cstring>
 #include <ctime>
 #include <fcntl.h>
@@ -15,11 +15,12 @@ namespace hz
 
 namespace
 {
-// Hoptics Midnight
+// Hoptics Midnight / Glass
 const lv_color_t BG = lv_color_hex(0x0A0F14), BAR = lv_color_hex(0x0E151C), CARD = lv_color_hex(0x131B24),
                  LINE = lv_color_hex(0x243141), TEXT = lv_color_hex(0xE6EDF3), MUTED = lv_color_hex(0x8695A5),
                  DIM = lv_color_hex(0x55636F), CYAN = lv_color_hex(0x22D3EE), GREEN = lv_color_hex(0x34D399),
-                 AMBER = lv_color_hex(0xFBBF24), RED = lv_color_hex(0xF87171);
+                 AMBER = lv_color_hex(0xFBBF24), RED = lv_color_hex(0xF87171), BLUE = lv_color_hex(0x60A5FA),
+                 VIOLET = lv_color_hex(0xA78BFA), MINT = lv_color_hex(0x6EE7B7);
 
 lv_obj_t *label(lv_obj_t *parent, const lv_font_t *f, lv_color_t c, const char *t)
 {
@@ -32,7 +33,7 @@ lv_obj_t *label(lv_obj_t *parent, const lv_font_t *f, lv_color_t c, const char *
 
 void setText(lv_obj_t *l, const char *t) // only when it changed: no redraw for nothing
 {
-    if (strcmp(lv_label_get_text(l), t) != 0)
+    if (l && strcmp(lv_label_get_text(l), t) != 0)
         lv_label_set_text(l, t);
 }
 
@@ -48,6 +49,17 @@ std::string ago(uint32_t now, uint32_t t)
         snprintf(b, sizeof(b), "%um", (unsigned)(d / 60));
     else
         snprintf(b, sizeof(b), "%uh", (unsigned)(d / 3600));
+    return b;
+}
+
+std::string readSmall(const char *path)
+{
+    char b[512] = {};
+    if (FILE *f = fopen(path, "re")) {
+        size_t n = fread(b, 1, sizeof(b) - 1, f);
+        b[n] = 0;
+        fclose(f);
+    }
     return b;
 }
 
@@ -87,8 +99,16 @@ bool jsonNum(const char *line, size_t n, const char *key, double &out)
     out = strtod(b, nullptr);
     return true;
 }
+
+const char *shortType(const std::string &t)
+{
+    return t == "ADVERT" ? "ADV" : t == "GROUP_TEXT" ? "GROUP" : t == "GROUP_DATA" ? "GDATA" : t == "ANON_REQ" ? "ANON" : t == "MULTIPART" ? "MULTI"
+           : t == "CONTROL" ? "CTRL" : t == "TELEMETRY" ? "TELEM" : t == "POSITION" ? "POS" : t == "NODEINFO" ? "NODE"
+           : t == "TRACEROUTE" ? "TRACE" : t == "NEIGHBORINFO" ? "NEIGH" : t == "ENCRYPTED" ? "CRYPT" : t.c_str();
+}
 } // namespace
 
+// ---- widgets ----
 lv_obj_t *Dashboard::card(lv_obj_t *parent, int x, int y, int w, int h, const char *title, lv_color_t accent)
 {
     // Hoptics Glass: a dark card the background shows through a little, a rounder corner, a thin rim in the card's
@@ -99,26 +119,67 @@ lv_obj_t *Dashboard::card(lv_obj_t *parent, int x, int y, int w, int h, const ch
     lv_obj_set_size(c, px(w), px(h));
     lv_obj_set_style_bg_color(c, CARD, 0);
     lv_obj_set_style_bg_opa(c, LV_OPA_80, 0);
-    lv_obj_set_style_radius(c, px(14), 0);
+    lv_obj_set_style_radius(c, px(12), 0);
     lv_obj_set_style_border_width(c, px(1) < 1 ? 1 : px(1), 0);
     lv_obj_set_style_border_color(c, lv_color_mix(accent, LINE, 110), 0);
-    lv_obj_set_style_border_opa(c, LV_OPA_COVER, 0);
-    lv_obj_set_style_pad_all(c, px(10), 0);
-    lv_obj_set_style_clip_corner(c, true, 0);
+    lv_obj_set_style_pad_all(c, px(8), 0);
     lv_obj_remove_flag(c, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_t *stripe = lv_obj_create(c);
     lv_obj_remove_style_all(stripe);
-    lv_obj_set_size(stripe, px(w) - 2 * px(10) - 2 * px(14), px(2) < 2 ? 2 : px(2));
-    lv_obj_set_pos(stripe, px(14), -px(10));
+    lv_obj_set_size(stripe, px(w) - 2 * px(8) - 2 * px(12), px(2) < 2 ? 2 : px(2));
+    lv_obj_set_pos(stripe, px(12), -px(8));
     lv_obj_set_style_bg_color(stripe, accent, 0);
     lv_obj_set_style_bg_opa(stripe, LV_OPA_70, 0);
-    lv_obj_set_style_radius(stripe, px(1), 0);
     if (title) {
         lv_obj_t *t = label(c, fSmall, MUTED, title);
-        lv_obj_set_pos(t, 0, px(2));
+        lv_obj_set_pos(t, 0, px(1));
         lv_obj_set_style_text_letter_space(t, 1, 0);
     }
     return c;
+}
+
+Dashboard::Tile Dashboard::tile(lv_obj_t *parent, int x, int y, int w, int h, const char *title, lv_color_t accent,
+                                lv_color_t valColor)
+{
+    lv_obj_t *c = card(parent, x, y, w, h, title, accent);
+    Tile t;
+    t.val = label(c, h >= 80 ? fValue : fValueS, valColor, "-");
+    lv_obj_set_pos(t.val, 0, px(16));
+    t.sub = label(c, fSmall, DIM, "");
+    lv_obj_set_width(t.sub, px(w - 16));
+    lv_label_set_long_mode(t.sub, LV_LABEL_LONG_CLIP);
+    lv_obj_align(t.sub, LV_ALIGN_BOTTOM_LEFT, 0, px(2));
+    return t;
+}
+
+Dashboard::Rows Dashboard::list(lv_obj_t *parent, int x, int y, int w, int h, const char *title, lv_color_t accent, int rows)
+{
+    lv_obj_t *c = card(parent, x, y, w, h, title, accent);
+    Rows r;
+    const int rowH = (h - 34) / rows;
+    for (int i = 0; i < rows; i++) {
+        lv_obj_t *l = label(c, fList, TEXT, "");
+        lv_obj_set_pos(l, 0, px(20 + i * rowH));
+        lv_obj_set_width(l, px(w - 16));
+        lv_label_set_long_mode(l, LV_LABEL_LONG_CLIP);
+        r.r.push_back(l);
+    }
+    return r;
+}
+
+lv_obj_t *Dashboard::chart(lv_obj_t *c, int w, int h, lv_chart_type_t type)
+{
+    lv_obj_t *ch = lv_chart_create(c);
+    lv_obj_set_pos(ch, 0, px(22));
+    lv_obj_set_size(ch, px(w - 16), px(h - 34));
+    lv_chart_set_type(ch, type);
+    lv_obj_set_style_bg_opa(ch, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(ch, 0, 0);
+    lv_obj_set_style_line_color(ch, LINE, LV_PART_MAIN);
+    lv_obj_set_style_line_opa(ch, LV_OPA_60, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(ch, 0, 0);
+    lv_chart_set_div_line_count(ch, 3, 0);
+    return ch;
 }
 
 void Dashboard::sizeFor(int w, int h, int &dw, int &dh)
@@ -129,6 +190,124 @@ void Dashboard::sizeFor(int w, int h, int &dw, int &dh)
         dw = dh * 16 / 9;
     else
         dh = dw * 9 / 16;
+}
+
+// ---- the two layouts ----
+void Dashboard::build(bool split)
+{
+    lv_display_t *prev = lv_display_get_default();
+    lv_display_set_default(disp);
+    lv_obj_t *old = scr;
+    scr = lv_obj_create(nullptr);
+    lv_obj_remove_style_all(scr);
+    lv_obj_set_style_bg_color(scr, BG, 0);
+    lv_obj_set_style_bg_opa(scr, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_image_src(scr, &bgImg, 0);
+    lv_obj_remove_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
+    ui = Ui();
+    ui.split = split;
+    fList = split ? fSmall : fBody;
+
+    // header: a glass bar with the radios, the Zero's own health, the node, battery and clock
+    lv_obj_t *hdr = lv_obj_create(scr);
+    lv_obj_remove_style_all(hdr);
+    lv_obj_set_size(hdr, W, px(40));
+    lv_obj_set_style_bg_color(hdr, BAR, 0);
+    lv_obj_set_style_bg_opa(hdr, LV_OPA_70, 0);
+    lv_obj_set_style_border_side(hdr, LV_BORDER_SIDE_BOTTOM, 0);
+    lv_obj_set_style_border_width(hdr, 1, 0);
+    lv_obj_set_style_border_color(hdr, lv_color_mix(CYAN, LINE, 90), 0);
+    lv_obj_t *dot = lv_obj_create(hdr);
+    lv_obj_remove_style_all(dot);
+    lv_obj_set_size(dot, px(10), px(10));
+    lv_obj_set_style_radius(dot, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_bg_color(dot, CYAN, 0);
+    lv_obj_set_style_bg_opa(dot, LV_OPA_COVER, 0);
+    lv_obj_align(dot, LV_ALIGN_LEFT_MID, px(14), 0);
+    lv_obj_t *t = label(hdr, fHead, CYAN, "HOPTICS ZERO");
+    lv_obj_align(t, LV_ALIGN_LEFT_MID, px(30), 0);
+    hdrLinks = label(hdr, fSmall, MUTED, "");
+    lv_obj_align(hdrLinks, LV_ALIGN_LEFT_MID, px(200), px(1));
+    hdrRight = label(hdr, fBody, TEXT, "");
+    lv_obj_align(hdrRight, LV_ALIGN_RIGHT_MID, -px(14), 0);
+
+    if (!split) { // MeshCore across the whole screen
+        const int tw = (960 - 12 * 6) / 5;
+        ui.mcPackets = tile(scr, 12, 50, tw, 88, "PACKETS 24H", CYAN, CYAN);
+        ui.mcNodes = tile(scr, 24 + tw, 50, tw, 88, "NODES HEARD 24H", GREEN, GREEN);
+        ui.mcNoise = tile(scr, 36 + 2 * tw, 50, tw, 88, "NOISE FLOOR", AMBER, AMBER);
+        ui.mcSignal = tile(scr, 48 + 3 * tw, 50, tw, 88, "LAST SIGNAL", BLUE, CYAN);
+        ui.mcAir = tile(scr, 60 + 4 * tw, 50, tw, 88, "TX AIRTIME", VIOLET, lv_color_hex(0xC4B5FD));
+        const int cw = (960 - 36) / 2;
+        lv_obj_t *c1 = card(scr, 12, 150, cw, 174, "PACKETS PER MINUTE, LAST HOUR", CYAN);
+        ui.mcRate = chart(c1, cw, 174, LV_CHART_TYPE_BAR);
+        lv_obj_t *c2 = card(scr, 24 + cw, 150, cw, 174, "NOISE FLOOR, LAST 24 HOURS (dBm)", AMBER);
+        ui.noiseChart = chart(c2, cw, 174, LV_CHART_TYPE_LINE);
+        ui.noiseNote = label(c2, fSmall, DIM, "");
+        lv_obj_align(ui.noiseNote, LV_ALIGN_TOP_RIGHT, 0, px(1));
+        const int lw = (960 - 48) / 3;
+        ui.mcMost = list(scr, 12, 336, lw + 60, 192, "MOST HEARD, 24H", GREEN, 8);
+        ui.mcHops = list(scr, 24 + lw + 60, 336, lw - 60, 192, "HEARD THROUGH (LAST HOP)", BLUE, 8);
+        ui.mcLive = list(scr, 36 + 2 * lw, 336, lw, 192, "LIVE", VIOLET, 8);
+    } else { // MeshCore on the left, Meshtastic on the right
+        const int colW = (960 - 36) / 2, x0 = 12, x1 = 24 + colW;
+        const int tw = (colW - 16) / 3;
+        lv_obj_t *l0 = label(scr, fBody, CYAN, "MESHCORE");
+        lv_obj_set_pos(l0, px(x0 + 2), px(46));
+        lv_obj_t *l1 = label(scr, fBody, GREEN, "MESHTASTIC");
+        lv_obj_set_pos(l1, px(x1 + 2), px(46));
+        // tiles, two rows of three
+        ui.mcPackets = tile(scr, x0, 68, tw, 70, "PACKETS 24H", CYAN, CYAN);
+        ui.mcNodes = tile(scr, x0 + tw + 8, 68, tw, 70, "NODES 24H", CYAN, CYAN);
+        ui.mcNoise = tile(scr, x0 + 2 * (tw + 8), 68, tw, 70, "NOISE FLOOR", AMBER, AMBER);
+        ui.mcSignal = tile(scr, x0, 144, tw, 70, "LAST SIGNAL", BLUE, CYAN);
+        ui.mcAir = tile(scr, x0 + tw + 8, 144, tw, 70, "TX AIRTIME", VIOLET, lv_color_hex(0xC4B5FD));
+        ui.mcContacts = tile(scr, x0 + 2 * (tw + 8), 144, tw, 70, "CONTACTS", CYAN, TEXT);
+        ui.mtPackets = tile(scr, x1, 68, tw, 70, "PACKETS 24H", GREEN, GREEN);
+        ui.mtNodes = tile(scr, x1 + tw + 8, 68, tw, 70, "NODES 24H", GREEN, GREEN);
+        ui.mtUtil = tile(scr, x1 + 2 * (tw + 8), 68, tw, 70, "CHANNEL USE", AMBER, AMBER);
+        ui.mtNoise = tile(scr, x1, 144, tw, 70, "RADIO NOISE", AMBER, MINT);
+        ui.mtBattery = tile(scr, x1 + tw + 8, 144, tw, 70, "NODE BATTERY", BLUE, MINT);
+        ui.mtRelay = tile(scr, x1 + 2 * (tw + 8), 144, tw, 70, "RELAYED", VIOLET, lv_color_hex(0xC4B5FD));
+        // charts
+        const int rw = colW * 2 / 3 - 4, nw = colW - rw - 8;
+        lv_obj_t *c1 = card(scr, x0, 222, rw, 112, "PER MINUTE, LAST HOUR", CYAN);
+        ui.mcRate = chart(c1, rw, 112, LV_CHART_TYPE_BAR);
+        lv_obj_t *c2 = card(scr, x0 + rw + 8, 222, nw, 112, "NOISE 24H", AMBER);
+        ui.noiseChart = chart(c2, nw, 112, LV_CHART_TYPE_LINE);
+        lv_obj_t *c3 = card(scr, x1, 222, colW, 112, "PER MINUTE, LAST HOUR", GREEN);
+        ui.mtRate = chart(c3, colW, 112, LV_CHART_TYPE_BAR);
+        // lists, three each
+        const int lw = (colW - 16) / 3;
+        ui.mcMost = list(scr, x0, 342, lw + 20, 186, "MOST HEARD", CYAN, 8);
+        ui.mcHops = list(scr, x0 + lw + 28, 342, lw - 30, 186, "LAST HOP", BLUE, 8);
+        ui.mcLive = list(scr, x0 + 2 * lw + 6, 342, lw + 10, 186, "LIVE", VIOLET, 8);
+        ui.mtMost = list(scr, x1, 342, lw + 20, 186, "MOST HEARD", GREEN, 8);
+        ui.mtTypes = list(scr, x1 + lw + 28, 342, lw - 30, 186, "TYPES 24H", AMBER, 8);
+        ui.mtLive = list(scr, x1 + 2 * lw + 6, 342, lw + 10, 186, "LIVE", MINT, 8);
+    }
+    // chart styling shared by both layouts
+    for (lv_obj_t *ch : {ui.mcRate, ui.mtRate}) {
+        if (!ch)
+            continue;
+        lv_chart_set_point_count(ch, 60);
+        lv_obj_set_style_pad_column(ch, px(2), 0);
+        lv_obj_set_style_radius(ch, px(2), LV_PART_ITEMS);
+    }
+    ui.serMc = lv_chart_add_series(ui.mcRate, CYAN, LV_CHART_AXIS_PRIMARY_Y);
+    if (ui.mtRate)
+        ui.serMt = lv_chart_add_series(ui.mtRate, GREEN, LV_CHART_AXIS_PRIMARY_Y);
+    lv_chart_set_point_count(ui.noiseChart, 288);
+    lv_chart_set_range(ui.noiseChart, LV_CHART_AXIS_PRIMARY_Y, -125, -60);
+    lv_obj_set_style_size(ui.noiseChart, 0, 0, LV_PART_INDICATOR);
+    lv_obj_set_style_line_width(ui.noiseChart, px(2), LV_PART_ITEMS);
+    ui.serNoise = lv_chart_add_series(ui.noiseChart, AMBER, LV_CHART_AXIS_PRIMARY_Y);
+
+    lv_screen_load(scr);
+    if (old)
+        lv_obj_delete(old);
+    lv_display_set_default(prev);
+    renderAt = 0;
 }
 
 void Dashboard::begin(lv_display_t *d, const std::string &dataDir)
@@ -142,142 +321,33 @@ void Dashboard::begin(lv_display_t *d, const std::string &dataDir)
     fBody = big ? &lv_font_montserrat_24 : mid ? &lv_font_montserrat_18 : &lv_font_montserrat_14;
     fHead = big ? &lv_font_montserrat_32 : mid ? &lv_font_montserrat_24 : &lv_font_montserrat_20;
     fValue = big ? &lv_font_montserrat_48 : mid ? &lv_font_montserrat_40 : &lv_font_montserrat_28;
+    fValueS = big ? &lv_font_montserrat_40 : mid ? &lv_font_montserrat_32 : &lv_font_montserrat_24;
 
-    lv_display_t *prev = lv_display_get_default();
-    lv_display_set_default(disp);
-    scr = lv_obj_create(nullptr);
-    lv_obj_remove_style_all(scr);
-    lv_obj_set_style_bg_color(scr, BG, 0);
-    lv_obj_set_style_bg_opa(scr, LV_OPA_COVER, 0);
-    lv_obj_remove_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
     // the aurora: dark navy, a cyan glow low on the left and a violet one high on the right, dithered so the
     // 16-bit screen shows no bands. Made once, here
-    {
-        bgPixels.assign((size_t)W * H * 2, 0);
-        uint16_t *pxl = (uint16_t *)bgPixels.data();
-        static const uint8_t bayer[4][4] = {{0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
-        for (int y = 0; y < H; y++)
-            for (int x = 0; x < W; x++) {
-                const float u = (float)x / W, v = (float)y / H;
-                const float c1 = std::max(0.f, 1.f - ((u - .18f) * (u - .18f) * 3.f + (v - .95f) * (v - .95f) * 4.f));
-                const float c2 = std::max(0.f, 1.f - ((u - .85f) * (u - .85f) * 3.5f + (v - .05f) * (v - .05f) * 5.f));
-                float r = 10 + 34 * c2 * c2 + 6 * c1, g = 15 + 60 * c1 * c1 + 10 * c2, b = 20 + 70 * c1 * c1 + 80 * c2 * c2;
-                const float t = bayer[y & 3][x & 3] / 16.f;
-                const int R = std::min(31, (int)(r / 8.f + t)), G = std::min(63, (int)(g / 4.f + t)),
-                          B = std::min(31, (int)(b / 8.f + t));
-                pxl[(size_t)y * W + x] = (uint16_t)(R << 11 | G << 5 | B);
-            }
-        bgImg.header.magic = LV_IMAGE_HEADER_MAGIC;
-        bgImg.header.cf = LV_COLOR_FORMAT_RGB565;
-        bgImg.header.w = (uint32_t)W;
-        bgImg.header.h = (uint32_t)H;
-        bgImg.header.stride = (uint32_t)W * 2;
-        bgImg.data = bgPixels.data();
-        bgImg.data_size = (uint32_t)bgPixels.size();
-        lv_obj_set_style_bg_image_src(scr, &bgImg, 0);
-    }
+    bgPixels.assign((size_t)W * H * 2, 0);
+    uint16_t *pxl = (uint16_t *)bgPixels.data();
+    static const uint8_t bayer[4][4] = {{0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
+    for (int y = 0; y < H; y++)
+        for (int x = 0; x < W; x++) {
+            const float u = (float)x / W, v = (float)y / H;
+            const float c1 = std::max(0.f, 1.f - ((u - .18f) * (u - .18f) * 3.f + (v - .95f) * (v - .95f) * 4.f));
+            const float c2 = std::max(0.f, 1.f - ((u - .85f) * (u - .85f) * 3.5f + (v - .05f) * (v - .05f) * 5.f));
+            const float r = 10 + 34 * c2 * c2 + 6 * c1, g = 15 + 60 * c1 * c1 + 10 * c2, b = 20 + 70 * c1 * c1 + 80 * c2 * c2;
+            const float t = bayer[y & 3][x & 3] / 16.f;
+            const int R = std::min(31, (int)(r / 8.f + t)), G = std::min(63, (int)(g / 4.f + t)), B = std::min(31, (int)(b / 8.f + t));
+            pxl[(size_t)y * W + x] = (uint16_t)(R << 11 | G << 5 | B);
+        }
+    bgImg.header.magic = LV_IMAGE_HEADER_MAGIC;
+    bgImg.header.cf = LV_COLOR_FORMAT_RGB565;
+    bgImg.header.w = (uint32_t)W;
+    bgImg.header.h = (uint32_t)H;
+    bgImg.header.stride = (uint32_t)W * 2;
+    bgImg.data = bgPixels.data();
+    bgImg.data_size = (uint32_t)bgPixels.size();
 
-    // header: a glass bar
-    lv_obj_t *hdr = lv_obj_create(scr);
-    lv_obj_remove_style_all(hdr);
-    lv_obj_set_size(hdr, W, px(44));
-    lv_obj_set_style_bg_color(hdr, BAR, 0);
-    lv_obj_set_style_bg_opa(hdr, LV_OPA_70, 0);
-    lv_obj_set_style_border_side(hdr, LV_BORDER_SIDE_BOTTOM, 0);
-    lv_obj_set_style_border_width(hdr, 1, 0);
-    lv_obj_set_style_border_color(hdr, lv_color_mix(CYAN, LINE, 90), 0);
-    lv_obj_t *dot = lv_obj_create(hdr);
-    lv_obj_remove_style_all(dot);
-    lv_obj_set_size(dot, px(10), px(10));
-    lv_obj_set_style_radius(dot, LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_style_bg_color(dot, CYAN, 0);
-    lv_obj_set_style_bg_opa(dot, LV_OPA_COVER, 0);
-    lv_obj_align(dot, LV_ALIGN_LEFT_MID, px(16), 0);
-    lv_obj_t *t = label(hdr, fHead, CYAN, "HOPTICS ZERO");
-    lv_obj_align(t, LV_ALIGN_LEFT_MID, px(34), 0);
-    hdrLinks = label(hdr, fSmall, MUTED, "");
-    lv_obj_align(hdrLinks, LV_ALIGN_LEFT_MID, px(230), px(1));
-    hdrRight = label(hdr, fBody, TEXT, "");
-    lv_obj_align(hdrRight, LV_ALIGN_RIGHT_MID, -px(16), 0);
-
-    // five tiles, each with its own accent
-    static const char *tiles[5] = {"PACKETS 24H", "NODES HEARD 24H", "NOISE FLOOR", "LAST SIGNAL", "TX AIRTIME"};
-    const lv_color_t tileAcc[5] = {CYAN, GREEN, AMBER, lv_color_hex(0x60A5FA), lv_color_hex(0xA78BFA)};
-    const int tw = (960 - 12 * 6) / 5;
-    for (int i = 0; i < 5; i++) {
-        lv_obj_t *c = card(scr, 12 + i * (tw + 12), 56, tw, 88, tiles[i], tileAcc[i]);
-        tileVal[i] = label(c, fValue, i == 2 ? AMBER : i == 1 ? GREEN : i == 4 ? lv_color_hex(0xC4B5FD) : CYAN, "-");
-        lv_obj_set_pos(tileVal[i], 0, px(18));
-        tileSub[i] = label(c, fSmall, DIM, "");
-        lv_obj_align(tileSub[i], LV_ALIGN_BOTTOM_LEFT, 0, px(2));
-    }
-
-    // charts: traffic per minute (MeshCore cyan, Meshtastic green) and the noise floor
-    const int cw = (960 - 36) / 2;
-    lv_obj_t *c1 = card(scr, 12, 156, cw, 168, "PACKETS PER MINUTE, LAST HOUR   MeshCore / Meshtastic", CYAN);
-    chartRate = lv_chart_create(c1);
-    lv_obj_set_pos(chartRate, 0, px(24));
-    lv_obj_set_size(chartRate, px(cw - 20), px(122));
-    lv_chart_set_type(chartRate, LV_CHART_TYPE_STACKED); // MeshCore and Meshtastic in one bar
-    lv_chart_set_point_count(chartRate, 60);
-    lv_obj_set_style_bg_opa(chartRate, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_border_width(chartRate, 0, 0);
-    lv_obj_set_style_line_color(chartRate, LINE, LV_PART_MAIN);
-    lv_obj_set_style_line_opa(chartRate, LV_OPA_60, LV_PART_MAIN);
-    lv_obj_set_style_pad_column(chartRate, px(2), 0);
-    lv_obj_set_style_radius(chartRate, px(2), LV_PART_ITEMS);
-    lv_obj_set_style_pad_all(chartRate, 0, 0);
-    lv_chart_set_div_line_count(chartRate, 3, 0);
-    serMc = lv_chart_add_series(chartRate, CYAN, LV_CHART_AXIS_PRIMARY_Y);
-    serMt = lv_chart_add_series(chartRate, GREEN, LV_CHART_AXIS_PRIMARY_Y);
-
-    lv_obj_t *c2 = card(scr, 24 + cw, 156, cw, 168, "NOISE FLOOR, LAST 24 HOURS (dBm)", AMBER);
-    chartNoise = lv_chart_create(c2);
-    lv_obj_set_pos(chartNoise, 0, px(24));
-    lv_obj_set_size(chartNoise, px(cw - 20), px(122));
-    lv_chart_set_type(chartNoise, LV_CHART_TYPE_LINE);
-    lv_chart_set_point_count(chartNoise, 288);
-    lv_chart_set_range(chartNoise, LV_CHART_AXIS_PRIMARY_Y, -125, -60);
-    lv_obj_set_style_bg_opa(chartNoise, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_border_width(chartNoise, 0, 0);
-    lv_obj_set_style_line_color(chartNoise, LINE, LV_PART_MAIN);
-    lv_obj_set_style_line_opa(chartNoise, LV_OPA_60, LV_PART_MAIN);
-    lv_obj_set_style_size(chartNoise, 0, 0, LV_PART_INDICATOR);
-    lv_obj_set_style_line_width(chartNoise, px(2), LV_PART_ITEMS);
-    lv_obj_set_style_pad_all(chartNoise, 0, 0);
-    lv_chart_set_div_line_count(chartNoise, 3, 0);
-    serNoise = lv_chart_add_series(chartNoise, AMBER, LV_CHART_AXIS_PRIMARY_Y);
-    noiseNote = label(c2, fSmall, DIM, "");
-    lv_obj_align(noiseNote, LV_ALIGN_TOP_RIGHT, 0, px(2));
-
-    // three lists
-    const int lw3 = (960 - 48) / 3;
-    lv_obj_t *c3 = card(scr, 12, 336, lw3 + 60, 192, "MOST HEARD, 24H", GREEN);
-    lv_obj_t *c4 = card(scr, 24 + lw3 + 60, 336, lw3 - 60, 192, "HEARD THROUGH (LAST HOP)", lv_color_hex(0x60A5FA));
-    lv_obj_t *c5 = card(scr, 36 + 2 * lw3, 336, lw3, 192, "LIVE", lv_color_hex(0xA78BFA));
-    nodesBox = c3;
-    hopsBox = c4;
-    recentBox = c5;
-    const int rowH = 19;
-    for (int i = 0; i < 8; i++) {
-        lv_obj_t *r = label(c3, fBody, TEXT, "");
-        lv_obj_set_pos(r, 0, px(22 + i * rowH));
-        lv_obj_set_width(r, px(lw3 + 40));
-        lv_label_set_long_mode(r, LV_LABEL_LONG_CLIP);
-        nodeRows.push_back(r);
-        lv_obj_t *h = label(c4, fBody, TEXT, "");
-        lv_obj_set_pos(h, 0, px(22 + i * rowH));
-        lv_obj_set_width(h, px(lw3 - 80));
-        lv_label_set_long_mode(h, LV_LABEL_LONG_CLIP);
-        hopRows.push_back(h);
-        lv_obj_t *e = label(c5, fBody, TEXT, "");
-        lv_obj_set_pos(e, 0, px(22 + i * rowH));
-        lv_obj_set_width(e, px(lw3 - 20));
-        lv_label_set_long_mode(e, LV_LABEL_LONG_CLIP);
-        recentRows.push_back(e);
-    }
-    lv_screen_load(scr);
-    lv_display_set_default(prev);
+    wantSplit = model.meshtasticUp();
+    build(wantSplit);
 
     // the last 24 hours, read back from the packet log (today's file and yesterday's)
     const uint32_t now = (uint32_t)time(nullptr), since = now > 86400 ? now - 86400 : 0;
@@ -301,85 +371,81 @@ void Dashboard::begin(lv_display_t *d, const std::string &dataDir)
             logLine(line, strnlen(line, sizeof(line)), since);
         fclose(f);
     }
-    dirty = true;
 }
 
+// ---- history ----
 bool Dashboard::logLine(const char *line, size_t n, uint32_t since)
 {
-    double t = 0, hops = 0, rssi = 0, snr = 0;
-    std::string type, via, name, path;
-    if (!jsonNum(line, n, "t", t) || t < since || t > 4e9 || !jsonStr(line, n, "type", type))
+    double t = 0, rssi = 0, snr = 0, hs = 1;
+    std::string type, name, path;
+    if (!jsonNum(line, n, "t", t) || t < since || t > 4e9 || !jsonStr(line, n, "type", type) || type.empty())
         return false;
-    jsonStr(line, n, "via", via);
     jsonStr(line, n, "name", name);
     jsonStr(line, n, "path", path);
-    jsonNum(line, n, "hops", hops);
     jsonNum(line, n, "rssi", rssi);
     jsonNum(line, n, "snr", snr);
-    double hs = 1;
     jsonNum(line, n, "hs", hs);
     std::string last;
     const size_t hb = (size_t)std::max(1.0, std::min(3.0, hs)) * 2; // hex characters per hop hash
     if (path.size() >= hb && path.size() % hb == 0)
         last = path.substr(path.size() - hb);
-    add((uint32_t)t, type, name, via, (int)hops, (int)rssi, (int)(snr * 4), last, false);
+    add((uint32_t)t, type, name, (int)rssi, (int)(snr * 4), last, false);
     return true;
 }
 
-void Dashboard::add(uint32_t t, const std::string &type, const std::string &from, const std::string &via, int hops,
-                    int rssi, int snr4, const std::string &lastHop, bool live)
+void Dashboard::add(uint32_t t, const std::string &type, const std::string &from, int rssi, int snr4,
+                    const std::string &lastHop, bool live)
 {
-    const bool mt = from.rfind("MT ", 0) == 0;
+    const int pr = from.rfind("MT ", 0) == 0 ? MT : MC;
     const uint32_t hour = t / 3600;
     const int hi = (int)(hour % 24);
-    if (hourIdx[hi] != hour) {
+    if (hourIdx[hi] != hour) { // a new hour in this slot: what it held is a day old
         hourIdx[hi] = hour;
-        hourCount[hi] = hourAdv[hi] = hourMsg[hi] = 0;
+        for (int p = 0; p < 2; p++) {
+            hourCount[p][hi] = 0;
+            for (auto &kv : types[p])
+                kv.second[hi] = 0;
+        }
     }
-    hourCount[hi]++;
-    if (type == "ADVERT")
-        hourAdv[hi]++;
-    if (type == "TEXT" || type == "GROUP_TEXT")
-        hourMsg[hi]++;
+    hourCount[pr][hi]++;
+    if (types[pr].size() < 40 || types[pr].count(type))
+        types[pr][type][hi]++;
     { // the last hour, per minute (the log's lines too, in any order)
         const uint32_t minute = t / 60, nowMin = (uint32_t)time(nullptr) / 60;
         if (minute + 60 > nowMin && minute <= nowMin + 1) {
             auto &m = perMin[minute];
-            (mt ? m.second : m.first)++;
+            (pr == MT ? m.second : m.first)++;
             while (!perMin.empty() && perMin.begin()->first + 60 <= nowMin)
                 perMin.erase(perMin.begin());
         }
     }
     if (live) {
-        Row r{t, type, from, via, hops, rssi, snr4};
-        recent.push_front(r);
-        if (recent.size() > 8)
-            recent.pop_back();
+        recent[pr].push_front({t, type, from, rssi});
+        if (recent[pr].size() > 8)
+            recent[pr].pop_back();
     }
-    // names: adverts and Meshtastic senders (the MeshCore "MT x 2h" label loses its hop count here)
-    if (!from.empty()) {
+    if (!from.empty()) { // names: adverts and Meshtastic senders (without the MeshCore label's hop count)
         std::string key = from;
-        if (mt) {
+        if (pr == MT) {
             const size_t sp = key.rfind(' ');
             if (sp > 3 && sp + 3 >= key.size() && key.back() == 'h')
                 key = key.substr(0, sp);
         }
-        if (nodes.size() < 2000 || nodes.count(key)) {
+        if (nodes.size() < 3000 || nodes.count(key)) {
             Node &nd = nodes[key];
             nd.name = key;
-            nd.via = via;
             nd.count++;
             nd.last = std::max(nd.last, t);
             nd.bestSnr4 = std::max(nd.bestSnr4, snr4);
         }
     }
-    if (!lastHop.empty() && !mt && (lastHops.size() < 500 || lastHops.count(lastHop)))
+    if (pr == MC && !lastHop.empty() && (lastHops.size() < 500 || lastHops.count(lastHop)))
         lastHops[lastHop]++;
-    dirty = true;
 }
 
-void Dashboard::onPacket(const hx::Packet &p, const char *via)
+void Dashboard::onPacket(const hx::Packet &p, const char *via, const char *kind)
 {
+    (void)via;
     static const char *n[] = {"REQ", "RESP", "TEXT", "ACK", "ADVERT", "GROUP_TEXT", "GROUP_DATA", "ANON_REQ", "PATH",
                               "TRACE", "MULTIPART", "CONTROL", "RAW", "OTHER"};
     const unsigned ti = (unsigned)p.type;
@@ -394,24 +460,94 @@ void Dashboard::onPacket(const hx::Packet &p, const char *via)
             last = b;
         }
     }
-    add(p.time ? p.time : (uint32_t)time(nullptr), ti < 14 ? n[ti] : "OTHER", p.from, via ? via : "", p.pathLen, p.rssi,
-        p.snr4, last, true);
+    add(p.time ? p.time : (uint32_t)time(nullptr), kind && *kind ? kind : ti < 14 ? n[ti] : "OTHER", p.from, p.rssi, p.snr4,
+        last, true);
 }
 
+uint32_t Dashboard::sum24(const std::array<uint32_t, 24> &a, uint32_t hour) const
+{
+    uint32_t s = 0;
+    for (int i = 0; i < 24; i++)
+        if (hourIdx[i] + 24 > hour && hourIdx[i] <= hour)
+            s += a[i];
+    return s;
+}
+
+// ---- drawing ----
 void Dashboard::tick(uint32_t ms)
 {
     if (!scr || (int32_t)(ms - renderAt) < 1000)
         return;
     renderAt = ms;
+    // a Meshtastic radio came or went: the layout follows after a few steady seconds (no flicker on a reconnect)
+    const bool want = model.meshtasticUp();
+    if (want != wantSplit) {
+        wantSplit = want;
+        splitSince = ms | 1;
+    }
+    if (splitSince && (int32_t)(ms - splitSince) > 4000) {
+        splitSince = 0;
+        if (wantSplit != ui.split)
+            build(wantSplit);
+    }
     render(); // every second: the clock, and the bars slide on through quiet minutes
+}
+
+void Dashboard::fillList(Rows &rows, const std::vector<std::string> &lines, const std::vector<lv_color_t> &colors)
+{
+    for (size_t i = 0; i < rows.r.size(); i++) {
+        setText(rows.r[i], i < lines.size() ? lines[i].c_str() : "");
+        if (i < colors.size())
+            lv_obj_set_style_text_color(rows.r[i], colors[i], 0);
+    }
+}
+
+std::string Dashboard::systemLine()
+{
+    std::string s = model.linkSummary();
+    char b[96];
+    const long temp = atol(readSmall("/sys/class/thermal/thermal_zone0/temp").c_str());
+    if (temp > 0 && temp < 150000) {
+        snprintf(b, sizeof(b), "   CPU %ld\xC2\xB0" "C", temp / 1000);
+        s += b;
+    }
+    const std::string la = readSmall("/proc/loadavg");
+    if (!la.empty()) {
+        snprintf(b, sizeof(b), "  load %.4s", la.c_str());
+        s += b;
+    }
+    const std::string mi = readSmall("/proc/meminfo");
+    const char *tot = strstr(mi.c_str(), "MemTotal:"), *av = strstr(mi.c_str(), "MemAvailable:");
+    if (tot && av) {
+        const double t = atof(tot + 9), a = atof(av + 13);
+        if (t > 0) {
+            snprintf(b, sizeof(b), "  RAM %d%%", (int)((t - a) * 100 / t));
+            s += b;
+        }
+    }
+    bool on = false, fix = false;
+    const int sats = model.gpsSatellites(on, fix);
+    if (sats >= 0 && on) {
+        snprintf(b, sizeof(b), "  GPS %s%d", fix ? "" : "no fix ", sats);
+        s += b;
+    }
+    const std::string wl = readSmall("/proc/net/wireless"); // "wlan0: 0000 60. -50. ..."
+    if (const char *w = strstr(wl.c_str(), "wlan0:")) {
+        int st = 0;
+        float q = 0, lvl = 0;
+        if (sscanf(w + 6, "%x %f %f", &st, &q, &lvl) == 3 && lvl < 0 && lvl > -120) {
+            snprintf(b, sizeof(b), "  Wi-Fi %d dBm", (int)lvl);
+            s += b;
+        }
+    }
+    return s;
 }
 
 void Dashboard::render()
 {
-    const uint32_t now = (uint32_t)time(nullptr), hour = now / 3600;
+    const uint32_t now = (uint32_t)time(nullptr);
     char b[160];
-    // header: node, links, battery and clock
-    setText(hdrLinks, model.linkSummary());
+    setText(hdrLinks, systemLine().c_str());
     tm lt;
     const time_t tt = now;
     localtime_r(&tt, &lt);
@@ -426,78 +562,27 @@ void Dashboard::render()
         snprintf(b, sizeof(b), "%s   %s", model.nodeName(), clock);
     setText(hdrRight, b);
 
-    // tiles
-    uint32_t tot = 0, adv = 0, msg = 0, busy = 0, busyHour = 0;
-    for (int i = 0; i < 24; i++)
-        if (hourIdx[i] + 24 > hour && hourIdx[i] <= hour) {
-            tot += hourCount[i];
-            adv += hourAdv[i];
-            msg += hourMsg[i];
-            if (hourCount[i] > busy)
-                busy = hourCount[i], busyHour = hourIdx[i];
-        }
-    snprintf(b, sizeof(b), "%u", (unsigned)tot);
-    setText(tileVal[0], b);
-    if (busy) {
-        const time_t bh = (time_t)busyHour * 3600;
-        tm g;
-        localtime_r(&bh, &g);
-        snprintf(b, sizeof(b), "%u adv  peak %02d:00", (unsigned)adv, g.tm_hour);
-    } else {
-        snprintf(b, sizeof(b), "%u adv  %u msg", (unsigned)adv, (unsigned)msg);
-    }
-    setText(tileSub[0], b);
-    unsigned heard = 0, mtN = 0;
-    for (auto &kv : nodes)
-        if (kv.second.last + 86400 > now) {
-            heard++;
-            mtN += kv.first.rfind("MT ", 0) == 0;
-        }
-    snprintf(b, sizeof(b), "%u", heard);
-    setText(tileVal[1], b);
-    snprintf(b, sizeof(b), "%u MeshCore  %u Meshtastic", heard - mtN, mtN);
-    setText(tileSub[1], b);
-    const hx::Stats st = model.stats();
-    if (st.noiseFloor)
-        snprintf(b, sizeof(b), "%d dBm", st.noiseFloor);
-    else
-        snprintf(b, sizeof(b), "-");
-    setText(tileVal[2], b);
-    lv_obj_set_style_text_color(tileVal[2], st.noiseFloor > -95 ? RED : st.noiseFloor > -105 ? AMBER : GREEN, 0);
-    setText(tileSub[2], st.noiseFloor > -95 ? "high: interference nearby" : st.noiseFloor ? "the cap's receiver" : "waiting");
-    if (st.lastRssi)
-        snprintf(b, sizeof(b), "%d dBm", st.lastRssi);
-    else
-        snprintf(b, sizeof(b), "-");
-    setText(tileVal[3], b);
-    snprintf(b, sizeof(b), "SNR %+.1f dB   rx %u  tx %u", st.lastSnr4 / 4.0, (unsigned)st.rx, (unsigned)st.tx);
-    setText(tileSub[3], b);
-    if (st.airtimeTxMs != 0xFFFFFFFFu)
-        snprintf(b, sizeof(b), "%u s", (unsigned)(st.airtimeTxMs / 1000));
-    else
-        snprintf(b, sizeof(b), "-");
-    setText(tileVal[4], b);
-    if (st.uptimeS)
-        snprintf(b, sizeof(b), "radio up %uh %02um", (unsigned)(st.uptimeS / 3600), (unsigned)(st.uptimeS / 60 % 60));
-    else
-        b[0] = 0;
-    setText(tileSub[4], b);
-
     // per-minute bars (the newest minute last), scaled to the busiest
     {
         const uint32_t nowMin = now / 60;
         while (!perMin.empty() && perMin.begin()->first + 60 <= nowMin)
             perMin.erase(perMin.begin());
-        uint32_t mx = 4;
+        uint32_t mxMc = 4, mxMt = 4;
         for (auto &kv : perMin)
-            mx = std::max(mx, kv.second.first + kv.second.second);
-        lv_chart_set_range(chartRate, LV_CHART_AXIS_PRIMARY_Y, 0, (int32_t)mx);
+            mxMc = std::max(mxMc, kv.second.first + (ui.split ? 0 : kv.second.second)), mxMt = std::max(mxMt, kv.second.second);
+        lv_chart_set_range(ui.mcRate, LV_CHART_AXIS_PRIMARY_Y, 0, (int32_t)mxMc);
+        if (ui.mtRate)
+            lv_chart_set_range(ui.mtRate, LV_CHART_AXIS_PRIMARY_Y, 0, (int32_t)mxMt);
         for (int i = 0; i < 60; i++) {
             auto it = perMin.find(nowMin - 59 + (uint32_t)i);
-            lv_chart_set_value_by_id(chartRate, serMc, (uint32_t)i, it == perMin.end() ? 0 : (int32_t)it->second.first);
-            lv_chart_set_value_by_id(chartRate, serMt, (uint32_t)i, it == perMin.end() ? 0 : (int32_t)it->second.second);
+            const uint32_t mc = it == perMin.end() ? 0 : it->second.first, mt = it == perMin.end() ? 0 : it->second.second;
+            lv_chart_set_value_by_id(ui.mcRate, ui.serMc, (uint32_t)i, (int32_t)(ui.split ? mc : mc + mt));
+            if (ui.mtRate)
+                lv_chart_set_value_by_id(ui.mtRate, ui.serMt, (uint32_t)i, (int32_t)mt);
         }
-        lv_chart_refresh(chartRate);
+        lv_chart_refresh(ui.mcRate);
+        if (ui.mtRate)
+            lv_chart_refresh(ui.mtRate);
     }
     // noise: the model keeps a reading every 5 minutes
     {
@@ -505,87 +590,261 @@ void Dashboard::render()
         const int n = model.noiseHistory(nh, 288);
         for (int i = 0; i < 288; i++) {
             const int src = i - (288 - n);
-            lv_chart_set_value_by_id(chartNoise, serNoise, (uint32_t)i, src >= 0 ? nh[src] : LV_CHART_POINT_NONE);
+            lv_chart_set_value_by_id(ui.noiseChart, ui.serNoise, (uint32_t)i, src >= 0 ? nh[src] : LV_CHART_POINT_NONE);
         }
-        lv_chart_refresh(chartNoise);
-        if (n > 1) {
-            int lo = 0, hi = -200;
-            for (int i = 0; i < n; i++)
-                lo = std::min<int>(lo, nh[i]), hi = std::max<int>(hi, nh[i]);
-            snprintf(b, sizeof(b), "%d to %d", lo, hi);
-        } else {
-            snprintf(b, sizeof(b), "a reading every 5 min");
-        }
-        setText(noiseNote, b);
-    }
-    // most heard
-    {
-        std::vector<const Node *> v;
-        char selfName[16] = "";
-        if (model.meshtasticSelf()) // the attached Meshtastic node talks about itself: not a node it heard
-            snprintf(selfName, sizeof(selfName), "MT !%08x", (unsigned)model.meshtasticSelf());
-        for (auto &kv : nodes)
-            if (kv.second.last + 86400 > now && kv.first != selfName)
-                v.push_back(&kv.second);
-        std::sort(v.begin(), v.end(), [](const Node *a, const Node *c) { return a->count > c->count; });
-        for (size_t i = 0; i < nodeRows.size(); i++) {
-            if (i < v.size()) {
-                snprintf(b, sizeof(b), "%-4u %.26s   %s  %s", (unsigned)v[i]->count, v[i]->name.c_str(),
-                         v[i]->bestSnr4 > -128 ? (std::to_string(v[i]->bestSnr4 / 4) + " dB").c_str() : "",
-                         ago(now, v[i]->last).c_str());
-                lv_obj_set_style_text_color(nodeRows[i], v[i]->name.rfind("MT ", 0) == 0 ? GREEN : TEXT, 0);
-            } else if (i == 0) {
-                snprintf(b, sizeof(b), "nothing heard yet");
+        lv_chart_refresh(ui.noiseChart);
+        if (ui.noiseNote) {
+            if (n > 1) {
+                int lo = 0, hi = -200;
+                for (int i = 0; i < n; i++)
+                    lo = std::min<int>(lo, nh[i]), hi = std::max<int>(hi, nh[i]);
+                snprintf(b, sizeof(b), "%d to %d", lo, hi);
             } else {
-                b[0] = 0;
+                snprintf(b, sizeof(b), "a reading every 5 min");
             }
-            setText(nodeRows[i], b);
+            setText(ui.noiseNote, b);
         }
+    }
+    fillMc(now);
+    if (ui.split)
+        fillMt(now);
+}
+
+void Dashboard::fillMc(uint32_t now)
+{
+    const uint32_t hour = now / 3600;
+    char b[160];
+    auto typeSum = [&](int pr, const char *t) {
+        auto it = types[pr].find(t);
+        return it == types[pr].end() ? 0u : sum24(it->second, hour);
+    };
+    // packets: this protocol's, or (one wide layout) everything
+    uint32_t tot = sum24(hourCount[MC], hour) + (ui.split ? 0 : sum24(hourCount[MT], hour));
+    snprintf(b, sizeof(b), "%u", (unsigned)tot);
+    setText(ui.mcPackets.val, b);
+    snprintf(b, sizeof(b), "%u adv  %u msg  %u ack", typeSum(MC, "ADVERT"), typeSum(MC, "TEXT") + typeSum(MC, "GROUP_TEXT"),
+             typeSum(MC, "ACK"));
+    setText(ui.mcPackets.sub, b);
+    // nodes heard (and repeaters among them)
+    unsigned heard = 0, mtN = 0, rep = 0;
+    char selfName[16] = "";
+    if (model.meshtasticSelf())
+        snprintf(selfName, sizeof(selfName), "MT !%08x", (unsigned)model.meshtasticSelf());
+    std::vector<const Node *> mc, mt;
+    hx::Contact c;
+    for (auto &kv : nodes) {
+        if (kv.second.last + 86400 <= now || kv.first == selfName)
+            continue;
+        const bool isMt = kv.first.rfind("MT ", 0) == 0;
+        (isMt ? mt : mc).push_back(&kv.second);
+        heard++;
+        mtN += isMt;
+    }
+    for (size_t k = 0; k < model.contactCount(); k++)
+        if (model.contactAt(k, c) && c.type == hx::NodeType::Repeater && c.key[0] != 'M' && c.lastHeard + 86400 > now)
+            rep++;
+    snprintf(b, sizeof(b), "%u", ui.split ? heard - mtN : heard);
+    setText(ui.mcNodes.val, b);
+    if (ui.split)
+        snprintf(b, sizeof(b), "%u repeaters heard", rep);
+    else
+        snprintf(b, sizeof(b), "%u MeshCore  %u Meshtastic  %u rptrs", heard - mtN, mtN, rep);
+    setText(ui.mcNodes.sub, b);
+    // radio
+    const hx::Stats st = model.stats();
+    snprintf(b, sizeof(b), st.noiseFloor ? "%d dBm" : "-", st.noiseFloor);
+    setText(ui.mcNoise.val, b);
+    lv_obj_set_style_text_color(ui.mcNoise.val, st.noiseFloor > -95 ? RED : st.noiseFloor > -105 ? AMBER : GREEN, 0);
+    setText(ui.mcNoise.sub, st.noiseFloor > -95 ? "high: interference nearby" : st.noiseFloor ? "the cap's receiver" : "waiting");
+    snprintf(b, sizeof(b), st.lastRssi ? "%d dBm" : "-", st.lastRssi);
+    setText(ui.mcSignal.val, b);
+    snprintf(b, sizeof(b), "SNR %+.1f dB  rx %u  tx %u", st.lastSnr4 / 4.0, (unsigned)st.rx, (unsigned)st.tx);
+    setText(ui.mcSignal.sub, b);
+    if (st.airtimeTxMs != 0xFFFFFFFFu)
+        snprintf(b, sizeof(b), "%u s", (unsigned)(st.airtimeTxMs / 1000));
+    else
+        snprintf(b, sizeof(b), "-");
+    setText(ui.mcAir.val, b);
+    if (st.uptimeS)
+        snprintf(b, sizeof(b), "radio up %uh %02um", (unsigned)(st.uptimeS / 3600), (unsigned)(st.uptimeS / 60 % 60));
+    else
+        b[0] = 0;
+    setText(ui.mcAir.sub, b);
+    if (ui.mcContacts.val) {
+        snprintf(b, sizeof(b), "%u", (unsigned)(model.contactCount() - model.meshtasticNodes()));
+        setText(ui.mcContacts.val, b);
+        int ch = 0;
+        hx::Channel chn;
+        for (size_t k = 0; k < model.channelCount() && k < 39; k++)
+            ch += model.channelAt(k, chn);
+        snprintf(b, sizeof(b), "%d channels", ch);
+        setText(ui.mcContacts.sub, b);
+    }
+    // most heard (MeshCore only, when split)
+    {
+        auto &v = ui.split ? mc : mc;
+        if (!ui.split)
+            v.insert(v.end(), mt.begin(), mt.end());
+        std::sort(v.begin(), v.end(), [](const Node *a, const Node *d) { return a->count > d->count; });
+        std::vector<std::string> lines;
+        std::vector<lv_color_t> cols;
+        for (size_t i = 0; i < v.size() && i < 8; i++) {
+            snprintf(b, sizeof(b), "%-4u %.24s  %s", (unsigned)v[i]->count, v[i]->name.c_str(), ago(now, v[i]->last).c_str());
+            lines.push_back(b);
+            cols.push_back(v[i]->name.rfind("MT ", 0) == 0 ? GREEN : TEXT);
+        }
+        if (lines.empty())
+            lines.push_back("nothing heard yet");
+        fillList(ui.mcMost, lines, cols);
     }
     // heard through: the last hop's hash, named when a known repeater's key starts with it
     {
         std::vector<std::pair<std::string, uint32_t>> v(lastHops.begin(), lastHops.end());
-        std::sort(v.begin(), v.end(), [](auto &a, auto &c) { return a.second > c.second; });
-        for (size_t i = 0; i < hopRows.size(); i++) {
-            if (i < v.size()) {
-                std::string who;
-                uint8_t pre[3] = {};
-                const size_t hb = std::min<size_t>(3, v[i].first.size() / 2);
-                for (size_t k = 0; k < hb; k++)
-                    pre[k] = (uint8_t)strtoul(v[i].first.substr(2 * k, 2).c_str(), nullptr, 16);
-                hx::Contact c;
-                for (size_t k = 0; k < model.contactCount() && who.empty(); k++)
-                    if (model.contactAt(k, c) && c.type == hx::NodeType::Repeater && !memcmp(c.key, pre, hb))
-                        who = c.name;
-                snprintf(b, sizeof(b), "%-5u %s  %.20s", (unsigned)v[i].second, v[i].first.c_str(), who.c_str());
-            } else if (i == 0) {
-                snprintf(b, sizeof(b), "no flood packets yet");
-            } else {
-                b[0] = 0;
-            }
-            setText(hopRows[i], b);
+        std::sort(v.begin(), v.end(), [](auto &a, auto &d) { return a.second > d.second; });
+        std::vector<std::string> lines;
+        for (size_t i = 0; i < v.size() && i < 8; i++) {
+            std::string who;
+            uint8_t pre[3] = {};
+            const size_t hb = std::min<size_t>(3, v[i].first.size() / 2);
+            for (size_t k = 0; k < hb; k++)
+                pre[k] = (uint8_t)strtoul(v[i].first.substr(2 * k, 2).c_str(), nullptr, 16);
+            for (size_t k = 0; k < model.contactCount() && who.empty(); k++)
+                if (model.contactAt(k, c) && c.type == hx::NodeType::Repeater && !memcmp(c.key, pre, hb))
+                    who = c.name;
+            snprintf(b, sizeof(b), "%-5u %s  %.20s", (unsigned)v[i].second, v[i].first.c_str(), who.c_str());
+            lines.push_back(b);
         }
+        if (lines.empty())
+            lines.push_back("no flood packets yet");
+        fillList(ui.mcHops, lines, {});
     }
-    // live
-    for (size_t i = 0; i < recentRows.size(); i++) {
-        if (i < recent.size()) {
-            const Row &r = recent[i];
+    // live: MeshCore (and Meshtastic too in the one wide layout), newest first
+    {
+        std::vector<Row> rs(recent[MC].begin(), recent[MC].end());
+        if (!ui.split) {
+            rs.insert(rs.end(), recent[MT].begin(), recent[MT].end());
+            std::sort(rs.begin(), rs.end(), [](const Row &a, const Row &d) { return a.t > d.t; });
+        }
+        std::vector<std::string> lines;
+        std::vector<lv_color_t> cols;
+        for (size_t i = 0; i < rs.size() && i < 8; i++) {
             tm g;
-            const time_t rt = r.t;
+            const time_t rt = rs[i].t;
             localtime_r(&rt, &g);
-            const std::string ty = r.type == "GROUP_TEXT" ? "GROUP" : r.type == "GROUP_DATA" ? "GDATA" : r.type == "ANON_REQ" ? "ANON"
-                                   : r.type == "MULTIPART" ? "MULTI" : r.type == "CONTROL" ? "CTRL" : r.type;
             char sig[16] = "";
-            if (r.rssi)
-                snprintf(sig, sizeof(sig), "  %d dBm", r.rssi);
-            snprintf(b, sizeof(b), "%02d:%02d:%02d %-6.6s %.18s%s", g.tm_hour, g.tm_min, g.tm_sec, ty.c_str(), r.from.c_str(), sig);
-            lv_obj_set_style_text_color(recentRows[i], r.from.rfind("MT ", 0) == 0 ? GREEN : TEXT, 0);
-        } else {
-            b[0] = 0;
+            if (rs[i].rssi)
+                snprintf(sig, sizeof(sig), "  %d dBm", rs[i].rssi);
+            snprintf(b, sizeof(b), "%02d:%02d:%02d %-5.5s %.16s%s", g.tm_hour, g.tm_min, g.tm_sec, shortType(rs[i].type),
+                     rs[i].from.c_str(), sig);
+            lines.push_back(b);
+            cols.push_back(rs[i].from.rfind("MT ", 0) == 0 ? GREEN : TEXT);
         }
-        setText(recentRows[i], b);
+        fillList(ui.mcLive, lines, cols);
     }
-    dirty = false;
+}
+
+void Dashboard::fillMt(uint32_t now)
+{
+    const uint32_t hour = now / 3600;
+    char b[160];
+    const MtStats &s = model.meshtasticStats();
+    auto typeSum = [&](const char *t) {
+        auto it = types[MT].find(t);
+        return it == types[MT].end() ? 0u : sum24(it->second, hour);
+    };
+    snprintf(b, sizeof(b), "%u", (unsigned)sum24(hourCount[MT], hour));
+    setText(ui.mtPackets.val, b);
+    snprintf(b, sizeof(b), "%u text  %u pos  %u telem", typeSum("TEXT"), typeSum("POSITION"), typeSum("TELEMETRY"));
+    setText(ui.mtPackets.sub, b);
+    char selfName[16] = "";
+    if (model.meshtasticSelf())
+        snprintf(selfName, sizeof(selfName), "MT !%08x", (unsigned)model.meshtasticSelf());
+    std::vector<const Node *> v;
+    for (auto &kv : nodes)
+        if (kv.second.last + 86400 > now && kv.first.rfind("MT ", 0) == 0 && kv.first != selfName)
+            v.push_back(&kv.second);
+    snprintf(b, sizeof(b), "%u", (unsigned)v.size());
+    setText(ui.mtNodes.val, b);
+    if (s.local)
+        snprintf(b, sizeof(b), "%u online  %u known", (unsigned)s.online, (unsigned)s.total);
+    else
+        snprintf(b, sizeof(b), "%u in its node list", (unsigned)model.meshtasticNodes());
+    setText(ui.mtNodes.sub, b);
+    if (s.chUtil >= 0)
+        snprintf(b, sizeof(b), "%.1f%%", s.chUtil);
+    else
+        snprintf(b, sizeof(b), "-");
+    setText(ui.mtUtil.val, b);
+    lv_obj_set_style_text_color(ui.mtUtil.val, s.chUtil > 40 ? RED : s.chUtil > 25 ? AMBER : GREEN, 0);
+    if (s.airTx >= 0)
+        snprintf(b, sizeof(b), "its own TX %.1f%% of airtime", s.airTx);
+    else
+        snprintf(b, sizeof(b), "from the node's telemetry");
+    setText(ui.mtUtil.sub, b);
+    snprintf(b, sizeof(b), s.noise ? "%d dBm" : "-", s.noise);
+    setText(ui.mtNoise.val, b);
+    if (s.local)
+        snprintf(b, sizeof(b), "rx %u  bad %u  dupes %u", (unsigned)s.pktRx, (unsigned)s.pktRxBad, (unsigned)s.rxDupe);
+    else
+        snprintf(b, sizeof(b), "waiting for its stats");
+    setText(ui.mtNoise.sub, b);
+    if (s.battery > 100)
+        snprintf(b, sizeof(b), "USB");
+    else if (s.battery >= 0)
+        snprintf(b, sizeof(b), "%d%%", s.battery);
+    else
+        snprintf(b, sizeof(b), "-");
+    setText(ui.mtBattery.val, b);
+    if (s.voltage > 0)
+        snprintf(b, sizeof(b), "%.2f V  up %uh", s.voltage, (unsigned)(s.uptime / 3600));
+    else
+        b[0] = 0;
+    setText(ui.mtBattery.sub, b);
+    snprintf(b, sizeof(b), s.local ? "%u" : "-", (unsigned)s.txRelay);
+    setText(ui.mtRelay.val, b);
+    if (s.local)
+        snprintf(b, sizeof(b), "tx %u total", (unsigned)s.pktTx);
+    else
+        b[0] = 0;
+    setText(ui.mtRelay.sub, b);
+
+    std::sort(v.begin(), v.end(), [](const Node *a, const Node *d) { return a->count > d->count; });
+    std::vector<std::string> lines;
+    for (size_t i = 0; i < v.size() && i < 8; i++) {
+        snprintf(b, sizeof(b), "%-4u %.24s  %s", (unsigned)v[i]->count, v[i]->name.c_str() + 3, ago(now, v[i]->last).c_str());
+        lines.push_back(b);
+    }
+    if (lines.empty())
+        lines.push_back("nothing heard yet");
+    fillList(ui.mtMost, lines, {});
+    // packet types over 24 h, busiest first
+    std::vector<std::pair<std::string, uint32_t>> ty;
+    for (auto &kv : types[MT]) {
+        const uint32_t n = sum24(kv.second, hour);
+        if (n)
+            ty.push_back({kv.first, n});
+    }
+    std::sort(ty.begin(), ty.end(), [](auto &a, auto &d) { return a.second > d.second; });
+    lines.clear();
+    for (size_t i = 0; i < ty.size() && i < 8; i++) {
+        snprintf(b, sizeof(b), "%-6u %s", (unsigned)ty[i].second, ty[i].first.c_str());
+        lines.push_back(b);
+    }
+    fillList(ui.mtTypes, lines, {});
+    lines.clear();
+    for (size_t i = 0; i < recent[MT].size() && i < 8; i++) {
+        const Row &r = recent[MT][i];
+        tm g;
+        const time_t rt = r.t;
+        localtime_r(&rt, &g);
+        char sig[16] = "";
+        if (r.rssi)
+            snprintf(sig, sizeof(sig), "  %d", r.rssi);
+        snprintf(b, sizeof(b), "%02d:%02d:%02d %-5.5s %.14s%s", g.tm_hour, g.tm_min, g.tm_sec, shortType(r.type),
+                 r.from.c_str() + 3, sig);
+        lines.push_back(b);
+    }
+    fillList(ui.mtLive, lines, {});
 }
 
 } // namespace hz

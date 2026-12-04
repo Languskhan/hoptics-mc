@@ -1,4 +1,4 @@
-Hoptics Zero 0.8 (beta) - Hoptics-MC on the M5Stack Cardputer Zero
+Hoptics Zero 0.9 (beta) - Hoptics-MC on the M5Stack Cardputer Zero
 
 Needs: the MeshCoreRPI companion running on the Zero (raspberrypimc-companion, TCP port 5000).
 
