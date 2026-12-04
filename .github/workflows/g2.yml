@@ -1,0 +1,163 @@
+name: Build Station G2 roles
+
+# Every role for the B&Q Station G2 (ESP32-S3 + SX1262 + power amplifier, 1.3" screen), laid out like the M7's and the
+# RC32's builds so the Hoptics dashboard can update itself and switch roles: <env>/<env>.update.bin (+ .factory.bin for
+# a first USB install at 0x0), SHA256SUMS.txt, version.txt and latest.json in each folder.
+#   Hoptics_G2_repeater_observer, Hoptics_G2_room_observer
+#                   the Hoptics dashboard (m7/: agessaman's MeshCore observer firmware (MIT) at m7/OBSERVER_PIN with
+#                   m7/patches and m7/src): observer, observer + repeater, observer + room server
+#   Hoptics_G2_companion
+#                   Hoptics-MC Lite (this repo: MeshCore at MESHCORE_PIN + hoptics/): Bluetooth companion with the
+#                   Hoptics-MC web page
+#   Station_G2_*    the observer firmware's own G2 roles, built as they are (the ESP-NOW bridge from stock MeshCore at
+#                   MESHCORE_PIN, as for the RC32)
+# Every image carries HXBOARD:stationg2, and every image has its TX power capped in the radio driver at the board's
+# MAX_LORA_TX_POWER (tools/tx_cap.py): the G2's amplifier is damaged by more, and stock command lines don't check.
+# A push to main publishes to g2-builds; a pull request from this repository or a manual run to g2-beta.
+on:
+  push:
+    branches: [main]
+    paths: ['hoptics/**', 'patches/**', 'platformio.local.ini', 'MESHCORE_PIN', 'm7/**', 'tools/tx_cap.py', '.github/workflows/g2.yml']
+  pull_request:
+    paths: ['.github/workflows/g2.yml', 'm7/**', 'hoptics/**', 'platformio.local.ini', 'tools/tx_cap.py']
+  workflow_dispatch:
+
+permissions:
+  contents: write # publish the images to the g2-builds / g2-beta branch
+
+jobs:
+  build:
+    name: ${{ matrix.env }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { env: Hoptics_G2_repeater_observer,       src: dash }
+          - { env: Hoptics_G2_room_observer,           src: dash }
+          - { env: Hoptics_G2_companion,               src: hoptics, pio: hoptics_station_g2_companion }
+          - { env: Station_G2_companion_radio_usb,     src: observer }
+          - { env: Station_G2_repeater,                src: observer }
+          - { env: Station_G2_room_server,             src: observer }
+          - { env: Station_G2_repeater_bridge_espnow,  src: stock }
+          - { env: Station_G2_kiss_modem,              src: observer }
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Fetch the source
+        run: |
+          if [ "${{ matrix.src }}" = hoptics ] || [ "${{ matrix.src }}" = stock ]; then
+            URL=https://github.com/meshcore-dev/MeshCore.git; PIN=$(cat MESHCORE_PIN)
+          else
+            URL=https://github.com/agessaman/MeshCore.git; PIN=$(cat m7/OBSERVER_PIN)
+          fi
+          git init -q mc && cd mc
+          git remote add origin "$URL"
+          git fetch -q --depth 1 origin "$PIN"
+          git checkout -q FETCH_HEAD
+
+      - name: Add Hoptics-MC
+        if: matrix.src == 'hoptics'
+        run: |
+          cd mc
+          git apply --whitespace=nowarn ../patches/meshcore.patch
+          cp -r ../hoptics ./hoptics
+          cp ../platformio.local.ini ./platformio.local.ini
+          cd ..
+          python tools/make_web.py --out mc/hoptics/net/hx_web_files.h
+          pip install --quiet pillow
+          python tools/png_to_lvgl.py mc/hoptics/ui/hx_boot_bg.h assets/boot_bg_ridgelines.png \
+            assets/boot_bg_constellation.png assets/boot_bg_aurora.png
+
+      - name: Add the Hoptics dashboard
+        if: matrix.src == 'dash' || matrix.src == 'observer'
+        run: |
+          cd mc
+          for p in ../m7/patches/*.patch; do git apply --whitespace=nowarn "$p"; done
+          cp ../m7/src/* src/helpers/esp32/
+          python ../m7/tools/make_page.py ../m7/web/hoptics.html src/helpers/esp32/HopticsPage.h
+
+      - name: Tag the image for this board
+        if: matrix.src == 'observer' || matrix.src == 'stock'
+        run: |
+          printf '%s\n' '// added by the Hoptics Station G2 build: which board this image is for (see m7/src/HopticsTag.h)' \
+            'extern "C" __attribute__((used)) const char hxBoardTag[] = "HXBOARD:stationg2;";' > mc/src/hx_board_tag.cpp
+
+      - name: Cap TX power in the radio driver (the G2's amplifier)
+        run: |
+          python tools/tx_cap.py mc
+          grep -q "MAX_LORA_TX_POWER=19" mc/variants/station_g2/platformio.ini || { echo "::error::the G2's TX limit isn't 19 any more: check it before building"; exit 1; }
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.platformio
+            ~/.cache/pip
+          key: pio-g2-${{ matrix.env }}-${{ hashFiles('MESHCORE_PIN', 'm7/OBSERVER_PIN', 'm7/patches/*', 'platformio.local.ini') }}
+          restore-keys: pio-g2-${{ matrix.env }}-
+
+      - name: Build
+        working-directory: mc
+        env:
+          PLATFORMIO_BUILD_FLAGS: -Wl,-u,hxBoardTag # keep the tag in the image, unused as it is
+        run: |
+          pip install --quiet platformio
+          E=${{ matrix.pio || matrix.env }}
+          pio run -e $E
+          pio run -e $E -t mergebin # one image for a first install at 0x0
+          grep -aq "HXBOARD:stationg2;" .pio/build/$E/firmware.bin || { echo "::error::no HXBOARD:stationg2 tag in the image"; exit 1; }
+
+      - name: Collect
+        run: |
+          E=${{ matrix.pio || matrix.env }}
+          OUT=out/${{ matrix.env }}
+          mkdir -p $OUT
+          B=mc/.pio/build/$E
+          cp $B/firmware.bin $OUT/${{ matrix.env }}.update.bin
+          cp $B/firmware-merged.bin $OUT/${{ matrix.env }}.factory.bin
+          (cd $OUT && sha256sum *.bin > SHA256SUMS.txt && cat SHA256SUMS.txt)
+          # the dashboard reads this to offer updates
+          if [ "${{ matrix.src }}" = dash ]; then
+            sed -n "s/.*HOPTICS_M7_VERSION='\"\([0-9.]*\)\"'.*/\1/p" mc/variants/thinknode_m7/platformio.ini | head -1 > $OUT/version.txt
+          else
+            sed -n "s/.*HOPTICS_VERSION='\"\([0-9.]*\)[^']*'.*/\1/p" platformio.local.ini | head -1 > $OUT/version.txt
+          fi
+          echo "version $(cat $OUT/version.txt)"
+          # what the pages' "Check for updates" reads
+          python tools/latest_json.py "$OUT/${{ matrix.env }}.update.bin" "$(cat $OUT/version.txt | grep -E '^[0-9A-Za-z.+-]+$' || echo 1)" "$OUT/latest.json"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.env }}
+          path: out/${{ matrix.env }}
+          retention-days: 30
+
+  # the images, on a branch of their own (replaced on every build): the dashboard and the flasher page install from it
+  publish:
+    needs: build
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    env:
+      DEST: ${{ github.event_name == 'push' && github.ref_name == 'main' && 'g2-builds' || 'g2-beta' }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+      - name: Push the images
+        run: |
+          cd out
+          # a whole set or nothing: the dashboard offers every one of these
+          for d in Hoptics_G2_repeater_observer Hoptics_G2_room_observer Hoptics_G2_companion Station_G2_companion_radio_usb \
+                   Station_G2_repeater Station_G2_room_server Station_G2_repeater_bridge_espnow Station_G2_kiss_modem; do
+            [ -s "$d/$d.update.bin" ] && [ -s "$d/$d.factory.bin" ] && [ -s "$d/SHA256SUMS.txt" ] || { echo "missing $d, not publishing"; exit 1; }
+          done
+          git init -q -b "$DEST"
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -qm "Station G2 images from ${GITHUB_SHA::7}"
+          git push -qf "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${GITHUB_REPOSITORY}.git" "$DEST"

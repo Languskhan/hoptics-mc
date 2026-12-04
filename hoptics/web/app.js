@@ -1276,7 +1276,7 @@ const Updates = {
     v4bare: ["heltec-builds", "heltec-test", "v4/", "companion-ble.latest.json"],
     v4r8bare: ["heltec-builds", "heltec-test", "v4r8/", "companion-ble.latest.json"],
     rc32: ["rc32-builds", "rc32-beta", "Hoptics_RC32_companion/", "latest.json"],
-    stationg2: ["builds", "builds-test", "hoptics-mc-station-g2-companion/hoptics-mc-station-g2-companion/", "latest.json"],
+    stationg2: ["g2-builds", "g2-beta", "Hoptics_G2_companion/", "latest.json"],
   },
   where(bid, chan) { const b = this.BOARDS[bid]; if (!b) throw new Error("no published builds for this board yet"); return this.RAW + (chan === "test" ? b[1] : b[0]) + "/" + b[2]; },
   async check(n, chan) {
@@ -1308,6 +1308,27 @@ const PRESETS = [
   ["USA: Sacramento / Foothills (SMF)", 909.875, 62.5, 9, 5], ["USA: Florida / Gulf Coast (CR 8)", 910.525, 62.5, 7, 8],
   ["USA: Philadelphia (500 kHz)", 919.5, 500, 10, 5], ["USA off-grid 918.000 (companions repeat)", 918, 62.5, 7, 5],
   ["EU / UK narrow", 869.618, 62.5, 8, 8], ["Australia", 915.8, 250, 10, 5], ["New Zealand (narrow)", 917.375, 62.5, 7, 5]];
+// Station G2: the setting is what the radio chip feeds the power amplifier, not what leaves the antenna socket. The
+// outputs are B&Q's own measurements for settings 6 to 19 (wiki.bqvoy.com/en/meshtastic/station-g2, "Summary for Lora
+// Power Amplifier Conduction Test"); the node itself refuses anything over 19.
+const G2 = {
+  MAX: 19, US: [26, 27, 28, 29, 30, 31, 32, 33, 34, 34.5, 35, 35.5, 36, 36.5], EU: [27, 28, 29, 30, 31, 32, 33, 34, 34.5, 35, 35.5, 36, 36.5, 37],
+  eu: (freq) => freq > 0 && freq < 880,
+  out(tx, freq) { return Number.isInteger(tx) && tx >= 6 && tx <= 19 ? (this.eu(freq) ? this.EU : this.US)[tx - 6] : null; },
+  free(freq) { return this.eu(freq) ? 6 : 10; }, // the setting B&Q list for licence-free use: 27 dBm on EU868, 30 dBm (1 W) on US915
+  clean(freq) { return this.eu(freq) ? 15 : 16; }, // B&Q's recommended most: the amplifier's 1 dB compression point
+  watts(d) { const w = Math.pow(10, (d - 30) / 10); return w >= 1 ? (Math.round(w * 100) / 100) + " W" : Math.round(w * 1000) + " mW"; },
+  says(tx, freq) {
+    const d = this.out(tx, freq);
+    if (d === null) return tx > 19 ? "19 is the most this amplifier can be driven with." : "B&Q publish no measured output below 6.";
+    let t = "Setting " + tx + " = about " + d + " dBm (" + this.watts(d) + ") at the antenna socket (\u00b12 dB).";
+    if (tx === this.free(freq)) t += " This is the licence-free limit for this band.";
+    else if (tx > this.free(freq)) t += " Above the licence-free limit: only where your licence and local rules allow it (amateur rules generally don't allow encrypted traffic, which MeshCore's is). It can also make up for a long coax run.";
+    if (tx > this.clean(freq)) t += " Past the amplifier's clean range (B&Q recommend " + this.clean(freq) + " at most here): little more range, more heat.";
+    return t;
+  },
+  NEEDS: "Station G2: this number is what the radio feeds the amplifier, not the output. The amplifier only works from a 15 V USB-C PD charger (20 W or more, with a C-to-C cable) or 9-19 V DC; on an ordinary 5 V USB port it is off and only the red LED is lit (red, green and blue lit = powered). Sending at setting 17 draws about 0.85 A at 14 V. Never send without the antenna on.",
+};
 const BWS = [7.8, 10.4, 15.6, 20.8, 31.25, 41.7, 62.5, 125, 250, 500];
 const utf8Len = (t) => new TextEncoder().encode(t).length;
 // the node's own settings, so a board with no screen can be set up here (POST /api/settings)
@@ -1321,14 +1342,15 @@ const NodeSet = {
     this.preset = sel([["", "Custom"]].concat(PRESETS.map((p, i) => [i, p[0]])));
     this.freq = num("0.001"); this.bw = sel(BWS.map((b) => [b, b + " kHz"]));
     this.sf = sel([5, 6, 7, 8, 9, 10, 11, 12].map((x) => [x, "SF" + x])); this.cr = sel([5, 6, 7, 8].map((x) => [x, "4/" + x]));
-    this.tx = num("1"); this.tx.min = -9; this.tx.max = 30;
+    this.tx = num("1"); this.tx.min = -9; this.tx.max = 30; this.txSays = el("div", "dim"); this.txNeeds = el("div", "dim");
     this.hash = sel([[0, "1 byte"], [1, "2 bytes"], [2, "3 bytes"]]);
     this.preset.onchange = () => { const p = PRESETS[+this.preset.value]; if (p) { this.freq.value = p[1]; this.bw.value = String(p[2]); this.sf.value = String(p[3]); this.cr.value = String(p[4]); } this.dirty = true; };
-    for (const i of [this.name, this.freq, this.bw, this.sf, this.cr, this.tx, this.hash]) i.oninput = i.onchange = () => { this.dirty = true; if (i !== this.name) this.matchPreset(); };
+    for (const i of [this.name, this.freq, this.bw, this.sf, this.cr, this.tx, this.hash]) i.oninput = i.onchange = () => { this.dirty = true; if (i !== this.name) this.matchPreset(); this.txHint(); };
     const grid = el("div"); grid.style.cssText = "display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:4px 14px";
     this.hashRow = f("Path hash size", this.hash, "Use what your mesh uses (SMF: 2 bytes). Older MeshCore radios only read 1-byte paths.");
     grid.append(f("Node name", this.name, "Up to 31 characters. Send an advert afterwards so others see it."), f("Preset", this.preset), f("Frequency (MHz)", this.freq),
-      f("Bandwidth", this.bw), f("Spreading factor", this.sf), f("Coding rate", this.cr), f("Transmit power (dBm)", this.tx), this.hashRow);
+      f("Bandwidth", this.bw), f("Spreading factor", this.sf), f("Coding rate", this.cr), this.txRow = f("Transmit power (dBm)", this.tx), this.hashRow);
+    this.txRow.append(this.txSays, this.txNeeds);
     const save = el("button", "btn sm primary", "Save"), undo = el("button", "btn sm", "Undo changes");
     this.msg = el("p", "muted"); this.msg.style.cssText = "margin:8px 0 0;font-size:12.5px";
     const row = el("div"); row.style.cssText = "display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px"; row.append(save, undo, el("span", "grow"));
@@ -1353,13 +1375,21 @@ const NodeSet = {
     return c;
   },
   matchPreset() { const i = PRESETS.findIndex((p) => Math.abs(p[1] - +this.freq.value) < 0.0005 && p[2] === +this.bw.value && p[3] === +this.sf.value && p[4] === +this.cr.value); this.preset.value = i < 0 ? "" : String(i); },
+  g2() { return me().bid === "stationg2"; },
+  txHint() { // the Station G2's amplifier: what a setting comes out as, and what it needs
+    const g = this.g2();
+    this.tx.max = g ? G2.MAX : 30; this.txSays.hidden = this.txNeeds.hidden = !g;
+    if (!g) return;
+    this.txSays.textContent = this.tx.value === "" ? "" : G2.says(+this.tx.value, +this.freq.value); this.txNeeds.textContent = G2.NEEDS;
+  },
   fill() { // from the node, unless the owner is part way through a change
+    this.txHint();
     if (this.dirty || !S.snap) return;
     const n = S.snap.node || {}, r = S.snap.radio || {};
     this.name.value = n.name || ""; this.freq.value = r.freq ? r.freq.toFixed(3) : ""; if (r.bw) this.bw.value = String(r.bw);
     if (r.sf) this.sf.value = String(r.sf); if (r.cr) this.cr.value = String(r.cr); this.tx.value = r.tx !== undefined ? r.tx : "";
     this.hashRow.style.display = r.hash >= 0 ? "" : "none"; if (r.hash >= 0) this.hash.value = String(r.hash);
-    this.matchPreset();
+    this.matchPreset(); this.txHint();
   },
   read() { // only what differs from the node, checked the way the node checks it
     const n = S.snap.node || {}, r = S.snap.radio || {}, body = {};
@@ -1372,6 +1402,10 @@ const NodeSet = {
     const freq = +this.freq.value, bw = +this.bw.value, sf = +this.sf.value, cr = +this.cr.value, tx = +this.tx.value;
     if (!(freq >= 150 && freq <= 2500)) return { error: "Enter a frequency in MHz, such as 909.875." };
     if (!Number.isInteger(tx) || tx < -9 || tx > 30) return { error: "Transmit power is a whole number of dBm, -9 to 30." };
+    if (this.g2()) {
+      if (tx > G2.MAX) return { error: "19 is the most the Station G2's amplifier can be driven with." };
+      if (tx !== r.tx && tx > G2.free(freq) && !confirm(G2.says(tx, freq) + "\n\nSet it?")) return { error: "Transmit power not changed." };
+    }
     if (Math.abs(freq - r.freq) > 0.0005 || bw !== r.bw || sf !== r.sf || cr !== r.cr || tx !== r.tx) body.radio = { freq: Math.round(freq * 1000) / 1000, bw, sf, cr, tx };
     const h = +this.hash.value; if (r.hash >= 0 && h !== r.hash) body.hash = h;
     return { body };

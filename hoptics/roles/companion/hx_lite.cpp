@@ -192,7 +192,17 @@ void draw(hx::Model &m)
         row(2, b);
         snprintf(b, sizeof(b), "BW %.1f  SF%u  CR%u", r.bw, r.sf, r.cr);
         row(3, b);
+#ifdef STATION_G2 // the setting feeds the amplifier: say what B&Q measured coming out (their table, settings 6 to 19)
+        static const uint16_t US[] = {260, 270, 280, 290, 300, 310, 320, 330, 340, 345, 350, 355, 360, 365};
+        static const uint16_t EU[] = {270, 280, 290, 300, 310, 320, 330, 340, 345, 350, 355, 360, 365, 370}; // tenths of a dBm
+        if (r.txPower >= 6 && r.txPower <= 19) {
+            const uint16_t d = (r.freq < 880 ? EU : US)[r.txPower - 6];
+            snprintf(b, sizeof(b), "Power %d = %u.%u dBm", r.txPower, (unsigned)(d / 10), (unsigned)(d % 10));
+        } else
+            snprintf(b, sizeof(b), "Power %d (amp input)", r.txPower);
+#else
         snprintf(b, sizeof(b), "Power %d dBm", r.txPower);
+#endif
         row(4, b);
         if (st.noiseFloor) {
             snprintf(b, sizeof(b), "Noise %d dBm", st.noiseFloor);

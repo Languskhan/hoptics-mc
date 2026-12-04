@@ -67,9 +67,17 @@ Download the firmware for your board from the [latest release](https://github.co
 
 ## The bare Heltec V4 and V4-R8 (Hoptics-MC Lite)
 
-The **Station G2** runs the same Lite companion on its 1.3" screen and button. Its transmit power is capped at 19, the
-most its power amplifier can be driven with (more would burn it out), and boosted receive gain starts off, as
-B&Q advise. It has no battery reading, so the Home page shows "DC" where the kits show the battery.
+The **Station G2** runs the same Lite companion on its 1.3" screen and button, and has every other role too
+(`.github/workflows/g2.yml`): the Hoptics dashboard as observer, observer + repeater or observer + room server (as on
+the M7, with role switching and updates from the page), plain repeater, room server, ESP-NOW bridge, USB companion and
+KISS modem. A GPS on its GROVE socket and I2C sensors on its GROVE/QWIIC sockets are found at start in every role.
+
+Its transmit power setting is what the radio feeds the power amplifier, not the output. The pages show what each
+setting comes out as, from B&Q's measured table (6 = 26 dBm ... 10 = 30 dBm / 1 W, the US licence-free limit ...
+16 = 35 dBm, B&Q's recommended most ... 19 = 36.5 dBm / 4.46 W on US915), ask before going over the licence-free limit,
+and every G2 image caps the setting at 19 in the radio driver (`tools/tx_cap.py`): more damages the amplifier. The
+amplifier needs a 15 V USB-C PD charger (20 W or more) or 9-19 V DC; on plain 5 V USB it is off. Boosted receive gain
+starts off, as B&Q advise. There is no battery reading, so Home shows "DC" where the kits show the battery.
 
 The board on its own, with its small screen or without one, runs the same companion and the same web page as the
 kits. Use it with the MeshCore apps over Bluetooth as usual; the web page is extra and off until you turn it on.

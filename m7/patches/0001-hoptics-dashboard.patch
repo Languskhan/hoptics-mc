@@ -1390,3 +1390,55 @@ index 3e035a9..30fd37a 100644
 +  +<helpers/esp32/HopticsSafety.cpp>
 +  +<helpers/esp32/HopticsDm.cpp>
 +  +<helpers/esp32/HopticsHA.cpp>
+diff --git a/variants/station_g2/platformio.ini b/variants/station_g2/platformio.ini
+index 3d86c95..62f4153 100644
+--- a/variants/station_g2/platformio.ini
++++ b/variants/station_g2/platformio.ini
+@@ -343,3 +343,47 @@ lib_deps =
+   JChristensen/Timezone
+   paulstoffregen/Time@1.6.1
+   0neblock/SNMP_Agent
++
++; ---------------------------------------------------------------- Hoptics dashboard builds (as on the ThinkNode M7)
++; The Station G2 with the Hoptics dashboard: observer / repeater and room server, on Wi-Fi. Every image carries
++; HXBOARD:stationg2 and the dashboard takes no other. TX power: the build caps it at MAX_LORA_TX_POWER (19) for the PA
++; (tools/tx_cap.py in the Hoptics repo adds the cap to the radio driver before the build).
++[hoptics_g2]
++build_flags =
++  ${hoptics_m7.build_flags}
++  -D HX_BOARD_ID='"stationg2"'
++  -D HX_BRAND='"Hoptics G2"'
++  -D HX_MODEL='"Station G2"'
++  -D HX_REQUIRE_BOARD_TAG
++  -Wl,-u,hxBoardTag
++hoptics_src =
++  +<helpers/esp32/HopticsData.cpp>
++  +<helpers/esp32/HopticsRegion.cpp>
++  +<helpers/esp32/HopticsAlerts.cpp>
++  +<helpers/esp32/HopticsSafety.cpp>
++  +<helpers/esp32/HopticsDm.cpp>
++  +<helpers/esp32/HopticsHA.cpp>
++
++[env:Hoptics_G2_repeater_observer]
++extends = env:Station_G2_repeater_observer_mqtt
++build_flags =
++  ${env:Station_G2_repeater_observer_mqtt.build_flags}
++  ${hoptics_g2.build_flags}
++  -D HOPTICS_M7_ROLE='"repeater"'
++  -UADVERT_NAME
++  -D ADVERT_NAME='"Hoptics G2"'
++build_src_filter =
++  ${env:Station_G2_repeater_observer_mqtt.build_src_filter}
++  ${hoptics_g2.hoptics_src}
++
++[env:Hoptics_G2_room_observer]
++extends = env:Station_G2_room_server_observer_mqtt
++build_flags =
++  ${env:Station_G2_room_server_observer_mqtt.build_flags}
++  ${hoptics_g2.build_flags}
++  -D HOPTICS_M7_ROLE='"room"'
++  -UADVERT_NAME
++  -D ADVERT_NAME='"Hoptics G2 Room"'
++build_src_filter =
++  ${env:Station_G2_room_server_observer_mqtt.build_src_filter}
++  ${hoptics_g2.hoptics_src}

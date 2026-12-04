@@ -241,6 +241,10 @@ details{margin-top:6px}summary{cursor:pointer;color:var(--cyan);font-size:13px}
       <p class="dim">New builds: <a id="dlink" href="https://github.com/Languskhan/hoptics-mc/tree/m7-builds/Hoptics_M7_repeater_observer" target="_blank" rel="noopener"><span class="hxbrand">Hoptics</span> downloads ↗</a></p>
       <p class="dim">Something wrong? Post what happened (and the Console's output) in #bug-reports on the <a href="https://discord.gg/sPsYFkdVFq" target="_blank" rel="noopener noreferrer">Hoptics Discord ↗</a>.</p></div>
   </div>
+  <div class="card glass" id="g2card" hidden><h3>Transmit power (Station G2)</h3>
+    <div class="row"><select id="g2tx"></select><button class="b" id="g2set">Save</button><span class="dim" id="g2msg">Loading...</span></div>
+    <p class="dim" id="g2say" style="margin:0 0 8px"></p>
+    <p class="dim" style="margin:0">The setting is what the radio feeds the amplifier, not the output; the outputs are B&amp;Q's own measurements (&plusmn;2 dB). The amplifier only works from a 15 V USB-C PD charger (20 W or more, with a C-to-C cable) or 9-19 V DC: on an ordinary 5 V USB port it is off and only the red LED is lit (red, green and blue lit = powered). Sending at setting 17 draws about 0.85 A at 14 V. Never send without the antenna on.</p></div>
   <div class="card glass"><h3>Role</h3><div id="rolecard"><span class="dim">Loading...</span></div></div>
   <div class="card glass"><h3>Updates</h3><div class="row"><select id="chan"><option value="stable">Stable</option><option value="beta">Beta</option></select><button class="b" id="chk">Check for updates</button><span class="dim" id="chkmsg"></span></div></div>
   <div class="card glass"><h3>Alerts (Discord or ntfy)</h3><div id="alertcard"><span class="dim">Loading...</span></div></div>
@@ -1420,11 +1424,34 @@ const BOARDS={
  rc32:{brand:"Hoptics RC32",builds:"rc32-builds",beta:"rc32-beta",maxBin:6500000,rep:"Hoptics_RC32_repeater_observer",room:"Hoptics_RC32_room_observer",
   more:[{id:"comp_hx",env:"Hoptics_RC32_companion",name:"Companion (Bluetooth) + Hoptics-MC page",web:1,desc:"Your own radio for the MeshCore app over Bluetooth, with the Hoptics-MC web page (chat, map, settings). No MQTT uploading."},
    {id:"comp_usb",env:"heltec_rc32_companion_radio_usb",name:"Companion (USB)",desc:"Your own radio for the MeshCore app or a computer, over USB."},
-   {id:"kiss",env:"heltec_rc32_kiss_modem",name:"KISS modem",desc:"A plain radio modem for other software (no mesh logic)."}]}};
+   {id:"kiss",env:"heltec_rc32_kiss_modem",name:"KISS modem",desc:"A plain radio modem for other software (no mesh logic)."}]},
+ stationg2:{brand:"Hoptics G2",builds:"g2-builds",beta:"g2-beta",maxBin:6500000,rep:"Hoptics_G2_repeater_observer",room:"Hoptics_G2_room_observer",
+  more:[{id:"comp_hx",env:"Hoptics_G2_companion",name:"Companion (Bluetooth) + Hoptics-MC page",web:1,desc:"Your own radio for the MeshCore app over Bluetooth, with the Hoptics-MC web page (chat, map, settings). No MQTT uploading."},
+   {id:"comp_usb",env:"Station_G2_companion_radio_usb",name:"Companion (USB)",desc:"Your own radio for the MeshCore app or a computer, over USB."},
+   {id:"kiss",env:"Station_G2_kiss_modem",name:"KISS modem",desc:"A plain radio modem for other software (no mesh logic)."}]}};
 const BRD=()=>BOARDS[(S.self&&S.self.board)||"m7"]||BOARDS.m7;
 const buildsUrl=()=>"https://raw.githubusercontent.com/Languskhan/hoptics-mc/"+(CHAN==="beta"?BRD().beta:BRD().builds)+"/";
 const ROLES_OF=()=>{const b=BRD();return dashRoles(b.rep,b.room).concat(b.more)};
-function brandUI(){const b=BRD();document.title=b.brand;document.querySelectorAll(".hxbrand").forEach(e=>e.textContent=b.brand);
+// ---- Station G2: the TX setting drives a power amplifier. Outputs for settings 6..19 are B&Q's measurements
+// (wiki.bqvoy.com/en/meshtastic/station-g2); the firmware itself never drives the amplifier past 19.
+const G2={US:[26,27,28,29,30,31,32,33,34,34.5,35,35.5,36,36.5],EU:[27,28,29,30,31,32,33,34,34.5,35,35.5,36,36.5,37],freq:0,now:null,built:false,
+  eu(){return this.freq>0&&this.freq<880},out(tx){return(this.eu()?this.EU:this.US)[tx-6]},free(){return this.eu()?6:10},clean(){return this.eu()?15:16},
+  watts(d){const w=Math.pow(10,(d-30)/10);return w>=1?(Math.round(w*100)/100)+" W":Math.round(w*1000)+" mW"},
+  says(tx){let t="";if(tx===this.free())t="The licence-free limit for this band.";
+    else if(tx>this.free())t="Above the licence-free limit: only where your licence and local rules allow it (amateur rules generally don't allow encrypted traffic, which MeshCore's is). It can also make up for a long coax run.";
+    if(tx>this.clean())t+=" Past the amplifier's clean range (B&Q recommend "+this.clean()+" at most here): little more range, more heat.";return t.trim()},
+  fill(){const s=$("g2tx"),keep=s.value;s.replaceChildren();for(let tx=6;tx<=19;tx++){const o=document.createElement("option");o.value=tx;
+      o.textContent=tx+"  =  "+this.out(tx)+" dBm ("+this.watts(this.out(tx))+")"+(tx===this.free()?"  licence-free limit":"");s.append(o)}
+    if(keep)s.value=keep;else if(this.now>=6&&this.now<=19)s.value=this.now;$("g2say").textContent=this.says(+s.value)},
+  async read(){try{const r=await cli(["get tx","get radio"]);const tx=parseInt(val(r[0]),10),f=parseFloat(val(r[1]));
+      if(f>=150&&f<=2500)this.freq=f;this.now=Number.isInteger(tx)?Math.min(tx,19):null;$("g2tx").value="";this.fill();
+      $("g2msg").textContent=this.now===null?"Couldn't read the setting.":this.now<6?"Now: "+this.now+" (below B&Q's table).":"Now: "+this.now+"."}catch(e){$("g2msg").textContent="Couldn't read the setting."}},
+  init(){if(this.built||S.viewer)return;this.built=true;$("g2card").hidden=false;this.fill();this.read();
+    $("g2tx").onchange=()=>{$("g2say").textContent=this.says(+$("g2tx").value)};
+    $("g2set").onclick=async()=>{const tx=+$("g2tx").value;if(!(Number.isInteger(tx)&&tx>=6&&tx<=19))return;
+      if(tx>this.free()&&!confirm("Setting "+tx+" = about "+this.out(tx)+" dBm ("+this.watts(this.out(tx))+").\n\n"+this.says(tx)+"\n\nSet it?"))return;
+      $("g2msg").textContent="Saving...";try{await cli(["set tx "+tx]);await this.read()}catch(e){$("g2msg").textContent="Couldn't save it."}}}};
+function brandUI(){const b=BRD();if(S.self&&S.self.board==="stationg2")G2.init();document.title=b.brand;document.querySelectorAll(".hxbrand").forEach(e=>e.textContent=b.brand);
   const d=$("dlink");if(d)d.href="https://github.com/Languskhan/hoptics-mc/tree/"+b.builds+"/"+b.rep}
 async function fetchBuild(env,msg){
   msg("Downloading the "+env+" build...");
