@@ -161,6 +161,8 @@ jobs:
           cp $B/firmware-merged.bin "$OUT/hoptics-mc-${{ matrix.board }}-${{ matrix.role }}-$VER.factory.bin"
           cp $B/firmware.elf "$OUT/hoptics-mc-${{ matrix.board }}-${{ matrix.role }}-$VER.elf" || true
           (cd $OUT && sha256sum *.bin > SHA256SUMS.txt)
+          # what the page's "Check for updates" reads (tools/latest_json.py)
+          python tools/latest_json.py "$OUT/hoptics-mc-${{ matrix.board }}-${{ matrix.role }}-$VER.update.bin" "$VER" "$OUT/latest.json"
           ls -la $OUT
 
       - uses: actions/upload-artifact@v4

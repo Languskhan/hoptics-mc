@@ -2403,6 +2403,11 @@ void UITask::webExtras(std::string &o, uint32_t histHave) const
              hxota::slot(), hxota::trial() ? "true" : "false",
              hxota::waiting() ? "waiting" : hxota::declined() ? "declined" : hxota::failed() ? "failed" : hxota::restartWanted ? "restarting" : "");
     o += b;
+    { // which builds "Check for updates" compares against, and the running build's own hash
+        char app[65];
+        snprintf(b, sizeof(b), ",\"bid\":\"%s\",\"app\":\"%s\"", hxota::boardId(), hxota::appHash(app) ? app : "");
+        o += b;
+    }
     const hoptics::MapStatus ms = hoptics::TileMap::get().status();
     snprintf(b, sizeof(b), ",\"tiles\":%u,\"tilesKB\":%u,\"tilesCapKB\":%u,\"tilesCard\":%s", (unsigned)ms.savedTiles, (unsigned)ms.savedKB,
              (unsigned)ms.capKB, ms.onCard ? "true" : "false");

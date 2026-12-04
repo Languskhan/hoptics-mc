@@ -113,15 +113,16 @@ bool taken = false;
 Query pending;
 std::string *reply = nullptr;
 
-// what the page may load and talk to: itself, the map tiles, the terrain service, and the live feed's server only
-// (setFeed). Kept whole between changes: the server sends the header from this buffer (one server task; setFeed runs
+// what the page may load and talk to: itself, the map tiles, the terrain service, the published Hoptics builds (its
+// "Check for updates": raw.githubusercontent.com, read only; the node checks every image itself), and the live feed's
+// server only (setFeed). Kept whole between changes: the server sends the header from this buffer (one server task; setFeed runs
 // on the main loop, so it's written under the lock and copied out per request)
-char csp[420] = "";
+char csp[480] = "";
 void makeCsp(const char *feedOrigin)
 {
     snprintf(csp, sizeof(csp),
              "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: "
-             "https://tile.openstreetmap.org; connect-src 'self'%s%s https://api.open-meteo.com; frame-ancestors 'none'; "
+             "https://tile.openstreetmap.org; connect-src 'self'%s%s https://api.open-meteo.com https://raw.githubusercontent.com; frame-ancestors 'none'; "
              "base-uri 'none'; form-action 'none'",
              feedOrigin[0] ? " " : "", feedOrigin);
 }

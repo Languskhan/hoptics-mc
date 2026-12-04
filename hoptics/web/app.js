@@ -1260,6 +1260,45 @@ V.manage = {
   },
 };
 
+// ---- "Check for updates": where each board's published builds are (the board id is the node's own HXBOARD tag, so a
+// node only ever sees builds for itself). Each folder has a latest.json (tools/latest_json.py). Everything read here is
+// checked: the file name's shape, the size, the SHA-256 of what downloads; and the node then checks the image again
+// (its board tag, the image itself) and asks on its own screen or button before it installs anything.
+const Updates = {
+  RAW: "https://raw.githubusercontent.com/Languskhan/hoptics-mc/",
+  BOARDS: { // board id: [stable branch, testing branch, folder, the json's name]
+    v4: ["builds", "builds-test", "hoptics-mc-heltec-v4-expansion-kit-companion/hoptics-mc-heltec-v4-expansion-kit-companion/", "latest.json"],
+    v4r8: ["builds", "builds-test", "hoptics-mc-heltec-v4-r8-expansion-kit-v2-companion/hoptics-mc-heltec-v4-r8-expansion-kit-v2-companion/", "latest.json"],
+    tdeck: ["builds", "builds-test", "hoptics-mc-lilygo-t-deck-plus-companion/hoptics-mc-lilygo-t-deck-plus-companion/", "latest.json"],
+    m9: ["builds", "builds-test", "hoptics-mc-elecrow-thinknode-m9-companion/hoptics-mc-elecrow-thinknode-m9-companion/", "latest.json"],
+    v4bare: ["heltec-builds", "heltec-test", "v4/", "companion-ble.latest.json"],
+    v4r8bare: ["heltec-builds", "heltec-test", "v4r8/", "companion-ble.latest.json"],
+    rc32: ["rc32-builds", "rc32-beta", "Hoptics_RC32_companion/", "latest.json"],
+  },
+  where(bid, chan) { const b = this.BOARDS[bid]; if (!b) throw new Error("no published builds for this board yet"); return this.RAW + (chan === "test" ? b[1] : b[0]) + "/" + b[2]; },
+  async check(n, chan) {
+    const dir = this.where(n.bid, chan), r = await fetch(dir + this.BOARDS[n.bid][3], { cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer" });
+    if (!r.ok) throw new Error(r.status === 404 ? "nothing published on that channel yet" : "GitHub answered " + r.status);
+    const j = await r.json(), hex = /^[0-9a-f]{64}$/;
+    if (!j || typeof j.file !== "string" || !/^[A-Za-z0-9._-]{1,120}\.update\.bin$/.test(j.file) || !hex.test(j.sha256) || !hex.test(j.app) ||
+        !(j.size > 100000 && j.size <= 6553600) || typeof j.version !== "string" || !/^[0-9A-Za-z.+-]{1,32}$/.test(j.version) || isNaN(Date.parse(j.built)))
+      throw new Error("the published description isn't valid");
+    return { dir, file: j.file, sha256: j.sha256, size: j.size, version: j.version, built: j.built, newer: !n.app || j.app !== n.app };
+  },
+  async fetch(u, say) {
+    say("Downloading " + u.version + "...");
+    const r = await fetch(u.dir + u.file, { cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer" });
+    if (!r.ok) throw new Error("download failed (" + r.status + ")");
+    const b = new Uint8Array(await r.arrayBuffer());
+    if (b.length !== u.size) throw new Error("the download is the wrong size");
+    say("Checking it...");
+    await new Promise((ok) => setTimeout(ok, 30)); // let the message show before the hashing
+    const h = SHA.sha256(b), hx = Array.from(h, (x) => x.toString(16).padStart(2, "0")).join("");
+    if (hx !== u.sha256) throw new Error("the checksum doesn't match: not sending it");
+    return new Blob([b], { type: "application/octet-stream" });
+  },
+};
+
 // LoRa presets: the same list as the node's own screen (PRESETS in hoptics/ui/hx_ui.cpp; keep the two in step)
 const PRESETS = [
   ["USA / Canada (recommended)", 910.525, 62.5, 7, 5], ["USA: Southern California", 927.875, 62.5, 7, 5],
@@ -1374,15 +1413,44 @@ V.device = {
       const f = pick.files[0]; if (!f) return;
       if (DEMO) { toast("Not in the demo"); return; }
       if (!armed) { armed = true; go.textContent = "Tap again to install"; return; } // no pop-up confirm: a second tap
-      armed = false; go.disabled = pick.disabled = true; go.textContent = "Sending..."; bar.style.display = "";
-      Poll.hold = Date.now() + 600000;
-      const r = await API.update(f, (p) => { bi.style.width = Math.round(p * 100) + "%"; this.fwMsg.textContent = "Sending " + Math.round(p * 100) + "%"; });
-      go.textContent = "Install"; pick.disabled = false;
+      armed = false; go.disabled = pick.disabled = true; go.textContent = "Sending...";
+      await sendFw(f);
+      go.textContent = "Install"; pick.disabled = false; go.disabled = false;
+    };
+    // an image to the node (a chosen file, or a build fetched by "Check for updates"): the node checks it again
+    const sendFw = async (blob) => {
+      bar.style.display = ""; Poll.hold = Date.now() + 600000;
+      const r = await API.update(blob, (p) => { bi.style.width = Math.round(p * 100) + "%"; this.fwMsg.textContent = "Sending " + Math.round(p * 100) + "%"; });
       if (r.ok && r.confirm) { this.fwMsg.textContent = "Checked. Tap Install on the node's screen (a bare Heltec board: click its button twice) within two minutes; the node then restarts into it and this page reconnects by itself."; Poll.hold = 0; this.fwAsked = Date.now(); this.fwSlot = me().slot || ""; toast("Confirm the update on the node"); }
       else if (r.ok) { this.fwMsg.textContent = "Checked and installed. The node is restarting into it; this page reconnects by itself."; Poll.hold = Date.now() + 12000; toast("Update installed, restarting"); }
-      else { Poll.hold = 0; go.disabled = false; bar.style.display = "none"; this.fwMsg.textContent = "Not installed: " + r.error; }
+      else { Poll.hold = 0; bar.style.display = "none"; this.fwMsg.textContent = "Not installed: " + r.error; }
+      return r.ok;
     };
-    row.append(pick, go); fw.append(note, row, bar, this.fwMsg);
+    // "Check for updates": this board's newest published build, straight from GitHub
+    const chk = el("div"); chk.style.cssText = "display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:0 0 10px";
+    const chan = el("select"); for (const [v, t] of [["stable", "Stable builds"], ["test", "Testing builds"]]) { const o = el("option", "", t); o.value = v; chan.append(o); }
+    chan.value = store("updchan") === "test" ? "test" : "stable"; chan.onchange = () => store("updchan", chan.value);
+    const look = el("button", "btn sm primary", "Check for updates");
+    const updMsg = el("span", "muted"); updMsg.style.fontSize = "12.5px";
+    look.onclick = async () => {
+      if (DEMO) { toast("Not in the demo"); return; }
+      look.disabled = true; updMsg.textContent = "Checking...";
+      try {
+        const u = await Updates.check(me(), chan.value);
+        if (!u.newer) { updMsg.textContent = "Up to date: this node runs the newest " + (chan.value === "test" ? "testing" : "stable") + " build" + (u.version ? " (" + u.version + ")" : "") + "."; return; }
+        updMsg.textContent = "";
+        const inst = el("button", "btn sm primary", "Install " + u.version);
+        updMsg.append(u.version + ", built " + new Date(u.built).toLocaleString() + " ", inst);
+        inst.onclick = async () => {
+          inst.disabled = true;
+          try { const blob = await Updates.fetch(u, (t) => (this.fwMsg.textContent = t)); updMsg.textContent = ""; await sendFw(blob); }
+          catch (e) { this.fwMsg.textContent = "Not installed: " + e.message; inst.disabled = false; }
+        };
+      } catch (e) { updMsg.textContent = "Couldn't check: " + e.message; }
+      finally { look.disabled = false; }
+    };
+    chk.append(chan, look, updMsg);
+    row.append(pick, go); fw.append(chk, note, row, bar, this.fwMsg);
     const tl = card("Offline map tiles", "c6", el("span", "dim", "for the node's own map"));
     this.tlInfo = tl.appendChild(el("div", "kvlist"));
     const tnote = el("p", "muted", "Add a folder of tiles laid out as zoom/x/y.png (for example from Mobile Atlas Creator) and the node's map shows them without internet; with a microSD card in they go on the card. A card can also carry a ready-made map pack, read as it is: maps/<style>/zoom/x/y.png or map/zoom/x/y.png (Meshtastic), or tiles/zoom/x/y.png (MeshCore). Use a tile source that allows keeping tiles offline: OpenStreetMap's own servers don't allow bulk downloads.");

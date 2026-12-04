@@ -124,6 +124,8 @@ jobs:
             sed -n "s/.*HOPTICS_VERSION='\"\([0-9.]*\)[^']*'.*/\1/p" platformio.local.ini | head -1 > $OUT/version.txt
           fi
           echo "version $(cat $OUT/version.txt)"
+          # what the pages' "Check for updates" reads
+          python tools/latest_json.py "$OUT/${{ matrix.env }}.update.bin" "$(cat $OUT/version.txt | grep -E '^[0-9A-Za-z.+-]+$' || echo 1)" "$OUT/latest.json"
 
       - uses: actions/upload-artifact@v4
         with:

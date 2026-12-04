@@ -92,6 +92,10 @@ jobs:
           cp $B/firmware-merged.bin $OUT/${{ matrix.role }}.factory.bin
           cp $B/firmware.bin $OUT/${{ matrix.role }}.update.bin
           (cd $OUT && sha256sum ${{ matrix.role }}.*.bin | tee SHA256SUMS-${{ matrix.role }}.txt)
+          # what the Hoptics-MC page's "Check for updates" reads (the stock roles have no page, but it costs nothing)
+          VER=$(grep -oE "HOPTICS_VERSION='\"[^\"]+" platformio.local.ini | sed -E "s/.*\"//")
+          [ "${{ matrix.src }}" = hoptics ] || VER=1
+          python tools/latest_json.py "$OUT/${{ matrix.role }}.update.bin" "$VER" "$OUT/${{ matrix.role }}.latest.json"
 
       - uses: actions/upload-artifact@v4
         with:
