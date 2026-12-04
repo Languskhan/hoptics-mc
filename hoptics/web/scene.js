@@ -31,7 +31,7 @@ const HxScene = (() => {
     return Math.max(0, r1 + r2 + r3 + r4 + n + .1);
   };
   const fit = (cv, w, h) => {
-    const dpr = Math.min(1.5, devicePixelRatio || 1);
+    const dpr = Math.min(2, devicePixelRatio || 1); // sharp on Retina and phone screens
     cv.width = Math.max(1, Math.round(w * dpr)); cv.height = Math.max(1, Math.round(h * dpr));
     return dpr;
   };
@@ -76,15 +76,18 @@ const HxScene = (() => {
     const a = hash(xi, yi), b = hash(xi + 1, yi), c = hash(xi, yi + 1), d = hash(xi + 1, yi + 1);
     return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
   };
-  const elev = (lat, lon) => { // the real grid, smoothly in between, with a little roughness that grows with height
+  const cr = (p0, p1, p2, p3, t) => p1 + .5 * t * (p2 - p0 + t * (2 * p0 - 5 * p1 + 4 * p2 - p3 + t * (3 * (p1 - p2) + p3 - p0)));
+  const elev = (lat, lon) => { // the real grid, smooth in between (Catmull-Rom), with a little roughness that grows with height
     const fx = Math.max(0, Math.min(DC - 1.001, (lon - LON0) / (LON1 - LON0) * (DC - 1))), fy = Math.max(0, Math.min(DR - 1.001, (lat - LAT0) / (LAT1 - LAT0) * (DR - 1)));
-    const i = Math.floor(fx), j = Math.floor(fy), u = fx - i, v = fy - j, g = (x, y) => DEM[y * DC + x];
-    const h = (g(i, j) * (1 - u) + g(i + 1, j) * u) * (1 - v) + (g(i, j + 1) * (1 - u) + g(i + 1, j + 1) * u) * v;
-    return h + Math.min(h, 1500) * .05 * (vnoise(lat * 45, lon * 35) - .5);
+    const i = Math.floor(fx), j = Math.floor(fy), u = fx - i, v = fy - j;
+    const g = (x, y) => DEM[Math.max(0, Math.min(DR - 1, y)) * DC + Math.max(0, Math.min(DC - 1, x))];
+    const row = (y) => cr(g(i - 1, y), g(i, y), g(i + 1, y), g(i + 2, y), u);
+    const h = Math.max(0, cr(row(j - 1), row(j), row(j + 1), row(j + 2), v));
+    return h + Math.min(h, 1500) * .035 * (vnoise(lat * 60, lon * 48) - .5);
   };
 
   function backdrop(cv, colors) {
-    const ctx = cv.getContext("2d"), NX = 150, NZ = 100;
+    const ctx = cv.getContext("2d"), NX = 210, NZ = 140;
     const grid = new Float32Array((NX + 1) * (NZ + 1)), at = (i, j) => grid[j * (NX + 1) + i];
     for (let j = 0; j <= NZ; j++) for (let i = 0; i <= NX; i++) grid[j * (NX + 1) + i] = elev(LAT0 + (LAT1 - LAT0) * j / NZ, LON0 + (LON1 - LON0) * i / NX);
     const lerpH = (lat, lon) => { // from the grid, so radios sit exactly on the drawn ground
@@ -116,42 +119,50 @@ const HxScene = (() => {
     function drawHills() {
       hills = document.createElement("canvas"); fit(hills, W, H);
       const t = hills.getContext("2d"); t.scale(dpr, dpr);
-      const bg = rgb(col.bg), ln = rgb(col.line), g = .4 + .6 * col.glow, dx = (LON1 - LON0) / NX * KX, dz = (LAT1 - LAT0) / NZ * KZ;
-      const P = new Array((NX + 1) * (NZ + 1));
-      for (let j = 0; j <= NZ; j++) for (let i = 0; i <= NX; i++) P[j * (NX + 1) + i] = proj(LAT0 + (LAT1 - LAT0) * j / NZ, LON0 + (LON1 - LON0) * i / NX, at(i, j));
+      const bg = rgb(col.bg), ln = rgb(col.line), tx = rgb(col.text), g = .4 + .6 * col.glow, dx = (LON1 - LON0) / NX * KX, dz = (LAT1 - LAT0) / NZ * KZ;
+      const mix = (a, b, k) => a.map((c, n) => c + (b[n] - c) * k);
+      const low = mix(bg, ln, .2), mid = ln, high = mix(ln, tx, .55); // valley floor, foothills, ridge tops
+      const P = new Array((NX + 1) * (NZ + 1)), S = new Float32Array((NX + 1) * (NZ + 1));
       const L = [-.55, .62, .56]; // light from the north-west, above
+      for (let j = 0; j <= NZ; j++) for (let i = 0; i <= NX; i++) {
+        P[j * (NX + 1) + i] = proj(LAT0 + (LAT1 - LAT0) * j / NZ, LON0 + (LON1 - LON0) * i / NX, at(i, j));
+        const hx = (at(Math.min(NX, i + 1), j) - at(Math.max(0, i - 1), j)) / 2000 * EX / dx, hz = (at(i, Math.min(NZ, j + 1)) - at(i, Math.max(0, j - 1))) / 2000 * EX / dz;
+        S[j * (NX + 1) + i] = Math.max(0, (-hx * L[0] + L[1] - hz * L[2]) / Math.hypot(hx, 1, hz));
+      }
       for (let j = NZ - 1; j >= 0; j--) { // far to near, so nearer ground covers what's behind it
-        const fade = .35 + .65 * (1 - j / NZ);
+        const fade = .4 + .6 * (1 - j / NZ);
         for (let i = 0; i < NX; i++) {
-          const hx = (at(i + 1, j) - at(i, j)) / 1000 * EX / dx, hz = (at(i, j + 1) - at(i, j)) / 1000 * EX / dz;
-          const nl = Math.hypot(hx, 1, hz), shade = Math.max(0, (-hx * L[0] + L[1] - hz * L[2]) / nl), up = Math.min(1, at(i, j) / 1600);
-          const k = Math.max(.05 + .15 * up, Math.min(.75, .08 + .3 * up + 1.0 * (shade - .62))) * fade * g;
-          t.fillStyle = `rgb(${bg.map((c, n) => Math.round(c + (ln[n] - c) * k)).join(",")})`;
-          const a = P[j * (NX + 1) + i], b = P[j * (NX + 1) + i + 1], c = P[(j + 1) * (NX + 1) + i + 1], d = P[(j + 1) * (NX + 1) + i];
-          t.beginPath(); t.moveTo(a[0], a[1]); t.lineTo(b[0], b[1]); t.lineTo(c[0], c[1]); t.lineTo(d[0], d[1]); t.closePath(); t.fill(); t.strokeStyle = t.fillStyle; t.lineWidth = .6; t.stroke();
+          const q = [j * (NX + 1) + i, j * (NX + 1) + i + 1, (j + 1) * (NX + 1) + i + 1, (j + 1) * (NX + 1) + i];
+          const shade = (S[q[0]] + S[q[1]] + S[q[2]] + S[q[3]]) / 4, up = Math.min(1, (at(i, j) + at(i + 1, j + 1)) / 2 / 2000);
+          const base = up < .25 ? mix(low, mid, up / .25 * .55) : mix(mix(low, mid, .55), high, Math.min(1, (up - .25) / .75));
+          const lit = Math.max(.42, Math.min(1.3, .68 + 1.15 * (shade - .62) + .3 * up));
+          const c = mix(bg, base, Math.min(1, lit * fade * g));
+          t.fillStyle = t.strokeStyle = `rgb(${c.map(Math.round).join(",")})`;
+          const a = P[q[0]], b = P[q[1]], cc = P[q[2]], d = P[q[3]];
+          t.beginPath(); t.moveTo(a[0], a[1]); t.lineTo(b[0], b[1]); t.lineTo(cc[0], cc[1]); t.lineTo(d[0], d[1]); t.closePath(); t.fill(); t.lineWidth = .5; t.stroke();
         }
       }
       t.strokeStyle = col.line; // the Hoptics wireframe over the ground
-      for (let j = NZ; j >= 0; j -= 2) {
-        t.globalAlpha = (.05 + .22 * (1 - j / NZ)) * g; t.lineWidth = .5 + .5 * (1 - j / NZ);
+      for (let j = NZ; j >= 0; j -= 3) {
+        t.globalAlpha = (.06 + .26 * (1 - j / NZ)) * g; t.lineWidth = .4 + .5 * (1 - j / NZ);
         t.beginPath(); for (let i = 0; i <= NX; i++) { const p = P[j * (NX + 1) + i]; i ? t.lineTo(p[0], p[1]) : t.moveTo(p[0], p[1]); } t.stroke();
       }
       t.globalAlpha = .07 * g; t.lineWidth = .5;
-      for (let i = 0; i <= NX; i += 3) { t.beginPath(); for (let j = 0; j <= NZ; j++) { const p = P[j * (NX + 1) + i]; j ? t.lineTo(p[0], p[1]) : t.moveTo(p[0], p[1]); } t.stroke(); }
-      t.strokeStyle = col.acc; t.lineCap = t.lineJoin = "round"; // rivers, following the ground
+      for (let i = 0; i <= NX; i += 5) { t.beginPath(); for (let j = 0; j <= NZ; j++) { const p = P[j * (NX + 1) + i]; j ? t.lineTo(p[0], p[1]) : t.moveTo(p[0], p[1]); } t.stroke(); }
+      t.strokeStyle = col.acc; t.lineCap = t.lineJoin = "round"; t.shadowColor = col.acc; t.shadowBlur = 6 * col.glow; // rivers, glowing, following the ground
       for (const r of Object.values(RIVERS)) {
-        t.globalAlpha = .4 * g; t.beginPath();
+        t.globalAlpha = .7 * g; t.beginPath();
         for (let k = 1, first = 1; k < r.length; k++) for (let s = 0; s <= 12; s++) {
           const la = r[k - 1][0] + (r[k][0] - r[k - 1][0]) * s / 12, lo = r[k - 1][1] + (r[k][1] - r[k - 1][1]) * s / 12;
           if (la < LAT0 || la > LAT1 || lo < LON0 || lo > LON1) { first = 1; continue; }
-          const p = proj(la, lo, lerpH(la, lo) + 15); t.lineWidth = .6 + 1.1 * p[2];
+          const p = proj(la, lo, lerpH(la, lo) + 15); t.lineWidth = .5 + 1.2 * p[2];
           first ? t.moveTo(p[0], p[1]) : t.lineTo(p[0], p[1]); first = 0;
         }
         t.stroke();
       }
       const lake = proj(38.74, -121.12, 160); // Folsom Lake
       t.globalAlpha = .35 * g; t.fillStyle = col.acc; t.beginPath(); t.ellipse(lake[0], lake[1], 16 * lake[2], 5 * lake[2], -.4, 0, 7); t.fill();
-      t.globalAlpha = 1;
+      t.shadowBlur = 0; t.globalAlpha = 1;
     }
     function resize() {
       W = cv.clientWidth || innerWidth; H = cv.clientHeight || innerHeight;
@@ -205,7 +216,7 @@ const HxScene = (() => {
           }
         }
       }
-      const font = (p) => `${Math.round(9 + 4 * p)}px system-ui,-apple-system,"Segoe UI",sans-serif`;
+      const font = (p) => `600 ${Math.round(9 + 4 * p)}px system-ui,-apple-system,"Segoe UI",sans-serif`;
       nodes.forEach((n, i) => {
         const age = lit.has(i) ? lit.get(i) : -1, on = age >= 0 && age < 2400, r = (n.rpt ? 4.4 : 2.8) * (.55 + .7 * n.p);
         ctx.globalAlpha = .5; ctx.strokeStyle = on ? col.acc : col.soft; ctx.lineWidth = 1; // the pin, from the ground up
@@ -223,7 +234,7 @@ const HxScene = (() => {
         ctx.fill(); ctx.shadowBlur = 0;
         if (n.label && n.p > .36) {
           ctx.globalAlpha = on ? .95 : .55; ctx.fillStyle = on ? col.text : col.soft; ctx.font = font(n.p);
-          ctx.fillText(n.name, n.sx + r + 5, n.sy + 3);
+          ctx.lineJoin = "round"; ctx.lineWidth = 3; ctx.strokeStyle = col.bg; ctx.strokeText(n.name, n.sx + r + 5, n.sy + 3); ctx.fillText(n.name, n.sx + r + 5, n.sy + 3);
         }
       });
       ctx.globalAlpha = 1;
