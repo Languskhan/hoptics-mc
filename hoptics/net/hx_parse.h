@@ -115,4 +115,20 @@ bool remoteBody(const char *p, const char *end, uint8_t &action, uint8_t key[6],
 // r, c a whole number in range (256 must not wrap to 0, Public). False: bad request; tooLong: the text didn't fit or
 // is empty
 bool sendBody(const char *p, const char *end, int &channel, bool &room, uint8_t key[6], char *text, size_t n, bool &tooLong);
+// POST /api/settings: {"name":"...","radio":{"freq":909.875,"bw":62.5,"sf":9,"cr":5,"tx":22},"hash":1}, each part
+// optional but at least one there. name: 1-31 bytes of UTF-8, not only spaces. radio: all five fields, freq 150-2500
+// MHz, bw one of LoRa's bandwidths, sf 5-12, cr 5-8, tx -9 to 30 dBm (the board's own limit is checked when it is
+// applied). hash: the path hash size, 0-2 (1, 2 or 3 bytes). A field given twice, or of the wrong kind: false
+struct Settings {
+    bool hasName = false, hasRadio = false;
+    char name[32] = "";
+    float freq = 0, bw = 0;
+    uint8_t sf = 0, cr = 0;
+    int8_t tx = 0;
+    int8_t hash = -1; // -1: not given
+};
+bool settingsBody(const char *p, const char *end, Settings &out);
+// POST /api/advert: {"flood":true} (out to the whole mesh) or {"flood":false} (zero hop: only nodes in direct range).
+// False: not that shape, or flood given twice or not true/false
+bool advertBody(const char *p, const char *end, bool &flood);
 } // namespace hxparse

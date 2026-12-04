@@ -121,13 +121,13 @@ bool post(const char* text, char* err, size_t err_len) {
   const bool discord = isDiscord(u);
   if (discord) {
     http.addHeader("Content-Type", "application/json");
-    String body = "{\"username\":\"Hoptics M7\",\"allowed_mentions\":{\"parse\":[]},\"content\":\"";
+    String body = "{\"username\":\"" HX_BRAND "\",\"allowed_mentions\":{\"parse\":[]},\"content\":\"";
     jsonEsc(body, text);
     body += "\"}";
     code = http.POST(body);
   } else {   // ntfy: the message is the body, plain text (the markup was already stripped)
     http.addHeader("Content-Type", "text/plain; charset=utf-8");
-    http.addHeader("Title", "Hoptics M7");
+    http.addHeader("Title", HX_BRAND);
     http.addHeader("Tags", "satellite_antenna");
     code = http.POST((uint8_t*)text, strlen(text));
   }
@@ -226,7 +226,7 @@ void alertsTest() {
   if (!amu) return;
   ALock l;
   if (!url[0] || q_count >= kQueue) return;
-  strlcpy(queue[(q_head + q_count) % kQueue], "Test from Hoptics M7: alerts are set up.", kMsg);
+  strlcpy(queue[(q_head + q_count) % kQueue], "Test from " HX_BRAND ": alerts are set up.", kMsg);
   q_count++;
 }
 

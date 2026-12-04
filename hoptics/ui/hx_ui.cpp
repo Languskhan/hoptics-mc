@@ -1987,6 +1987,38 @@ std::string App::webJoin(const char *name)
     return b;
 }
 
+std::string App::webSettings(const char *name, const Radio *radio, int hash)
+{
+    int32_t was = -1;
+    if (hash >= 0 && !m.getSetting("hash_mode", was))
+        return "{\"error\":\"This radio has no path hash setting\"}";
+    // the radio first: it is the one the board can still turn down (its power limit), and nothing has changed yet
+    if (radio && !m.setRadio(*radio))
+        return "{\"error\":\"The radio didn't take those settings (is the power above this board's limit?)\"}";
+    if (hash >= 0 && hash != was && !m.setSetting("hash_mode", hash))
+        return "{\"error\":\"The path hash size wasn't saved\"}";
+    if (name && !m.setNodeName(name))
+        return "{\"error\":\"The name wasn't saved\"}";
+    return "{\"ok\":true}";
+}
+
+std::string App::webAdvert(bool flood)
+{
+    static uint32_t lastFlood = 0, lastZero = 0; // 0: none sent yet
+    const uint32_t now = lv_tick_get(), gap = flood ? 60000 : 10000;
+    uint32_t &last = flood ? lastFlood : lastZero;
+    if (last && now - last < gap) {
+        char b[96];
+        snprintf(b, sizeof(b), "{\"error\":\"Wait %lu s: adverts are spaced out to keep the channel clear\"}",
+                 (unsigned long)((gap - (now - last)) / 1000 + 1));
+        return b;
+    }
+    if (!m.sendAdvert(flood))
+        return "{\"error\":\"The radio is busy, try again\"}";
+    last = now ? now : 1;
+    return "{\"ok\":true}";
+}
+
 // a direct chat with a room server: its posts come from many people
 bool App::isRoom(const ConvKey &k) const
 {
@@ -5741,7 +5773,11 @@ void App::webJson(std::string &o, uint32_t contactsHave, uint32_t packetsHave, u
     if (m.gpsFix(lat, lon))
         jsf(o, ",\"lat\":%.6f,\"lon\":%.6f", lat / 1e6, lon / 1e6);
     jsf(o, ",\"batt\":{\"mv\":%u,\"pct\":%d}}", (unsigned)m.batteryMv(), m.batteryPercent());
-    jsf(o, ",\"radio\":{\"freq\":%.3f,\"bw\":%g,\"sf\":%u,\"cr\":%u,\"tx\":%d}", r.freq, r.bw, r.sf, r.cr, r.txPower);
+    int32_t hashMode = -1;
+    if (!m.getSetting("hash_mode", hashMode))
+        hashMode = -1;
+    jsf(o, ",\"radio\":{\"freq\":%.3f,\"bw\":%g,\"sf\":%u,\"cr\":%u,\"tx\":%d,\"hash\":%ld}", r.freq, r.bw, r.sf, r.cr, r.txPower,
+        (long)hashMode);
     jsf(o, ",\"stats\":{\"rx\":%lu,\"tx\":%lu,\"flood\":%lu,\"direct\":%lu,\"dups\":%lu,\"airTxS\":%lu,\"noise\":%d,\"lastRssi\":%d,\"lastSnr\":%.2f}",
         (unsigned long)s.rx, (unsigned long)s.tx, (unsigned long)s.rxFlood, (unsigned long)s.rxDirect, (unsigned long)s.dups,
         (unsigned long)(s.airtimeTxMs / 1000), s.noiseFloor, s.lastRssi, s.lastSnr4 / 4.0);

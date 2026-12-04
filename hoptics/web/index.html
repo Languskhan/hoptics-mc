@@ -10,12 +10,12 @@
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
+<canvas id="bg" aria-hidden="true"></canvas>
 <div id="login" class="hidden">
-  <canvas id="mesh"></canvas>
   <div class="lcard">
     <div class="brand"><div class="dot"></div><div><h1>HOPTICS-MC</h1><small>MeshCore node</small></div></div>
     <h2>Sign in</h2>
-    <p>Enter the 6-digit PIN shown on the node under More &rarr; Web page.</p>
+    <p>Enter the 6-digit PIN shown on the node under More &rarr; Web page (a board with no screen: on the Hoptics flasher after setting Wi-Fi, or <code>hx status</code> over USB).</p>
     <div class="pin">
       <input inputmode="numeric" autocomplete="one-time-code" maxlength="1" aria-label="PIN digit 1">
       <input inputmode="numeric" maxlength="1" aria-label="PIN digit 2">
@@ -31,7 +31,7 @@
 </div>
 <div id="app" class="hidden">
   <header>
-    <div class="brand"><div class="dot"></div><div><h1>HOPTICS-MC</h1><small><b id="hdrName"></b> <span id="hdrSub" class="hide-s"></span></small></div></div>
+    <div class="brand"><canvas class="mark" id="mark" aria-hidden="true"></canvas><div><h1>HOPTICS-MC</h1><small><b id="hdrName"></b> <span id="hdrSub" class="hide-s"></span></small></div></div>
     <div class="grow"></div>
     <div class="chips" id="chips"></div>
     <button class="btn sm" id="themeBtn" title="Day / night" aria-label="Day / night"></button>

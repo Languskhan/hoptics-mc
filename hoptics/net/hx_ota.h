@@ -18,6 +18,10 @@ void confirm();
 void bootFailed();
 // which app slot is running: "ota_0", "ota_1" or "factory"
 const char *slot();
+const char *boardId(); // this build's board (its HXBOARD tag): which builds "Check for updates" looks at
+// the SHA-256 the image tool appended to the running build (esp_partition_get_sha256), as 64 hex digits: the same
+// value as a published build's "app" means it is already running. False on a PC, or if it can't be read
+bool appHash(char out[65]);
 
 // one upload, fed in pieces by the web server; on failure `err` says why in plain words
 struct Upload {

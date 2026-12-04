@@ -365,5 +365,114 @@ bool sendBody(const char *p, const char *end, int &channel, bool &room, uint8_t 
     channel = room ? -1 : (int)ch;
     return true;
 }
-} // namespace hxparse
 
+namespace
+{
+// a whole number in [lo, hi], nothing else (1.5, "9", 1e30 and NaN are not)
+bool whole(const Value &v, long lo, long hi, long &out)
+{
+    if (v.kind != 'n')
+        return false;
+    const double d = number(v, NAN);
+    if (!isfinite(d) || d != floor(d) || d < lo || d > hi)
+        return false;
+    out = (long)d;
+    return true;
+}
+} // namespace
+
+bool settingsBody(const char *p, const char *end, Settings &out)
+{
+    out = Settings();
+    bool bad = false, seenName = false, seenRadio = false, seenHash = false;
+    const bool parsed = object(p, end, [&](const Value &k, const Value &v) {
+        if (bad)
+            return;
+        if (is(k, "name")) {
+            if (seenName || v.kind != 's' || !text(v, out.name, sizeof(out.name))) {
+                bad = true;
+                return;
+            }
+            seenName = true;
+            bool any = false;
+            for (const char *c = out.name; *c; c++)
+                any |= *c != ' ';
+            bad |= !any;
+            out.hasName = !bad;
+        } else if (is(k, "radio")) {
+            if (seenRadio || v.kind != 'o') {
+                bad = true;
+                return;
+            }
+            seenRadio = true;
+            const char *q = v.p;
+            bool f = false, b = false, s = false, c = false, t = false;
+            const bool ok = object(q, v.p + v.n, [&](const Value &rk, const Value &rv) {
+                long n = 0;
+                if (is(rk, "freq") && !f) {
+                    const double d = rv.kind == 'n' ? number(rv, NAN) : NAN;
+                    f = isfinite(d) && d >= 150 && d <= 2500;
+                    out.freq = (float)d;
+                    bad |= !f;
+                } else if (is(rk, "bw") && !b) {
+                    static const double BW[] = {7.8, 10.4, 15.6, 20.8, 31.25, 41.7, 62.5, 125, 203.125, 250, 406.25, 500};
+                    const double d = rv.kind == 'n' ? number(rv, NAN) : NAN;
+                    for (double w : BW)
+                        if (isfinite(d) && fabs(d - w) < 0.01)
+                            b = true, out.bw = (float)w;
+                    bad |= !b;
+                } else if (is(rk, "sf") && !s) {
+                    s = whole(rv, 5, 12, n);
+                    out.sf = (uint8_t)n;
+                    bad |= !s;
+                } else if (is(rk, "cr") && !c) {
+                    c = whole(rv, 5, 8, n);
+                    out.cr = (uint8_t)n;
+                    bad |= !c;
+                } else if (is(rk, "tx") && !t) {
+                    t = whole(rv, -9, 30, n);
+                    out.tx = (int8_t)n;
+                    bad |= !t;
+                } else
+                    bad = true; // a field twice, or one we don't know: not guessed at
+            });
+            bad |= !ok || !(f && b && s && c && t);
+            out.hasRadio = !bad;
+        } else if (is(k, "hash")) {
+            long n = 0;
+            if (seenHash || !whole(v, 0, 2, n)) {
+                bad = true;
+                return;
+            }
+            seenHash = true;
+            out.hash = (int8_t)n;
+        }
+    });
+    if (!parsed || bad || (!out.hasName && !out.hasRadio && out.hash < 0)) {
+        out = Settings();
+        return false;
+    }
+    return true;
+}
+
+bool advertBody(const char *p, const char *end, bool &flood)
+{
+    int seen = 0;
+    bool bad = false;
+    flood = false;
+    const bool parsed = object(p, end, [&](const Value &k, const Value &v) {
+        if (!is(k, "flood"))
+            return; // anything else is left alone
+        if (seen++ || v.kind != 'b') {
+            bad = true;
+            return;
+        }
+        flood = v.p[0] == 't';
+    });
+    if (!parsed || bad || seen != 1) {
+        flood = false;
+        return false;
+    }
+    return true;
+}
+} // namespace hxparse

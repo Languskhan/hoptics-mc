@@ -32,10 +32,16 @@ jobs:
       - name: Web page crypto and packet decoder
         run: |
           node harness/web/core_test.js
+          node harness/web/scene_test.js
           for f in hoptics/web/*.js; do node --check "$f"; done
 
       - name: Card paths, %-escapes and JSON for the web server (ASan/UBSan)
         run: bash harness/parse/run.sh
+
+      - name: Firmware board tags (the dashboard's update check), under ASan/UBSan
+        run: |
+          g++ -std=c++17 -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=all -Im7/src m7/test/tag_test.cpp -o /tmp/tag_test
+          /tmp/tag_test
 
       - name: Feed parser and WebSocket client (ASan/UBSan)
         timeout-minutes: 5
@@ -98,6 +104,10 @@ jobs:
             board: heltec-v4-r8
             role: companion
             art: ""
+          - env: hoptics_heltec_rc32_companion # RadioCore RC32, 1.08" TFT or none (Hoptics-MC Lite)
+            board: heltec-rc32
+            role: companion
+            art: ""
     steps:
       - uses: actions/checkout@v4
 
@@ -152,6 +162,8 @@ jobs:
           cp $B/firmware-merged.bin "$OUT/hoptics-mc-${{ matrix.board }}-${{ matrix.role }}-$VER.factory.bin"
           cp $B/firmware.elf "$OUT/hoptics-mc-${{ matrix.board }}-${{ matrix.role }}-$VER.elf" || true
           (cd $OUT && sha256sum *.bin > SHA256SUMS.txt)
+          # what the page's "Check for updates" reads (tools/latest_json.py)
+          python tools/latest_json.py "$OUT/hoptics-mc-${{ matrix.board }}-${{ matrix.role }}-$VER.update.bin" "$VER" "$OUT/latest.json"
           ls -la $OUT
 
       - uses: actions/upload-artifact@v4

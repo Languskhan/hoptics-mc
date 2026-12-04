@@ -304,6 +304,13 @@ void UITask::loop()
             body = wq.dm ? app->webPost(wq.key, wq.text) : app->webSend(wq.channel, wq.text);
         else if (wq.kind == hxweb::Query::JOIN)
             body = app->webJoin(wq.text);
+        else if (wq.kind == hxweb::Query::ADVERT)
+            body = app->webAdvert(wq.flood);
+        else if (wq.kind == hxweb::Query::NODE_SET) {
+            hx::Radio r;
+            r.freq = wq.freq, r.bw = wq.bw, r.sf = wq.sf, r.cr = wq.cr, r.txPower = wq.tx;
+            body = app->webSettings(wq.hasName ? wq.text : nullptr, wq.hasRadio ? &r : nullptr, wq.hash);
+        }
         else if (wq.kind == hxweb::Query::REMOTE) {
             body = app->webRemote(wq.action, wq.key, wq.text);
             memset(wq.text, 0, sizeof(wq.text)); // may hold a password
@@ -2396,6 +2403,11 @@ void UITask::webExtras(std::string &o, uint32_t histHave) const
              hxota::slot(), hxota::trial() ? "true" : "false",
              hxota::waiting() ? "waiting" : hxota::declined() ? "declined" : hxota::failed() ? "failed" : hxota::restartWanted ? "restarting" : "");
     o += b;
+    { // which builds "Check for updates" compares against, and the running build's own hash
+        char app[65];
+        snprintf(b, sizeof(b), ",\"bid\":\"%s\",\"app\":\"%s\"", hxota::boardId(), hxota::appHash(app) ? app : "");
+        o += b;
+    }
     const hoptics::MapStatus ms = hoptics::TileMap::get().status();
     snprintf(b, sizeof(b), ",\"tiles\":%u,\"tilesKB\":%u,\"tilesCapKB\":%u,\"tilesCard\":%s", (unsigned)ms.savedTiles, (unsigned)ms.savedKB,
              (unsigned)ms.capKB, ms.onCard ? "true" : "false");

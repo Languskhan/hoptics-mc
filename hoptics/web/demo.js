@@ -82,6 +82,7 @@
   const old = [["Midtown Roof", 0, "Morning all, the roof repeater is back up"], ["Trail Pack", 0, "Heading up the trail, will check in from the top"], ["Kayak Kit", 1, "On the water today, signal is great"], ["Weather Mast", 2, "Gusts 14 mph, temp 54 F"]];
   old.forEach(([f, c, x], i) => msgs.push({ s: mseq++, t: t0 - 5400 + i * 900, c, f, x, h: 1 + (i % 3), snr: 6 - i }));
   msgs.push({ s: mseq++, t: t0 - 1200, c: 0, f: "Demo T-Deck", x: "Thanks all, hearing everyone fine from downtown", me: true, rp: 4, fh: 3, ob: 2 });
+  msgs.push({ s: mseq++, t: t0 - 1000, c: 0, f: "Midtown Roof", x: "MeshCore docs for anyone new: https://meshcore.co.uk/", h: 1, snr: 7 });
   msgs.push({ s: mseq++, t: t0 - 900, c: 0, f: "Fair Oaks Bluff", x: "@[Demo T-Deck] nice, you're coming in 2 hops through Midtown", h: 2, snr: 4 });
   const hist = { step: 300, batt: [], rx: [], tx: [], noise: [], rssi: [], heap: [], lvgl: [], nodes: [] };
   for (let i = 0; i < 288; i++) {
@@ -100,7 +101,7 @@
       node: { name: "Demo T-Deck", key: hex(myKey).slice(0, 12), fw: "Hoptics-MC 0.2.0-beta", board: "LilyGO T-Deck Plus", lat: mePos.lat, lon: mePos.lon, posSrc: "gps",
         batt: { mv: hist.batt[287], pct: 78 }, cpu: 240, heap: 148200, heapTotal: 327680, psram: 7690000, psramTotal: 8388608, rssi: -61, gps: { on: true, sats: 9, fix: true },
         sd: { totalKB: 31154688, freeKB: 30412800 }, tiles: 412, tilesKB: 13184, tilesCapKB: 1048576, tilesCard: true },
-      radio: { freq: 910.525, bw: 62.5, sf: 7, cr: 5, tx: 22 },
+      radio: { freq: 910.525, bw: 62.5, sf: 7, cr: 5, tx: 22, hash: 1 },
       stats: { rx, tx, flood: Math.round(rx * 0.8), direct: Math.round(rx * 0.2), dups: Math.round(rx * 0.6), airTxS: 214 + Math.floor((now - t0) / 40), noise: -113, lastRssi: rf.length ? rf[rf.length - 1].rssi : -95, lastSnr: rf.length ? rf[rf.length - 1].snr : 4 },
       load: { loop: 9800, longest: 18, ui: 1, lvgl: 6, draw: 4, feed: 0 },
       feed: { url: "wss://demo.invalid/ws", device: false },

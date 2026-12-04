@@ -8,6 +8,8 @@
 #define HX_BOARD_ID "tdeck"
 #elif defined(THINKNODE_M9)
 #define HX_BOARD_ID "m9"
+#elif defined(HOPTICS_LITE) && defined(HELTEC_RC32)
+#define HX_BOARD_ID "rc32"
 #elif defined(HOPTICS_LITE) && defined(HELTEC_V4_R8) // the bare boards: a kit's image must never land on one, nor theirs on a kit
 #define HX_BOARD_ID "v4r8bare"
 #elif defined(HOPTICS_LITE)
@@ -115,6 +117,23 @@ const char *slot()
 }
 
 bool trial() { return pendingVerify(); }
+
+const char *boardId() { return HX_BOARD_ID; }
+
+bool appHash(char out[65])
+{
+    static char hex[65] = "";
+    if (!hex[0]) { // read once: the running build doesn't change under us
+        uint8_t h[32];
+        const esp_partition_t *run = esp_ota_get_running_partition();
+        if (!run || esp_partition_get_sha256(run, h) != ESP_OK)
+            return false;
+        for (int i = 0; i < 32; i++)
+            snprintf(hex + i * 2, 3, "%02x", h[i]);
+    }
+    memcpy(out, hex, 65);
+    return true;
+}
 
 void bootCheck()
 {
@@ -293,6 +312,8 @@ bool trial() { return false; }
 void confirm() {}
 void bootFailed() {}
 const char *slot() { return "pc"; }
+const char *boardId() { return HX_BOARD_ID; }
+bool appHash(char out[65]) { return out[0] = 0, false; }
 bool begin(Upload &, size_t, const char *&err) { return err = "No updates on a PC", false; }
 bool write(Upload &, const uint8_t *, size_t, const char *&err) { return err = "No updates on a PC", false; }
 bool finish(Upload &, const char *&err) { return err = "No updates on a PC", false; }

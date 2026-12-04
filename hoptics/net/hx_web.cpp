@@ -113,15 +113,18 @@ bool taken = false;
 Query pending;
 std::string *reply = nullptr;
 
-// what the page may load and talk to: itself, the map tiles, the terrain service, and the live feed's server only
-// (setFeed). Kept whole between changes: the server sends the header from this buffer (one server task; setFeed runs
+// what the page may load and talk to: itself, the map tiles, the terrain service, the published Hoptics builds (its
+// "Check for updates": raw.githubusercontent.com, read only; the node checks every image itself), and the live feed's
+// server only (setFeed). Kept whole between changes: the server sends the header from this buffer (one server task; setFeed runs
 // on the main loop, so it's written under the lock and copied out per request)
-char csp[420] = "";
+char csp[480] = "";
+// img-src https: lets chat show pictures people link to (GIFs and the like) and the map tiles; scripts and
+// connections stay limited to this node and the few sites named here
 void makeCsp(const char *feedOrigin)
 {
     snprintf(csp, sizeof(csp),
              "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: "
-             "https://tile.openstreetmap.org; connect-src 'self'%s%s https://api.open-meteo.com; frame-ancestors 'none'; "
+             "https:; connect-src 'self'%s%s https://api.open-meteo.com https://raw.githubusercontent.com; frame-ancestors 'none'; "
              "base-uri 'none'; form-action 'none'",
              feedOrigin[0] ? " " : "", feedOrigin);
 }
@@ -546,6 +549,72 @@ esp_err_t onRemoteState(httpd_req_t *r)
     httpd_resp_set_type(r, "application/json");
     httpd_resp_set_hdr(r, "Cache-Control", "no-store");
     return httpd_resp_send(r, body.data(), body.size());
+}
+
+// the node's own settings, so a board with no screen can be set up from the page: POST /api/settings
+// {"name":"...","radio":{"freq":,"bw":,"sf":,"cr":,"tx":},"hash":0-2} (hx_parse.h). Applied by the main loop, which
+// owns them, all or nothing: the radio first (the board's power limit can still turn it down), then the rest
+esp_err_t onSettings(httpd_req_t *r)
+{
+    headers(r);
+    if (sessionOf(r) < 0)
+        return sendJson(r, "401 Unauthorized", "{\"error\":\"Sign in\"}");
+    char x[4], body[256];
+    if (httpd_req_get_hdr_value_str(r, "X-Hoptics", x, sizeof(x)) != ESP_OK)
+        return sendJson(r, "403 Forbidden", "{\"error\":\"Send it from the Hoptics page\"}");
+    if (r->content_len <= 0 || r->content_len >= sizeof(body))
+        return sendJson(r, "400 Bad Request", "{\"error\":\"Bad request\"}");
+    size_t got = 0;
+    while (got < (size_t)r->content_len) {
+        const int n = httpd_req_recv(r, body + got, r->content_len - got);
+        if (n <= 0)
+            return sendJson(r, "400 Bad Request", "{\"error\":\"Bad request\"}");
+        got += n;
+    }
+    body[got] = 0;
+    hxparse::Settings st;
+    if (!hxparse::settingsBody(body, body + got, st))
+        return sendJson(r, "400 Bad Request", "{\"error\":\"Those settings aren't valid\"}");
+    Query q;
+    q.kind = Query::NODE_SET;
+    q.hasName = st.hasName;
+    if (st.hasName)
+        memcpy(q.text, st.name, sizeof(st.name)); // NUL-terminated by the parser; text is bigger
+    q.hasRadio = st.hasRadio;
+    q.freq = st.freq, q.bw = st.bw, q.sf = st.sf, q.cr = st.cr, q.tx = st.tx, q.hash = st.hash;
+    std::string out;
+    if (!ask(q, out))
+        return sendJson(r, "503 Service Unavailable", "{\"error\":\"The node is busy, try again\"}");
+    return sendJson(r, out.find("\"ok\"") != std::string::npos ? "200 OK" : "400 Bad Request", out.c_str());
+}
+
+// send this node's advert: POST /api/advert {"flood":true|false}. The main loop sends it (and spaces them out)
+esp_err_t onAdvert(httpd_req_t *r)
+{
+    headers(r);
+    if (sessionOf(r) < 0)
+        return sendJson(r, "401 Unauthorized", "{\"error\":\"Sign in\"}");
+    char x[4], body[64];
+    if (httpd_req_get_hdr_value_str(r, "X-Hoptics", x, sizeof(x)) != ESP_OK)
+        return sendJson(r, "403 Forbidden", "{\"error\":\"Send it from the Hoptics page\"}");
+    if (r->content_len <= 0 || r->content_len >= sizeof(body))
+        return sendJson(r, "400 Bad Request", "{\"error\":\"Bad request\"}");
+    size_t got = 0;
+    while (got < (size_t)r->content_len) {
+        const int n = httpd_req_recv(r, body + got, r->content_len - got);
+        if (n <= 0)
+            return sendJson(r, "400 Bad Request", "{\"error\":\"Bad request\"}");
+        got += n;
+    }
+    body[got] = 0;
+    Query q;
+    q.kind = Query::ADVERT;
+    if (!hxparse::advertBody(body, body + got, q.flood))
+        return sendJson(r, "400 Bad Request", "{\"error\":\"Bad request\"}");
+    std::string out;
+    if (!ask(q, out))
+        return sendJson(r, "503 Service Unavailable", "{\"error\":\"The node is busy, try again\"}");
+    return sendJson(r, out.find("\"ok\"") != std::string::npos ? "200 OK" : "429 Too Many Requests", out.c_str());
 }
 
 // join a #hashtag channel: POST /api/channel {"name":"#test"}. Done by the main loop, which owns the channels
@@ -1042,7 +1111,7 @@ bool start(uint16_t port, const char *tlsHost)
     c.stack_size = 6144;
     c.max_open_sockets = 7; // a browser opens up to 6 at once; fewer made it drop live requests (page flapping)
     c.lru_purge_enable = true;
-    c.max_uri_handlers = 28; // 3 files, 20 API calls, the certificate, and room to spare
+    c.max_uri_handlers = 28; // 3 files, 22 API calls, the certificate, and room to spare
     c.recv_wait_timeout = 10; // an update arrives over a slow link sometimes
     c.max_resp_headers = 12;
     c.core_id = secure ? 0 : tskNO_AFFINITY; // HTTPS: handshakes are heavy maths, kept off the core the screen and radio run on
@@ -1064,6 +1133,8 @@ bool start(uint16_t port, const char *tlsHost)
                                {"/api/tile", HTTP_POST, onTile, nullptr},
                                {"/api/send", HTTP_POST, onSend, nullptr},
                                {"/api/channel", HTTP_POST, onJoin, nullptr},
+                               {"/api/settings", HTTP_POST, onSettings, nullptr},
+                               {"/api/advert", HTTP_POST, onAdvert, nullptr},
                                {"/api/tiles/clear", HTTP_POST, onTilesClear, nullptr},
                                {"/api/files", HTTP_GET, onFiles, nullptr},
                                {"/api/files/get", HTTP_GET, onFileGet, nullptr},

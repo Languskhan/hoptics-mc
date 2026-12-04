@@ -44,6 +44,16 @@ const API = DEMO ? DEMO.api : {
     const j = await r.json().catch(() => ({}));
     return r.ok ? { ok: true, i: j.i } : { ok: false, error: j.error || "No answer (" + r.status + ")" };
   },
+  async advert(flood) { // this node's advert: to the whole mesh, or zero hop (direct range only)
+    const r = await fetch("/api/advert", { method: "POST", headers: { "Content-Type": "application/json", "X-Hoptics": "1" }, body: JSON.stringify({ flood }) });
+    const j = await r.json().catch(() => ({}));
+    return r.ok ? { ok: true } : { ok: false, error: j.error || "No answer (" + r.status + ")" };
+  },
+  async settings(body) { // the node's name, radio and path hash size (any of them)
+    const r = await fetch("/api/settings", { method: "POST", headers: { "Content-Type": "application/json", "X-Hoptics": "1" }, body: JSON.stringify(body) });
+    const j = await r.json().catch(() => ({}));
+    return r.ok ? { ok: true } : { ok: false, error: j.error || "No answer (" + r.status + ")" };
+  },
   async clearTiles() { const r = await fetch("/api/tiles/clear", { method: "POST", headers: { "X-Hoptics": "1" } }); return r.ok; },
   // the microSD card
   async files(path, from) {
@@ -401,6 +411,7 @@ const UI = {
     if (v === "messages") S.unread.delete(this.chan);
     this.render();
     if (v === "map" && this.map) this.map.render();
+    HxScene.pause(v === "map"); // the map covers it: no drawing behind it
   },
   render() { if (!S.snap) return; this.chips(); this.badges(); const v = V[this.view]; if (v && this.built.has(this.view)) v.render(); },
   chips() {
@@ -843,7 +854,8 @@ V.messages = {
         meta.append(rb);
       }
       if (!m.me && mentions(m.x, me().name)) { r.classList.add("mention"); meta.append(el("span", "tag at", "@ you")); }
-      bub.append(meta, el("div", "txt", m.x));
+      const tx = el("div", "txt"); tx.append(HxRich.render(m.x)); // links open in a new tab; a picture link shows the picture
+      bub.append(meta, tx);
       r.append(avatar(m.f, m.me ? me().name : m.f), bub); this.box.append(r);
     }
     if (atEnd || !this.scrolled) { this.box.scrollTop = this.box.scrollHeight; this.scrolled = true; }
@@ -1250,6 +1262,121 @@ V.manage = {
   },
 };
 
+// ---- "Check for updates": where each board's published builds are (the board id is the node's own HXBOARD tag, so a
+// node only ever sees builds for itself). Each folder has a latest.json (tools/latest_json.py). Everything read here is
+// checked: the file name's shape, the size, the SHA-256 of what downloads; and the node then checks the image again
+// (its board tag, the image itself) and asks on its own screen or button before it installs anything.
+const Updates = {
+  RAW: "https://raw.githubusercontent.com/Languskhan/hoptics-mc/",
+  BOARDS: { // board id: [stable branch, testing branch, folder, the json's name]
+    v4: ["builds", "builds-test", "hoptics-mc-heltec-v4-expansion-kit-companion/hoptics-mc-heltec-v4-expansion-kit-companion/", "latest.json"],
+    v4r8: ["builds", "builds-test", "hoptics-mc-heltec-v4-r8-expansion-kit-v2-companion/hoptics-mc-heltec-v4-r8-expansion-kit-v2-companion/", "latest.json"],
+    tdeck: ["builds", "builds-test", "hoptics-mc-lilygo-t-deck-plus-companion/hoptics-mc-lilygo-t-deck-plus-companion/", "latest.json"],
+    m9: ["builds", "builds-test", "hoptics-mc-elecrow-thinknode-m9-companion/hoptics-mc-elecrow-thinknode-m9-companion/", "latest.json"],
+    v4bare: ["heltec-builds", "heltec-test", "v4/", "companion-ble.latest.json"],
+    v4r8bare: ["heltec-builds", "heltec-test", "v4r8/", "companion-ble.latest.json"],
+    rc32: ["rc32-builds", "rc32-beta", "Hoptics_RC32_companion/", "latest.json"],
+  },
+  where(bid, chan) { const b = this.BOARDS[bid]; if (!b) throw new Error("no published builds for this board yet"); return this.RAW + (chan === "test" ? b[1] : b[0]) + "/" + b[2]; },
+  async check(n, chan) {
+    const dir = this.where(n.bid, chan), r = await fetch(dir + this.BOARDS[n.bid][3], { cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer" });
+    if (!r.ok) throw new Error(r.status === 404 ? "nothing published on that channel yet" : "GitHub answered " + r.status);
+    const j = await r.json(), hex = /^[0-9a-f]{64}$/;
+    if (!j || typeof j.file !== "string" || !/^[A-Za-z0-9._-]{1,120}\.update\.bin$/.test(j.file) || !hex.test(j.sha256) || !hex.test(j.app) ||
+        !(j.size > 100000 && j.size <= 6553600) || typeof j.version !== "string" || !/^[0-9A-Za-z.+-]{1,32}$/.test(j.version) || isNaN(Date.parse(j.built)))
+      throw new Error("the published description isn't valid");
+    return { dir, file: j.file, sha256: j.sha256, size: j.size, version: j.version, built: j.built, newer: !n.app || j.app !== n.app };
+  },
+  async fetch(u, say) {
+    say("Downloading " + u.version + "...");
+    const r = await fetch(u.dir + u.file, { cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer" });
+    if (!r.ok) throw new Error("download failed (" + r.status + ")");
+    const b = new Uint8Array(await r.arrayBuffer());
+    if (b.length !== u.size) throw new Error("the download is the wrong size");
+    say("Checking it...");
+    await new Promise((ok) => setTimeout(ok, 30)); // let the message show before the hashing
+    const h = SHA.sha256(b), hx = Array.from(h, (x) => x.toString(16).padStart(2, "0")).join("");
+    if (hx !== u.sha256) throw new Error("the checksum doesn't match: not sending it");
+    return new Blob([b], { type: "application/octet-stream" });
+  },
+};
+
+// LoRa presets: the same list as the node's own screen (PRESETS in hoptics/ui/hx_ui.cpp; keep the two in step)
+const PRESETS = [
+  ["USA / Canada (recommended)", 910.525, 62.5, 7, 5], ["USA: Southern California", 927.875, 62.5, 7, 5],
+  ["USA: Sacramento / Foothills (SMF)", 909.875, 62.5, 9, 5], ["USA: Florida / Gulf Coast (CR 8)", 910.525, 62.5, 7, 8],
+  ["USA: Philadelphia (500 kHz)", 919.5, 500, 10, 5], ["USA off-grid 918.000 (companions repeat)", 918, 62.5, 7, 5],
+  ["EU / UK narrow", 869.618, 62.5, 8, 8], ["Australia", 915.8, 250, 10, 5], ["New Zealand (narrow)", 917.375, 62.5, 7, 5]];
+const BWS = [7.8, 10.4, 15.6, 20.8, 31.25, 41.7, 62.5, 125, 250, 500];
+const utf8Len = (t) => new TextEncoder().encode(t).length;
+// the node's own settings, so a board with no screen can be set up here (POST /api/settings)
+const NodeSet = {
+  build() {
+    const c = card("Node settings", "c12", el("span", "dim", "name, radio and path hash size"));
+    const f = (label, inp, hint) => { const r = el("div", "field"); r.append(el("label", "", label), inp); if (hint) r.append(el("div", "dim", hint)); return r; };
+    const sel = (opts) => { const s = el("select"); for (const [v, t] of opts) { const o = el("option", "", t); o.value = String(v); s.append(o); } return s; };
+    const num = (step) => { const i = el("input"); i.type = "number"; i.step = step; i.inputMode = "decimal"; return i; };
+    this.name = el("input"); this.name.maxLength = 31; this.name.autocomplete = "off";
+    this.preset = sel([["", "Custom"]].concat(PRESETS.map((p, i) => [i, p[0]])));
+    this.freq = num("0.001"); this.bw = sel(BWS.map((b) => [b, b + " kHz"]));
+    this.sf = sel([5, 6, 7, 8, 9, 10, 11, 12].map((x) => [x, "SF" + x])); this.cr = sel([5, 6, 7, 8].map((x) => [x, "4/" + x]));
+    this.tx = num("1"); this.tx.min = -9; this.tx.max = 30;
+    this.hash = sel([[0, "1 byte"], [1, "2 bytes"], [2, "3 bytes"]]);
+    this.preset.onchange = () => { const p = PRESETS[+this.preset.value]; if (p) { this.freq.value = p[1]; this.bw.value = String(p[2]); this.sf.value = String(p[3]); this.cr.value = String(p[4]); } this.dirty = true; };
+    for (const i of [this.name, this.freq, this.bw, this.sf, this.cr, this.tx, this.hash]) i.oninput = i.onchange = () => { this.dirty = true; if (i !== this.name) this.matchPreset(); };
+    const grid = el("div"); grid.style.cssText = "display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:4px 14px";
+    this.hashRow = f("Path hash size", this.hash, "Use what your mesh uses (SMF: 2 bytes). Older MeshCore radios only read 1-byte paths.");
+    grid.append(f("Node name", this.name, "Up to 31 characters. Send an advert afterwards so others see it."), f("Preset", this.preset), f("Frequency (MHz)", this.freq),
+      f("Bandwidth", this.bw), f("Spreading factor", this.sf), f("Coding rate", this.cr), f("Transmit power (dBm)", this.tx), this.hashRow);
+    const save = el("button", "btn sm primary", "Save"), undo = el("button", "btn sm", "Undo changes");
+    this.msg = el("p", "muted"); this.msg.style.cssText = "margin:8px 0 0;font-size:12.5px";
+    const row = el("div"); row.style.cssText = "display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px"; row.append(save, undo, el("span", "grow"));
+    for (const [flood, label, tip] of [[false, "Zero-hop advert", "Only nodes in direct range hear it"], [true, "Flood advert", "Repeaters carry it across the mesh (at most one a minute)"]]) {
+      const b = el("button", "btn sm", label); b.title = tip;
+      b.onclick = async () => { if (DEMO) { toast("Not in the demo"); return; } b.disabled = true; const a = await API.advert(flood); b.disabled = false; toast(a.ok ? label + " sent" : a.error); };
+      row.append(b);
+    }
+    let armed = false;
+    undo.onclick = () => { this.dirty = false; armed = false; save.textContent = "Save"; this.fill(); this.msg.textContent = ""; };
+    save.onclick = async () => {
+      const r = this.read(); if (r.error) { this.msg.textContent = r.error; return; }
+      if (!Object.keys(r.body).length) { this.msg.textContent = "Nothing has changed."; return; }
+      if (r.body.radio && !armed) { armed = true; save.textContent = "Tap again to change the radio"; this.msg.textContent = "The radio changes at once. Settings that don't match your mesh cut this node off from it (this page keeps working over Wi-Fi)."; return; }
+      armed = false; save.textContent = "Save";
+      if (DEMO) { toast("Not in the demo"); return; }
+      save.disabled = true; const a = await API.settings(r.body); save.disabled = false;
+      if (a.ok) { this.dirty = false; this.msg.textContent = "Saved."; toast("Settings saved"); Poll.tick(); }
+      else this.msg.textContent = "Not saved: " + a.error;
+    };
+    c.append(grid, row, this.msg);
+    return c;
+  },
+  matchPreset() { const i = PRESETS.findIndex((p) => Math.abs(p[1] - +this.freq.value) < 0.0005 && p[2] === +this.bw.value && p[3] === +this.sf.value && p[4] === +this.cr.value); this.preset.value = i < 0 ? "" : String(i); },
+  fill() { // from the node, unless the owner is part way through a change
+    if (this.dirty || !S.snap) return;
+    const n = S.snap.node || {}, r = S.snap.radio || {};
+    this.name.value = n.name || ""; this.freq.value = r.freq ? r.freq.toFixed(3) : ""; if (r.bw) this.bw.value = String(r.bw);
+    if (r.sf) this.sf.value = String(r.sf); if (r.cr) this.cr.value = String(r.cr); this.tx.value = r.tx !== undefined ? r.tx : "";
+    this.hashRow.style.display = r.hash >= 0 ? "" : "none"; if (r.hash >= 0) this.hash.value = String(r.hash);
+    this.matchPreset();
+  },
+  read() { // only what differs from the node, checked the way the node checks it
+    const n = S.snap.node || {}, r = S.snap.radio || {}, body = {};
+    const name = this.name.value.trim();
+    if (name !== (n.name || "")) {
+      if (!name) return { error: "Give the node a name." };
+      if (utf8Len(name) > 31 || /[\u0000-\u001f]/.test(name)) return { error: "The name is too long (31 bytes at most)." };
+      body.name = name;
+    }
+    const freq = +this.freq.value, bw = +this.bw.value, sf = +this.sf.value, cr = +this.cr.value, tx = +this.tx.value;
+    if (!(freq >= 150 && freq <= 2500)) return { error: "Enter a frequency in MHz, such as 909.875." };
+    if (!Number.isInteger(tx) || tx < -9 || tx > 30) return { error: "Transmit power is a whole number of dBm, -9 to 30." };
+    if (Math.abs(freq - r.freq) > 0.0005 || bw !== r.bw || sf !== r.sf || cr !== r.cr || tx !== r.tx) body.radio = { freq: Math.round(freq * 1000) / 1000, bw, sf, cr, tx };
+    const h = +this.hash.value; if (r.hash >= 0 && h !== r.hash) body.hash = h;
+    return { body };
+  },
+};
+
 V.device = {
   build() {
     const v = $("v-device"), grid = el("div", "grid");
@@ -1288,15 +1415,44 @@ V.device = {
       const f = pick.files[0]; if (!f) return;
       if (DEMO) { toast("Not in the demo"); return; }
       if (!armed) { armed = true; go.textContent = "Tap again to install"; return; } // no pop-up confirm: a second tap
-      armed = false; go.disabled = pick.disabled = true; go.textContent = "Sending..."; bar.style.display = "";
-      Poll.hold = Date.now() + 600000;
-      const r = await API.update(f, (p) => { bi.style.width = Math.round(p * 100) + "%"; this.fwMsg.textContent = "Sending " + Math.round(p * 100) + "%"; });
-      go.textContent = "Install"; pick.disabled = false;
+      armed = false; go.disabled = pick.disabled = true; go.textContent = "Sending...";
+      await sendFw(f);
+      go.textContent = "Install"; pick.disabled = false; go.disabled = false;
+    };
+    // an image to the node (a chosen file, or a build fetched by "Check for updates"): the node checks it again
+    const sendFw = async (blob) => {
+      bar.style.display = ""; Poll.hold = Date.now() + 600000;
+      const r = await API.update(blob, (p) => { bi.style.width = Math.round(p * 100) + "%"; this.fwMsg.textContent = "Sending " + Math.round(p * 100) + "%"; });
       if (r.ok && r.confirm) { this.fwMsg.textContent = "Checked. Tap Install on the node's screen (a bare Heltec board: click its button twice) within two minutes; the node then restarts into it and this page reconnects by itself."; Poll.hold = 0; this.fwAsked = Date.now(); this.fwSlot = me().slot || ""; toast("Confirm the update on the node"); }
       else if (r.ok) { this.fwMsg.textContent = "Checked and installed. The node is restarting into it; this page reconnects by itself."; Poll.hold = Date.now() + 12000; toast("Update installed, restarting"); }
-      else { Poll.hold = 0; go.disabled = false; bar.style.display = "none"; this.fwMsg.textContent = "Not installed: " + r.error; }
+      else { Poll.hold = 0; bar.style.display = "none"; this.fwMsg.textContent = "Not installed: " + r.error; }
+      return r.ok;
     };
-    row.append(pick, go); fw.append(note, row, bar, this.fwMsg);
+    // "Check for updates": this board's newest published build, straight from GitHub
+    const chk = el("div"); chk.style.cssText = "display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:0 0 10px";
+    const chan = el("select"); for (const [v, t] of [["stable", "Stable builds"], ["test", "Testing builds"]]) { const o = el("option", "", t); o.value = v; chan.append(o); }
+    chan.value = store("updchan") === "test" ? "test" : "stable"; chan.onchange = () => store("updchan", chan.value);
+    const look = el("button", "btn sm primary", "Check for updates");
+    const updMsg = el("span", "muted"); updMsg.style.fontSize = "12.5px";
+    look.onclick = async () => {
+      if (DEMO) { toast("Not in the demo"); return; }
+      look.disabled = true; updMsg.textContent = "Checking...";
+      try {
+        const u = await Updates.check(me(), chan.value);
+        if (!u.newer) { updMsg.textContent = "Up to date: this node runs the newest " + (chan.value === "test" ? "testing" : "stable") + " build" + (u.version ? " (" + u.version + ")" : "") + "."; return; }
+        updMsg.textContent = "";
+        const inst = el("button", "btn sm primary", "Install " + u.version);
+        updMsg.append(u.version + ", built " + new Date(u.built).toLocaleString() + " ", inst);
+        inst.onclick = async () => {
+          inst.disabled = true;
+          try { const blob = await Updates.fetch(u, (t) => (this.fwMsg.textContent = t)); updMsg.textContent = ""; await sendFw(blob); }
+          catch (e) { this.fwMsg.textContent = "Not installed: " + e.message; inst.disabled = false; }
+        };
+      } catch (e) { updMsg.textContent = "Couldn't check: " + e.message; }
+      finally { look.disabled = false; }
+    };
+    chk.append(chan, look, updMsg);
+    row.append(pick, go); fw.append(chk, note, row, bar, this.fwMsg);
     const tl = card("Offline map tiles", "c6", el("span", "dim", "for the node's own map"));
     this.tlInfo = tl.appendChild(el("div", "kvlist"));
     const tnote = el("p", "muted", "Add a folder of tiles laid out as zoom/x/y.png (for example from Mobile Atlas Creator) and the node's map shows them without internet; with a microSD card in they go on the card. A card can also carry a ready-made map pack, read as it is: maps/<style>/zoom/x/y.png or map/zoom/x/y.png (Meshtastic), or tiles/zoom/x/y.png (MeshCore). Use a tile source that allows keeping tiles offline: OpenStreetMap's own servers don't allow bulk downloads.");
@@ -1381,10 +1537,11 @@ V.device = {
     };
     rrow.append(from, this.bkSel, restore);
     bk.append(bnote, brow, rrow, boxes, this.bkMsg);
-    grid.append(id, radio, sys, bat, mem, load, net, fw, tl, bk);
+    grid.append(NodeSet.build(), id, radio, sys, bat, mem, load, net, fw, tl, bk);
     v.append(grid);
   },
   render() {
+    NodeSet.fill();
     const d = S.snap, n = d.node, r = d.radio || {}, h = d.hist || {}, st = d.stats || {};
     const kv = (box, rows) => { box.replaceChildren(); for (const [k, v] of rows) if (v !== undefined && v !== null && v !== "") box.append(el("span", "", k), el("span", "", v)); };
     const up = d.up || 0;
@@ -1682,41 +1839,17 @@ const Poll = {
 };
 function showApp() {
   $("login").classList.add("hidden"); $("app").classList.remove("hidden"); document.body.classList.add("app");
-  Mesh.stop();
   UI.go((location.hash || "#overview").slice(1));
 }
 function showLogin() {
   Feed.stop(); S.snap = null;
   $("app").classList.add("hidden"); $("login").classList.remove("hidden"); document.body.classList.remove("app");
-  Mesh.start();
   const first = document.querySelector(".pin input"); if (first) setTimeout(() => first.focus(), 50);
 }
-// the sign-in background: a slow mesh of nodes passing packets
-const Mesh = {
-  raf: 0,
-  start() {
-    const c = $("mesh"); if (!c || this.raf) return;
-    const N = 34, pts = Array.from({ length: N }, () => ({ x: Math.random(), y: Math.random(), vx: (Math.random() - 0.5) * 0.00012, vy: (Math.random() - 0.5) * 0.00012 })), pulses = [];
-    const step = (t) => {
-      const [g, w, h] = fitCanvas(c, c.getBoundingClientRect().height || innerHeight);
-      g.clearRect(0, 0, w, h);
-      for (const p of pts) { p.x += p.vx * 16; p.y += p.vy * 16; if (p.x < 0 || p.x > 1) p.vx *= -1; if (p.y < 0 || p.y > 1) p.vy *= -1; }
-      const lim = Math.min(w, h) * 0.22, col = css("--cyan");
-      g.lineWidth = 1;
-      for (let i = 0; i < N; i++) for (let j = i + 1; j < N; j++) {
-        const a = pts[i], b = pts[j], d = Math.hypot((a.x - b.x) * w, (a.y - b.y) * h);
-        if (d < lim) { g.strokeStyle = col; g.globalAlpha = (1 - d / lim) * 0.22; g.beginPath(); g.moveTo(a.x * w, a.y * h); g.lineTo(b.x * w, b.y * h); g.stroke(); }
-      }
-      if (Math.random() < 0.03) { const a = Math.floor(Math.random() * N); let b = -1, bd = lim; pts.forEach((p, j) => { const d = Math.hypot((p.x - pts[a].x) * w, (p.y - pts[a].y) * h); if (j !== a && d < bd) { bd = d; b = j; } }); if (b >= 0) pulses.push({ a, b, t0: t }); }
-      for (let k = pulses.length - 1; k >= 0; k--) { const p = pulses[k], f = (t - p.t0) / 900; if (f > 1) { pulses.splice(k, 1); continue; } const A = pts[p.a], B = pts[p.b]; g.globalAlpha = 1 - f * 0.5; g.fillStyle = col; g.beginPath(); g.arc((A.x + (B.x - A.x) * f) * w, (A.y + (B.y - A.y) * f) * h, 2.2, 0, 7); g.fill(); }
-      g.globalAlpha = 0.8; g.fillStyle = col; for (const p of pts) { g.beginPath(); g.arc(p.x * w, p.y * h, 1.8, 0, 7); g.fill(); }
-      g.globalAlpha = 1;
-      this.raf = requestAnimationFrame(step);
-    };
-    this.raf = requestAnimationFrame(step);
-  },
-  stop() { cancelAnimationFrame(this.raf); this.raf = 0; },
-};
+// the background and header art (scene.js), in this page's colours
+const sceneColors = () => ({ line: css("--cyan"), acc: css("--cyan"), text: css("--text"), soft: css("--muted"), bg: css("--bg"), glow: document.body.classList.contains("day") ? 0.35 : 1 });
+HxScene.backdrop($("bg"), sceneColors);
+HxScene.badge($("mark"), sceneColors);
 function loginNote(t) { const e = $("loginErr"); if (e) e.textContent = t; }
 function buildLogin() {
   const boxes = [...document.querySelectorAll(".pin input")], err = $("loginErr"), btn = $("loginBtn");
@@ -1748,7 +1881,7 @@ function buildShell() {
   const theme = () => { const day = document.body.classList.contains("day"); $("themeBtn").replaceChildren(svgIcon(day ? "M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z" : "M12 4V2m0 20v-2m8-8h2M2 12h2m13.7-5.7 1.4-1.4M4.9 19.1l1.4-1.4m0-11.4L4.9 4.9m14.2 14.2-1.4-1.4M12 7a5 5 0 1 1 0 10 5 5 0 0 1 0-10z")); };
   if (store("day") === "1") document.body.classList.add("day");
   theme();
-  $("themeBtn").onclick = () => { document.body.classList.toggle("day"); store("day", document.body.classList.contains("day") ? "1" : "0"); theme(); charts.forEach((c) => c.draw()); UI.render(); };
+  $("themeBtn").onclick = () => { document.body.classList.toggle("day"); store("day", document.body.classList.contains("day") ? "1" : "0"); theme(); charts.forEach((c) => c.draw()); HxScene.recolor(); UI.render(); };
   $("logoutBtn").onclick = async () => { await API.logout(); showLogin(); };
   window.addEventListener("hashchange", () => { if (S.snap) UI.go(location.hash.slice(1)); });
   document.addEventListener("visibilitychange", () => { if (!document.hidden && S.snap) Poll.tick(); });

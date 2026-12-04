@@ -14,7 +14,7 @@ namespace hxweb
 struct Query {
     // SITE: the site check; REMOTE: an action on a repeater / room server being managed (action, key, text: its
     // password or command); REMOTE_STATE: where that stands
-    enum Kind : uint8_t { NONE, STATE, LOG, SEND, JOIN, BACKUP, RESTORE, SITE, SITE_RUN, REMOTE, REMOTE_STATE } kind = NONE;
+    enum Kind : uint8_t { NONE, STATE, LOG, SEND, JOIN, BACKUP, RESTORE, SITE, SITE_RUN, REMOTE, REMOTE_STATE, NODE_SET, ADVERT } kind = NONE;
     enum Action : uint8_t { A_NONE, A_LOGIN, A_STATUS, A_NEIGH, A_ACL, A_TELEM, A_CMD, A_CLOSE };
     uint8_t action = A_NONE; // REMOTE: what to do
     uint8_t key[6] = {}; // REMOTE: the node; SEND with dm: the room to post to
@@ -31,6 +31,12 @@ struct Query {
     size_t len = 0;
     enum Part : uint8_t { CONTACTS = 1, CHANNELS = 2, SETTINGS = 4, KEYS = 8 }; // KEYS: BACKUP with private channel keys
     uint8_t parts = 0;
+    // NODE_SET: the node's name (in text, when hasName), its radio, its path hash size (-1: unchanged)
+    bool hasName = false, hasRadio = false;
+    float freq = 0, bw = 0;
+    uint8_t sf = 0, cr = 0;
+    int8_t tx = 0, hash = -1;
+    bool flood = false; // ADVERT: to the whole mesh (true) or zero hop
 };
 
 // true once serving (again a no-op). tlsHost (the mDNS name): HTTPS on 443, with port 80 sending browsers there; the

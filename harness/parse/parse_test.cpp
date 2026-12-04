@@ -360,6 +360,53 @@ int main()
         for (size_t i = 0; i + 1 < sizeof(cut2); i++)
             OK(!hxparse::sendBody(cut2, cut2 + i, c, room, k, t, sizeof(t), tl));
     }
+    { // POST /api/settings
+        hxparse::Settings st;
+        auto sb = [&st](const char *j) { return hxparse::settingsBody(j, j + strlen(j), st); };
+        OK(sb("{\"name\":\"BLUFFS RADIOCORE RC32\"}") && st.hasName && !st.hasRadio && st.hash < 0 && !strcmp(st.name, "BLUFFS RADIOCORE RC32"));
+        OK(sb("{\"radio\":{\"freq\":909.875,\"bw\":62.5,\"sf\":9,\"cr\":5,\"tx\":22},\"hash\":1}") && st.hasRadio && !st.hasName &&
+           fabs(st.freq - 909.875f) < 1e-3 && st.bw == 62.5f && st.sf == 9 && st.cr == 5 && st.tx == 22 && st.hash == 1);
+        OK(sb("{\"hash\":0}") && st.hash == 0);
+        OK(sb("{\"hash\":2,\"other\":[1,{\"x\":2}]}") && st.hash == 2); // unknown top-level fields are left alone
+        OK(sb("{\"radio\":{\"freq\":869.618,\"bw\":62.50,\"sf\":8,\"cr\":8,\"tx\":-9}}") && st.tx == -9);
+        OK(sb("{\"radio\":{\"freq\":2400,\"bw\":812.5,\"sf\":8,\"cr\":5,\"tx\":10}}") == false);       // not a bandwidth we take
+        OK(!sb("{}"));                                                                                   // nothing to do
+        OK(!sb("{\"name\":\"\"}") && !st.hasName);                                                       // empty
+        OK(!sb("{\"name\":\"   \"}"));                                                                  // only spaces
+        OK(!sb("{\"name\":\"0123456789012345678901234567890123\"}"));                                  // 34 bytes
+        OK(sb("{\"name\":\"0123456789012345678901234567890\"}"));                                      // 31 bytes fits
+        OK(!sb("{\"name\":5}") && !sb("{\"name\":null}") && !sb("{\"name\":\"a\",\"name\":\"b\"}"));
+        OK(!sb("{\"name\":\"ok\",\"hash\":3}") && !st.hasName);                                        // all or nothing
+        OK(!sb("{\"hash\":1.5}") && !sb("{\"hash\":-1}") && !sb("{\"hash\":\"1\"}") && !sb("{\"hash\":1e30}") && !sb("{\"hash\":1,\"hash\":2}"));
+        OK(!sb("{\"radio\":{\"freq\":909.875,\"bw\":62.5,\"sf\":9,\"cr\":5}}"));                       // tx missing
+        OK(!sb("{\"radio\":{\"freq\":909.875,\"bw\":62.5,\"sf\":9,\"cr\":5,\"tx\":22,\"tx\":30}}"));   // twice
+        OK(!sb("{\"radio\":{\"freq\":909.875,\"bw\":62.5,\"sf\":9,\"cr\":5,\"tx\":22,\"x\":1}}"));     // unknown
+        OK(!sb("{\"radio\":{\"freq\":1e400,\"bw\":62.5,\"sf\":9,\"cr\":5,\"tx\":22}}"));
+        OK(!sb("{\"radio\":{\"freq\":100,\"bw\":62.5,\"sf\":9,\"cr\":5,\"tx\":22}}"));
+        OK(!sb("{\"radio\":{\"freq\":909.875,\"bw\":63,\"sf\":9,\"cr\":5,\"tx\":22}}"));
+        OK(!sb("{\"radio\":{\"freq\":909.875,\"bw\":62.5,\"sf\":13,\"cr\":5,\"tx\":22}}"));
+        OK(!sb("{\"radio\":{\"freq\":909.875,\"bw\":62.5,\"sf\":9.5,\"cr\":5,\"tx\":22}}"));
+        OK(!sb("{\"radio\":{\"freq\":909.875,\"bw\":62.5,\"sf\":9,\"cr\":4,\"tx\":22}}"));
+        OK(!sb("{\"radio\":{\"freq\":909.875,\"bw\":62.5,\"sf\":9,\"cr\":5,\"tx\":31}}"));
+        OK(!sb("{\"radio\":{\"freq\":\"909.875\",\"bw\":62.5,\"sf\":9,\"cr\":5,\"tx\":22}}"));
+        OK(!sb("{\"radio\":[909.875,62.5,9,5,22]}") && !sb("{\"radio\":{}}") && !sb("[]") && !sb("nonsense"));
+        const char cut[] = "{\"name\":\"BLUFFS\",\"radio\":{\"freq\":909.875,\"bw\":62.5,\"sf\":9,\"cr\":5,\"tx\":22},\"hash\":1}";
+        for (size_t i = 0; i + 1 < sizeof(cut); i++)
+            OK(!hxparse::settingsBody(cut, cut + i, st)); // any cut is refused, and nothing is read past it
+        OK(hxparse::settingsBody(cut, cut + sizeof(cut) - 1, st) && st.hasName && st.hasRadio && st.hash == 1);
+    }
+    { // POST /api/advert
+        bool fl = true;
+        auto ab = [&fl](const char *j) { return hxparse::advertBody(j, j + strlen(j), fl); };
+        OK(ab("{\"flood\":true}") && fl);
+        OK(ab("{\"flood\":false}") && !fl);
+        OK(ab(" { \"x\":1, \"flood\" : true } ") && fl);
+        OK(!ab("{}") && !fl && !ab("{\"flood\":1}") && !ab("{\"flood\":\"true\"}") && !ab("{\"flood\":null}"));
+        OK(!ab("{\"flood\":true,\"flood\":false}") && !fl && !ab("[true]") && !ab("{\"flood\":tru}") && !ab(""));
+        const char cut[] = "{\"flood\":true}";
+        for (size_t i = 0; i + 1 < sizeof(cut); i++)
+            OK(!hxparse::advertBody(cut, cut + i, fl) && !fl);
+    }
     printf("hx_parse: %d checks passed\n", n);
     return 0;
 }
