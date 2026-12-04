@@ -78,6 +78,7 @@ class ZeroModel : public hx::Model
     bool addContactKey(const uint8_t pub[32], const char *name, uint8_t type); // a MeshCore contact from a QR code
     int addChannelKey(const char *name, const uint8_t secret[16]);              // a channel from a QR code: its slot, -1
     int channelByName(const char *name) const;                                  // -1: not joined
+    uint32_t meshtasticSelf() const { return mtSelf; }                          // the attached node's number, 0 unknown
     std::vector<std::string> serialPorts() const;                                // ports the radios use (not to flash)
 
     // for tests: feed a frame as if it came from link i
@@ -131,7 +132,7 @@ class ZeroModel : public hx::Model
     std::string summary;
     hx::Ui *ui = nullptr;
     Self self;
-    char fwVersion[64] = "Hoptics Zero 0.7.0-beta";
+    char fwVersion[64] = "Hoptics Zero 0.7.1-beta";
     uint8_t maxChannels = 8;
     bool clientRepeat = false;
     int32_t hashMode = -1;

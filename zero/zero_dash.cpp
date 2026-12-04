@@ -459,8 +459,11 @@ void Dashboard::render()
     // most heard
     {
         std::vector<const Node *> v;
+        char selfName[16] = "";
+        if (model.meshtasticSelf()) // the attached Meshtastic node talks about itself: not a node it heard
+            snprintf(selfName, sizeof(selfName), "MT !%08x", (unsigned)model.meshtasticSelf());
         for (auto &kv : nodes)
-            if (kv.second.last + 86400 > now)
+            if (kv.second.last + 86400 > now && kv.first != selfName)
                 v.push_back(&kv.second);
         std::sort(v.begin(), v.end(), [](const Node *a, const Node *c) { return a->count > c->count; });
         for (size_t i = 0; i < nodeRows.size(); i++) {
@@ -510,8 +513,10 @@ void Dashboard::render()
             localtime_r(&rt, &g);
             const std::string ty = r.type == "GROUP_TEXT" ? "GROUP" : r.type == "GROUP_DATA" ? "GDATA" : r.type == "ANON_REQ" ? "ANON"
                                    : r.type == "MULTIPART" ? "MULTI" : r.type == "CONTROL" ? "CTRL" : r.type;
-            snprintf(b, sizeof(b), "%02d:%02d:%02d %-6.6s %.16s %d", g.tm_hour, g.tm_min, g.tm_sec, ty.c_str(),
-                     r.from.empty() ? "-" : r.from.c_str(), r.rssi);
+            char sig[16] = "";
+            if (r.rssi)
+                snprintf(sig, sizeof(sig), "  %d dBm", r.rssi);
+            snprintf(b, sizeof(b), "%02d:%02d:%02d %-6.6s %.18s%s", g.tm_hour, g.tm_min, g.tm_sec, ty.c_str(), r.from.c_str(), sig);
             lv_obj_set_style_text_color(recentRows[i], r.from.rfind("MT ", 0) == 0 ? GREEN : TEXT, 0);
         } else {
             b[0] = 0;
