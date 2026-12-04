@@ -8,6 +8,7 @@ cd "$(dirname "$0")"
 id hoptics >/dev/null 2>&1 || useradd --system --no-create-home --home-dir /var/lib/hoptics-zero --shell /usr/sbin/nologin hoptics
 for g in video input tty dialout; do getent group "$g" >/dev/null && usermod -aG "$g" hoptics; done
 install -m 0755 -o root -g root hoptics-zero /usr/local/bin/hoptics-zero
+command -v curl >/dev/null || echo "note: curl is missing, so the map can't download tiles (sudo apt install curl)"
 install -d -m 0755 /etc/hoptics-zero
 [ -f /etc/hoptics-zero/hoptics-zero.env ] || install -m 0644 hoptics-zero.env /etc/hoptics-zero/hoptics-zero.env
 install -m 0644 hoptics-zero.env /etc/hoptics-zero/hoptics-zero.env.example

@@ -26,7 +26,14 @@
 #else
 #include <chrono>
 #include <dirent.h>
+#include <cerrno>
+#include <fcntl.h>
+#include <spawn.h>
+#include <strings.h>
+#include <vector>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
+#include <sys/wait.h>
 #include <thread>
 #include <unistd.h>
 #endif
@@ -88,6 +95,7 @@ void *bigRealloc(void *p, size_t n)
 std::string hostRoot = "/tmp/hoptics-map/hmap";
 std::string hostSource;
 std::atomic<bool> hostOnline{true};
+std::string hostAgent; // set: download tiles missing from hostSource (Linux handhelds)
 uint32_t nowMs(void)
 {
     using namespace std::chrono;
@@ -1177,6 +1185,14 @@ namespace
 {
 size_t fsFreeHost(uint32_t savedBytes)
 {
+    if (!hostAgent.empty()) { // a real disk (the Zero's SD card): its free space, less 256 MB kept for the system
+        struct statvfs v;
+        if (statvfs(hostRoot.c_str(), &v) == 0 || statvfs(".", &v) == 0) {
+            const uint64_t freeB = (uint64_t)v.f_bavail * v.f_frsize, keep = 256ull << 20;
+            return freeB > keep ? (size_t)std::min<uint64_t>(freeB - keep, SIZE_MAX / 2) : 0;
+        }
+        return 0;
+    }
     const size_t total = 3456 * 1024, other = 600 * 1024;
     return total > other + savedBytes ? total - other - savedBytes : 0;
 }
@@ -1389,6 +1405,117 @@ bool TileMap::online(void) const
 #endif
 }
 
+#if !defined(ARDUINO_ARCH_ESP32)
+namespace
+{
+// One tile over HTTPS with the system's curl: no shell (argv only, the URL is built from numbers), TLS checked by
+// curl against the system's certificates, a size cap and a time limit. The server's ETag and Cache-Control are read
+// back from the saved headers; anything odd in them is ignored. Returns the HTTP code, or < 0 on failure.
+int curlFetch(uint8_t z, uint32_t x, uint32_t y, const char *etag, Blob &out, char *newEtag, uint32_t &maxAge)
+{
+    static int seq = 0;
+    char url[128], ifNone[80] = "", maxSize[16];
+    snprintf(url, sizeof(url), HOPTICS_MAP_URL, (unsigned)z, (unsigned)x, (unsigned)y);
+    // scratch files in the map's own folder (the service's private data), never a shared /tmp
+    const std::string dir = hostRoot.substr(0, hostRoot.rfind('/'));
+    if (dir.size() > 200)
+        return -100;
+    char body[256], hdr[256];
+    snprintf(body, sizeof(body), "%s/.dl-%d.png", dir.c_str(), seq & 7);
+    snprintf(hdr, sizeof(hdr), "%s/.dl-%d.hdr", dir.c_str(), seq++ & 7);
+    unlink(body);
+    unlink(hdr);
+    snprintf(maxSize, sizeof(maxSize), "%u", (unsigned)kMaxTileBytes);
+    bool sendEtag = false;
+    if (etag && etag[0]) { // only a plain quoted token goes back to the server
+        sendEtag = strlen(etag) < 48;
+        for (const char *c = etag; *c && sendEtag; c++)
+            sendEtag = *c > 0x20 && *c < 0x7f;
+        if (sendEtag)
+            snprintf(ifNone, sizeof(ifNone), "If-None-Match: %s", etag);
+    }
+    std::string agent = hostAgent;
+    std::vector<char *> argv;
+    const char *fixed[] = {"curl", "-sS", "--proto", "=https", "--tlsv1.2", "--max-time", "15", "--max-filesize", maxSize,
+                           "-A", agent.c_str(), "-H", "Accept: image/png", "-D", hdr, "-o", body, "-w", "%{http_code}"};
+    for (const char *a : fixed)
+        argv.push_back(const_cast<char *>(a));
+    if (sendEtag) {
+        argv.push_back(const_cast<char *>("-H"));
+        argv.push_back(ifNone);
+    }
+    argv.push_back(url);
+    argv.push_back(nullptr);
+    int pipeFd[2];
+    if (pipe2(pipeFd, O_CLOEXEC) != 0)
+        return -100;
+    posix_spawn_file_actions_t fa;
+    posix_spawn_file_actions_init(&fa);
+    posix_spawn_file_actions_adddup2(&fa, pipeFd[1], 1);
+    posix_spawn_file_actions_addopen(&fa, 0, "/dev/null", O_RDONLY, 0);
+    pid_t pid;
+    char *envp[] = {const_cast<char *>("PATH=/usr/bin:/bin"), nullptr};
+    const int rc = posix_spawnp(&pid, "curl", &fa, nullptr, argv.data(), envp);
+    posix_spawn_file_actions_destroy(&fa);
+    close(pipeFd[1]);
+    if (rc != 0) {
+        close(pipeFd[0]);
+        return -100;
+    }
+    char codeBuf[8] = {};
+    size_t got = 0;
+    for (ssize_t n; got < sizeof(codeBuf) - 1 && (n = read(pipeFd[0], codeBuf + got, sizeof(codeBuf) - 1 - got)) > 0;)
+        got += (size_t)n;
+    close(pipeFd[0]);
+    int status = 0;
+    while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {
+    }
+    const int code = atoi(codeBuf);
+    if (FILE *h = fopen(hdr, "rb")) { // ETag and Cache-Control max-age
+        char line[256];
+        while (fgets(line, sizeof(line), h)) {
+            if (!strncasecmp(line, "etag:", 5)) {
+                const char *v = line + 5;
+                while (*v == ' ')
+                    v++;
+                size_t n = strcspn(v, "\r\n");
+                if (n > 0 && n < 48) {
+                    memcpy(newEtag, v, n);
+                    newEtag[n] = 0;
+                }
+            } else if (!strncasecmp(line, "cache-control:", 14)) {
+                if (const char *m = strstr(line, "max-age=")) {
+                    const unsigned long a = strtoul(m + 8, nullptr, 10);
+                    maxAge = a > 365ul * 24 * 3600 ? 365u * 24 * 3600 : (uint32_t)a;
+                }
+            }
+        }
+        fclose(h);
+    }
+    unlink(hdr);
+    if (code == 200) {
+        FILE *f = fopen(body, "rb");
+        if (!f) {
+            unlink(body);
+            return -102;
+        }
+        uint8_t b[4096];
+        size_t n;
+        while ((n = fread(b, 1, sizeof(b), f)) > 0)
+            if (!out.append(b, n, kMaxTileBytes))
+                break;
+        fclose(f);
+    }
+    unlink(body);
+    if (!WIFEXITED(status) || (WEXITSTATUS(status) != 0 && code != 304)) {
+        out.reset(); // curl's own failure (no network, bad certificate, too big, too slow): nothing usable
+        return code && code != 200 ? code : -102;
+    }
+    return out.overflow ? -102 : code;
+}
+} // namespace
+#endif
+
 int TileMap::fetch(uint8_t z, uint32_t x, uint32_t y, const char *etag, Blob &out, char *newEtag, uint32_t &maxAge)
 {
     newEtag[0] = 0;
@@ -1458,7 +1585,7 @@ int TileMap::fetch(uint8_t z, uint32_t x, uint32_t y, const char *etag, Blob &ou
     snprintf(path, sizeof(path), "%s/%u/%u/%u.png", hostSource.c_str(), (unsigned)z, (unsigned)x, (unsigned)y);
     FILE *f = fopen(path, "rb");
     if (!f)
-        return 404;
+        return hostAgent.empty() ? 404 : curlFetch(z, x, y, etag, out, newEtag, maxAge);
     char tag[48];
     snprintf(tag, sizeof(tag), "\"%u-%u-%u\"", (unsigned)z, (unsigned)x, (unsigned)y);
     maxAge = 7 * 24 * 3600;
@@ -1487,6 +1614,15 @@ void TileMap::hostSetup(const char *cacheDir, const char *sourceDir)
 #else
     (void)cacheDir;
     (void)sourceDir;
+#endif
+}
+
+void TileMap::hostSetDownload(const char *userAgent)
+{
+#if !defined(ARDUINO_ARCH_ESP32)
+    hostAgent = userAgent ? userAgent : "";
+#else
+    (void)userAgent;
 #endif
 }
 

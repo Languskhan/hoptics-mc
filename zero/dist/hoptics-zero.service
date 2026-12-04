@@ -47,10 +47,9 @@ DeviceAllow=char-ttyUSB rw
 DeviceAllow=char-ttyAMA r
 DeviceAllow=char-ttyS r
 DeviceAllow=/dev/fb2 rw
-# radios on this Zero (the companion on localhost), and the phone-app relay from the home network only
+# network: the companion on localhost, the phone-app relay (it accepts home-network addresses only), and HTTPS out
+# for map tiles. --no-map-download keeps the map offline
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
-IPAddressDeny=any
-IPAddressAllow=localhost 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 169.254.0.0/16
 
 [Install]
 WantedBy=multi-user.target

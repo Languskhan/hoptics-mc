@@ -14,7 +14,7 @@ L="$D/lvgl"; P="$D/PNGdec"
 [ -d "$L/src" ] || git clone -q --depth 1 -b v9.6.0 https://github.com/lvgl/lvgl.git "$L"
 [ -d "$P/src" ] || git clone -q --depth 1 -b 1.1.7 https://github.com/bitbank2/PNGdec.git "$P"
 OPT="-O2 $CPU ${EXTRA_FLAGS:-}"
-DEFS="-DLV_CONF_INCLUDE_SIMPLE -D__LINUX__"
+DEFS="-DLV_CONF_INCLUDE_SIMPLE -D__LINUX__ -DHOPTICS_MAP_CACHE_KB=512000 -DHOPTICS_MAP_FS_RESERVE_KB=262144"
 INC="-I$R/hoptics/config -I$R/hoptics/ui -I$R/hoptics/ui/map -I$L -I$L/src -I$P/src -I$Z"
 # LVGL (once per lv_conf.h change)
 if [ ! -f "$B/liblvgl.a" ] || [ "$R/hoptics/config/lv_conf.h" -nt "$B/liblvgl.a" ]; then

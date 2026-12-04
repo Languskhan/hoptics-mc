@@ -355,7 +355,7 @@ void usage()
 {
     fprintf(stderr, "usage: hoptics-zero [--radio NAME=tcp:IP:PORT|serial:/dev/ttyX]... [--fb /dev/fbN] [--size WxH]\n"
                     "                    [--rotate 0|90|180|270] [--data DIR] [--gps /dev/serial0|off]\n"
-                    "                    [--app-port N [--app-lan]] [--hdmi auto|/dev/fbN] [--no-log] [--no-grab]\n");
+                    "                    [--app-port N [--app-lan]] [--hdmi auto|/dev/fbN] [--no-log] [--no-map-download] [--no-grab]\n");
 }
 } // namespace
 
@@ -364,7 +364,7 @@ int main(int argc, char **argv)
     std::vector<std::pair<std::string, std::string>> radios;
     std::string fbDev, dataDir;
     int uiW = 0, uiH = 0, rot = -1, appPort = 0;
-    bool appLan = false, packetLog = true;
+    bool appLan = false, packetLog = true, mapDownload = true;
     std::string gpsDev = "/dev/serial0", hdmiDev;
     for (int i = 1; i < argc; i++) {
         const std::string a = argv[i];
@@ -404,6 +404,8 @@ int main(int argc, char **argv)
             }
         } else if (a == "--app-lan") {
             appLan = true;
+        } else if (a == "--no-map-download") {
+            mapDownload = false;
         } else if (a == "--no-log") {
             packetLog = false;
         } else if (a == "--no-grab") {
@@ -500,6 +502,10 @@ int main(int argc, char **argv)
     static std::string tileCache = dataDir + "/tiles-cache", tileSrc = dataDir + "/tiles";
     hoptics::TileMap::hostSetup(tileCache.c_str(), tileSrc.c_str());
     hoptics::TileMap::hostSetOnline(true);
+    if (mapDownload && !fileFb) // tiles not copied onto the card come from OpenStreetMap over Wi-Fi (its tile policy: a named
+                     // app, tiles kept and re-checked, never bulk-downloaded)
+        hoptics::TileMap::hostSetDownload("HopticsZero/0.4 (MeshCore handheld; M5Stack Cardputer Zero; "
+                                          "https://github.com/Languskhan/hoptics-mc)");
 
     hx::App app(model);
     model.setUi(&app);

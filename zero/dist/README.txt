@@ -1,4 +1,4 @@
-Hoptics Zero 0.3 (beta) - Hoptics-MC on the M5Stack Cardputer Zero
+Hoptics Zero 0.4 (beta) - Hoptics-MC on the M5Stack Cardputer Zero
 
 Needs: the MeshCoreRPI companion running on the Zero (raspberrypimc-companion, TCP port 5000).
 
@@ -23,7 +23,9 @@ Its packets show in Live marked "MT", and its primary channel is the "Meshtastic
 
 HDMI: add --hdmi auto to mirror the screens on a TV (6x on 1080p).
 
-Offline map: copy map tiles to /var/lib/hoptics-zero/tiles/<zoom>/<x>/<y>.png (owned by the hoptics user).
+Map: on Wi-Fi, the street map downloads OpenStreetMap tiles as you look at an area and keeps them on the card, so
+places you've viewed work offline later (up to 500 MB). Tiles you copy to /var/lib/hoptics-zero/tiles/<z>/<x>/<y>.png
+are used first. Map data (c) OpenStreetMap contributors.
 
 Phone app: connect the MeshCore app to this Zero's IP address, port 5001 (not 5000). Hoptics passes its commands
 to the radio and the answers back, so the app and the screens use the radio at the same time. Messages the app
