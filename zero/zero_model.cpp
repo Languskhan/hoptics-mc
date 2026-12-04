@@ -13,6 +13,7 @@
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <sys/socket.h>
+#include <strings.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -522,7 +523,7 @@ void ZeroModel::onFrame(size_t link, const uint8_t *p, size_t n)
         if (r.bytes(ver, 20)) {
             char v[21];
             safeText(v, sizeof(v), ver, 20);
-            snprintf(fwVersion, sizeof(fwVersion), "Hoptics Zero 0.6.1 / MeshCore %s", v);
+            snprintf(fwVersion, sizeof(fwVersion), "Hoptics Zero 0.7 / MeshCore %s", v);
         }
         clientRepeat = r.u8() != 0;
         const uint8_t hm = r.u8();
@@ -1264,6 +1265,79 @@ int ZeroModel::joinHashChannel(const char *name)
     s.set = true;
     cver++;
     return freeSlot;
+}
+
+bool ZeroModel::addContactKey(const uint8_t pub[32], const char *name, uint8_t type)
+{
+    if (!radioUp() || !name || type < 1 || type > 4)
+        return false;
+    // CMD_ADD_UPDATE_CONTACT: key, type, flags, path length (none yet: flood), path, name, last advert, lat, lon
+    std::vector<uint8_t> f = frame({9});
+    f.insert(f.end(), pub, pub + 32);
+    f.push_back(type);
+    f.push_back(0);
+    f.push_back(0xFF);
+    f.insert(f.end(), 64, 0);
+    uint8_t nm[32] = {};
+    memcpy(nm, name, strnlen(name, 31));
+    f.insert(f.end(), nm, nm + 32);
+    put32(f, 0);
+    put32(f, 0);
+    put32(f, 0);
+    queue(K_OK, f);
+    std::vector<uint8_t> g = frame({CMD_GET_CONTACT_BY_KEY}); // read it back so it shows at once
+    g.insert(g.end(), pub, pub + 32);
+    queue(K_CONTACT, g);
+    return true;
+}
+
+int ZeroModel::addChannelKey(const char *name, const uint8_t secret[16])
+{
+    if (!radioUp() || !name || !name[0] || strlen(name) > 31)
+        return -1;
+    int freeSlot = -1;
+    for (int i = 0; i < maxChannels && i < 40; i++) {
+        if (!channels[i].set) {
+            if (freeSlot < 0)
+                freeSlot = i;
+        } else if (!memcmp(channels[i].secret, secret, 16)) {
+            return i; // already joined
+        }
+    }
+    if (freeSlot < 0)
+        return -1;
+    std::vector<uint8_t> f = frame({CMD_SET_CHANNEL, (uint8_t)freeSlot});
+    uint8_t nm[32] = {};
+    memcpy(nm, name, strlen(name));
+    f.insert(f.end(), nm, nm + 32);
+    f.insert(f.end(), secret, secret + 16);
+    queue(K_SETCHAN, f, (uint32_t)freeSlot);
+    ChannelSlot &c = channels[freeSlot];
+    snprintf(c.name, sizeof(c.name), "%s", name);
+    memcpy(c.secret, secret, 16);
+    c.set = true;
+    cver++;
+    return freeSlot;
+}
+
+int ZeroModel::channelByName(const char *name) const
+{
+    for (int i = 0; i < 40; i++)
+        if (channels[i].set && !strcasecmp(channels[i].name, name))
+            return i;
+    return -1;
+}
+
+std::vector<std::string> ZeroModel::serialPorts() const
+{
+    std::vector<std::string> v;
+    for (auto &l : links)
+        if (l->target().rfind("serial:", 0) == 0)
+            v.push_back(l->target().substr(7));
+    for (auto &l : mtLinks)
+        if (l->target().rfind("mt-serial:", 0) == 0)
+            v.push_back(l->target().substr(10));
+    return v;
 }
 
 int ZeroModel::noiseHistory(int16_t *out, int max) const

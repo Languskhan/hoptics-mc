@@ -9,6 +9,11 @@ id hoptics >/dev/null 2>&1 || useradd --system --no-create-home --home-dir /var/
 for g in video input tty dialout plugdev; do getent group "$g" >/dev/null && usermod -aG "$g" hoptics; done
 install -m 0755 -o root -g root hoptics-zero /usr/local/bin/hoptics-zero
 command -v curl >/dev/null || echo "note: curl is missing, so the map can't download tiles (sudo apt install curl)"
+install -d -m 0755 /usr/local/lib/hoptics-zero
+install -m 0644 -o root -g root alerts.py /usr/local/lib/hoptics-zero/alerts.py
+# builds for the field flasher: you copy them in (as pi), Hoptics only reads them
+OWNER=${SUDO_USER:-pi}
+install -d -m 2750 -o "$OWNER" -g hoptics /var/lib/hoptics-firmware
 install -d -m 0755 /etc/hoptics-zero
 [ -f /etc/hoptics-zero/hoptics-zero.env ] || install -m 0644 hoptics-zero.env /etc/hoptics-zero/hoptics-zero.env
 install -m 0644 hoptics-zero.env /etc/hoptics-zero/hoptics-zero.env.example
@@ -25,6 +30,12 @@ if systemctl is-active --quiet wadamesh-zero 2>/dev/null; then
   echo "stopping wadamesh-zero (same screen); start it again any time with: sudo systemctl start wadamesh-zero"
   systemctl stop wadamesh-zero
 fi
+missing=""
+for t in esptool:esptool rpicam-still:rpicam-apps zbarimg:zbar-tools python3:python3; do
+  command -v "${t%%:*}" >/dev/null || { [ "${t%%:*}" = esptool ] && command -v esptool.py >/dev/null; } || missing="$missing ${t##*:}"
+done
+[ -z "$missing" ] || echo "optional tools not installed:$missing  (field flasher: esptool; QR scan: rpicam-apps zbar-tools; #alerts: python3)
+  to add them: sudo apt install$missing"
 systemctl daemon-reload
 systemctl enable hoptics-zero >/dev/null
 systemctl restart hoptics-zero

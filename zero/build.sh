@@ -14,13 +14,15 @@ L="$D/lvgl"; P="$D/PNGdec"
 [ -d "$L/src" ] || git clone -q --depth 1 -b v9.6.0 https://github.com/lvgl/lvgl.git "$L"
 [ -d "$P/src" ] || git clone -q --depth 1 -b 1.1.7 https://github.com/bitbank2/PNGdec.git "$P"
 OPT="-O2 $CPU ${EXTRA_FLAGS:-}"
-DEFS="-DLV_CONF_INCLUDE_SIMPLE -D__LINUX__ -DHOPTICS_MAP_CACHE_KB=512000 -DHOPTICS_MAP_FS_RESERVE_KB=262144"
+DEFS="-DLV_CONF_INCLUDE_SIMPLE -D__LINUX__ -DLV_USE_QRCODE=1 -DHOPTICS_MAP_CACHE_KB=512000 -DHOPTICS_MAP_FS_RESERVE_KB=262144"
 INC="-I$R/hoptics/config -I$R/hoptics/ui -I$R/hoptics/ui/map -I$L -I$L/src -I$P/src -I$Z"
 # LVGL (once per lv_conf.h change)
+STAMP="$B/lvgl.defs"; [ "$(cat "$STAMP" 2>/dev/null)" = "$DEFS" ] || rm -f "$B/liblvgl.a" # LVGL again when its options change
 if [ ! -f "$B/liblvgl.a" ] || [ "$R/hoptics/config/lv_conf.h" -nt "$B/liblvgl.a" ]; then
   rm -f "$B"/obj/lv_*.o "$B/liblvgl.a"
   find "$L/src" -name '*.c' | while read -r f; do $CC -c $OPT -w $DEFS $INC "$f" -o "$B/obj/lv_$(echo "$f" | md5sum | cut -c1-12).o"; done
   ar rcs "$B/liblvgl.a" "$B"/obj/lv_*.o
+  echo "$DEFS" > "$STAMP"
 fi
 if [ ! -f "$B/libpngdec.a" ]; then
   for f in "$P"/src/*.c "$P"/src/*.cpp; do
@@ -37,7 +39,7 @@ $CXX $CXXF -c "$R/hoptics/ui/hx_ui.cpp" -o "$B/obj/hx_ui.o"
 $CXX $CXXF -c "$R/hoptics/ui/map/hx_tiles.cpp" -o "$B/obj/hx_tiles.o"
 $CXX $CXXF -c "$R/hoptics/ui/hx_sitecheck.cpp" -o "$B/obj/hx_sitecheck.o"
 $CXX $CXXF -I"$B/boot" -c "$R/hoptics/ui/hx_bootscreen.cpp" -o "$B/obj/hx_boot.o"
-for f in hx_link hx_gps hx_mt zero_model zero_dash zero_main; do $CXX $CXXF -c "$Z/$f.cpp" -o "$B/obj/$f.o"; done
+for f in hx_link hx_gps hx_mt zero_model zero_dash zero_tools zero_main; do $CXX $CXXF -c "$Z/$f.cpp" -o "$B/obj/$f.o"; done
 LINK="-pie -static-libstdc++ -static-libgcc"; [ "$ARCH" = arm64 ] && LINK="-static-pie"; [ "$ARCH" = asan ] && LINK="-pie"
 $CXX $OPT $OPTL $LINK -Wl,-z,relro,-z,now -o "$B/hoptics-zero" \
   "$B"/obj/hx_*.o "$B"/obj/zero_*.o "$B"/obj/font_*.o "$B/liblvgl.a" "$B/libpngdec.a" -lm -pthread
@@ -45,7 +47,7 @@ echo "-> $B/hoptics-zero"
 if [ "$ARCH" = arm64 ]; then
   O="$Z/out/hoptics-zero"; rm -rf "$Z/out"; mkdir -p "$O"
   $STRIP -o "$O/hoptics-zero" "$B/hoptics-zero"
-  cp -r "$Z/dist/." "$O/"
+  cp -r "$Z/dist/." "$O/"; rm -rf "$O/__pycache__"; chmod 0755 "$O/install.sh"
   (cd "$Z/out" && tar czf hoptics-zero.tar.gz hoptics-zero && sha256sum hoptics-zero.tar.gz > hoptics-zero.tar.gz.sha256)
   echo "-> $Z/out/hoptics-zero.tar.gz"
 fi

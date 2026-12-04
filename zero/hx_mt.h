@@ -74,6 +74,7 @@ class MtLink
     MtLink(std::string name, std::string target) : name_(std::move(name)), target_(std::move(target)) {}
     ~MtLink();
     const std::string &name() const { return name_; }
+    const std::string &target() const { return target_; }
     bool up() const { return fd >= 0; }
     int fdForPoll() const { return fd; }
     void setEvents(Events e) { ev = std::move(e); }

@@ -47,6 +47,10 @@ DeviceAllow=char-ttyUSB rw
 DeviceAllow=char-ttyAMA r
 DeviceAllow=char-ttyS r
 DeviceAllow=/dev/fb2 rw
+# the camera, for QR scans (rpicam-still)
+DeviceAllow=char-video4linux rw
+DeviceAllow=char-media rw
+DeviceAllow=char-dma_heap rw
 # network: the companion on localhost, the phone-app relay (it accepts home-network addresses only), and HTTPS out
 # for map tiles. --no-map-download keeps the map offline
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX

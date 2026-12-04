@@ -74,6 +74,12 @@ class ZeroModel : public hx::Model
     void setBacklight(uint8_t level) override;
     bool hasKeyboard() const override { return true; }
 
+    // the Zero's tools (zero_tools)
+    bool addContactKey(const uint8_t pub[32], const char *name, uint8_t type); // a MeshCore contact from a QR code
+    int addChannelKey(const char *name, const uint8_t secret[16]);              // a channel from a QR code: its slot, -1
+    int channelByName(const char *name) const;                                  // -1: not joined
+    std::vector<std::string> serialPorts() const;                                // ports the radios use (not to flash)
+
     // for tests: feed a frame as if it came from link i
     void injectFrame(size_t link, const uint8_t *p, size_t n) { onFrame(link, p, n); }
 
@@ -125,7 +131,7 @@ class ZeroModel : public hx::Model
     std::string summary;
     hx::Ui *ui = nullptr;
     Self self;
-    char fwVersion[64] = "Hoptics Zero 0.6.1-beta";
+    char fwVersion[64] = "Hoptics Zero 0.7.0-beta";
     uint8_t maxChannels = 8;
     bool clientRepeat = false;
     int32_t hashMode = -1;

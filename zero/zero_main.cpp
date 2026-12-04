@@ -13,13 +13,17 @@
 //
 // Keys: arrows (fn + F X Z C on the Zero) move, OK selects, ESC goes back, TAB next, fn+1..6 (F1..F6) or Alt+1..6
 //       jump to a tab,
-//       Ctrl+P: Public channel, Ctrl+A: zero-hop advert, Ctrl+Shift+A: flood advert, Ctrl+Q: quit.
+//       Ctrl+P: Public channel, Ctrl+A: zero-hop advert, Ctrl+Shift+A: flood advert, Ctrl+Q: quit,
+//       Ctrl+R: my contact QR, Ctrl+S: scan a QR with the camera, Ctrl+F: field flasher.
+//   #alerts: --alerts [--alerts-channel '#alerts'] [--alerts-at LAT,LON] [--alerts-quake-km N]
+//            [--alerts-no-weather] [--alerts-no-quakes]; builds for the flasher: --firmware-dir DIR
 // MIT licence, see LICENSE.
 #include "hx_ui.h"
 #include "lvgl.h"
 #include "map/hx_tiles.h"
 #include "zero_dash.h"
 #include "zero_model.h"
+#include "zero_tools.h"
 
 #include <algorithm>
 #include <cerrno>
@@ -27,6 +31,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <cmath>
 #include <ctime>
 #include <dirent.h>
 #include <fcntl.h>
@@ -271,6 +276,16 @@ const KeyMap kPrint[] = {
 };
 
 int gBright = 200;
+hz::Tools *gTools = nullptr; // the Zero's own tools (QR, scan, flasher): they take the keys while one is open
+
+// a key for the screens, unless one of the tools has it
+void toApp(hx::App &app, uint32_t k)
+{
+    if (gTools && gTools->open())
+        gTools->key(k);
+    else
+        app.key(k);
+}
 
 // one key press (or auto-repeat) -> the screens
 void onKey(hx::App &app, hz::ZeroModel &model, int code)
@@ -282,28 +297,36 @@ void onKey(hx::App &app, hz::ZeroModel &model, int code)
             return;
         }
         if (code == KEY_A)
-            return app.key(gShift ? K_ADVERT_FLOOD : K_ADVERT);
+            return toApp(app, gShift ? K_ADVERT_FLOOD : K_ADVERT);
         if (code == KEY_P)
-            return app.key(K_QUICK);
+            return toApp(app, K_QUICK);
+        if (gTools && !gTools->open()) {
+            if (code == KEY_R)
+                return gTools->showQr();
+            if (code == KEY_S)
+                return gTools->startScan();
+            if (code == KEY_F)
+                return gTools->startFlasher();
+        }
     }
     if (gAlt && code >= KEY_1 && code <= KEY_6)
-        return app.key(K_GOTO + (code - KEY_1));
+        return toApp(app, K_GOTO + (code - KEY_1));
     if (code >= KEY_F1 && code <= KEY_F6)
-        return app.key(K_GOTO + (code - KEY_F1));
+        return toApp(app, K_GOTO + (code - KEY_F1));
     switch (code) {
-    case KEY_UP: return app.key(K_UP);
-    case KEY_DOWN: return app.key(K_DOWN);
-    case KEY_LEFT: return app.key(K_LEFT);
-    case KEY_RIGHT: return app.key(K_RIGHT);
+    case KEY_UP: return toApp(app, K_UP);
+    case KEY_DOWN: return toApp(app, K_DOWN);
+    case KEY_LEFT: return toApp(app, K_LEFT);
+    case KEY_RIGHT: return toApp(app, K_RIGHT);
     case KEY_ENTER:
-    case KEY_KPENTER: return app.key(K_ENTER);
-    case KEY_ESC: return app.key(K_BACK);
+    case KEY_KPENTER: return toApp(app, K_ENTER);
+    case KEY_ESC: return toApp(app, K_BACK);
     case KEY_BACKSPACE:
-    case KEY_DELETE: return app.key(K_BKSP);
-    case KEY_TAB: return app.key(K_TAB);
-    case KEY_HOME: return app.key(K_HOME);
-    case KEY_PAGEUP: for (int i = 0; i < 4; i++) app.key(K_UP); return;
-    case KEY_PAGEDOWN: for (int i = 0; i < 4; i++) app.key(K_DOWN); return;
+    case KEY_DELETE: return toApp(app, K_BKSP);
+    case KEY_TAB: return toApp(app, K_TAB);
+    case KEY_HOME: return toApp(app, K_HOME);
+    case KEY_PAGEUP: for (int i = 0; i < 4; i++) toApp(app, K_UP); return;
+    case KEY_PAGEDOWN: for (int i = 0; i < 4; i++) toApp(app, K_DOWN); return;
     case KEY_CAPSLOCK: gCaps = !gCaps; return;
     case KEY_BRIGHTNESSUP:
     case KEY_BRIGHTNESSDOWN:
@@ -320,7 +343,7 @@ void onKey(hx::App &app, hz::ZeroModel &model, int code)
                 c = (char)(c - 32);
             else if (gCaps && gShift && c >= 'A' && c <= 'Z')
                 c = (char)(c + 32);
-            return app.key((uint32_t)(unsigned char)c);
+            return toApp(app, (uint32_t)(unsigned char)c);
         }
 }
 
@@ -376,6 +399,8 @@ int main(int argc, char **argv)
     bool appLan = false, packetLog = true, mapDownload = true;
     std::string gpsDev = "/dev/serial0", hdmiDev;
     bool hdmiMirror = false;
+    hz::AlertsConfig alertsCfg;
+    std::string fwDir = "/var/lib/hoptics-firmware";
     for (int i = 1; i < argc; i++) {
         const std::string a = argv[i];
         const bool more = i + 1 < argc;
@@ -416,6 +441,33 @@ int main(int argc, char **argv)
             }
         } else if (a == "--app-lan") {
             appLan = true;
+        } else if (a == "--alerts") {
+            alertsCfg.on = true;
+        } else if (a == "--alerts-channel" && more) {
+            alertsCfg.channel = argv[++i];
+            if (alertsCfg.channel.size() < 2 || alertsCfg.channel.size() > 31) {
+                usage();
+                return 2;
+            }
+        } else if (a == "--alerts-at" && more) {
+            if (sscanf(argv[++i], "%lf,%lf", &alertsCfg.lat, &alertsCfg.lon) != 2 || fabs(alertsCfg.lat) > 90 ||
+                fabs(alertsCfg.lon) > 180) {
+                usage();
+                return 2;
+            }
+            alertsCfg.fixedPos = true;
+        } else if (a == "--alerts-quake-km" && more) {
+            alertsCfg.quakeKm = atoi(argv[++i]);
+            if (alertsCfg.quakeKm < 1 || alertsCfg.quakeKm > 1000) {
+                usage();
+                return 2;
+            }
+        } else if (a == "--alerts-no-weather") {
+            alertsCfg.weather = false;
+        } else if (a == "--alerts-no-quakes") {
+            alertsCfg.quakes = false;
+        } else if (a == "--firmware-dir" && more) {
+            fwDir = argv[++i];
         } else if (a == "--no-map-download") {
             mapDownload = false;
         } else if (a == "--no-log") {
@@ -522,6 +574,8 @@ int main(int argc, char **argv)
     hx::App app(model);
     model.setUi(&app);
     app.begin();
+    static hz::Tools tools(model, dataDir, fwDir, alertsCfg);
+    gTools = &tools;
 
     // the TV: its own dashboard (a second LVGL display), or the same screens mirrored
     gMirror = hdmiMirror;
@@ -545,6 +599,7 @@ int main(int argc, char **argv)
         std::vector<pollfd> pf;
         std::vector<int> fds;
         model.pollFds(fds);
+        tools.pollFds(fds);
         for (int fd : fds)
             pf.push_back({fd, POLLIN, 0});
         for (auto &k : gKbds)
@@ -556,16 +611,18 @@ int main(int argc, char **argv)
         if (fileFb) // tests on a PC: keys from stdin (1-6 tabs, u d l r arrows, e enter, b back, a advert, p snapshot)
             for (char c; read(0, &c, 1) == 1;) {
                 using namespace hx;
-                if (c >= '1' && c <= '6') app.key(K_GOTO + (uint32_t)(c - '1'));
-                else if (c == 'u') app.key(K_UP);
-                else if (c == 'd') app.key(K_DOWN);
-                else if (c == 'l') app.key(K_LEFT);
-                else if (c == 'r') app.key(K_RIGHT);
-                else if (c == 'e') app.key(K_ENTER);
-                else if (c == 'b') app.key(K_BACK);
-                else if (c == 'a') app.key(K_ADVERT);
-                else if (c == 'q') app.key(K_QUICK);
-                else if (c == 't') { for (const char *m = "hello from the Zero"; *m; m++) app.key((uint32_t)*m); }
+                if (c >= '1' && c <= '6') toApp(app, K_GOTO + (uint32_t)(c - '1'));
+                else if (c == 'u') toApp(app, K_UP);
+                else if (c == 'd') toApp(app, K_DOWN);
+                else if (c == 'l') toApp(app, K_LEFT);
+                else if (c == 'r') toApp(app, K_RIGHT);
+                else if (c == 'e') toApp(app, K_ENTER);
+                else if (c == 'b') toApp(app, K_BACK);
+                else if (c == 'a') toApp(app, K_ADVERT);
+                else if (c == 'q') toApp(app, K_QUICK);
+                else if (c == 'R') gTools->showQr();
+                else if (c == 'F') gTools->startFlasher();
+                else if (c == 't') { for (const char *m = "hello from the Zero"; *m; m++) toApp(app, (uint32_t)*m); }
                 else if (c == 'p') {
                     lv_refr_now(nullptr);
                     static int shot = 0;
@@ -574,6 +631,7 @@ int main(int argc, char **argv)
                 }
             }
         model.poll(ms);
+        tools.poll(ms);
         app.loop(ms);
         if (dashOn)
             dash.tick(ms);

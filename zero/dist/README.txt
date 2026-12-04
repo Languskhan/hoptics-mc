@@ -1,4 +1,4 @@
-Hoptics Zero 0.6.1 (beta) - Hoptics-MC on the M5Stack Cardputer Zero
+Hoptics Zero 0.7 (beta) - Hoptics-MC on the M5Stack Cardputer Zero
 
 Needs: the MeshCoreRPI companion running on the Zero (raspberrypimc-companion, TCP port 5000).
 
@@ -12,6 +12,9 @@ Keys (the Cardputer Zero's printed legends)
   fn + U / I           brightness down / up         any key      wakes the screen
   ctrl + P             Public channel, ready to type
   ctrl + A             zero-hop advert              ctrl + shift + A   flood advert
+  ctrl + R             my contact QR (scan it with the MeshCore app to add this radio)
+  ctrl + S             scan a MeshCore contact or channel QR with the camera (asks before adding)
+  ctrl + F             field flasher
 
 Two radios at once: plug a MeshCore companion board into USB, then add to /etc/hoptics-zero/hoptics-zero.env:
   HOPTICS_ARGS=--radio cap=tcp:127.0.0.1:5000 --radio usb0=serial:/dev/ttyACM0
@@ -36,3 +39,12 @@ fetches show on the screen too. Off: remove --app-port 5001 --app-lan from /etc/
 
 GPS: read from the cap's GPS on /dev/serial0 (the map shows where you are once it has a fix).
 Packet log: every packet heard, one line each, in /var/lib/hoptics-zero/packets/<date>.jsonl (30 days kept).
+
+Field flasher: copy Hoptics .factory.bin builds (from the Hoptics download page) to the Zero:
+  scp hoptics-*.factory.bin pi@<zero>:/var/lib/hoptics-firmware/
+Plug the board into the Zero's USB, press ctrl+F, pick the build, OK, then OK again to flash. The radios Hoptics is
+using are never offered. Needs esptool (sudo apt install esptool).
+
+QR scan: needs the camera and sudo apt install rpicam-apps zbar-tools. Nothing is added until you press OK.
+
+#alerts: see /etc/hoptics-zero/hoptics-zero.env. Join the channel first (Chats, join #alerts). Off by default.
