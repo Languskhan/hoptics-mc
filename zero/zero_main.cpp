@@ -1,0 +1,489 @@
+// Hoptics Zero: Hoptics-MC on the M5Stack Cardputer Zero (Raspberry Pi CM0, Linux). Draws straight into the LCD's
+// framebuffer (or a bigger one on HDMI, scaled up), reads the keyboard from evdev, and talks to MeshCore through
+// the MeshCoreRPI companion (the LoRa cap) and any extra radios on USB. No root needed (see dist/hoptics-zero.service).
+//
+//   hoptics-zero [--radio NAME=TARGET]... [--fb /dev/fbN] [--size WxH] [--rotate 0|90|180|270] [--data DIR] [--no-grab]
+//     TARGET: tcp:HOST:PORT (default tcp:127.0.0.1:5000, the cap) or serial:/dev/ttyACM0 (a USB companion)
+//     the first --radio drives the screens; the others feed the Live tab, tagged with their name
+//
+// Keys: arrows (Fn + ; . , /) move, Enter selects, Esc goes back, Tab next, Alt+1..6 (or F1..F6) jump to a tab,
+//       Ctrl+P: Public channel, Ctrl+A: zero-hop advert, Ctrl+Shift+A: flood advert, Ctrl+Q: quit.
+// MIT licence, see LICENSE.
+#include "hx_ui.h"
+#include "lvgl.h"
+#include "map/hx_tiles.h"
+#include "zero_model.h"
+
+#include <algorithm>
+#include <cerrno>
+#include <csignal>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <ctime>
+#include <dirent.h>
+#include <fcntl.h>
+#include <linux/fb.h>
+#include <linux/input.h>
+#include <linux/kd.h>
+#include <poll.h>
+#include <string>
+#include <sys/ioctl.h>
+#include <sys/mman.h>
+#include <unistd.h>
+#include <vector>
+
+namespace
+{
+volatile sig_atomic_t gQuit = 0;
+void onSignal(int) { gQuit = 1; }
+
+uint32_t monoMs()
+{
+    timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint32_t)(ts.tv_sec * 1000ull + ts.tv_nsec / 1000000);
+}
+uint32_t tickCb(void) { return monoMs(); }
+
+// ---- framebuffer ----
+struct Fb {
+    int fd = -1;
+    uint8_t *mem = nullptr;
+    size_t len = 0;
+    int w = 0, h = 0, bpp = 0, stride = 0;
+    int uiW = 320, uiH = 170, rot = 0, scale = 1, offX = 0, offY = 0;
+    fb_var_screeninfo v{};
+} gFb;
+
+// a plain file instead of /dev/fbN (tests and screenshots on a PC): RGB565, w x h, made to size
+bool fbOpenFile(const std::string &path, int w, int h)
+{
+    int fd = open(path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600);
+    const size_t len = (size_t)w * h * 2;
+    if (fd < 0 || ftruncate(fd, (off_t)len) != 0)
+        return false;
+    void *m = mmap(nullptr, len, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+    if (m == MAP_FAILED) {
+        close(fd);
+        return false;
+    }
+    gFb.fd = fd;
+    gFb.mem = (uint8_t *)m;
+    gFb.len = len;
+    gFb.w = w;
+    gFb.h = h;
+    gFb.bpp = 16;
+    gFb.stride = w * 2;
+    return true;
+}
+
+bool fbOpen(const std::string &dev)
+{
+    int fd = open(dev.c_str(), O_RDWR | O_CLOEXEC);
+    if (fd < 0)
+        return false;
+    fb_fix_screeninfo f{};
+    if (ioctl(fd, FBIOGET_VSCREENINFO, &gFb.v) || ioctl(fd, FBIOGET_FSCREENINFO, &f) ||
+        (gFb.v.bits_per_pixel != 16 && gFb.v.bits_per_pixel != 32)) {
+        close(fd);
+        return false;
+    }
+    void *m = mmap(nullptr, f.smem_len, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+    if (m == MAP_FAILED) {
+        close(fd);
+        return false;
+    }
+    gFb.fd = fd;
+    gFb.mem = (uint8_t *)m;
+    gFb.len = f.smem_len;
+    gFb.w = (int)gFb.v.xres;
+    gFb.h = (int)gFb.v.yres;
+    gFb.bpp = (int)gFb.v.bits_per_pixel;
+    gFb.stride = (int)f.line_length;
+    return true;
+}
+
+// the LCD: the framebuffer whose size is 320x170 (either way round); else fb0
+std::string findLcd()
+{
+    for (int i = 0; i < 4; i++) {
+        std::string p = "/dev/fb" + std::to_string(i);
+        int fd = open(p.c_str(), O_RDONLY | O_CLOEXEC);
+        if (fd < 0)
+            continue;
+        fb_var_screeninfo v{};
+        bool lcd = !ioctl(fd, FBIOGET_VSCREENINFO, &v) && ((v.xres == 320 && v.yres == 170) || (v.xres == 170 && v.yres == 320));
+        close(fd);
+        if (lcd)
+            return p;
+    }
+    return "/dev/fb0";
+}
+
+inline void putPx(int x, int y, uint16_t c)
+{
+    if ((unsigned)x >= (unsigned)gFb.w || (unsigned)y >= (unsigned)gFb.h)
+        return;
+    const size_t off = (size_t)y * gFb.stride + (size_t)x * (gFb.bpp / 8);
+    if (off + gFb.bpp / 8 > gFb.len)
+        return;
+    if (gFb.bpp == 16) {
+        *(uint16_t *)(gFb.mem + off) = c;
+    } else { // XRGB8888 from RGB565
+        const uint32_t r = (c >> 11) & 31, g = (c >> 5) & 63, b = c & 31;
+        *(uint32_t *)(gFb.mem + off) = 0xFF000000u | ((r << 3 | r >> 2) << 16) | ((g << 2 | g >> 4) << 8) | (b << 3 | b >> 2);
+    }
+}
+
+void flushCb(lv_display_t *d, const lv_area_t *a, uint8_t *px)
+{
+    const uint16_t *s = (const uint16_t *)px;
+    const int W = gFb.uiW, H = gFb.uiH, S = gFb.scale;
+    for (int y = a->y1; y <= a->y2; y++)
+        for (int x = a->x1; x <= a->x2; x++) {
+            const uint16_t c = *s++;
+            int fx = x, fy = y; // where this UI pixel lands on the panel
+            switch (gFb.rot) {
+            case 90: fx = H - 1 - y, fy = x; break;
+            case 180: fx = W - 1 - x, fy = H - 1 - y; break;
+            case 270: fx = y, fy = W - 1 - x; break;
+            default: break;
+            }
+            if (S == 1) {
+                putPx(fx + gFb.offX, fy + gFb.offY, c);
+            } else {
+                for (int dy = 0; dy < S; dy++)
+                    for (int dx = 0; dx < S; dx++)
+                        putPx(gFb.offX + fx * S + dx, gFb.offY + fy * S + dy, c);
+            }
+        }
+    lv_display_flush_ready(d);
+}
+
+// ---- console: keep the text console from drawing over us ----
+int gTty = -1;
+void consoleGraphics(bool on)
+{
+    if (gTty < 0) // write-only is all the console's group gets; KDSETMODE needs CAP_SYS_TTY_CONFIG (the service grants it)
+        gTty = open("/dev/tty0", O_WRONLY | O_CLOEXEC);
+    if (gTty >= 0)
+        ioctl(gTty, KDSETMODE, on ? KD_GRAPHICS : KD_TEXT);
+}
+
+// ---- keyboards ----
+struct Kbd {
+    int fd;
+    std::string path;
+};
+std::vector<Kbd> gKbds;
+bool gGrab = true, gShift = false, gCtrl = false, gAlt = false, gCaps = false;
+
+bool isKeyboard(int fd)
+{
+    unsigned long bits[(KEY_MAX + 8 * sizeof(long)) / (8 * sizeof(long))] = {};
+    if (ioctl(fd, EVIOCGBIT(EV_KEY, sizeof(bits)), bits) < 0)
+        return false;
+    auto has = [&](int k) { return (bits[k / (8 * sizeof(long))] >> (k % (8 * sizeof(long)))) & 1; };
+    return has(KEY_A) && has(KEY_Z) && has(KEY_ENTER);
+}
+
+void scanKeyboards()
+{
+    DIR *d = opendir("/dev/input");
+    if (!d)
+        return;
+    for (dirent *e; (e = readdir(d));) {
+        if (strncmp(e->d_name, "event", 5))
+            continue;
+        std::string p = std::string("/dev/input/") + e->d_name;
+        bool have = false;
+        for (auto &k : gKbds)
+            have |= k.path == p;
+        if (have)
+            continue;
+        int fd = open(p.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+        if (fd < 0)
+            continue;
+        if (!isKeyboard(fd)) {
+            close(fd);
+            continue;
+        }
+        if (gGrab)
+            ioctl(fd, EVIOCGRAB, 1); // our keys don't also type into the console behind us
+        char name[64] = {};
+        ioctl(fd, EVIOCGNAME(sizeof(name) - 1), name);
+        fprintf(stderr, "[zero] keyboard %s (%s)\n", p.c_str(), name);
+        gKbds.push_back({fd, p});
+    }
+    closedir(d);
+}
+
+struct KeyMap {
+    uint16_t code;
+    char lo, hi;
+};
+const KeyMap kPrint[] = {
+    {KEY_1, '1', '!'}, {KEY_2, '2', '@'}, {KEY_3, '3', '#'}, {KEY_4, '4', '$'}, {KEY_5, '5', '%'}, {KEY_6, '6', '^'},
+    {KEY_7, '7', '&'}, {KEY_8, '8', '*'}, {KEY_9, '9', '('}, {KEY_0, '0', ')'}, {KEY_MINUS, '-', '_'}, {KEY_EQUAL, '=', '+'},
+    {KEY_Q, 'q', 'Q'}, {KEY_W, 'w', 'W'}, {KEY_E, 'e', 'E'}, {KEY_R, 'r', 'R'}, {KEY_T, 't', 'T'}, {KEY_Y, 'y', 'Y'},
+    {KEY_U, 'u', 'U'}, {KEY_I, 'i', 'I'}, {KEY_O, 'o', 'O'}, {KEY_P, 'p', 'P'}, {KEY_LEFTBRACE, '[', '{'},
+    {KEY_RIGHTBRACE, ']', '}'}, {KEY_A, 'a', 'A'}, {KEY_S, 's', 'S'}, {KEY_D, 'd', 'D'}, {KEY_F, 'f', 'F'},
+    {KEY_G, 'g', 'G'}, {KEY_H, 'h', 'H'}, {KEY_J, 'j', 'J'}, {KEY_K, 'k', 'K'}, {KEY_L, 'l', 'L'},
+    {KEY_SEMICOLON, ';', ':'}, {KEY_APOSTROPHE, '\'', '"'}, {KEY_GRAVE, '`', '~'}, {KEY_BACKSLASH, '\\', '|'},
+    {KEY_Z, 'z', 'Z'}, {KEY_X, 'x', 'X'}, {KEY_C, 'c', 'C'}, {KEY_V, 'v', 'V'}, {KEY_B, 'b', 'B'}, {KEY_N, 'n', 'N'},
+    {KEY_M, 'm', 'M'}, {KEY_COMMA, ',', '<'}, {KEY_DOT, '.', '>'}, {KEY_SLASH, '/', '?'}, {KEY_SPACE, ' ', ' '},
+    {KEY_KPASTERISK, '*', '*'}, {KEY_KPPLUS, '+', '+'}, {KEY_KPMINUS, '-', '-'}, {KEY_KPSLASH, '/', '/'},
+    {KEY_KPDOT, '.', '.'}, {KEY_KPEQUAL, '=', '='},
+};
+
+int gBright = 200;
+
+// one key press (or auto-repeat) -> the screens
+void onKey(hx::App &app, hz::ZeroModel &model, int code)
+{
+    using namespace hx;
+    if (gCtrl) {
+        if (code == KEY_Q) {
+            gQuit = 1;
+            return;
+        }
+        if (code == KEY_A)
+            return app.key(gShift ? K_ADVERT_FLOOD : K_ADVERT);
+        if (code == KEY_P)
+            return app.key(K_QUICK);
+    }
+    if (gAlt && code >= KEY_1 && code <= KEY_6)
+        return app.key(K_GOTO + (code - KEY_1));
+    if (code >= KEY_F1 && code <= KEY_F6)
+        return app.key(K_GOTO + (code - KEY_F1));
+    switch (code) {
+    case KEY_UP: return app.key(K_UP);
+    case KEY_DOWN: return app.key(K_DOWN);
+    case KEY_LEFT: return app.key(K_LEFT);
+    case KEY_RIGHT: return app.key(K_RIGHT);
+    case KEY_ENTER:
+    case KEY_KPENTER: return app.key(K_ENTER);
+    case KEY_ESC: return app.key(K_BACK);
+    case KEY_BACKSPACE:
+    case KEY_DELETE: return app.key(K_BKSP);
+    case KEY_TAB: return app.key(K_TAB);
+    case KEY_HOME: return app.key(K_HOME);
+    case KEY_PAGEUP: for (int i = 0; i < 4; i++) app.key(K_UP); return;
+    case KEY_PAGEDOWN: for (int i = 0; i < 4; i++) app.key(K_DOWN); return;
+    case KEY_CAPSLOCK: gCaps = !gCaps; return;
+    case KEY_BRIGHTNESSUP:
+    case KEY_BRIGHTNESSDOWN:
+        gBright = std::max(10, std::min(255, gBright + (code == KEY_BRIGHTNESSUP ? 25 : -25)));
+        model.setBacklight((uint8_t)gBright);
+        model.setUiPref("bright", gBright);
+        return;
+    default: break;
+    }
+    for (const KeyMap &k : kPrint)
+        if (k.code == code) {
+            char c = gShift ? k.hi : k.lo;
+            if (gCaps && c >= 'a' && c <= 'z')
+                c = (char)(c - 32);
+            else if (gCaps && gShift && c >= 'A' && c <= 'Z')
+                c = (char)(c + 32);
+            return app.key((uint32_t)(unsigned char)c);
+        }
+}
+
+void readKeys(hx::App &app, hz::ZeroModel &model)
+{
+    for (size_t i = 0; i < gKbds.size();) {
+        input_event ev[32];
+        ssize_t n = read(gKbds[i].fd, ev, sizeof(ev));
+        if (n < 0 && errno != EAGAIN && errno != EINTR) { // unplugged (a USB or Bluetooth keyboard)
+            close(gKbds[i].fd);
+            gKbds.erase(gKbds.begin() + (long)i);
+            continue;
+        }
+        for (ssize_t j = 0; n > 0 && j < n / (ssize_t)sizeof(input_event); j++) {
+            const input_event &e = ev[j];
+            if (e.type != EV_KEY)
+                continue;
+            const bool down = e.value != 0;
+            switch (e.code) {
+            case KEY_LEFTSHIFT:
+            case KEY_RIGHTSHIFT: gShift = down; continue;
+            case KEY_LEFTCTRL:
+            case KEY_RIGHTCTRL: gCtrl = down; continue;
+            case KEY_LEFTALT:
+            case KEY_RIGHTALT: gAlt = down; continue;
+            case KEY_DVD: // the Zero's Fn and symbol layers are done in its kernel keymap: these are only markers
+            case KEY_CD:
+            case KEY_FN:
+            case KEY_LEFTMETA:
+            case KEY_RIGHTMETA: continue;
+            default: break;
+            }
+            if (e.value == 1 || e.value == 2) // press and auto-repeat
+                onKey(app, model, e.code);
+        }
+        i++;
+    }
+}
+
+void usage()
+{
+    fprintf(stderr, "usage: hoptics-zero [--radio NAME=tcp:HOST:PORT|serial:/dev/ttyX]... [--fb /dev/fbN] [--size WxH]\n"
+                    "                    [--rotate 0|90|180|270] [--data DIR] [--no-grab]\n");
+}
+} // namespace
+
+int main(int argc, char **argv)
+{
+    std::vector<std::pair<std::string, std::string>> radios;
+    std::string fbDev, dataDir;
+    int uiW = 0, uiH = 0, rot = -1;
+    for (int i = 1; i < argc; i++) {
+        const std::string a = argv[i];
+        const bool more = i + 1 < argc;
+        if (a == "--radio" && more) {
+            const std::string v = argv[++i];
+            const size_t eq = v.find('=');
+            if (eq == std::string::npos || eq == 0 || eq > 15) {
+                usage();
+                return 2;
+            }
+            radios.push_back({v.substr(0, eq), v.substr(eq + 1)});
+        } else if (a == "--fb" && more) {
+            fbDev = argv[++i];
+        } else if (a == "--size" && more) {
+            if (sscanf(argv[++i], "%dx%d", &uiW, &uiH) != 2 || uiW < 240 || uiH < 160 || uiW > 1280 || uiH > 800) {
+                usage();
+                return 2;
+            }
+        } else if (a == "--rotate" && more) {
+            rot = atoi(argv[++i]);
+            if (rot != 0 && rot != 90 && rot != 180 && rot != 270) {
+                usage();
+                return 2;
+            }
+        } else if (a == "--data" && more) {
+            dataDir = argv[++i];
+        } else if (a == "--no-grab") {
+            gGrab = false;
+        } else {
+            usage();
+            return 2;
+        }
+    }
+    if (radios.empty())
+        radios.push_back({"cap", "tcp:127.0.0.1:5000"});
+    if (dataDir.empty()) {
+        const char *e = getenv("HOPTICS_DATA_DIR");
+        dataDir = e && *e ? e : "./hoptics-data";
+    }
+    if (fbDev.empty())
+        fbDev = findLcd();
+    const bool fileFb = fbDev.rfind("/dev/", 0) != 0;
+    if (fileFb ? !fbOpenFile(fbDev, uiW ? uiW : 320, uiH ? uiH : 170) : !fbOpen(fbDev)) {
+        fprintf(stderr, "[zero] can't open %s: %s\n", fbDev.c_str(), strerror(errno));
+        return 1;
+    }
+    // the UI is landscape; a panel that is portrait in memory gets turned
+    const bool panelPortrait = gFb.h > gFb.w;
+    gFb.rot = rot >= 0 ? rot : (panelPortrait ? 90 : 0);
+    const bool turned = gFb.rot == 90 || gFb.rot == 270;
+    const int panelW = turned ? gFb.h : gFb.w, panelH = turned ? gFb.w : gFb.h;
+    gFb.uiW = uiW ? uiW : (panelW <= 400 ? panelW : 480);
+    gFb.uiH = uiH ? uiH : (panelW <= 400 ? panelH : 270); // HDMI: a 480x270 layout, scaled up whole
+    gFb.scale = std::max(1, std::min(panelW / gFb.uiW, panelH / gFb.uiH));
+    const int outW = gFb.uiW * gFb.scale, outH = gFb.uiH * gFb.scale;
+    gFb.offX = turned ? (gFb.w - outH) / 2 : (gFb.w - outW) / 2;
+    gFb.offY = turned ? (gFb.h - outW) / 2 : (gFb.h - outH) / 2;
+    if (gFb.offX < 0 || gFb.offY < 0) {
+        fprintf(stderr, "[zero] %dx%d doesn't fit on %s (%dx%d)\n", gFb.uiW, gFb.uiH, fbDev.c_str(), gFb.w, gFb.h);
+        return 1;
+    }
+    fprintf(stderr, "[zero] %s %dx%d %dbpp, UI %dx%d x%d, rotate %d\n", fbDev.c_str(), gFb.w, gFb.h, gFb.bpp, gFb.uiW,
+            gFb.uiH, gFb.scale, gFb.rot);
+    memset(gFb.mem, 0, gFb.len);
+
+    signal(SIGINT, onSignal);
+    signal(SIGTERM, onSignal);
+    signal(SIGPIPE, SIG_IGN);
+    if (!fileFb) {
+        consoleGraphics(true);
+        scanKeyboards();
+    }
+
+    hz::ZeroModel model(dataDir);
+    for (auto &r : radios)
+        model.addLink(r.first, r.second);
+    gBright = model.uiPref("bright", 200);
+
+    lv_init();
+    lv_tick_set_cb(tickCb);
+    lv_display_t *disp = lv_display_create(gFb.uiW, gFb.uiH);
+    static uint16_t buf[480 * 40];
+    lv_display_set_buffers(disp, buf, nullptr, sizeof(buf), LV_DISPLAY_RENDER_MODE_PARTIAL);
+    lv_display_set_flush_cb(disp, flushCb);
+
+    // the street map: tiles from DATA/tiles/<z>/<x>/<y>.png (offline, copied onto the card), cached in DATA/tiles-cache
+    static std::string tileCache = dataDir + "/tiles-cache", tileSrc = dataDir + "/tiles";
+    hoptics::TileMap::hostSetup(tileCache.c_str(), tileSrc.c_str());
+    hoptics::TileMap::hostSetOnline(true);
+
+    hx::App app(model);
+    model.setUi(&app);
+    app.begin();
+
+    if (fileFb)
+        fcntl(0, F_SETFL, fcntl(0, F_GETFL, 0) | O_NONBLOCK);
+    uint32_t rescanAt = monoMs() + 5000;
+    while (!gQuit) {
+        std::vector<pollfd> pf;
+        std::vector<int> fds;
+        model.pollFds(fds);
+        for (int fd : fds)
+            pf.push_back({fd, POLLIN, 0});
+        for (auto &k : gKbds)
+            pf.push_back({k.fd, POLLIN, 0});
+        const uint32_t wait = lv_timer_handler();
+        ::poll(pf.data(), pf.size(), (int)std::min<uint32_t>(wait, 15));
+        const uint32_t ms = monoMs();
+        readKeys(app, model);
+        if (fileFb) // tests on a PC: keys from stdin (1-6 tabs, u d l r arrows, e enter, b back, a advert, p snapshot)
+            for (char c; read(0, &c, 1) == 1;) {
+                using namespace hx;
+                if (c >= '1' && c <= '6') app.key(K_GOTO + (uint32_t)(c - '1'));
+                else if (c == 'u') app.key(K_UP);
+                else if (c == 'd') app.key(K_DOWN);
+                else if (c == 'l') app.key(K_LEFT);
+                else if (c == 'r') app.key(K_RIGHT);
+                else if (c == 'e') app.key(K_ENTER);
+                else if (c == 'b') app.key(K_BACK);
+                else if (c == 'a') app.key(K_ADVERT);
+                else if (c == 'q') app.key(K_QUICK);
+                else if (c == 't') { for (const char *m = "hello from the Zero"; *m; m++) app.key((uint32_t)*m); }
+                else if (c == 'p') {
+                    lv_refr_now(nullptr);
+                    static int shot = 0;
+                    const std::string o = fbDev + "." + std::to_string(shot++);
+                    if (FILE *f = fopen(o.c_str(), "wb")) { fwrite(gFb.mem, 1, gFb.len, f); fclose(f); }
+                }
+            }
+        model.poll(ms);
+        app.loop(ms);
+        if (!fileFb && (int32_t)(ms - rescanAt) > 0) { // a USB or Bluetooth keyboard plugged in later
+            rescanAt = ms + 5000;
+            scanKeyboards();
+        }
+    }
+    fprintf(stderr, "[zero] stopping\n");
+    for (auto &k : gKbds) {
+        if (gGrab)
+            ioctl(k.fd, EVIOCGRAB, 0);
+        close(k.fd);
+    }
+    if (!fileFb) {
+        memset(gFb.mem, 0, gFb.len);
+        consoleGraphics(false);
+    }
+    return 0;
+}

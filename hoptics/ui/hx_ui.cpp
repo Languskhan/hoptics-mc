@@ -657,9 +657,15 @@ void App::build(void)
         lv_obj_set_style_border_color(b, C_CYAN, LV_STATE_FOCUS_KEY);
         lv_obj_t *ic = label(b, F16, C_MUTED, icons[i]);
         lv_obj_set_style_text_color(ic, C_CYAN, LV_STATE_CHECKED);
-        lv_obj_align(ic, LV_ALIGN_TOP_MID, 0, LAND ? 3 : 5);
-        lv_obj_t *nm = label(b, F10, C_DIM, names[i]);
-        lv_obj_align(nm, LV_ALIGN_BOTTOM_MID, 0, LAND ? -2 : -3);
+        // a short screen (Cardputer Zero, 320x170): no room for the names under the icons, so icons only
+        const bool iconOnly = LAND && (H() - STATUS_H) / T_COUNT < 34;
+        if (iconOnly) {
+            lv_obj_center(ic);
+        } else {
+            lv_obj_align(ic, LV_ALIGN_TOP_MID, 0, LAND ? 3 : 5);
+            lv_obj_t *nm = label(b, F10, C_DIM, names[i]);
+            lv_obj_align(nm, LV_ALIGN_BOTTOM_MID, 0, LAND ? -2 : -3);
+        }
         lv_obj_set_user_data(b, (void *)(intptr_t)i);
         lv_obj_add_event_cb(
             b, [](lv_event_t *e) { self->navClicked((int)(intptr_t)lv_obj_get_user_data((lv_obj_t *)lv_event_get_current_target(e))); },

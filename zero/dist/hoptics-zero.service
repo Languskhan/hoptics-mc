@@ -1,0 +1,53 @@
+[Unit]
+Description=Hoptics Zero (Hoptics-MC on the Cardputer Zero's screen and keyboard)
+After=raspberrypimc-companion.service
+Wants=raspberrypimc-companion.service
+Conflicts=wadamesh-zero.service
+
+[Service]
+Type=simple
+User=hoptics
+Group=hoptics
+SupplementaryGroups=video input tty dialout
+EnvironmentFile=/etc/hoptics-zero/hoptics-zero.env
+Environment=HOPTICS_DATA_DIR=/var/lib/hoptics-zero
+StateDirectory=hoptics-zero
+StateDirectoryMode=0700
+# the stock M5Stack launcher draws on the same LCD: pause it while Hoptics runs, wake it after ("+": as root)
+ExecStartPre=+-/usr/bin/pkill -STOP -f M5CardputerZero
+ExecStart=/usr/local/bin/hoptics-zero $HOPTICS_ARGS
+ExecStopPost=+-/usr/bin/pkill -CONT -f M5CardputerZero
+Restart=on-failure
+RestartSec=5
+# only what it needs: the screen, keyboards, the console mode, USB radios, its own data folder
+AmbientCapabilities=CAP_SYS_TTY_CONFIG
+CapabilityBoundingSet=CAP_SYS_TTY_CONFIG
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+UMask=0077
+DevicePolicy=closed
+DeviceAllow=/dev/fb0 rw
+DeviceAllow=/dev/fb1 rw
+DeviceAllow=char-input r
+DeviceAllow=/dev/tty0 w
+DeviceAllow=char-ttyACM rw
+DeviceAllow=char-ttyUSB rw
+# v0.1 talks only to radios on this Zero (the companion on localhost); nothing reaches it from the network
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+IPAddressDeny=any
+IPAddressAllow=localhost
+
+[Install]
+WantedBy=multi-user.target

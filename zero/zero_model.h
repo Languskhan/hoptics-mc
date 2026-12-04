@@ -1,0 +1,133 @@
+// Hoptics Zero: hx::Model on Linux. The radio is a MeshCore companion reached over a link (hx_link.h); the
+// screens' own data (chat history, ui prefs) lives in the data directory. MIT licence, see LICENSE.
+#pragma once
+#include "hx_link.h"
+#include "hx_model.h"
+#include <deque>
+#include <map>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace hz
+{
+
+class ZeroModel : public hx::Model
+{
+  public:
+    explicit ZeroModel(std::string dataDir);
+    void addLink(const std::string &name, const std::string &target); // the first one added drives the screens
+    void setUi(hx::Ui *u) { ui = u; }
+    void poll(uint32_t ms);
+    void pollFds(std::vector<int> &out) const;
+    bool radioUp() const { return !links.empty() && links[0]->up(); }
+    const char *linkSummary(); // "cap: up  usb0: down"
+
+    // hx::Model
+    hx::Role role() const override { return hx::Role::Companion; }
+    const char *nodeName() const override { return self.name; }
+    void pubKey(uint8_t out[32]) const override { memcpy(out, self.pub, 32); }
+    const char *firmwareVersion() const override { return fwVersion; }
+    const char *boardName() const override { return "M5Stack Cardputer Zero"; }
+    uint32_t now() const override;
+    int batteryPercent() const override;
+    uint16_t batteryMv() const override;
+    bool appConnected() const override { return false; }
+    bool gpsFix(int32_t &lat, int32_t &lon) const override;
+    hx::Radio radio() const override { return self.radio; }
+    hx::Stats stats() const override { return st; }
+    size_t contactCount() const override { return contacts.size(); }
+    bool contactAt(size_t i, hx::Contact &out) const override;
+    bool findContact(const uint8_t key[6], hx::Contact &out) const override;
+    size_t channelCount() const override { return maxChannels; }
+    bool channelAt(size_t i, hx::Channel &out) const override;
+    uint32_t contactsVersion() const override { return cver; }
+    uint32_t sendText(const hx::ConvKey &to, const char *text) override;
+    bool sendAdvert(bool flood) override;
+    bool resetPath(const uint8_t key[6]) override;
+    bool setNodeName(const char *name) override;
+    bool setRadio(const hx::Radio &r) override;
+    bool bluetoothEnabled() const override { return false; }
+    uint32_t bluetoothPin() const override { return 0; }
+    bool setBluetooth(bool) override { return false; }
+    bool repeatEnabled() const override { return clientRepeat; }
+    bool setRepeat(bool) override { return false; }
+    bool getSetting(const char *key, int32_t &value) const override;
+    bool setSetting(const char *key, int32_t value) override;
+    bool contactKeyHex(const uint8_t key[6], char out[65]) const override;
+    int joinHashChannel(const char *name) override;
+    int noiseHistory(int16_t *out, int max) const override;
+    bool saveData(const char *name, const std::string &data) override;
+    bool loadData(const char *name, std::string &out) const override;
+    int uiPref(const char *key, int def) const override;
+    void setUiPref(const char *key, int value) override;
+    void setBacklight(uint8_t level) override;
+    bool hasKeyboard() const override { return true; }
+
+    // for tests: feed a frame as if it came from link i
+    void injectFrame(size_t link, const uint8_t *p, size_t n) { onFrame(link, p, n); }
+
+  private:
+    struct Full {
+        hx::Contact c;
+        uint8_t pub[32] = {};
+    };
+    struct ChannelSlot {
+        char name[32] = {};
+        uint8_t secret[16] = {};
+        bool set = false;
+    };
+    enum Kind : uint8_t { K_DEVQ, K_START, K_CONTACTS, K_CONTACT, K_CHANNEL, K_SYNC, K_STATS, K_DM, K_CHAN, K_OK, K_SETCHAN };
+    struct Cmd {
+        std::vector<uint8_t> frame;
+        Kind kind;
+        uint32_t id = 0; // K_DM / K_CHAN: the screen's id; K_CHANNEL / K_SETCHAN: the slot
+    };
+    struct PendingAck {
+        uint32_t ack, id, deadline;
+    };
+    struct Self {
+        char name[32] = "Cardputer Zero";
+        uint8_t pub[32] = {};
+        hx::Radio radio;
+    };
+
+    void onFrame(size_t link, const uint8_t *p, size_t n);
+    void onState(size_t link, bool up);
+    void queue(Kind k, std::vector<uint8_t> f, uint32_t id = 0);
+    void pump(uint32_t ms);
+    void done(); // the command in flight got its answer
+    void parseContact(Reader &r);
+    Full *byPrefix(const uint8_t key[6]);
+    const Full *byPrefix(const uint8_t key[6]) const;
+    void requestAll();
+    std::string path(const char *name) const;
+    void loadPrefs();
+    void savePrefs() const;
+
+    std::string dir;
+    std::vector<std::unique_ptr<CompanionLink>> links;
+    std::string summary;
+    hx::Ui *ui = nullptr;
+    Self self;
+    char fwVersion[64] = "Hoptics Zero 0.1.0-beta";
+    uint8_t maxChannels = 8;
+    bool clientRepeat = false;
+    int32_t hashMode = -1;
+    std::vector<Full> contacts;
+    std::vector<Full> incoming; // a contact list being received
+    ChannelSlot channels[40];
+    uint32_t cver = 1;
+    hx::Stats st;
+    std::deque<Cmd> q;
+    bool inFlight = false;
+    Kind flightKind = K_OK;
+    uint32_t flightId = 0, flightAt = 0, nowMs = 0;
+    uint32_t nextId = 1, statsAt = 0, noiseAt = 0;
+    std::vector<PendingAck> acks;
+    int16_t noise[288] = {};
+    int noiseN = 0;
+    std::map<std::string, int> prefs;
+};
+
+} // namespace hz

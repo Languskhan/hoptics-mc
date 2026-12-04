@@ -1,0 +1,124 @@
+// Hoptics Zero: hostile-input tests for the radio link parsers. Build and run with test/run_parse.sh (ASan/UBSan).
+// MIT licence, see LICENSE.
+#include "hx_link.h"
+#include "zero_model.h"
+#include <cassert>
+#include <cstdio>
+#include <cstdlib>
+#include <random>
+
+using namespace hz;
+
+static int fails = 0;
+#define CHECK(c)                                                                                                       \
+    do {                                                                                                               \
+        if (!(c)) {                                                                                                    \
+            printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c);                                                         \
+            fails++;                                                                                                   \
+        }                                                                                                              \
+    } while (0)
+
+int main()
+{
+    // SHA-256 known answers
+    uint8_t h[32];
+    sha256((const uint8_t *)"abc", 3, h);
+    CHECK(h[0] == 0xba && h[1] == 0x78 && h[31] == 0xad);
+    sha256((const uint8_t *)"", 0, h);
+    CHECK(h[0] == 0xe3 && h[31] == 0x55);
+    const char *l56 = "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"; // 56 bytes: the two-block tail
+    sha256((const uint8_t *)l56, 56, h);
+    CHECK(h[0] == 0x24 && h[1] == 0x8d && h[31] == 0xc1);
+
+    // framer: whole, split, junk, absurd lengths
+    {
+        Framer f;
+        int got = 0;
+        auto cb = [&](const uint8_t *, size_t n) { got += (int)n; };
+        const uint8_t a[] = {'x', 'y', '>', 2, 0, 7, 8, '>', 1};
+        f.feed(a, sizeof(a), cb);
+        CHECK(got == 2);
+        const uint8_t b[] = {0, 9};
+        f.feed(b, sizeof(b), cb);
+        CHECK(got == 3);
+        const uint8_t c[] = {'>', 0xff, 0xff, '>', 0, 0, '>', 1, 0, 5};
+        f.feed(c, sizeof(c), cb);
+        CHECK(got == 4);
+    }
+    // safeText: control characters out, never half a UTF-8 character
+    {
+        char o[8];
+        const uint8_t t[] = {'a', 0x01, 'b', 0xE2, 0x82, 0xAC, 'c', 'd', 'e'};
+        safeText(o, sizeof(o), t, sizeof(t));
+        CHECK(!strcmp(o, "ab\xE2\x82\xAC" "cd"));
+        const uint8_t u[] = {'a', 'b', 'c', 'd', 'e', 0xE2, 0x82, 0xAC};
+        safeText(o, 7, u, sizeof(u)); // room for 6: the euro sign doesn't fit and is dropped whole
+        CHECK(!strcmp(o, "abcde"));
+    }
+    // decodePacket: a good advert
+    {
+        uint8_t raw[200] = {};
+        size_t i = 0;
+        raw[i++] = (0x04 << 2) | 1;
+        raw[i++] = 2; // two one-byte hops
+        raw[i++] = 0xAA;
+        raw[i++] = 0xBB;
+        for (int k = 0; k < 32; k++)
+            raw[i++] = (uint8_t)k;
+        i += 4 + 64;
+        raw[i++] = 0x92;
+        int32_t la = 38690000, lo = -121170000;
+        memcpy(raw + i, &la, 4);
+        memcpy(raw + i + 4, &lo, 4);
+        i += 8;
+        memcpy(raw + i, "Folsom", 6);
+        i += 6;
+        hx::Packet p;
+        CHECK(decodePacket(raw, i, p));
+        CHECK(p.type == hx::PktType::Advert && p.pathLen == 2 && p.hasPos && p.lat == la && !strcmp(p.from, "Folsom"));
+        // every truncation of it is either refused or decoded without reading past the end (ASan watches)
+        for (size_t n = 0; n < i; n++) {
+            uint8_t *cut = (uint8_t *)malloc(n ? n : 1);
+            memcpy(cut, raw, n);
+            hx::Packet q;
+            decodePacket(cut, n, q);
+            free(cut);
+        }
+        const uint8_t badPath[] = {0x05, 0xFF, 1, 2, 3};
+        CHECK(!decodePacket(badPath, sizeof(badPath), p));
+    }
+    // the model: random and truncated frames of every code (no UI attached, no link up)
+    {
+        ZeroModel m("/tmp/hz-parse-test");
+        m.addLink("cap", "tcp:127.0.0.1:1"); // never polled: frames are fed straight in
+        m.addLink("usb0", "serial:/dev/null");
+        m.injectFrame(7, (const uint8_t *)"\x88", 1); // a link that doesn't exist
+        std::mt19937 rng(1234);
+        for (int round = 0; round < 200000; round++) {
+            const size_t n = rng() % 200;
+            uint8_t *f = (uint8_t *)malloc(n ? n : 1);
+            for (size_t k = 0; k < n; k++)
+                f[k] = (uint8_t)rng();
+            if (n)
+                f[0] = (uint8_t)(rng() % 3 == 0 ? 0x80 + rng() % 16 : rng() % 26);
+            m.injectFrame(0, f, n);
+            m.injectFrame(1, f, n);
+            free(f);
+        }
+        CHECK(m.contactCount() <= 2000);
+        // data file names can't leave the data directory
+        CHECK(!m.saveData("../x", "a"));
+        CHECK(!m.saveData("a/b", "a"));
+        CHECK(!m.saveData(".hidden", "a"));
+        CHECK(m.saveData("chats.json", "{}"));
+        std::string back;
+        CHECK(m.loadData("chats.json", back) && back == "{}");
+        // radio settings outside what the companion allows never leave the Zero (link down: refused anyway)
+        hx::Radio r;
+        r.freq = 5000;
+        CHECK(!m.setRadio(r));
+        CHECK(m.joinHashChannel("#Bad Name") == -1);
+    }
+    printf(fails ? "%d FAILED\n" : "parse tests: ok\n", fails);
+    return fails ? 1 : 0;
+}

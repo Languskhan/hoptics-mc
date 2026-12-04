@@ -1,0 +1,901 @@
+// Hoptics Zero: the screens' model, backed by a MeshCore companion over a link. One command is in flight at a
+// time (the companion answers in order), so each answer belongs to the command that is waiting. MIT licence.
+#include "zero_model.h"
+#include <algorithm>
+#include <cctype>
+#include <cerrno>
+#include <cstdio>
+#include <cstdlib>
+#include <ctime>
+#include <dirent.h>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+namespace hz
+{
+
+namespace
+{
+// companion protocol (MeshCore examples/companion_radio/MyMesh.cpp)
+enum : uint8_t {
+    CMD_APP_START = 1, CMD_SEND_TXT_MSG = 2, CMD_SEND_CHANNEL_TXT_MSG = 3, CMD_GET_CONTACTS = 4, CMD_SEND_SELF_ADVERT = 7,
+    CMD_SET_ADVERT_NAME = 8, CMD_SYNC_NEXT_MESSAGE = 10, CMD_SET_RADIO_PARAMS = 11, CMD_SET_RADIO_TX_POWER = 12,
+    CMD_RESET_PATH = 13, CMD_DEVICE_QUERY = 22, CMD_GET_CONTACT_BY_KEY = 30, CMD_GET_CHANNEL = 31, CMD_SET_CHANNEL = 32,
+    CMD_GET_STATS = 56, CMD_SET_PATH_HASH_MODE = 61,
+    RESP_OK = 0, RESP_ERR = 1, RESP_CONTACTS_START = 2, RESP_CONTACT = 3, RESP_END_OF_CONTACTS = 4, RESP_SELF_INFO = 5,
+    RESP_SENT = 6, RESP_NO_MORE_MESSAGES = 10, RESP_DEVICE_INFO = 13, RESP_CONTACT_MSG_RECV_V3 = 16,
+    RESP_CHANNEL_MSG_RECV_V3 = 17, RESP_CHANNEL_INFO = 18, RESP_STATS = 24,
+    PUSH_ADVERT = 0x80, PUSH_PATH_UPDATED = 0x81, PUSH_SEND_CONFIRMED = 0x82, PUSH_MSG_WAITING = 0x83,
+    PUSH_LOG_RX_DATA = 0x88, PUSH_NEW_ADVERT = 0x8A, PUSH_CONTACT_DELETED = 0x8F,
+};
+constexpr uint8_t APP_VER = 3; // the V3 message frames (with SNR)
+
+uint32_t timeoutFor(uint8_t kind) { return kind == 2 /*K_CONTACTS*/ ? 15000 : 4000; }
+
+std::vector<uint8_t> frame(std::initializer_list<uint8_t> head) { return std::vector<uint8_t>(head); }
+void put32(std::vector<uint8_t> &f, uint32_t v)
+{
+    for (int i = 0; i < 4; i++)
+        f.push_back((uint8_t)(v >> (8 * i)));
+}
+
+bool safeName(const char *n) // a data file name: letters, digits, '_', '-', '.', never a path
+{
+    if (!n || !*n || n[0] == '.' || strlen(n) > 64)
+        return false;
+    for (const char *p = n; *p; p++)
+        if (!(isalnum((unsigned char)*p) || *p == '_' || *p == '-' || *p == '.'))
+            return false;
+    return true;
+}
+
+std::string readSmall(const std::string &p, size_t max = 64)
+{
+    FILE *f = fopen(p.c_str(), "re");
+    if (!f)
+        return "";
+    char b[128] = {};
+    size_t n = fread(b, 1, std::min(max, sizeof(b) - 1), f);
+    fclose(f);
+    b[n] = 0;
+    return b;
+}
+
+// first /sys/class/power_supply entry of a type ("Battery"), "" when none
+std::string supply(const char *type)
+{
+    DIR *d = opendir("/sys/class/power_supply");
+    if (!d)
+        return "";
+    std::string found;
+    for (dirent *e; (e = readdir(d));) {
+        if (e->d_name[0] == '.')
+            continue;
+        std::string base = std::string("/sys/class/power_supply/") + e->d_name;
+        if (readSmall(base + "/type").rfind(type, 0) == 0) {
+            found = base;
+            break;
+        }
+    }
+    closedir(d);
+    return found;
+}
+} // namespace
+
+ZeroModel::ZeroModel(std::string dataDir) : dir(std::move(dataDir))
+{
+    mkdir(dir.c_str(), 0700);
+    loadPrefs();
+}
+
+void ZeroModel::addLink(const std::string &name, const std::string &target)
+{
+    const size_t idx = links.size();
+    links.emplace_back(new CompanionLink(name, target));
+    CompanionLink::Events e;
+    e.frame = [this, idx](const uint8_t *p, size_t n) { onFrame(idx, p, n); };
+    e.state = [this, idx](bool up) { onState(idx, up); };
+    links.back()->setEvents(e);
+}
+
+const char *ZeroModel::linkSummary()
+{
+    summary.clear();
+    for (auto &l : links) {
+        if (!summary.empty())
+            summary += "  ";
+        summary += l->name() + (l->up() ? ": up" : ": down");
+    }
+    return summary.c_str();
+}
+
+void ZeroModel::pollFds(std::vector<int> &out) const
+{
+    for (auto &l : links)
+        if (l->up())
+            out.push_back(l->fdForPoll());
+}
+
+void ZeroModel::onState(size_t link, bool up)
+{
+    if (link != 0) {
+        if (up) { // a second radio: start it so it sends what it hears
+            std::vector<uint8_t> f = frame({CMD_APP_START, APP_VER, 0, 0, 0, 0, 0, 0});
+            const char *n = "Hoptics Zero";
+            f.insert(f.end(), n, n + strlen(n));
+            links[link]->send(f.data(), f.size());
+        }
+        if (ui)
+            ui->toast(up ? "Second radio connected" : "Second radio lost");
+        return;
+    }
+    q.clear();
+    inFlight = false;
+    if (up) {
+        requestAll();
+    } else {
+        for (auto &a : acks) // nothing will come back for these now
+            if (ui)
+                ui->onDelivered(a.id, false);
+        acks.clear();
+        if (ui)
+            ui->toast("Radio link lost: reconnecting");
+    }
+}
+
+void ZeroModel::requestAll()
+{
+    queue(K_DEVQ, frame({CMD_DEVICE_QUERY, APP_VER}));
+    std::vector<uint8_t> s = frame({CMD_APP_START, APP_VER, 0, 0, 0, 0, 0, 0});
+    const char *n = "Hoptics Zero";
+    s.insert(s.end(), n, n + strlen(n));
+    queue(K_START, s);
+    queue(K_CONTACTS, frame({CMD_GET_CONTACTS}));
+    for (uint8_t i = 0; i < maxChannels && i < 40; i++)
+        queue(K_CHANNEL, frame({CMD_GET_CHANNEL, i}), i);
+    queue(K_SYNC, frame({CMD_SYNC_NEXT_MESSAGE}));
+    statsAt = 0;
+}
+
+void ZeroModel::queue(Kind k, std::vector<uint8_t> f, uint32_t id)
+{
+    if (q.size() > 200) // never grow without end if the radio stops answering
+        return;
+    q.push_back({std::move(f), k, id});
+}
+
+void ZeroModel::done()
+{
+    inFlight = false;
+}
+
+void ZeroModel::pump(uint32_t ms)
+{
+    if (links.empty() || !links[0]->up())
+        return;
+    if (inFlight && (int32_t)(ms - flightAt) > (int32_t)timeoutFor(flightKind)) {
+        // no answer (a phone app may own the companion, or it dropped the command): give up on this one
+        if ((flightKind == K_DM || flightKind == K_CHAN) && ui)
+            ui->onDelivered(flightId, false);
+        inFlight = false;
+    }
+    if (inFlight || q.empty())
+        return;
+    Cmd c = std::move(q.front());
+    q.pop_front();
+    if (!links[0]->send(c.frame.data(), c.frame.size())) {
+        if ((c.kind == K_DM || c.kind == K_CHAN) && ui)
+            ui->onDelivered(c.id, false);
+        return;
+    }
+    inFlight = true;
+    flightKind = c.kind;
+    flightId = c.id;
+    flightAt = ms;
+    if (c.kind == K_CONTACTS)
+        incoming.clear();
+}
+
+void ZeroModel::poll(uint32_t ms)
+{
+    nowMs = ms;
+    for (auto &l : links)
+        l->poll(ms);
+    if (radioUp() && (statsAt == 0 || (int32_t)(ms - statsAt) > 10000)) {
+        statsAt = ms | 1;
+        for (uint8_t t = 0; t < 3; t++)
+            queue(K_STATS, frame({CMD_GET_STATS, t}));
+    }
+    for (size_t i = 0; i < acks.size();) { // DMs whose ACK never came
+        if ((int32_t)(ms - acks[i].deadline) > 0) {
+            if (ui)
+                ui->onDelivered(acks[i].id, false);
+            acks.erase(acks.begin() + (long)i);
+        } else {
+            i++;
+        }
+    }
+    if (st.noiseFloor && (noiseAt == 0 || (int32_t)(ms - noiseAt) > 300000)) {
+        noiseAt = ms | 1;
+        if (noiseN == 288) {
+            memmove(noise, noise + 1, sizeof(noise) - sizeof(noise[0]));
+            noiseN--;
+        }
+        noise[noiseN++] = st.noiseFloor;
+    }
+    pump(ms);
+}
+
+ZeroModel::Full *ZeroModel::byPrefix(const uint8_t key[6])
+{
+    for (auto &f : contacts)
+        if (!memcmp(f.pub, key, 6))
+            return &f;
+    return nullptr;
+}
+const ZeroModel::Full *ZeroModel::byPrefix(const uint8_t key[6]) const
+{
+    return const_cast<ZeroModel *>(this)->byPrefix(key);
+}
+
+void ZeroModel::parseContact(Reader &r)
+{
+    Full f;
+    r.bytes(f.pub, 32);
+    const uint8_t type = r.u8(), flags = r.u8(), opl = r.u8();
+    r.skip(64);
+    uint8_t name[32];
+    r.bytes(name, 32);
+    const uint32_t lastAdv = r.u32();
+    if (!r.ok)
+        return; // too short: not a contact
+    int32_t la = (int32_t)r.u32(), lo = (int32_t)r.u32();
+    const uint32_t lastMod = r.u32();
+    memcpy(f.c.key, f.pub, 6);
+    safeText(f.c.name, sizeof(f.c.name), name, 32);
+    f.c.type = type <= 4 ? (hx::NodeType)type : hx::NodeType::Unknown;
+    f.c.pathLen = opl == 0xFF ? -1 : (int8_t)(opl & 63);
+    f.c.lastAdvert = lastAdv;
+    f.c.lastHeard = r.ok ? lastMod : 0;
+    f.c.favourite = flags & 1;
+    if (r.ok && (la || lo) && la >= -90000000 && la <= 90000000 && lo >= -180000000 && lo <= 180000000) {
+        f.c.hasPos = true;
+        f.c.lat = la;
+        f.c.lon = lo;
+    }
+    if (inFlight && flightKind == K_CONTACTS) {
+        if (incoming.size() < 2000)
+            incoming.push_back(f);
+        return;
+    }
+    if (Full *old = byPrefix(f.pub)) {
+        f.c.lastHeard = std::max(f.c.lastHeard, old->c.lastHeard);
+        *old = f;
+    } else if (contacts.size() < 2000) {
+        contacts.push_back(f);
+    }
+    cver++;
+    if (ui)
+        ui->onContactsChanged();
+}
+
+void ZeroModel::onFrame(size_t link, const uint8_t *p, size_t n)
+{
+    if (!n || link >= links.size())
+        return;
+    Reader r(p, n);
+    const uint8_t code = r.u8();
+
+    if (code == PUSH_LOG_RX_DATA) { // every packet the radio heard: the Live tab
+        const int8_t snr4 = r.s8();
+        const int8_t rssi = r.s8();
+        if (!r.ok || !r.left())
+            return;
+        hx::Packet pk;
+        if (!decodePacket(p + r.i, r.left(), pk))
+            return;
+        pk.time = now();
+        pk.rssi = rssi;
+        pk.snr4 = snr4;
+        if (link != 0) // a second radio: say which one heard it
+            snprintf(pk.via, sizeof(pk.via), "%s", links[link]->name().c_str());
+        if (link == 0 && pk.type == hx::PktType::Advert && pk.hasFromKey)
+            if (Full *c = byPrefix(pk.fromKey)) {
+                c->c.lastHeard = pk.time;
+                cver++;
+            }
+        if (ui)
+            ui->onPacket(pk);
+        return;
+    }
+    if (link != 0)
+        return; // the second radios only feed the Live tab (for now)
+
+    switch (code) {
+    case PUSH_MSG_WAITING:
+        queue(K_SYNC, frame({CMD_SYNC_NEXT_MESSAGE}));
+        return;
+    case PUSH_SEND_CONFIRMED: {
+        const uint32_t ack = r.u32();
+        if (!r.ok)
+            return;
+        for (size_t i = 0; i < acks.size(); i++)
+            if (acks[i].ack == ack) {
+                if (ui)
+                    ui->onDelivered(acks[i].id, true);
+                acks.erase(acks.begin() + (long)i);
+                break;
+            }
+        return;
+    }
+    case PUSH_NEW_ADVERT:
+        if (!(inFlight && flightKind == K_CONTACTS)) {
+            parseContact(r);
+        }
+        return;
+    case PUSH_ADVERT:
+    case PUSH_PATH_UPDATED: {
+        uint8_t key[32];
+        if (!r.bytes(key, 32))
+            return;
+        std::vector<uint8_t> f = frame({CMD_GET_CONTACT_BY_KEY});
+        f.insert(f.end(), key, key + 32);
+        queue(K_CONTACT, f);
+        if (code == PUSH_ADVERT)
+            if (Full *c = byPrefix(key)) {
+                c->c.lastHeard = now();
+                cver++;
+            }
+        return;
+    }
+    case PUSH_CONTACT_DELETED: {
+        uint8_t key[32];
+        if (!r.bytes(key, 32))
+            return;
+        contacts.erase(std::remove_if(contacts.begin(), contacts.end(), [&](const Full &f) { return !memcmp(f.pub, key, 32); }),
+                       contacts.end());
+        cver++;
+        if (ui)
+            ui->onContactsChanged();
+        return;
+    }
+    default:
+        break;
+    }
+    if (code >= 0x80)
+        return; // other pushes: not used yet
+
+    // answers: they belong to the command in flight
+    if (!inFlight)
+        return; // an answer to someone else's command (a phone app on the same companion)
+    switch (code) {
+    case RESP_DEVICE_INFO: {
+        r.u8(); // firmware version code
+        r.u8(); // max contacts / 2
+        const uint8_t ch = r.u8();
+        if (r.ok && ch >= 1 && ch <= 40 && ch != maxChannels) {
+            // more (or fewer) channel slots than first asked for: ask for the rest
+            for (uint8_t i = maxChannels; i < ch; i++)
+                queue(K_CHANNEL, frame({CMD_GET_CHANNEL, i}), i);
+            maxChannels = ch;
+        }
+        r.skip(4 + 12 + 40); // BLE pin (never kept), build date, maker
+        uint8_t ver[20];
+        if (r.bytes(ver, 20)) {
+            char v[21];
+            safeText(v, sizeof(v), ver, 20);
+            snprintf(fwVersion, sizeof(fwVersion), "Hoptics Zero 0.1 / MeshCore %s", v);
+        }
+        clientRepeat = r.u8() != 0;
+        const uint8_t hm = r.u8();
+        if (r.ok)
+            hashMode = hm;
+        break;
+    }
+    case RESP_SELF_INFO: {
+        r.u8(); // advert type
+        const int8_t tx = r.s8();
+        r.u8(); // max tx
+        uint8_t pub[32];
+        r.bytes(pub, 32);
+        r.skip(8 + 4); // lat lon, multi acks, loc policy, telemetry, manual add
+        const uint32_t freq = r.u32(), bw = r.u32();
+        const uint8_t sf = r.u8(), cr = r.u8();
+        if (!r.ok)
+            break;
+        memcpy(self.pub, pub, 32);
+        self.radio.freq = freq / 1000.0f;
+        self.radio.bw = bw / 1000.0f;
+        self.radio.sf = sf;
+        self.radio.cr = cr;
+        self.radio.txPower = tx;
+        safeText(self.name, sizeof(self.name), p + r.i, r.left());
+        cver++;
+        if (ui)
+            ui->onContactsChanged(); // the header shows the name
+        break;
+    }
+    case RESP_CONTACTS_START:
+        return; // the contacts follow; still in flight
+    case RESP_CONTACT:
+        parseContact(r);
+        if (flightKind == K_CONTACTS)
+            return; // more follow
+        break;
+    case RESP_END_OF_CONTACTS:
+        if (flightKind != K_CONTACTS)
+            break;
+        for (auto &f : incoming) // keep what we heard ourselves since
+            if (const Full *old = byPrefix(f.pub))
+                f.c.lastHeard = std::max(f.c.lastHeard, old->c.lastHeard);
+        contacts.swap(incoming);
+        incoming.clear();
+        cver++;
+        if (ui)
+            ui->onContactsChanged();
+        break;
+    case RESP_CHANNEL_INFO: {
+        const uint8_t idx = r.u8();
+        uint8_t name[32], secret[16];
+        r.bytes(name, 32);
+        r.bytes(secret, 16);
+        if (!r.ok || idx >= 40)
+            break;
+        ChannelSlot &s = channels[idx];
+        safeText(s.name, sizeof(s.name), name, 32);
+        memcpy(s.secret, secret, 16);
+        s.set = s.name[0] != 0;
+        cver++;
+        if (ui)
+            ui->onContactsChanged();
+        break;
+    }
+    case RESP_CONTACT_MSG_RECV_V3:
+    case RESP_CHANNEL_MSG_RECV_V3: {
+        const bool dm = code == RESP_CONTACT_MSG_RECV_V3;
+        hx::Message m;
+        m.snr4 = r.s8();
+        r.skip(2);
+        m.conv.dm = dm;
+        if (dm)
+            r.bytes(m.conv.key, 6);
+        else
+            m.conv.channel = r.u8();
+        const uint8_t pl = r.u8(), type = r.u8();
+        m.time = r.u32();
+        uint8_t author[4] = {};
+        if (dm && type == 2)
+            r.bytes(author, 4); // a room server post: who wrote it
+        if (!r.ok)
+            break;
+        queue(K_SYNC, frame({CMD_SYNC_NEXT_MESSAGE})); // there may be more
+        if (type == 1)
+            break; // a command line reply, not a chat line
+        m.pathLen = pl == 0xFF ? -1 : (int8_t)(pl & 63);
+        char text[180];
+        safeText(text, sizeof(text), p + r.i, r.left());
+        std::string body = text;
+        if (dm) {
+            const Full *c = byPrefix(m.conv.key);
+            snprintf(m.from, sizeof(m.from), "%s", c ? c->c.name : "Unknown");
+            if (type == 2)
+                for (auto &f : contacts)
+                    if (!memcmp(f.pub, author, 4)) {
+                        snprintf(m.from, sizeof(m.from), "%s", f.c.name);
+                        break;
+                    }
+        } else { // "Name: text"
+            const size_t sep = body.find(": ");
+            if (sep != std::string::npos && sep < sizeof(m.from)) {
+                snprintf(m.from, sizeof(m.from), "%.*s", (int)sep, body.c_str());
+                body = body.substr(sep + 2);
+            }
+        }
+        m.text = body.c_str();
+        if (ui)
+            ui->onMessage(m);
+        break;
+    }
+    case RESP_NO_MORE_MESSAGES:
+        break;
+    case RESP_SENT: {
+        r.u8(); // flood
+        const uint32_t ack = r.u32(), est = r.u32();
+        if (r.ok && flightKind == K_DM) {
+            if (acks.size() < 64)
+                acks.push_back({ack, flightId, nowMs + std::min<uint32_t>(est ? est : 15000, 120000) + 5000});
+        }
+        break;
+    }
+    case RESP_STATS: {
+        const uint8_t t = r.u8();
+        if (t == 0) {
+            r.u16();
+            st.uptimeS = r.u32();
+        } else if (t == 1) {
+            const int16_t nf = (int16_t)r.u16();
+            const int8_t rs = r.s8(), sn = r.s8();
+            const uint32_t txs = r.u32();
+            if (r.ok) {
+                st.noiseFloor = nf;
+                st.lastRssi = rs;
+                st.lastSnr4 = sn;
+                st.airtimeTxMs = txs > 4000000 ? 0xFFFFFFFFu : txs * 1000;
+            }
+        } else if (t == 2) {
+            const uint32_t rx = r.u32(), tx = r.u32();
+            r.u32();
+            r.u32();
+            const uint32_t rf = r.u32(), rd = r.u32();
+            if (r.ok) {
+                st.rx = rx;
+                st.tx = tx;
+                st.rxFlood = rf;
+                st.rxDirect = rd;
+            }
+        }
+        break;
+    }
+    case RESP_OK:
+        if (flightKind == K_SETCHAN && flightId < 40)
+            queue(K_CHANNEL, frame({CMD_GET_CHANNEL, (uint8_t)flightId}), flightId);
+        break;
+    case RESP_ERR:
+        if ((flightKind == K_DM || flightKind == K_CHAN) && ui)
+            ui->onDelivered(flightId, false);
+        else if (flightKind == K_CHANNEL && flightId < 40)
+            channels[flightId] = ChannelSlot(); // no such slot
+        else if (flightKind == K_SETCHAN && ui)
+            ui->toast("Couldn't join that channel");
+        break;
+    default:
+        return; // not an answer we know: leave the command waiting (it times out)
+    }
+    done();
+}
+
+// ---- hx::Model ----
+uint32_t ZeroModel::now() const
+{
+    const time_t t = time(nullptr);
+    return t > 1700000000 ? (uint32_t)t : 0; // before Nov 2023: the clock isn't set
+}
+
+int ZeroModel::batteryPercent() const
+{
+    const std::string b = supply("Battery");
+    if (b.empty())
+        return -1;
+    const std::string status = readSmall(b + "/status");
+    if (status.rfind("Charging", 0) == 0 || status.rfind("Full", 0) == 0)
+        return 101;
+    const std::string c = readSmall(b + "/capacity");
+    if (c.empty())
+        return -1;
+    const int v = atoi(c.c_str());
+    return v < 0 ? 0 : v > 100 ? 100 : v;
+}
+
+uint16_t ZeroModel::batteryMv() const
+{
+    const std::string b = supply("Battery");
+    if (b.empty())
+        return 0;
+    const long uv = atol(readSmall(b + "/voltage_now").c_str());
+    return uv > 0 && uv < 10000000 ? (uint16_t)(uv / 1000) : 0;
+}
+
+bool ZeroModel::gpsFix(int32_t &, int32_t &) const { return false; } // the cap's GPS: next round (gpsd)
+
+bool ZeroModel::contactAt(size_t i, hx::Contact &out) const
+{
+    if (i >= contacts.size())
+        return false;
+    out = contacts[i].c;
+    return true;
+}
+
+bool ZeroModel::findContact(const uint8_t key[6], hx::Contact &out) const
+{
+    const Full *f = byPrefix(key);
+    if (!f)
+        return false;
+    out = f->c;
+    return true;
+}
+
+bool ZeroModel::channelAt(size_t i, hx::Channel &out) const
+{
+    if (i >= 40 || !channels[i].set)
+        return false;
+    out.index = (uint8_t)i;
+    snprintf(out.name, sizeof(out.name), "%s", channels[i].name);
+    return true;
+}
+
+uint32_t ZeroModel::sendText(const hx::ConvKey &to, const char *text)
+{
+    if (!radioUp() || !text)
+        return 0;
+    const size_t len = strnlen(text, 200);
+    if (!len || len > 150) // MeshCore's own limit is a little over this; the screens cap typing well below
+        return 0;
+    const uint32_t id = nextId++ | 0x80000000u; // never 0
+    uint32_t ts = now();
+    if (!ts)
+        ts = (uint32_t)time(nullptr);
+    std::vector<uint8_t> f;
+    if (to.dm) {
+        if (!byPrefix(to.key))
+            return 0;
+        f = frame({CMD_SEND_TXT_MSG, 0 /*plain*/, 0 /*attempt*/});
+        put32(f, ts);
+        f.insert(f.end(), to.key, to.key + 6);
+        f.insert(f.end(), text, text + len);
+        queue(K_DM, f, id);
+    } else {
+        if (to.channel >= 40 || !channels[to.channel].set)
+            return 0;
+        f = frame({CMD_SEND_CHANNEL_TXT_MSG, 0, to.channel});
+        put32(f, ts);
+        f.insert(f.end(), text, text + len);
+        queue(K_CHAN, f, id);
+    }
+    return id;
+}
+
+bool ZeroModel::sendAdvert(bool flood)
+{
+    if (!radioUp())
+        return false;
+    queue(K_OK, frame({CMD_SEND_SELF_ADVERT, (uint8_t)(flood ? 1 : 0)}));
+    return true;
+}
+
+bool ZeroModel::resetPath(const uint8_t key[6])
+{
+    const Full *c = byPrefix(key);
+    if (!c || !radioUp())
+        return false;
+    std::vector<uint8_t> f = frame({CMD_RESET_PATH});
+    f.insert(f.end(), c->pub, c->pub + 32);
+    queue(K_OK, f);
+    std::vector<uint8_t> g = frame({CMD_GET_CONTACT_BY_KEY});
+    g.insert(g.end(), c->pub, c->pub + 32);
+    queue(K_CONTACT, g);
+    return true;
+}
+
+bool ZeroModel::setNodeName(const char *name)
+{
+    if (!radioUp() || !name)
+        return false;
+    const size_t len = strnlen(name, 32);
+    if (!len || len > 31)
+        return false;
+    std::vector<uint8_t> f = frame({CMD_SET_ADVERT_NAME});
+    f.insert(f.end(), name, name + len);
+    queue(K_OK, f);
+    snprintf(self.name, sizeof(self.name), "%.*s", (int)len, name);
+    return true;
+}
+
+bool ZeroModel::setRadio(const hx::Radio &r)
+{
+    if (!radioUp())
+        return false;
+    // the same limits the companion checks; anything else never leaves the Zero
+    const uint32_t freq = (uint32_t)(r.freq * 1000.0f + 0.5f), bw = (uint32_t)(r.bw * 1000.0f + 0.5f);
+    if (freq < 300000 || freq > 2500000 || bw < 7000 || bw > 500000 || r.sf < 5 || r.sf > 12 || r.cr < 5 || r.cr > 8 ||
+        r.txPower < -9 || r.txPower > 30)
+        return false;
+    std::vector<uint8_t> f = frame({CMD_SET_RADIO_PARAMS});
+    put32(f, freq);
+    put32(f, bw);
+    f.push_back(r.sf);
+    f.push_back(r.cr);
+    queue(K_OK, f);
+    queue(K_OK, frame({CMD_SET_RADIO_TX_POWER, (uint8_t)r.txPower}));
+    self.radio = r;
+    std::vector<uint8_t> s = frame({CMD_APP_START, APP_VER, 0, 0, 0, 0, 0, 0}); // read back what it took
+    const char *n = "Hoptics Zero";
+    s.insert(s.end(), n, n + strlen(n));
+    queue(K_START, s);
+    return true;
+}
+
+bool ZeroModel::getSetting(const char *key, int32_t &value) const
+{
+    if (!strcmp(key, "hash_mode") && hashMode >= 0) {
+        value = hashMode;
+        return true;
+    }
+    return false;
+}
+
+bool ZeroModel::setSetting(const char *key, int32_t value)
+{
+    if (!strcmp(key, "hash_mode") && value >= 0 && value <= 2 && radioUp()) {
+        queue(K_OK, frame({CMD_SET_PATH_HASH_MODE, 0, (uint8_t)value}));
+        hashMode = value;
+        return true;
+    }
+    return false;
+}
+
+bool ZeroModel::contactKeyHex(const uint8_t key[6], char out[65]) const
+{
+    const Full *c = byPrefix(key);
+    if (!c)
+        return false;
+    for (int i = 0; i < 32; i++)
+        snprintf(out + 2 * i, 3, "%02x", c->pub[i]);
+    return true;
+}
+
+int ZeroModel::joinHashChannel(const char *name)
+{
+    if (!name || !radioUp())
+        return -1;
+    while (*name == ' ')
+        name++;
+    char n[32];
+    snprintf(n, sizeof(n), "%s%s", name[0] == '#' ? "" : "#", name);
+    for (char *p = n + strlen(n); p > n && p[-1] == ' ';)
+        *--p = 0;
+    const size_t len = strlen(n);
+    if (len < 2 || len >= sizeof(n) - 1)
+        return -1;
+    for (size_t i = 1; i < len; i++) // the apps' rule: lower-case letters, digits and dashes
+        if (!(isalnum((unsigned char)n[i]) || n[i] == '-') || isupper((unsigned char)n[i]))
+            return -1;
+    uint8_t h[32];
+    sha256((const uint8_t *)n, len, h);
+    int freeSlot = -1;
+    for (int i = 0; i < maxChannels && i < 40; i++) {
+        if (!channels[i].set) {
+            if (freeSlot < 0)
+                freeSlot = i;
+        } else if (!memcmp(channels[i].secret, h, 16)) {
+            return i; // already joined
+        }
+    }
+    if (freeSlot < 0)
+        return -1;
+    std::vector<uint8_t> f = frame({CMD_SET_CHANNEL, (uint8_t)freeSlot});
+    uint8_t nm[32] = {};
+    memcpy(nm, n, len);
+    f.insert(f.end(), nm, nm + 32);
+    f.insert(f.end(), h, h + 16);
+    queue(K_SETCHAN, f, (uint32_t)freeSlot);
+    ChannelSlot &s = channels[freeSlot]; // shown at once; the read-back confirms it
+    snprintf(s.name, sizeof(s.name), "%s", n);
+    memcpy(s.secret, h, 16);
+    s.set = true;
+    cver++;
+    return freeSlot;
+}
+
+int ZeroModel::noiseHistory(int16_t *out, int max) const
+{
+    const int n = std::min(max, noiseN);
+    memcpy(out, noise + (noiseN - n), sizeof(int16_t) * (size_t)n);
+    return n;
+}
+
+std::string ZeroModel::path(const char *name) const { return dir + "/" + name; }
+
+bool ZeroModel::saveData(const char *name, const std::string &data)
+{
+    if (!safeName(name) || data.size() > (8u << 20))
+        return false;
+    const std::string p = path(name), tmp = p + ".tmp";
+    int fd = ::open(tmp.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | O_NOFOLLOW, 0600);
+    if (fd < 0)
+        return false;
+    size_t off = 0;
+    while (off < data.size()) {
+        ssize_t w = ::write(fd, data.data() + off, data.size() - off);
+        if (w <= 0) {
+            if (w < 0 && errno == EINTR)
+                continue;
+            ::close(fd);
+            unlink(tmp.c_str());
+            return false;
+        }
+        off += (size_t)w;
+    }
+    fsync(fd);
+    ::close(fd);
+    return rename(tmp.c_str(), p.c_str()) == 0; // whole or not at all
+}
+
+bool ZeroModel::loadData(const char *name, std::string &out) const
+{
+    if (!safeName(name))
+        return false;
+    int fd = ::open(path(name).c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+    if (fd < 0)
+        return false;
+    out.clear();
+    char b[4096];
+    for (ssize_t n; (n = ::read(fd, b, sizeof(b))) > 0;) {
+        if (out.size() + (size_t)n > (8u << 20)) {
+            ::close(fd);
+            return false;
+        }
+        out.append(b, (size_t)n);
+    }
+    ::close(fd);
+    return true;
+}
+
+void ZeroModel::loadPrefs()
+{
+    std::string s;
+    if (!loadData("ui_prefs.txt", s))
+        return;
+    size_t i = 0;
+    while (i < s.size() && prefs.size() < 200) {
+        size_t e = s.find('\n', i);
+        if (e == std::string::npos)
+            e = s.size();
+        const std::string line = s.substr(i, e - i);
+        const size_t eq = line.find('=');
+        if (eq != std::string::npos && eq > 0 && eq < 32)
+            prefs[line.substr(0, eq)] = atoi(line.c_str() + eq + 1);
+        i = e + 1;
+    }
+}
+
+void ZeroModel::savePrefs() const
+{
+    std::string s;
+    for (auto &kv : prefs)
+        s += kv.first + "=" + std::to_string(kv.second) + "\n";
+    const_cast<ZeroModel *>(this)->saveData("ui_prefs.txt", s);
+}
+
+int ZeroModel::uiPref(const char *key, int def) const
+{
+    auto it = prefs.find(key);
+    return it == prefs.end() ? def : it->second;
+}
+
+void ZeroModel::setUiPref(const char *key, int value)
+{
+    if (!key || !*key || strlen(key) >= 32 || strchr(key, '=') || strchr(key, '\n'))
+        return;
+    auto it = prefs.find(key);
+    if (it != prefs.end() && it->second == value)
+        return;
+    prefs[key] = value;
+    savePrefs();
+}
+
+void ZeroModel::setBacklight(uint8_t level)
+{
+    DIR *d = opendir("/sys/class/backlight");
+    if (!d)
+        return;
+    for (dirent *e; (e = readdir(d));) {
+        if (e->d_name[0] == '.')
+            continue;
+        const std::string base = std::string("/sys/class/backlight/") + e->d_name;
+        const int max = atoi(readSmall(base + "/max_brightness").c_str());
+        if (max <= 0)
+            continue;
+        int v = (level * max + 127) / 255;
+        if (level && v == 0)
+            v = 1;
+        if (FILE *f = fopen((base + "/brightness").c_str(), "we")) {
+            fprintf(f, "%d\n", v);
+            fclose(f);
+        }
+        break;
+    }
+    closedir(d);
+}
+
+} // namespace hz

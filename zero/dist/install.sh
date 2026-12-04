@@ -1,0 +1,29 @@
+#!/bin/sh
+# Installs (or updates) Hoptics Zero on the Cardputer Zero.  sudo ./install.sh
+# Keeps /etc/hoptics-zero/hoptics-zero.env and the data in /var/lib/hoptics-zero on an update.
+set -eu
+[ "$(id -u)" = 0 ] || { echo "run it with sudo: sudo ./install.sh"; exit 1; }
+cd "$(dirname "$0")"
+[ "$(uname -m)" = aarch64 ] || { echo "this build is for the Cardputer Zero (aarch64), not $(uname -m)"; exit 1; }
+id hoptics >/dev/null 2>&1 || useradd --system --no-create-home --home-dir /var/lib/hoptics-zero --shell /usr/sbin/nologin hoptics
+for g in video input tty dialout; do getent group "$g" >/dev/null && usermod -aG "$g" hoptics; done
+install -m 0755 -o root -g root hoptics-zero /usr/local/bin/hoptics-zero
+install -d -m 0755 /etc/hoptics-zero
+[ -f /etc/hoptics-zero/hoptics-zero.env ] || install -m 0644 hoptics-zero.env /etc/hoptics-zero/hoptics-zero.env
+install -m 0644 hoptics-zero.env /etc/hoptics-zero/hoptics-zero.env.example
+install -m 0644 hoptics-zero.service /etc/systemd/system/hoptics-zero.service
+install -m 0644 90-hoptics-backlight.rules /etc/udev/rules.d/90-hoptics-backlight.rules
+udevadm control --reload && udevadm trigger --subsystem-match=backlight || true
+# the WADAMESH port uses the same screen: only one at a time (it can be started again later)
+if systemctl is-active --quiet wadamesh-zero 2>/dev/null; then
+  echo "stopping wadamesh-zero (same screen); start it again any time with: sudo systemctl start wadamesh-zero"
+  systemctl stop wadamesh-zero
+fi
+systemctl daemon-reload
+systemctl enable hoptics-zero >/dev/null
+systemctl restart hoptics-zero
+sleep 2
+systemctl --no-pager --lines=8 status hoptics-zero || true
+echo
+echo "Hoptics Zero installed. Logs: journalctl -u hoptics-zero -f   Settings: /etc/hoptics-zero/hoptics-zero.env"
+echo "To go back to WADAMESH: sudo systemctl disable --now hoptics-zero && sudo systemctl enable --now wadamesh-zero"
