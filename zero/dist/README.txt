@@ -1,4 +1,4 @@
-Hoptics Zero 0.1 (beta) - Hoptics-MC on the M5Stack Cardputer Zero
+Hoptics Zero 0.2 (beta) - Hoptics-MC on the M5Stack Cardputer Zero
 
 Needs: the MeshCoreRPI companion running on the Zero (raspberrypimc-companion, TCP port 5000).
 
@@ -18,5 +18,9 @@ Its packets show in the Live tab next to the cap's.
 
 Offline map: copy map tiles to /var/lib/hoptics-zero/tiles/<zoom>/<x>/<y>.png (owned by the hoptics user).
 
-Phone app note: MeshCoreRPI answers commands from the first app connected. Hoptics starts first at boot, so
-the phone app can watch but not send while Hoptics runs. A Hoptics relay that shares the radio is coming next.
+Phone app: connect the MeshCore app to this Zero's IP address, port 5001 (not 5000). Hoptics passes its commands
+to the radio and the answers back, so the app and the screens use the radio at the same time. Messages the app
+fetches show on the screen too. Off: remove --app-port 5001 --app-lan from /etc/hoptics-zero/hoptics-zero.env.
+
+GPS: read from the cap's GPS on /dev/serial0 (the map shows where you are once it has a fix).
+Packet log: every packet heard, one line each, in /var/lib/hoptics-zero/packets/<date>.jsonl (30 days kept).

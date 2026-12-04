@@ -44,10 +44,12 @@ DeviceAllow=char-input r
 DeviceAllow=/dev/tty0 w
 DeviceAllow=char-ttyACM rw
 DeviceAllow=char-ttyUSB rw
-# v0.1 talks only to radios on this Zero (the companion on localhost); nothing reaches it from the network
+DeviceAllow=char-ttyAMA r
+DeviceAllow=char-ttyS r
+# radios on this Zero (the companion on localhost), and the phone-app relay from the home network only
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 IPAddressDeny=any
-IPAddressAllow=localhost
+IPAddressAllow=localhost 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 169.254.0.0/16
 
 [Install]
 WantedBy=multi-user.target

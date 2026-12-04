@@ -11,6 +11,11 @@ install -m 0755 -o root -g root hoptics-zero /usr/local/bin/hoptics-zero
 install -d -m 0755 /etc/hoptics-zero
 [ -f /etc/hoptics-zero/hoptics-zero.env ] || install -m 0644 hoptics-zero.env /etc/hoptics-zero/hoptics-zero.env
 install -m 0644 hoptics-zero.env /etc/hoptics-zero/hoptics-zero.env.example
+# the 0.1 settings file had only the cap: add the phone-app relay that 0.2 turns on by default
+if grep -qx "HOPTICS_ARGS=--radio cap=tcp:127.0.0.1:5000" /etc/hoptics-zero/hoptics-zero.env; then
+  install -m 0644 hoptics-zero.env /etc/hoptics-zero/hoptics-zero.env
+fi
+grep -q -- "--app-port" /etc/hoptics-zero/hoptics-zero.env || echo "note: the phone-app relay is off in your settings; see /etc/hoptics-zero/hoptics-zero.env.example to turn it on"
 install -m 0644 hoptics-zero.service /etc/systemd/system/hoptics-zero.service
 install -m 0644 90-hoptics-backlight.rules /etc/udev/rules.d/90-hoptics-backlight.rules
 udevadm control --reload && udevadm trigger --subsystem-match=backlight || true

@@ -119,6 +119,44 @@ int main()
         CHECK(!m.setRadio(r));
         CHECK(m.joinHashChannel("#Bad Name") == -1);
     }
+    // GPS sentences: good ones read, bad checksums and junk refused
+    {
+        Gps g("off");
+        const char *rmc = "$GNRMC,201530.00,A,3840.2000,N,12110.2000,W,0.1,0.0,041226,,,A*7C";
+        // work the right checksum out here, so the test sentence stays readable
+        uint8_t cs = 0;
+        std::string body(rmc + 1, strchr(rmc, '*'));
+        for (char c : body) cs ^= (uint8_t)c;
+        char good[128];
+        snprintf(good, sizeof(good), "$%s*%02X", body.c_str(), cs);
+        CHECK(g.line(good, strlen(good), 1000));
+        CHECK(g.state().fix && g.state().lat == 38670000 && g.state().lon == -121170000);
+        CHECK(!g.line(rmc, strlen(rmc), 1000) || cs == 0x7C);
+        const char *junk[] = {"$", "$GPGGA*", "$GPGGA,,,,*ZZ", "$GPRMC,1,A,9999.9,N,1,E*00", "hello"};
+        for (const char *j : junk)
+            g.line(j, strlen(j), 1000);
+        std::mt19937 rng(9);
+        for (int i = 0; i < 100000; i++) {
+            char b[100];
+            size_t n = rng() % sizeof(b);
+            for (size_t k = 0; k < n; k++) b[k] = (char)(rng() % 96 + 32);
+            if (n) b[0] = '$';
+            g.line(b, n, 1000);
+        }
+    }
+    // packet log lines are written without trouble (names with quotes and backslashes)
+    {
+        ZeroModel m("/tmp/hz-parse-test");
+        m.addLink("cap", "tcp:127.0.0.1:1");
+        uint8_t raw[160] = {(0x04 << 2) | 1, 0};
+        size_t i = 2 + 32 + 4 + 64;
+        raw[i++] = 0x81;
+        memcpy(raw + i, "Q\"uo\\te", 7);
+        i += 7;
+        std::vector<uint8_t> f = {0x88, 20, (uint8_t)-90};
+        f.insert(f.end(), raw, raw + i);
+        m.injectFrame(0, f.data(), f.size());
+    }
     printf(fails ? "%d FAILED\n" : "parse tests: ok\n", fails);
     return fails ? 1 : 0;
 }

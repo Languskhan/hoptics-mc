@@ -1,6 +1,7 @@
 // Hoptics Zero: hx::Model on Linux. The radio is a MeshCore companion reached over a link (hx_link.h); the
 // screens' own data (chat history, ui prefs) lives in the data directory. MIT licence, see LICENSE.
 #pragma once
+#include "hx_gps.h"
 #include "hx_link.h"
 #include "hx_model.h"
 #include <deque>
@@ -17,6 +18,11 @@ class ZeroModel : public hx::Model
   public:
     explicit ZeroModel(std::string dataDir);
     void addLink(const std::string &name, const std::string &target); // the first one added drives the screens
+    void setGps(const std::string &dev) { gps.reset(new Gps(dev)); }
+    void setPacketLog(bool on) { logOn = on; }
+    // the phone-app relay: serve the companion protocol on this port so the MeshCore app and the screens share the
+    // radio. lan: accept private-network addresses (else this Zero only). false: the port couldn't be opened
+    bool listenApp(int port, bool lan);
     void setUi(hx::Ui *u) { ui = u; }
     void poll(uint32_t ms);
     void pollFds(std::vector<int> &out) const;
@@ -32,8 +38,9 @@ class ZeroModel : public hx::Model
     uint32_t now() const override;
     int batteryPercent() const override;
     uint16_t batteryMv() const override;
-    bool appConnected() const override { return false; }
+    bool appConnected() const override { return appFd >= 0; }
     bool gpsFix(int32_t &lat, int32_t &lon) const override;
+    int gpsSatellites(bool &on, bool &fix) const override;
     hx::Radio radio() const override { return self.radio; }
     hx::Stats stats() const override { return st; }
     size_t contactCount() const override { return contacts.size(); }
@@ -77,7 +84,7 @@ class ZeroModel : public hx::Model
         uint8_t secret[16] = {};
         bool set = false;
     };
-    enum Kind : uint8_t { K_DEVQ, K_START, K_CONTACTS, K_CONTACT, K_CHANNEL, K_SYNC, K_STATS, K_DM, K_CHAN, K_OK, K_SETCHAN };
+    enum Kind : uint8_t { K_DEVQ, K_START, K_CONTACTS, K_CONTACT, K_CHANNEL, K_SYNC, K_STATS, K_DM, K_CHAN, K_OK, K_SETCHAN, K_APP };
     struct Cmd {
         std::vector<uint8_t> frame;
         Kind kind;
@@ -93,6 +100,11 @@ class ZeroModel : public hx::Model
     };
 
     void onFrame(size_t link, const uint8_t *p, size_t n);
+    void onMessageFrame(Reader &r, uint8_t code);
+    void logPacket(const hx::Packet &pk, const std::string &via);
+    void appPoll();
+    void appSend(const uint8_t *p, size_t n);
+    void appClose();
     void onState(size_t link, bool up);
     void queue(Kind k, std::vector<uint8_t> f, uint32_t id = 0);
     void pump(uint32_t ms);
@@ -110,7 +122,7 @@ class ZeroModel : public hx::Model
     std::string summary;
     hx::Ui *ui = nullptr;
     Self self;
-    char fwVersion[64] = "Hoptics Zero 0.1.0-beta";
+    char fwVersion[64] = "Hoptics Zero 0.2.0-beta";
     uint8_t maxChannels = 8;
     bool clientRepeat = false;
     int32_t hashMode = -1;
@@ -128,6 +140,17 @@ class ZeroModel : public hx::Model
     int16_t noise[288] = {};
     int noiseN = 0;
     std::map<std::string, int> prefs;
+    std::unique_ptr<Gps> gps;
+    bool logOn = true;
+    FILE *logF = nullptr;
+    long logDay = -1;
+    size_t logBytes = 0;
+    int appListen = -1, appFd = -1;
+    bool appLan = false;
+    Framer appFramer{'<'};
+    std::vector<uint8_t> appOut;
+    std::vector<std::vector<uint8_t>> appIn; // commands from the app, waiting for the queue
+    uint8_t appCmd = 0;                      // the app command in flight
 };
 
 } // namespace hz

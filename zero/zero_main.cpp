@@ -3,6 +3,9 @@
 // the MeshCoreRPI companion (the LoRa cap) and any extra radios on USB. No root needed (see dist/hoptics-zero.service).
 //
 //   hoptics-zero [--radio NAME=TARGET]... [--fb /dev/fbN] [--size WxH] [--rotate 0|90|180|270] [--data DIR] [--no-grab]
+//                [--gps DEV|off] [--app-port N [--app-lan]] [--no-log]
+//     --gps: the cap's GPS (default /dev/serial0). --app-port: serve the MeshCore app protocol so a phone app and
+//     the screens share the radio (--app-lan: from the home network too). Packets are logged to DATA/packets.
 //     TARGET: tcp:HOST:PORT (default tcp:127.0.0.1:5000, the cap) or serial:/dev/ttyACM0 (a USB companion)
 //     the first --radio drives the screens; the others feed the Live tab, tagged with their name
 //
@@ -329,8 +332,9 @@ void readKeys(hx::App &app, hz::ZeroModel &model)
 
 void usage()
 {
-    fprintf(stderr, "usage: hoptics-zero [--radio NAME=tcp:HOST:PORT|serial:/dev/ttyX]... [--fb /dev/fbN] [--size WxH]\n"
-                    "                    [--rotate 0|90|180|270] [--data DIR] [--no-grab]\n");
+    fprintf(stderr, "usage: hoptics-zero [--radio NAME=tcp:IP:PORT|serial:/dev/ttyX]... [--fb /dev/fbN] [--size WxH]\n"
+                    "                    [--rotate 0|90|180|270] [--data DIR] [--gps /dev/serial0|off]\n"
+                    "                    [--app-port N [--app-lan]] [--no-log] [--no-grab]\n");
 }
 } // namespace
 
@@ -338,7 +342,9 @@ int main(int argc, char **argv)
 {
     std::vector<std::pair<std::string, std::string>> radios;
     std::string fbDev, dataDir;
-    int uiW = 0, uiH = 0, rot = -1;
+    int uiW = 0, uiH = 0, rot = -1, appPort = 0;
+    bool appLan = false, packetLog = true;
+    std::string gpsDev = "/dev/serial0";
     for (int i = 1; i < argc; i++) {
         const std::string a = argv[i];
         const bool more = i + 1 < argc;
@@ -365,6 +371,18 @@ int main(int argc, char **argv)
             }
         } else if (a == "--data" && more) {
             dataDir = argv[++i];
+        } else if (a == "--gps" && more) {
+            gpsDev = argv[++i];
+        } else if (a == "--app-port" && more) {
+            appPort = atoi(argv[++i]);
+            if (appPort < 1 || appPort > 65535) {
+                usage();
+                return 2;
+            }
+        } else if (a == "--app-lan") {
+            appLan = true;
+        } else if (a == "--no-log") {
+            packetLog = false;
         } else if (a == "--no-grab") {
             gGrab = false;
         } else {
@@ -415,6 +433,10 @@ int main(int argc, char **argv)
     hz::ZeroModel model(dataDir);
     for (auto &r : radios)
         model.addLink(r.first, r.second);
+    model.setGps(gpsDev);
+    model.setPacketLog(packetLog);
+    if (appPort && !model.listenApp(appPort, appLan))
+        fprintf(stderr, "[zero] can't open the app relay on port %d: %s\n", appPort, strerror(errno));
     gBright = model.uiPref("bright", 200);
 
     lv_init();

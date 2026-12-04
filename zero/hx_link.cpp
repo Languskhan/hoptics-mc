@@ -22,7 +22,7 @@ void Framer::feed(const uint8_t *p, size_t n, const std::function<void(const uin
     buf.insert(buf.end(), p, p + n);
     size_t i = 0;
     while (true) {
-        while (i < buf.size() && buf[i] != '>') // skip junk until a frame start
+        while (i < buf.size() && buf[i] != startCh) // skip junk until a frame start
             i++;
         if (buf.size() - i < 3)
             break;
@@ -39,13 +39,13 @@ void Framer::feed(const uint8_t *p, size_t n, const std::function<void(const uin
     buf.erase(buf.begin(), buf.begin() + (long)i);
 }
 
-std::vector<uint8_t> Framer::wrap(const uint8_t *p, size_t n)
+std::vector<uint8_t> Framer::wrap(const uint8_t *p, size_t n, char start)
 {
     std::vector<uint8_t> f;
     if (n == 0 || n > kMaxFrame)
         return f;
     f.reserve(3 + n);
-    f.push_back('<');
+    f.push_back((uint8_t)start);
     f.push_back((uint8_t)(n & 0xff));
     f.push_back((uint8_t)(n >> 8));
     f.insert(f.end(), p, p + n);
