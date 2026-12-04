@@ -113,7 +113,7 @@ bool parseManifest(const char *text, size_t len, Manifest &m, const char *&err)
             if (ok) {
                 memcpy(m.url, v, vl);
                 m.url[vl] = 0;
-                char h[64], p[200];
+                char h[64], p[sizeof(m.url)];
                 ok = urlAllowed(m.url, h, sizeof(h), p, sizeof(p));
             }
         } else {
@@ -257,7 +257,7 @@ void loadChannel(char *out, size_t n)
 // ready to read from http's stream, and len is its Content-Length (never "unknown": a build must be checked whole)
 bool open(const char *url0, HTTPClient &http, WiFiClientSecure &tls, int32_t &len, const char *&err)
 {
-    char url[200], host[64], path[200];
+    char url[sizeof(Manifest::url)], host[64], path[sizeof(Manifest::url)];
     strncpy(url, url0, sizeof(url) - 1);
     url[sizeof(url) - 1] = 0;
     for (int hop = 0; hop < 4; hop++) {
@@ -494,7 +494,7 @@ bool start(Job j, const char *&err)
         return err = "An update is already waiting on the node's screen", false;
     busy = true;
     job = j;
-    if (xTaskCreatePinnedToCore(task, "hoptics-update", 10 * 1024, nullptr, 1, nullptr, tskNO_AFFINITY) != pdPASS) {
+    if (xTaskCreatePinnedToCore(task, "hoptics-update", 16 * 1024, nullptr, 1, nullptr, tskNO_AFFINITY) != pdPASS) {
         busy = false;
         return err = "Not enough memory", false;
     }

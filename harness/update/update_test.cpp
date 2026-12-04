@@ -84,6 +84,8 @@ int main()
     OK(!parse(good(std::string(2100, 'a').c_str()), m)); // over 2 KB
     t = good(); rep(t, "https://raw.githubusercontent.com/Languskhan/hoptics-mc/", "https://raw.githubusercontent.com/evil/hoptics-mc/"); OK(!parse(t, m));
     t = good(); rep(t, "https://", "http://"); OK(!parse(t, m));
+    t = good(); rep(t, "/x/", ("/" + std::string(180, 'a') + "/").c_str()); OK(parse(t, m)); // long pinned paths fit
+    t = good(); rep(t, "/x/", ("/" + std::string(330, 'a') + "/").c_str()); OK(!parse(t, m)); // too long
 
     // addresses
     char h[64], p[200];

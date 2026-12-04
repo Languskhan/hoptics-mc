@@ -20,7 +20,7 @@ namespace hxupd
 {
 // ---- pure, tested on a PC (harness/update)
 struct Manifest {
-    char device[40] = "", role[40] = "", version[33] = "", url[200] = "";
+    char device[40] = "", role[40] = "", version[33] = "", url[320] = "";
     uint32_t size = 0;
     uint8_t sha[32] = {0};
 };
