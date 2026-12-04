@@ -1,0 +1,141 @@
+name: Build Heltec RC32 roles
+
+# Every role for the Heltec RC32 (RadioCore, ESP32-S3R8 + SX1262), for the Hoptics flasher page, in two sets:
+#   rc32      the core on its own (RD02G adapter, no screen)
+#   rc32tft   with Heltec's 1.08" 128x220 TFT
+#   companion-ble   Hoptics-MC Lite (this repo: MeshCore at MESHCORE_PIN + hoptics/), Bluetooth companion with the web
+#                   page; one image for both sets (it asks the panel for its ID at start)
+#   the rest        agessaman's MeshCore observer firmware (MIT) at m7/OBSERVER_PIN, built as it is: MeshCore's own
+#                   RC32 roles plus the MQTT observers. kiss and terminal-chat only exist with the screen upstream.
+# Published like the Heltec V4 set: a push to main to rc32-builds, a pull request from this repository or a manual run
+# to rc32-test (the testers' page). A pull request from a fork only builds.
+
+on:
+  push:
+    branches: [main]
+    paths: ['hoptics/**', 'patches/**', 'platformio.local.ini', 'MESHCORE_PIN', 'm7/OBSERVER_PIN', '.github/workflows/rc32.yml']
+  pull_request:
+    paths: ['.github/workflows/rc32.yml', 'm7/OBSERVER_PIN', 'hoptics/roles/companion/hx_lite.cpp']
+  workflow_dispatch:
+
+permissions:
+  contents: write # publish the images to the rc32-builds / rc32-test branch
+
+jobs:
+  build:
+    name: ${{ matrix.board }} ${{ matrix.role }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { board: rc32,   role: companion-ble, src: hoptics,  env: hoptics_heltec_rc32_companion }
+          - { board: rc32,   role: companion-usb,   src: observer, env: heltec_rc32_without_display_companion_radio_usb }
+          - { board: rc32,   role: companion-wifi,  src: observer, env: heltec_rc32_without_display_companion_radio_wifi }
+          - { board: rc32,   role: repeater,        src: observer, env: heltec_rc32_without_display_repeater }
+          - { board: rc32,   role: repeater-bridge, src: observer, env: heltec_rc32_without_display_repeater_bridge_espnow }
+          - { board: rc32,   role: room-server,     src: observer, env: heltec_rc32_without_display_room_server }
+          - { board: rc32,   role: observer,        src: observer, env: heltec_rc32_without_display_repeater_observer_mqtt }
+          - { board: rc32,   role: room-observer,   src: observer, env: heltec_rc32_without_display_room_server_observer_mqtt }
+          - { board: rc32,   role: sensor,          src: observer, env: heltec_rc32_without_display_sensor }
+          - { board: rc32tft, role: companion-ble, src: hoptics,  env: hoptics_heltec_rc32_companion }
+          - { board: rc32tft, role: companion-usb,   src: observer, env: heltec_rc32_companion_radio_usb }
+          - { board: rc32tft, role: companion-wifi,  src: observer, env: heltec_rc32_companion_radio_wifi }
+          - { board: rc32tft, role: repeater,        src: observer, env: heltec_rc32_repeater }
+          - { board: rc32tft, role: repeater-bridge, src: observer, env: heltec_rc32_repeater_bridge_espnow }
+          - { board: rc32tft, role: room-server,     src: observer, env: heltec_rc32_room_server }
+          - { board: rc32tft, role: observer,        src: observer, env: heltec_rc32_repeater_observer_mqtt }
+          - { board: rc32tft, role: room-observer,   src: observer, env: heltec_rc32_room_server_observer_mqtt }
+          - { board: rc32tft, role: sensor,          src: observer, env: heltec_rc32_sensor }
+          - { board: rc32tft, role: kiss,            src: observer, env: heltec_rc32_kiss_modem }
+          - { board: rc32tft, role: terminal-chat,   src: observer, env: heltec_rc32_terminal_chat }
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Fetch pinned MeshCore and add Hoptics
+        if: matrix.src == 'hoptics'
+        run: |
+          PIN=$(cat MESHCORE_PIN)
+          git init -q mc && cd mc
+          git remote add origin https://github.com/meshcore-dev/MeshCore.git
+          git fetch -q --depth 1 origin "$PIN"
+          git checkout -q FETCH_HEAD
+          git apply --whitespace=nowarn ../patches/meshcore.patch
+          cp -r ../hoptics ./hoptics
+          cp ../platformio.local.ini ./platformio.local.ini
+          cd ..
+          python tools/make_web.py --out mc/hoptics/net/hx_web_files.h
+          pip install --quiet pillow
+          python tools/png_to_lvgl.py mc/hoptics/ui/hx_boot_bg.h assets/boot_bg_ridgelines.png \
+            assets/boot_bg_constellation.png assets/boot_bg_aurora.png
+
+      - name: Fetch pinned observer firmware
+        if: matrix.src == 'observer'
+        run: |
+          PIN=$(cat m7/OBSERVER_PIN)
+          git init -q mc && cd mc
+          git remote add origin https://github.com/agessaman/MeshCore.git
+          git fetch -q --depth 1 origin "$PIN"
+          git checkout -q FETCH_HEAD
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.platformio
+            ~/.cache/pip
+          key: pio-rc32-${{ matrix.env }}-${{ hashFiles('MESHCORE_PIN', 'm7/OBSERVER_PIN', 'platformio.local.ini') }}
+          restore-keys: pio-rc32-${{ matrix.env }}-
+
+      - name: Build
+        working-directory: mc
+        run: |
+          pip install --quiet platformio
+          pio run -e ${{ matrix.env }}
+          pio run -e ${{ matrix.env }} -t mergebin # one image for a first install at 0x0
+
+      - name: Collect
+        run: |
+          OUT=out/${{ matrix.board }}
+          mkdir -p $OUT
+          B=mc/.pio/build/${{ matrix.env }}
+          cp $B/firmware-merged.bin $OUT/${{ matrix.role }}.factory.bin
+          cp $B/firmware.bin $OUT/${{ matrix.role }}.update.bin
+          (cd $OUT && sha256sum ${{ matrix.role }}.*.bin | tee SHA256SUMS-${{ matrix.role }}.txt)
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rc32-${{ matrix.board }}-${{ matrix.role }}
+          path: out
+          retention-days: 30
+
+  # the images, on a branch of their own (replaced on every build): the flasher page installs straight from it
+  publish:
+    needs: build
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    env:
+      DEST: ${{ github.event_name == 'push' && github.ref_name == 'main' && 'rc32-builds' || 'rc32-test' }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - name: Push the images
+        run: |
+          cd out
+          # a whole set or nothing: the flasher page offers every one of these
+          ROLES="companion-ble companion-usb companion-wifi repeater repeater-bridge room-server observer room-observer sensor"
+          for b in rc32 rc32tft; do for r in $ROLES $([ $b = rc32tft ] && echo kiss terminal-chat); do
+            [ -s "$b/$r.factory.bin" ] && [ -s "$b/$r.update.bin" ] || { echo "missing $b/$r, not publishing"; exit 1; }
+          done; done
+          echo "${{ github.event.pull_request.head.sha || github.sha }}" > version.txt
+          git init -q -b "$DEST"
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -qm "Heltec RC32 images from $(cut -c1-7 version.txt)"
+          git push -qf "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${GITHUB_REPOSITORY}.git" "$DEST"

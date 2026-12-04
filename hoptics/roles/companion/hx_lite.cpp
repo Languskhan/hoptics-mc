@@ -9,12 +9,18 @@
 #include "hx_tls.h"
 #include "hx_web.h"
 #include <Arduino.h>
+#ifdef HELTEC_RC32
+#include <helpers/ui/NV3001BDisplay.h>
+#else
 #include <helpers/ui/SSD1306Display.h>
+#endif
 #include <target.h>
 
 namespace hxlite
 {
-#ifdef HELTEC_V4_R8
+#if defined(HELTEC_RC32) // the optional 1.08" 128x220 TFT: the same 128x64 pages, drawn larger and in colour
+NV3001BDisplay oled(&board.periph_power);
+#elif defined(HELTEC_V4_R8)
 SSD1306Display oled(&board.periph_power);
 #else
 SSD1306Display oled;
@@ -390,11 +396,75 @@ void goodbye(const char *line1, const char *line2)
 
 // asked once, early in start-up (HopticsDisplay::begin): with no screen MeshCore keeps its fixed Bluetooth PIN, 123456,
 // as its own screenless builds do, since a new PIN at each start would have nowhere to show
+#ifdef HELTEC_RC32
+// The RC32's TFT is an add-on and its driver's begin() can't tell when it isn't there, so ask the panel for its ID
+// (command 0x04, read back on the shared data line) before trusting it. Only the NV3001B's own ID counts as a screen:
+// a wrong "yes" would show the Bluetooth PIN on a screen nobody has, so anything else means no screen.
+namespace
+{
+uint32_t panelId()
+{
+    constexpr uint32_t PANEL_ID = 0x300101;
+    pinMode(PIN_TFT_EN, OUTPUT);
+    digitalWrite(PIN_TFT_EN, PIN_TFT_EN_ACTIVE); // the panel's power
+    pinMode(PIN_TFT_CS, OUTPUT);
+    digitalWrite(PIN_TFT_CS, HIGH);
+    pinMode(PIN_TFT_DC, OUTPUT);
+    pinMode(PIN_TFT_SCL, OUTPUT);
+    digitalWrite(PIN_TFT_SCL, LOW);
+    pinMode(PIN_TFT_RST, OUTPUT);
+    digitalWrite(PIN_TFT_RST, HIGH);
+    delay(120);
+    digitalWrite(PIN_TFT_RST, LOW);
+    delay(20);
+    digitalWrite(PIN_TFT_RST, HIGH);
+    delay(120);
+
+    auto clock = [] {
+        delayMicroseconds(5);
+        digitalWrite(PIN_TFT_SCL, HIGH);
+        delayMicroseconds(5);
+        digitalWrite(PIN_TFT_SCL, LOW);
+    };
+    digitalWrite(PIN_TFT_CS, LOW);
+    pinMode(PIN_TFT_SDA, OUTPUT);
+    digitalWrite(PIN_TFT_DC, LOW); // a command
+    for (uint8_t cmd = 0x04, i = 0; i < 8; i++, cmd <<= 1) {
+        digitalWrite(PIN_TFT_SDA, (cmd & 0x80) ? HIGH : LOW);
+        clock();
+    }
+    pinMode(PIN_TFT_SDA, INPUT_PULLUP); // no panel: the line floats high and reads 0xFFFFFF
+    digitalWrite(PIN_TFT_DC, HIGH);
+    clock(); // one dummy clock before the ID
+    uint32_t id = 0;
+    for (int i = 0; i < 24; i++) {
+        delayMicroseconds(5);
+        id = (id << 1) | (digitalRead(PIN_TFT_SDA) ? 1u : 0u);
+        digitalWrite(PIN_TFT_SCL, HIGH);
+        delayMicroseconds(5);
+        digitalWrite(PIN_TFT_SCL, LOW);
+    }
+    digitalWrite(PIN_TFT_CS, HIGH);
+    pinMode(PIN_TFT_SDA, OUTPUT);
+    Serial.printf("hoptics: TFT id 0x%06lx\n", (unsigned long)id);
+    if (id == PANEL_ID)
+        return id;
+    digitalWrite(PIN_TFT_EN, !PIN_TFT_EN_ACTIVE); // nothing there: leave it unpowered
+    return 0;
+}
+} // namespace
+#endif
+
 bool hxhal::smallScreen(void)
 {
     static int8_t found = -1;
-    if (found < 0)
+    if (found < 0) {
+#ifdef HELTEC_RC32
+        found = (panelId() && hxlite::oled.begin()) ? 1 : 0;
+#else
         found = hxlite::oled.begin() ? 1 : 0;
+#endif
+    }
     return found == 1;
 }
 #endif

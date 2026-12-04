@@ -98,6 +98,10 @@ jobs:
             board: heltec-v4-r8
             role: companion
             art: ""
+          - env: hoptics_heltec_rc32_companion # RadioCore RC32, 1.08" TFT or none (Hoptics-MC Lite)
+            board: heltec-rc32
+            role: companion
+            art: ""
     steps:
       - uses: actions/checkout@v4
 
