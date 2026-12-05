@@ -1,0 +1,2 @@
+a3cab2aca276e58849ccf197c2c127aa2acb6aff6fbf79bee985e314571e19c8  Hoptics_G2_room_observer.factory.bin
+f5df5085df55a351099b9f643241783ad41df39f740a93418679e375c226c2db  Hoptics_G2_room_observer.update.bin
