@@ -699,7 +699,15 @@ int main(int argc, char **argv)
             sdrCheckAt = ms + 3000;
             const float radioMHz = model.radio().freq;
             const double want = sdrFreq > 0 ? sdrFreq : radioMHz >= 24 && radioMHz <= 1766 ? radioMHz : 0;
-            if (sdrMode == 1 && !hz::Sdr::donglePresent()) {
+            const bool stick = sdrMode == 2 || hz::Sdr::donglePresent();
+            // say what changed, once: a silent waterfall should never leave anyone guessing
+            static int said = -1;
+            const int now = !stick ? 0 : want <= 0 ? 1 : 2;
+            if (now != said) {
+                said = now;
+                fprintf(stderr, "[zero] sdr: %s\n", now == 0 ? "no RTL-SDR on USB" : now == 1 ? "RTL-SDR found, waiting for the radio's frequency" : "RTL-SDR found");
+            }
+            if (!stick) {
                 if (sdr.running())
                     sdr.stop();
                 sdr.status.clear();
