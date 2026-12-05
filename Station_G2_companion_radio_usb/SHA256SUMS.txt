@@ -1,0 +1,2 @@
+08b0a5331b145671d28997117cfe26bca0791288e1d0050a17de0e05f0e744f2  Station_G2_companion_radio_usb.factory.bin
+e612d235248b8f24aa5800757e3cf9c807a223591d6781adbdbdfff08503efce  Station_G2_companion_radio_usb.update.bin
