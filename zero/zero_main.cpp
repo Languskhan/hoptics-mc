@@ -1,6 +1,6 @@
 // Hoptics Zero: Hoptics-MC on the M5Stack Cardputer Zero (Raspberry Pi CM0, Linux). Draws straight into the LCD's
 // framebuffer (or a bigger one on HDMI, scaled up), reads the keyboard from evdev, and talks to MeshCore through
-// the MeshCoreRPI companion (the LoRa cap) and any extra radios on USB. No root needed (see dist/hoptics-zero.service).
+// Hoptics Radio (MeshCore driving the LoRa cap, zero/radio) and any extra radios on USB. No root needed (see dist/hoptics-zero.service).
 //
 //   hoptics-zero [--radio NAME=TARGET]... [--fb /dev/fbN] [--size WxH] [--rotate 0|90|180|270] [--data DIR] [--no-grab]
 //                [--gps DEV|off] [--app-port N [--app-lan]] [--hdmi auto|/dev/fbN [--hdmi-mirror]] [--no-log]

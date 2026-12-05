@@ -47,6 +47,14 @@ echo "-> $B/hoptics-zero"
 if [ "$ARCH" = arm64 ]; then
   O="$Z/out/hoptics-zero"; rm -rf "$Z/out"; mkdir -p "$O"
   $STRIP -o "$O/hoptics-zero" "$B/hoptics-zero"
+  # Hoptics Radio: MeshCore driving the cap, so a stock Zero needs no other companion
+  ARCH=arm64 bash "$Z/radio/build.sh"
+  install -m 0755 "$Z/radio/build-arm64/hoptics-radio" "$O/hoptics-radio"
+  # the licences of what hoptics-radio is built from (all MIT, ed25519 zlib), shipped with it
+  BD="$Z/build-deps"; L="$O/licenses"; mkdir -p "$L"
+  cp "$BD/meshcore-linux/license.txt" "$L/MeshCore.txt"; cp "$BD/meshcore-linux/lib/ed25519/license.txt" "$L/ed25519.txt"
+  cp "$BD/RadioLib/license.txt" "$L/RadioLib.txt"; cp "$BD/CayenneLPP/LICENSE.md" "$L/CayenneLPP.txt"
+  cp "$BD/base64_arduino/LICENSE" "$L/base64_arduino.txt"; sed -n '1,22p' "$BD/arduinolibs/libraries/Crypto/Crypto.h" > "$L/Crypto.txt"
   cp -r "$Z/dist/." "$O/"; rm -rf "$O/__pycache__"; chmod 0755 "$O/install.sh"
   (cd "$Z/out" && tar czf hoptics-zero.tar.gz hoptics-zero && sha256sum hoptics-zero.tar.gz > SHA256SUMS.txt)
   # the version the Download page shows, from the one the program reports
