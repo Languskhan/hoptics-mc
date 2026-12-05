@@ -87,6 +87,12 @@ class ZeroModel : public hx::Model
 
     // for tests: feed a frame as if it came from link i
     void injectFrame(size_t link, const uint8_t *p, size_t n) { onFrame(link, p, n); }
+    // for tests: raw bytes as if they came from Meshtastic radio i (framing included)
+    void injectMt(size_t link, const uint8_t *p, size_t n)
+    {
+        if (link < mtLinks.size())
+            mtLinks[link]->feed(p, n);
+    }
 
   private:
     struct Full {
@@ -136,7 +142,7 @@ class ZeroModel : public hx::Model
     std::string summary;
     hx::Ui *ui = nullptr;
     Self self;
-    char fwVersion[64] = "Hoptics Zero 0.9.0-beta";
+    char fwVersion[64] = "Hoptics Zero 0.9.1-beta";
     uint8_t maxChannels = 8;
     bool clientRepeat = false;
     int32_t hashMode = -1;

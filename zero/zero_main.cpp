@@ -624,6 +624,7 @@ int main(int argc, char **argv)
                 else if (c == 'q') toApp(app, K_QUICK);
                 else if (c == 'R') gTools->showQr();
                 else if (c == 'F') gTools->startFlasher();
+                else if (c == 'S') gTools->startScan();
                 else if (c == 't') { for (const char *m = "hello from the Zero"; *m; m++) toApp(app, (uint32_t)*m); }
                 else if (c == 'p') {
                     lv_refr_now(nullptr);

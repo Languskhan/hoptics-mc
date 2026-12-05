@@ -51,7 +51,7 @@ jobs:
         run: bash harness/sitecheck/run.sh
 
       - name: Fuzz the parsers that read strangers' input (libFuzzer, ASan/UBSan)
-        timeout-minutes: 8
+        timeout-minutes: 14
         run: |
           sudo apt-get install -y -qq clang libclang-rt-18-dev > /dev/null
           bash harness/fuzz/run.sh 90
@@ -71,6 +71,31 @@ jobs:
         with:
           name: screens
           path: harness/shots/
+          retention-days: 14
+
+  # the Cardputer Zero (Linux): its hostile-input tests under ASan/UBSan on a PC, then the arm64 build that ships
+  zero:
+    name: Cardputer Zero
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Tools
+        run: sudo apt-get install -y -qq g++-aarch64-linux-gnu python3-pil > /dev/null
+
+      - name: Build for the PC (the tests link against its LVGL)
+        run: ARCH=host bash zero/build.sh
+
+      - name: Radio links, Meshtastic, dashboard log and QR/alert text, hostile input included (ASan/UBSan)
+        run: bash zero/test/run_parse.sh
+
+      - name: Build for the Cardputer Zero (arm64, static)
+        run: bash zero/build.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hoptics-zero
+          path: zero/out/
           retention-days: 14
 
   build:

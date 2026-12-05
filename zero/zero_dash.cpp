@@ -389,6 +389,9 @@ bool Dashboard::logLine(const char *line, size_t n, uint32_t since)
     const size_t hb = (size_t)std::max(1.0, std::min(3.0, hs)) * 2; // hex characters per hop hash
     if (path.size() >= hb && path.size() % hb == 0)
         last = path.substr(path.size() - hb);
+    // the log is ours, but a damaged line must not reach a cast with an out-of-range number
+    rssi = std::max(-200.0, std::min(50.0, rssi));
+    snr = std::max(-40.0, std::min(40.0, snr));
     add((uint32_t)t, type, name, (int)rssi, (int)(snr * 4), last, false);
     return true;
 }

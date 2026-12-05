@@ -188,6 +188,14 @@ int main()
         for (size_t k = 0; k < sl; k++) // every cut of a good packet
             mtDecodePacket(sub, k, p);
     }
+    // a NaN or infinite SNR from a Meshtastic radio reads as 0 (found by the fuzzer: it reached an int cast)
+    {
+        const uint8_t nan[] = {0x45, 0x00, 0x00, 0xC0, 0x7F}, inf[] = {0x45, 0x00, 0x00, 0x80, 0x7F};
+        MtPacket a, b;
+        mtDecodePacket(nan, sizeof(nan), a);
+        mtDecodePacket(inf, sizeof(inf), b);
+        CHECK(a.snr == 0 && b.snr == 0);
+    }
     printf(fails ? "%d FAILED\n" : "parse tests: ok\n", fails);
     return fails ? 1 : 0;
 }

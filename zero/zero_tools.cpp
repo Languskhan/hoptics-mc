@@ -3,6 +3,7 @@
 #include "hx_link.h"
 #include "hx_ui.h"
 #include "zero_model.h"
+#include "zero_text.h"
 #include <algorithm>
 #include <cctype>
 #include <cerrno>
@@ -23,144 +24,76 @@ namespace hz
 namespace
 {
 const lv_color_t BG = lv_color_hex(0x0A0F14), CARD = lv_color_hex(0x131B24), LINE = lv_color_hex(0x243141),
-                 TEXT = lv_color_hex(0xE6EDF3), MUTED = lv_color_hex(0x8695A5), CYAN = lv_color_hex(0x22D3EE);
+                 TEXT = lv_color_hex(0xE6EDF3), MUTED = lv_color_hex(0x8695A5), CYAN = lv_color_hex(0x22D3EE),
+                 GREEN = lv_color_hex(0x34D399), RED = lv_color_hex(0xF87171), AMBER = lv_color_hex(0xFBBF24);
 
-int hexv(char c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1; }
-
-bool fromHex(const std::string &h, uint8_t *out, size_t n)
-{
-    if (h.size() != n * 2)
-        return false;
-    for (size_t i = 0; i < n; i++) {
-        const int a = hexv(h[2 * i]), b = hexv(h[2 * i + 1]);
-        if (a < 0 || b < 0)
-            return false;
-        out[i] = (uint8_t)(a * 16 + b);
-    }
-    return true;
-}
-
-std::string urlDecode(const std::string &s)
-{
-    std::string o;
-    for (size_t i = 0; i < s.size() && o.size() < 64; i++) {
-        if (s[i] == '+') {
-            o += ' ';
-        } else if (s[i] == '%' && i + 2 < s.size() && hexv(s[i + 1]) >= 0 && hexv(s[i + 2]) >= 0) {
-            o += (char)(hexv(s[i + 1]) * 16 + hexv(s[i + 2]));
-            i += 2;
-        } else {
-            o += s[i];
-        }
-    }
-    return o;
-}
-
-std::string urlEncode(const char *s)
-{
-    std::string o;
-    for (const unsigned char *p = (const unsigned char *)s; *p; p++) {
-        if (isalnum(*p) || *p == '-' || *p == '_' || *p == '.' || *p == '~') {
-            o += (char)*p;
-        } else if (*p == ' ') {
-            o += '+';
-        } else {
-            char b[4];
-            snprintf(b, sizeof(b), "%%%02X", *p);
-            o += b;
-        }
-    }
-    return o;
-}
-
-// printable, short: what a QR or a helper may put on the screen
-std::string clean(const std::string &s, size_t max)
-{
-    char out[256];
-    safeText(out, std::min(sizeof(out), max + 1), (const uint8_t *)s.data(), s.size());
-    return out;
-}
 } // namespace
 
-// ---- parsing (public for tests) ----
-bool Tools::parseMeshcoreUri(const std::string &uri, std::string &kind, std::string &name, std::string &hex, int &type)
-{
-    if (uri.size() > 400)
-        return false;
-    std::string u = uri;
-    while (!u.empty() && (u.back() == '\n' || u.back() == '\r' || u.back() == ' '))
-        u.pop_back();
-    const char *c = "meshcore://contact/add?", *ch = "meshcore://channel/add?";
-    std::string q;
-    if (u.rfind(c, 0) == 0)
-        kind = "contact", q = u.substr(strlen(c));
-    else if (u.rfind(ch, 0) == 0)
-        kind = "channel", q = u.substr(strlen(ch));
-    else
-        return false;
-    name.clear();
-    hex.clear();
-    type = 1;
-    size_t i = 0;
-    while (i <= q.size()) {
-        size_t e = q.find('&', i);
-        if (e == std::string::npos)
-            e = q.size();
-        const std::string kv = q.substr(i, e - i);
-        const size_t eq = kv.find('=');
-        if (eq != std::string::npos) {
-            const std::string k = kv.substr(0, eq), v = kv.substr(eq + 1);
-            if (k == "name")
-                name = clean(urlDecode(v), 31);
-            else if (k == "public_key" || k == "secret")
-                hex = v;
-            else if (k == "type")
-                type = v.size() == 1 && v[0] >= '1' && v[0] <= '4' ? v[0] - '0' : 0;
-        }
-        i = e + 1;
-    }
-    uint8_t tmp[32];
-    if (kind == "contact")
-        return !name.empty() && type >= 1 && fromHex(hex, tmp, 32);
-    return !name.empty() && fromHex(hex, tmp, 16);
-}
-
-bool Tools::alertLine(const std::string &line, std::string &id, std::string &text)
-{
-    // "ALERT<TAB>id<TAB>text" from alerts.py; anything else is ignored
-    if (line.rfind("ALERT\t", 0) != 0)
-        return false;
-    const size_t t2 = line.find('\t', 6);
-    if (t2 == std::string::npos || t2 - 6 == 0 || t2 - 6 > 200)
-        return false;
-    id = clean(line.substr(6, t2 - 6), 200);
-    text = clean(line.substr(t2 + 1), 130);
-    return !id.empty() && text.size() >= 5;
-}
-
 // ---- screens ----
+// a pop-up: the screen behind is dimmed and a glass card holds the tool, like the rest of Hoptics. The accent says
+// how it went: green done, red failed, amber the flasher, cyan everything else.
+lv_color_t Tools::accentFor(const char *title)
+{
+    if (!strcmp(title, "Added") || !strcmp(title, "Flashed"))
+        return GREEN;
+    if (!strncmp(title, "Not ", 4) || strstr(title, "failed"))
+        return RED;
+    if (strstr(title, "lash")) // Field flasher, Flash this board?, Flashing...
+        return AMBER;
+    return CYAN;
+}
+
 lv_obj_t *Tools::panel(const char *title)
 {
     close();
+    const lv_color_t acc = accentFor(title);
     box = lv_obj_create(lv_layer_top());
     lv_obj_remove_style_all(box);
     lv_obj_set_size(box, LV_PCT(100), LV_PCT(100));
     lv_obj_set_style_bg_color(box, BG, 0);
-    lv_obj_set_style_bg_opa(box, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_opa(box, LV_OPA_80, 0);
     lv_obj_remove_flag(box, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_t *t = lv_label_create(box);
+    glass = lv_obj_create(box);
+    lv_obj_remove_style_all(glass);
+    lv_obj_set_style_bg_color(glass, CARD, 0);
+    lv_obj_set_style_bg_grad_color(glass, BG, 0);
+    lv_obj_set_style_bg_grad_dir(glass, LV_GRAD_DIR_VER, 0);
+    lv_obj_set_style_bg_opa(glass, 245, 0); // a hint of the screen behind, text still sharp
+    lv_obj_set_style_radius(glass, 10, 0);
+    lv_obj_set_style_border_color(glass, acc, 0);
+    lv_obj_set_style_border_opa(glass, LV_OPA_60, 0);
+    lv_obj_set_style_border_width(glass, 1, 0);
+    lv_obj_set_style_clip_corner(glass, true, 0);
+    lv_obj_remove_flag(glass, LV_OBJ_FLAG_SCROLLABLE);
+    lv_display_t *d = lv_obj_get_display(box);
+    gw = lv_display_get_horizontal_resolution(d) - 12; // sizes from the display: the layout isn't run yet
+    gh = lv_display_get_vertical_resolution(d) - 12;
+    lv_obj_set_size(glass, gw, gh);
+    lv_obj_center(glass);
+    lv_obj_t *stripe = lv_obj_create(glass); // the accent along the top, as on the dashboard's cards
+    lv_obj_remove_style_all(stripe);
+    lv_obj_set_size(stripe, LV_PCT(100), 3);
+    lv_obj_set_style_bg_color(stripe, acc, 0);
+    lv_obj_set_style_bg_opa(stripe, LV_OPA_80, 0);
+    lv_obj_t *t = lv_label_create(glass);
     lv_obj_set_style_text_font(t, &lv_font_montserrat_14, 0);
-    lv_obj_set_style_text_color(t, CYAN, 0);
+    lv_obj_set_style_text_color(t, acc, 0);
     lv_label_set_text(t, title);
-    lv_obj_set_pos(t, 8, 4);
-    body = lv_label_create(box);
+    lv_obj_set_pos(t, 10, 8);
+    lv_obj_t *rule = lv_obj_create(glass);
+    lv_obj_remove_style_all(rule);
+    lv_obj_set_size(rule, LV_PCT(100), 1);
+    lv_obj_set_style_bg_color(rule, LINE, 0);
+    lv_obj_set_style_bg_opa(rule, LV_OPA_COVER, 0);
+    lv_obj_set_pos(rule, 0, 28);
+    body = lv_label_create(glass);
     lv_obj_set_style_text_font(body, &lv_font_montserrat_12, 0);
     lv_obj_set_style_text_color(body, TEXT, 0);
-    lv_obj_set_width(body, LV_PCT(96));
+    lv_obj_set_width(body, gw - 20);
     lv_label_set_long_mode(body, LV_LABEL_LONG_WRAP);
-    lv_obj_set_pos(body, 8, 26);
+    lv_obj_set_pos(body, 10, 36);
     lv_label_set_text(body, "");
-    return box;
+    return glass;
 }
 
 void Tools::note(const char *title, const char *text)
@@ -174,7 +107,7 @@ void Tools::close()
 {
     if (box)
         lv_obj_delete(box);
-    box = body = nullptr;
+    box = glass = body = nullptr;
     mode = NONE;
 }
 
@@ -188,15 +121,17 @@ void Tools::showQr()
     const std::string uri = std::string("meshcore://contact/add?name=") + urlEncode(model.nodeName()) + "&public_key=" + hex +
                             "&type=1";
     panel("My contact QR");
-    lv_obj_t *qr = lv_qrcode_create(box);
-    lv_qrcode_set_size(qr, 132);
+    lv_obj_t *qr = lv_qrcode_create(glass);
+    const int qs = std::min(132, gh - 46); // under the title, with its white border
+    lv_qrcode_set_size(qr, qs);
     lv_qrcode_set_dark_color(qr, lv_color_black());
     lv_qrcode_set_light_color(qr, lv_color_white());
     lv_qrcode_update(qr, uri.data(), (uint32_t)uri.size());
     lv_obj_set_style_border_color(qr, lv_color_white(), 0);
     lv_obj_set_style_border_width(qr, 4, 0);
-    lv_obj_align(qr, LV_ALIGN_RIGHT_MID, -10, 8);
-    lv_obj_set_width(body, 150);
+    lv_obj_set_style_radius(qr, 4, 0);
+    lv_obj_align(qr, LV_ALIGN_BOTTOM_RIGHT, -12, -10);
+    lv_obj_set_width(body, gw - qs - 40);
     lv_label_set_text_fmt(body, "%s\n\nScan with the MeshCore app (Add contact, Scan QR) to add this radio.\n\nany key: close",
                           model.nodeName());
     mode = QR;
@@ -313,8 +248,7 @@ void Tools::startFlasher()
     flashList();
     panel("Field flasher");
     if (fwFiles.empty()) {
-        lv_label_set_text_fmt(body, "No builds on the card yet. Copy Hoptics .factory.bin files to\n%s\n(from the Hoptics "
-                                    "download page)\n\nany key: close",
+        lv_label_set_text_fmt(body, "No builds here yet. Copy the factory.bin files\nfrom the Hoptics download page to\n%s\n\nany key: close",
                               fwDir.c_str());
         mode = DONE;
         return;

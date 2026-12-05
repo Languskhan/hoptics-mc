@@ -40,10 +40,6 @@ class Tools
     void poll(uint32_t ms); // helpers' output, the alerts timer
     void pollFds(std::vector<int> &out) const;
 
-    // for tests
-    static bool parseMeshcoreUri(const std::string &uri, std::string &kind, std::string &name, std::string &hex, int &type);
-    static bool alertLine(const std::string &line, std::string &id, std::string &text);
-
   private:
     enum Mode { NONE, QR, SCAN, CONFIRM_ADD, FLASH_PICK, FLASH_CONFIRM, FLASHING, DONE };
     struct Child {
@@ -53,6 +49,7 @@ class Tools
     };
     void close();
     lv_obj_t *panel(const char *title);
+    static lv_color_t accentFor(const char *title);
     void note(const char *title, const char *text); // a message box, any key closes it
     bool spawn(Child &c, const std::vector<std::string> &argv, size_t cap);
     bool reap(Child &c, int &status); // the child ended (its output is in c.out)
@@ -66,7 +63,8 @@ class Tools
     std::string dir, fwDir;
     AlertsConfig alerts;
     Mode mode = NONE;
-    lv_obj_t *box = nullptr, *body = nullptr;
+    lv_obj_t *box = nullptr, *glass = nullptr, *body = nullptr; // backdrop, card, its text
+    int gw = 0, gh = 0;                                          // the card's size
     Child scanChild, flashChild, alertChild;
     int scanStage = 0; // 1: the camera is taking the picture, 2: zbarimg is reading it
     std::string pendKind, pendName, pendHex;

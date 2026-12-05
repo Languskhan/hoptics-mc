@@ -1,6 +1,7 @@
 // Hoptics Zero: Meshtastic client API. Field numbers from meshtastic/protobufs (mesh.proto, portnums.proto).
 // MIT licence, see LICENSE.
 #include "hx_mt.h"
+#include <cmath>
 #include "hx_link.h"
 #include <cerrno>
 #include <cstdio>
@@ -139,7 +140,7 @@ static float asFloat(uint64_t v)
     const uint32_t u = (uint32_t)v;
     float f;
     memcpy(&f, &u, 4);
-    return f;
+    return std::isfinite(f) ? f : 0.f; // a NaN or infinity from the radio would make every cast of it undefined
 }
 
 static bool decodeUser(const uint8_t *p, size_t n, MtNodeInfo &out);
