@@ -1,0 +1,2 @@
+f9fb91a7d21b46012b5dca9767f0a5e70c6e85f8ec8e4a41b46455871254cbb6  Hoptics_RC32_repeater_observer.factory.bin
+26c314cd046efbaf77a5abb4105d36b9c3b98daef9b8c88fcdab58ae47d2c400  Hoptics_RC32_repeater_observer.update.bin

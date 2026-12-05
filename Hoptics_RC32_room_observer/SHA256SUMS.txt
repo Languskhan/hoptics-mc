@@ -1,0 +1,2 @@
+702b83d724d75e5ae3feff50c5fe08a22d0eb53bdbecde5f46605198e571231b  Hoptics_RC32_room_observer.factory.bin
+930f406d35004ee543a74e2904b4196864521c22ae63ba3a0372c12725296b82  Hoptics_RC32_room_observer.update.bin

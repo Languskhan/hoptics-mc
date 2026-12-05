@@ -1,0 +1,2 @@
+4e78ca61d96de26c53f969e66b7534e1ca416f38f5260d4126996904e0299c1f  heltec_rc32_sensor.factory.bin
+fba8ead4faef405b86628f01f245307f75f0fef232bc39db4f981763acf4d134  heltec_rc32_sensor.update.bin
