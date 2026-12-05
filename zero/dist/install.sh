@@ -25,6 +25,8 @@ id hoptics-radio >/dev/null 2>&1 || useradd --system --no-create-home --home-dir
 usermod -aG spi,gpio,i2c hoptics-radio
 install -m 0755 -o root -g root hoptics-radio /usr/local/bin/hoptics-radio
 install -m 0644 hoptics-radio.service /etc/systemd/system/hoptics-radio.service
+install -d -m 0755 /usr/local/lib/hoptics-zero
+install -m 0755 -o root -g root hoptics-cap-pins.sh /usr/local/lib/hoptics-zero/hoptics-cap-pins.sh
 install -m 0644 90-hoptics-cap.rules /etc/udev/rules.d/90-hoptics-cap.rules
 REBOOT=""
 if [ ! -e /dev/spidev0.1 ] || [ ! -e /dev/i2c-1 ]; then

@@ -12,6 +12,8 @@ Type=simple
 User=hoptics-radio
 Group=hoptics-radio
 SupplementaryGroups=spi gpio i2c
+# as root, before: frees the cap's three pins if another program left them exported in sysfs ("+": root, this step only)
+ExecStartPre=+/usr/local/lib/hoptics-zero/hoptics-cap-pins.sh
 ExecStart=/usr/local/bin/hoptics-radio --data /var/lib/hoptics-radio
 # the radio's identity, settings and contacts: private to this user
 StateDirectory=hoptics-radio

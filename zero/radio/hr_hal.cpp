@@ -49,12 +49,20 @@ bool LinuxHal::open(const std::string &spidev, const std::string &gpiochip, cons
     rst.offset = pins.reset;
     busy.offset = pins.busy;
     dio1.offset = pins.dio1;
-    // RESET starts high (radio running), BUSY and DIO1 are inputs
-    if (!request(rst, true, false, true) || !request(busy, false, false, false) || !request(dio1, false, false, false)) {
-        err = gpiochip + ": can't claim the radio's pins (" + strerror(errno) + "); is another program using the cap?";
-        close();
-        return false;
-    }
+    // RESET starts high (radio running), BUSY and DIO1 are inputs. Each claimed on its own, so a busy one is named.
+    struct {
+        Line *l;
+        bool out;
+        const char *name;
+    } want[3] = {{&rst, true, "RESET"}, {&busy, false, "BUSY"}, {&dio1, false, "DIO1"}};
+    for (auto &w : want)
+        if (!request(*w.l, w.out, false, w.out)) {
+            int e = errno;
+            err = gpiochip + ": can't claim GPIO" + std::to_string(w.l->offset) + " (the cap's " + w.name + "): " + strerror(e) +
+                  (e == EBUSY ? " (another program or a kernel driver has it: sudo cat /sys/kernel/debug/gpio)" : "");
+            close();
+            return false;
+        }
     return true;
 }
 
