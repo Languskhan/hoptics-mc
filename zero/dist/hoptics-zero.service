@@ -1,7 +1,8 @@
 [Unit]
 Description=Hoptics Zero (Hoptics-MC on the Cardputer Zero's screen and keyboard)
-After=raspberrypimc-companion.service
-Wants=raspberrypimc-companion.service
+# Hoptics Radio drives the cap's LoRa radio; Hoptics Zero talks to it on 127.0.0.1:5000
+After=hoptics-radio.service
+Wants=hoptics-radio.service
 
 [Service]
 Type=simple

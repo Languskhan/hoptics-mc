@@ -1,0 +1,7 @@
+# Hoptics Radio: lets the gpio group switch the Cap LoRa-1262's 5 V supply (the EXT header rail), so the radio
+# service needs no root. Only this one switch is opened up.
+SUBSYSTEM=="leds", KERNEL=="ext_5v_out", RUN+="/bin/chgrp gpio /sys%p/brightness", RUN+="/bin/chmod 0664 /sys%p/brightness"
+# the radio's SPI bus, GPIO pins and I2C bus, for their usual Raspberry Pi OS groups (the same as its own rules)
+KERNEL=="spidev0.[01]", GROUP="spi", MODE="0660"
+SUBSYSTEM=="gpio", KERNEL=="gpiochip0", GROUP="gpio", MODE="0660"
+SUBSYSTEM=="i2c-dev", KERNEL=="i2c-1", GROUP="i2c", MODE="0660"

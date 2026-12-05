@@ -1,6 +1,11 @@
 Hoptics Zero (beta) - Hoptics-MC on the M5Stack Cardputer Zero
 
-Needs: the MeshCoreRPI companion running on the Zero (raspberrypimc-companion, TCP port 5000).
+Two programs: Hoptics Radio (hoptics-radio) runs MeshCore and drives the Cap LoRa-1262 directly, and Hoptics Zero
+(hoptics-zero) is the screens. Nothing else is needed on a stock Zero. Hoptics Radio keeps the node's identity,
+contacts and channels in /var/lib/hoptics-radio (private to it) and talks to Hoptics Zero on 127.0.0.1:5000 only.
+First time: set your region in More > Radio > Preset. Coming from MeshCoreRPI? The installer stops it and carries
+its identity, contacts and channels over; for another MeshCore companion use --import-from <its data folder>.
+Logs: journalctl -u hoptics-radio -u hoptics-zero -f
 
 Install:  tar xzf hoptics-zero.tar.gz && cd hoptics-zero && sudo ./install.sh
 

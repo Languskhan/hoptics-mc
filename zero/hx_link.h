@@ -1,5 +1,5 @@
-// Hoptics Zero: radio links. Each link is one radio the Zero can talk to: the LoRa cap (through the MeshCoreRPI
-// companion on 127.0.0.1:5000) or a board on USB (a MeshCore companion over serial). The first link drives the
+// Hoptics Zero: radio links. Each link is one radio the Zero can talk to: the LoRa cap (through Hoptics Radio,
+// the MeshCore companion on 127.0.0.1:5000) or a board on USB (a MeshCore companion over serial). The first link drives the
 // screens; every link feeds the Live tab, tagged with its name, so two or three radios show up side by side.
 // Every byte from a link is hostile: frames are length-checked before any read. MIT licence, see LICENSE.
 #pragma once

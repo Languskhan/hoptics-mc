@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A stand-in MeshCore companion (like MeshCoreRPI on 127.0.0.1:5000) for testing Hoptics Zero on a PC.
+"""A stand-in MeshCore companion (like Hoptics Radio on 127.0.0.1:5000) for testing Hoptics Zero on a PC.
    mock_companion.py [port] [--hostile]   --hostile also sends junk and malformed frames between the good ones."""
 import socket, struct, sys, time, threading, os, random, hashlib
 
