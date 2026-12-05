@@ -1,0 +1,2 @@
+14f574dc38a3a66bdf85a9ff0349bd4c1ca7c5629eec822987eb923097566512  hoptics-mc-station-g2-companion-0.3.0-beta.factory.bin
+87c40e91fa846e63f9dbb85ee693c2fb9866d1329631a699f2c862e46fbc0319  hoptics-mc-station-g2-companion-0.3.0-beta.update.bin
