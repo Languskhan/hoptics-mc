@@ -24,6 +24,7 @@ CONTACTS = [
     (bytes([0x22] * 32), 2, "Auburn W6EK", 2, 38900000, -121070000),
     (bytes([0x33] * 32), 1, "Hilltop Base", 1, 38580000, -121440000),
     (bytes([0x44] * 32), 3, "SacMesh Room", 1, 0, 0),
+    (bytes([0x55] * 32), 2, "\U0001F7E6BD6E sacmesh \u26A1\uFE0F", 1, 38640000, -121270000),  # emoji in names
 ]
 PUB_KEY = bytes.fromhex("8b3387e9c5cdea6ac9e5edbaa115cd72")
 inbox = [

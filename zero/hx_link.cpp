@@ -52,6 +52,17 @@ std::vector<uint8_t> Framer::wrap(const uint8_t *p, size_t n, char start)
     return f;
 }
 
+std::string utf8Cut(const char *s, size_t maxBytes)
+{
+    size_t n = strnlen(s, maxBytes + 1);
+    if (n <= maxBytes)
+        return std::string(s, n);
+    n = maxBytes;
+    while (n > 0 && ((uint8_t)s[n] & 0xC0) == 0x80) // s[n] continues the character before it: cut before that one
+        n--;
+    return std::string(s, n);
+}
+
 void safeText(char *out, size_t outLen, const uint8_t *in, size_t inLen)
 {
     if (!outLen)

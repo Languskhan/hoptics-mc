@@ -10,6 +10,13 @@
 #include <fcntl.h>
 #include <unistd.h>
 
+// emoji in names (Noto Emoji), falling back to Montserrat for everything else: 12-16 px from the main UI, 18 and 24 px
+// for the dashboard (zero/fonts)
+LV_FONT_DECLARE(hx_emoji_12)
+LV_FONT_DECLARE(hx_emoji_14)
+LV_FONT_DECLARE(hx_emoji_18)
+LV_FONT_DECLARE(hx_emoji_24)
+
 namespace hz
 {
 
@@ -317,8 +324,9 @@ void Dashboard::begin(lv_display_t *d, const std::string &dataDir)
     H = lv_display_get_vertical_resolution(d);
     // fonts for this size: 1080p gets the big ones (crisp, nothing scaled up)
     const bool big = H >= 900, mid = H >= 700;
-    fSmall = big ? &lv_font_montserrat_18 : mid ? &lv_font_montserrat_14 : &lv_font_montserrat_12;
-    fBody = big ? &lv_font_montserrat_24 : mid ? &lv_font_montserrat_18 : &lv_font_montserrat_14;
+    // (names and packet text use these two, so they carry emoji)
+    fSmall = big ? &hx_emoji_18 : mid ? &hx_emoji_14 : &hx_emoji_12;
+    fBody = big ? &hx_emoji_24 : mid ? &hx_emoji_18 : &hx_emoji_14;
     fHead = big ? &lv_font_montserrat_32 : mid ? &lv_font_montserrat_24 : &lv_font_montserrat_20;
     fValue = big ? &lv_font_montserrat_48 : mid ? &lv_font_montserrat_40 : &lv_font_montserrat_28;
     fValueS = big ? &lv_font_montserrat_40 : mid ? &lv_font_montserrat_32 : &lv_font_montserrat_24;
@@ -692,7 +700,7 @@ void Dashboard::fillMc(uint32_t now)
         std::vector<std::string> lines;
         std::vector<lv_color_t> cols;
         for (size_t i = 0; i < v.size() && i < 8; i++) {
-            snprintf(b, sizeof(b), "%-4u %.24s  %s", (unsigned)v[i]->count, v[i]->name.c_str(), ago(now, v[i]->last).c_str());
+            snprintf(b, sizeof(b), "%-4u %s  %s", (unsigned)v[i]->count, utf8Cut(v[i]->name.c_str(), 24).c_str(), ago(now, v[i]->last).c_str());
             lines.push_back(b);
             cols.push_back(v[i]->name.rfind("MT ", 0) == 0 ? GREEN : TEXT);
         }
@@ -714,7 +722,7 @@ void Dashboard::fillMc(uint32_t now)
             for (size_t k = 0; k < model.contactCount() && who.empty(); k++)
                 if (model.contactAt(k, c) && c.type == hx::NodeType::Repeater && !memcmp(c.key, pre, hb))
                     who = c.name;
-            snprintf(b, sizeof(b), "%-5u %s  %.20s", (unsigned)v[i].second, v[i].first.c_str(), who.c_str());
+            snprintf(b, sizeof(b), "%-5u %s  %s", (unsigned)v[i].second, v[i].first.c_str(), utf8Cut(who.c_str(), 20).c_str());
             lines.push_back(b);
         }
         if (lines.empty())
@@ -737,8 +745,8 @@ void Dashboard::fillMc(uint32_t now)
             char sig[16] = "";
             if (rs[i].rssi)
                 snprintf(sig, sizeof(sig), "  %d dBm", rs[i].rssi);
-            snprintf(b, sizeof(b), "%02d:%02d:%02d %-5.5s %.16s%s", g.tm_hour, g.tm_min, g.tm_sec, shortType(rs[i].type),
-                     rs[i].from.c_str(), sig);
+            snprintf(b, sizeof(b), "%02d:%02d:%02d %-5.5s %s%s", g.tm_hour, g.tm_min, g.tm_sec, shortType(rs[i].type),
+                     utf8Cut(rs[i].from.c_str(), 16).c_str(), sig);
             lines.push_back(b);
             cols.push_back(rs[i].from.rfind("MT ", 0) == 0 ? GREEN : TEXT);
         }
@@ -814,7 +822,7 @@ void Dashboard::fillMt(uint32_t now)
     std::sort(v.begin(), v.end(), [](const Node *a, const Node *d) { return a->count > d->count; });
     std::vector<std::string> lines;
     for (size_t i = 0; i < v.size() && i < 8; i++) {
-        snprintf(b, sizeof(b), "%-4u %.24s  %s", (unsigned)v[i]->count, v[i]->name.c_str() + 3, ago(now, v[i]->last).c_str());
+        snprintf(b, sizeof(b), "%-4u %s  %s", (unsigned)v[i]->count, utf8Cut(v[i]->name.c_str() + 3, 24).c_str(), ago(now, v[i]->last).c_str());
         lines.push_back(b);
     }
     if (lines.empty())
@@ -843,8 +851,8 @@ void Dashboard::fillMt(uint32_t now)
         char sig[16] = "";
         if (r.rssi)
             snprintf(sig, sizeof(sig), "  %d", r.rssi);
-        snprintf(b, sizeof(b), "%02d:%02d:%02d %-5.5s %.14s%s", g.tm_hour, g.tm_min, g.tm_sec, shortType(r.type),
-                 r.from.c_str() + 3, sig);
+        snprintf(b, sizeof(b), "%02d:%02d:%02d %-5.5s %s%s", g.tm_hour, g.tm_min, g.tm_sec, shortType(r.type),
+                 utf8Cut(r.from.c_str() + 3, 14).c_str(), sig);
         lines.push_back(b);
     }
     fillList(ui.mtLive, lines, {});

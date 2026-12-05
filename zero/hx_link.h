@@ -81,6 +81,8 @@ struct Reader {
 
 // copies at most n-1 bytes of untrusted text, stopping at NUL, and drops control characters
 void safeText(char *out, size_t outLen, const uint8_t *in, size_t inLen);
+// the first maxBytes bytes of s or fewer, cut between whole UTF-8 characters (a cut through an emoji shows as a square)
+std::string utf8Cut(const char *s, size_t maxBytes);
 
 // decodes one raw packet as heard (header, path, advert fields) into the Live tab's form; false: too short / junk
 bool decodePacket(const uint8_t *raw, size_t len, hx::Packet &out);

@@ -188,6 +188,12 @@ int main()
         for (size_t k = 0; k < sl; k++) // every cut of a good packet
             mtDecodePacket(sub, k, p);
     }
+    // names are cut between whole characters, never through an emoji (it showed as a square)
+    {
+        const char *e = "ab\xF0\x9F\x9F\xA6" "cd"; // "ab", U+1F7E6, "cd"
+        CHECK(utf8Cut(e, 2) == "ab" && utf8Cut(e, 3) == "ab" && utf8Cut(e, 5) == "ab" && utf8Cut(e, 6) == "ab\xF0\x9F\x9F\xA6");
+        CHECK(utf8Cut(e, 100) == e && utf8Cut("", 4).empty() && utf8Cut("\x80\x80\x80", 1).empty());
+    }
     // a NaN or infinite SNR from a Meshtastic radio reads as 0 (found by the fuzzer: it reached an int cast)
     {
         const uint8_t nan[] = {0x45, 0x00, 0x00, 0xC0, 0x7F}, inf[] = {0x45, 0x00, 0x00, 0x80, 0x7F};

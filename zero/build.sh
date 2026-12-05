@@ -29,7 +29,7 @@ if [ ! -f "$B/libpngdec.a" ]; then
     $CXX -x "$( [ "${f##*.}" = c ] && echo c || echo c++ )" -c $OPT -w -D__LINUX__ -I"$P/src" "$f" -o "$B/obj/png_$(basename "$f").o"; done
   ar rcs "$B/libpngdec.a" "$B"/obj/png_*.o
 fi
-for f in "$R"/hoptics/ui/fonts/*.c; do o="$B/obj/font_$(basename "$f" .c).o"; [ "$o" -nt "$f" ] || $CC -c $OPT $DEFS $INC "$f" -o "$o"; done
+for f in "$R"/hoptics/ui/fonts/*.c "$Z"/fonts/*.c; do o="$B/obj/font_$(basename "$f" .c).o"; [ "$o" -nt "$f" ] || $CC -c $OPT $DEFS $INC "$f" -o "$o"; done
 # boot pictures (landscape set; the Zero starts straight into the screens)
 mkdir -p "$B/boot"
 [ -f "$B/boot/hx_boot_bg.h" ] || python3 "$R/tools/png_to_lvgl.py" "$B/boot/hx_boot_bg.h" "$R"/assets/boot_bg_ridgelines_320x240.png \

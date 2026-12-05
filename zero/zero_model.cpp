@@ -1036,7 +1036,7 @@ void ZeroModel::onMtNode(size_t link, const MtNodeInfo &ni)
         return;
     const std::string &nm = ni.longName.empty() ? ni.shortName : ni.longName;
     if (!nm.empty())
-        snprintf(n->c.name, sizeof(n->c.name), "MT %.28s", nm.c_str());
+        snprintf(n->c.name, sizeof(n->c.name), "MT %s", utf8Cut(nm.c_str(), sizeof(n->c.name) - 4).c_str());
     n->c.type = mtType(ni.role);
     if (ni.hasPos) {
         n->c.hasPos = true;
@@ -1099,14 +1099,15 @@ void ZeroModel::onMtPacket(size_t link, const MtPacket &p)
             node->c.lon = p.lon;
         }
         if (p.port == 4 && !(p.longName.empty() && p.shortName.empty())) {
-            snprintf(node->c.name, sizeof(node->c.name), "MT %.28s", (p.longName.empty() ? p.shortName : p.longName).c_str());
+            snprintf(node->c.name, sizeof(node->c.name), "MT %s",
+                     utf8Cut((p.longName.empty() ? p.shortName : p.longName).c_str(), sizeof(node->c.name) - 4).c_str());
             node->c.type = mtType(p.role);
         }
         cver++;
         if (ui)
             ui->onContactsChanged();
     }
-    char who[24];
+    char who[sizeof(hx::Contact::name)];
     if (node)
         snprintf(who, sizeof(who), "%s", node->c.name + 3); // without the "MT "
     else
@@ -1123,9 +1124,9 @@ void ZeroModel::onMtPacket(size_t link, const MtPacket &p)
     pk.snr4 = (int8_t)(s4 > 127 ? 127 : s4 < -128 ? -128 : s4);
     pk.len = (uint16_t)(p.payloadLen > 0xffff ? 0xffff : p.payloadLen);
     if (p.hops > 0)
-        snprintf(pk.from, sizeof(pk.from), "MT %.14s %uh", who, (unsigned)(p.hops & 7));
+        snprintf(pk.from, sizeof(pk.from), "MT %s %uh", utf8Cut(who, 14).c_str(), (unsigned)(p.hops & 7));
     else
-        snprintf(pk.from, sizeof(pk.from), "MT %.20s", who);
+        snprintf(pk.from, sizeof(pk.from), "MT %s", utf8Cut(who, 20).c_str());
     snprintf(pk.via, sizeof(pk.via), "%s", mtLinks[link]->name().c_str());
     if (p.hasPos) {
         pk.hasPos = true;
