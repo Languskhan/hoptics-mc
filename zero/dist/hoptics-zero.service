@@ -51,9 +51,11 @@ DeviceAllow=/dev/fb2 rw
 DeviceAllow=char-video4linux rw
 DeviceAllow=char-media rw
 DeviceAllow=char-dma_heap rw
+# an RTL-SDR on USB, for the waterfall (rtl_sdr; the rtl-sdr package gives plugdev access to the stick)
+DeviceAllow=char-usb_device rw
 # network: the companion on localhost, the phone-app relay (it accepts home-network addresses only), and HTTPS out
-# for map tiles. --no-map-download keeps the map offline
-RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+# for map tiles. --no-map-download keeps the map offline. Netlink: USB plug-in events, which rtl_sdr's libusb needs
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
 
 [Install]
 WantedBy=multi-user.target

@@ -213,6 +213,7 @@ void Dashboard::build(bool split)
     lv_obj_remove_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
     ui = Ui();
     ui.split = split;
+    wf.forget(); // its canvas goes with the old screen
     fList = split ? fSmall : fBody;
 
     // header: a glass bar with the radios, the Zero's own health, the node, battery and clock
@@ -249,10 +250,14 @@ void Dashboard::build(bool split)
         const int cw = (960 - 36) / 2;
         lv_obj_t *c1 = card(scr, 12, 156, cw, 168, "PACKETS PER MINUTE, LAST HOUR", CYAN);
         ui.mcRate = chart(c1, cw, 168, LV_CHART_TYPE_BAR);
-        lv_obj_t *c2 = card(scr, 24 + cw, 150, cw, 174, "NOISE FLOOR, LAST 24 HOURS (dBm)", AMBER);
-        ui.noiseChart = chart(c2, cw, 174, LV_CHART_TYPE_LINE);
-        ui.noiseNote = label(c2, fSmall, DIM, "");
-        lv_obj_align(ui.noiseNote, LV_ALIGN_TOP_RIGHT, 0, px(1));
+        if (sdrOn) {
+            waterfallCard(24 + cw, 156, cw, 168);
+        } else {
+            lv_obj_t *c2 = card(scr, 24 + cw, 156, cw, 168, "NOISE FLOOR, LAST 24 HOURS (dBm)", AMBER);
+            ui.noiseChart = chart(c2, cw, 168, LV_CHART_TYPE_LINE);
+            ui.noiseNote = label(c2, fSmall, DIM, "");
+            lv_obj_align(ui.noiseNote, LV_ALIGN_TOP_RIGHT, 0, px(1));
+        }
         const int lw = (960 - 48) / 3;
         ui.mcMost = list(scr, 12, 336, lw + 60, 192, "MOST HEARD, 24H", GREEN, 8);
         ui.mcHops = list(scr, 24 + lw + 60, 336, lw - 60, 192, "HEARD THROUGH (LAST HOP)", BLUE, 8);
@@ -277,10 +282,14 @@ void Dashboard::build(bool split)
         ui.mtRelay = tile(scr, x1 + 2 * (tw + 8), 144, tw, 70, "RELAYED", VIOLET, lv_color_hex(0xC4B5FD));
         // charts
         const int rw = colW * 2 / 3 - 4, nw = colW - rw - 8;
-        lv_obj_t *c1 = card(scr, x0, 222, rw, 112, "PER MINUTE, LAST HOUR", CYAN);
-        ui.mcRate = chart(c1, rw, 112, LV_CHART_TYPE_BAR);
-        lv_obj_t *c2 = card(scr, x0 + rw + 8, 222, nw, 112, "NOISE 24H", AMBER);
-        ui.noiseChart = chart(c2, nw, 112, LV_CHART_TYPE_LINE);
+        if (sdrOn) {
+            waterfallCard(x0, 222, colW, 112);
+        } else {
+            lv_obj_t *c1 = card(scr, x0, 222, rw, 112, "PER MINUTE, LAST HOUR", CYAN);
+            ui.mcRate = chart(c1, rw, 112, LV_CHART_TYPE_BAR);
+            lv_obj_t *c2 = card(scr, x0 + rw + 8, 222, nw, 112, "NOISE 24H", AMBER);
+            ui.noiseChart = chart(c2, nw, 112, LV_CHART_TYPE_LINE);
+        }
         lv_obj_t *c3 = card(scr, x1, 222, colW, 112, "PER MINUTE, LAST HOUR", GREEN);
         ui.mtRate = chart(c3, colW, 112, LV_CHART_TYPE_BAR);
         // lists, three each
@@ -300,20 +309,63 @@ void Dashboard::build(bool split)
         lv_obj_set_style_pad_column(ch, px(2), 0);
         lv_obj_set_style_radius(ch, px(2), LV_PART_ITEMS);
     }
-    ui.serMc = lv_chart_add_series(ui.mcRate, CYAN, LV_CHART_AXIS_PRIMARY_Y);
+    if (ui.mcRate)
+        ui.serMc = lv_chart_add_series(ui.mcRate, CYAN, LV_CHART_AXIS_PRIMARY_Y);
     if (ui.mtRate)
         ui.serMt = lv_chart_add_series(ui.mtRate, GREEN, LV_CHART_AXIS_PRIMARY_Y);
-    lv_chart_set_point_count(ui.noiseChart, 288);
-    lv_chart_set_range(ui.noiseChart, LV_CHART_AXIS_PRIMARY_Y, -125, -60);
-    lv_obj_set_style_size(ui.noiseChart, 0, 0, LV_PART_INDICATOR);
-    lv_obj_set_style_line_width(ui.noiseChart, px(2), LV_PART_ITEMS);
-    ui.serNoise = lv_chart_add_series(ui.noiseChart, AMBER, LV_CHART_AXIS_PRIMARY_Y);
+    if (ui.noiseChart) {
+        lv_chart_set_point_count(ui.noiseChart, 288);
+        lv_chart_set_range(ui.noiseChart, LV_CHART_AXIS_PRIMARY_Y, -125, -60);
+        lv_obj_set_style_size(ui.noiseChart, 0, 0, LV_PART_INDICATOR);
+        lv_obj_set_style_line_width(ui.noiseChart, px(2), LV_PART_ITEMS);
+        ui.serNoise = lv_chart_add_series(ui.noiseChart, AMBER, LV_CHART_AXIS_PRIMARY_Y);
+    }
 
     lv_screen_load(scr);
     if (old)
         lv_obj_delete(old);
     lv_display_set_default(prev);
     renderAt = 0;
+}
+
+// the waterfall card: the picture, and under it the frequencies at its edges and centre
+void Dashboard::waterfallCard(int x, int y, int w, int h)
+{
+    char t[64];
+    snprintf(t, sizeof(t), "WATERFALL  %.3f MHz  %d kHz WIDE", sdrCenter, sdrRate / 1000);
+    lv_obj_t *c = card(scr, x, y, w, h, t, MINT);
+    ui.wfNote = label(c, fSmall, DIM, "RTL-SDR");
+    lv_obj_align(ui.wfNote, LV_ALIGN_TOP_RIGHT, 0, px(1));
+    const int top = px(22), axis = px(14), cw = px(w) - 2 * px(8), ch = px(h) - 2 * px(8) - top - axis;
+    wf.create(c, cw, ch);
+    lv_obj_set_pos(wf.obj(), 0, top);
+    const double half = sdrRate / 2e6;
+    const double fs[3] = {sdrCenter - half, sdrCenter, sdrCenter + half};
+    const lv_align_t al[3] = {LV_ALIGN_BOTTOM_LEFT, LV_ALIGN_BOTTOM_MID, LV_ALIGN_BOTTOM_RIGHT};
+    for (int i = 0; i < 3; i++) {
+        snprintf(t, sizeof(t), "%.3f", fs[i]);
+        lv_obj_t *l = label(c, fSmall, i == 1 ? MINT : DIM, t);
+        lv_obj_align(l, al[i], 0, px(4));
+    }
+}
+
+void Dashboard::setSdr(bool on, double centerMHz, int rate)
+{
+    if (on == sdrOn && (!on || (centerMHz == sdrCenter && rate == sdrRate)))
+        return;
+    sdrOn = on;
+    sdrCenter = centerMHz;
+    sdrRate = rate;
+    if (scr)
+        build(ui.split);
+}
+
+void Dashboard::sdrLine(const float *db, int n, float floor)
+{
+    if (!scr || !sdrOn)
+        return;
+    wf.line(db, n, floor, sdrMark);
+    sdrMark = 0;
 }
 
 void Dashboard::begin(lv_display_t *d, const std::string &dataDir)
@@ -471,8 +523,17 @@ void Dashboard::onPacket(const hx::Packet &p, const char *via, const char *kind)
             last = b;
         }
     }
-    add(p.time ? p.time : (uint32_t)time(nullptr), kind && *kind ? kind : ti < 14 ? n[ti] : "OTHER", p.from, p.rssi, p.snr4,
-        last, true);
+    const char *type = kind && *kind ? kind : ti < 14 ? n[ti] : "OTHER";
+    add(p.time ? p.time : (uint32_t)time(nullptr), type, p.from, p.rssi, p.snr4, last, true);
+    // MeshCore decoded a packet on the waterfall's frequency: tick it, and say what it was
+    if (sdrOn && strncmp(p.from, "MT ", 3) != 0) {
+        sdrMark = 0x22D3EE;
+        if (ui.wfNote) {
+            char b[96];
+            snprintf(b, sizeof(b), "last: %s %s  %d dBm", type, utf8Cut(p.from, 20).c_str(), p.rssi);
+            setText(ui.wfNote, b);
+        }
+    }
 }
 
 uint32_t Dashboard::sum24(const std::array<uint32_t, 24> &a, uint32_t hour) const
@@ -668,22 +729,25 @@ void Dashboard::render()
         uint32_t mxMc = 4, mxMt = 4;
         for (auto &kv : perMin)
             mxMc = std::max(mxMc, kv.second.first + (ui.split ? 0 : kv.second.second)), mxMt = std::max(mxMt, kv.second.second);
-        lv_chart_set_range(ui.mcRate, LV_CHART_AXIS_PRIMARY_Y, 0, (int32_t)mxMc);
+        if (ui.mcRate)
+            lv_chart_set_range(ui.mcRate, LV_CHART_AXIS_PRIMARY_Y, 0, (int32_t)mxMc);
         if (ui.mtRate)
             lv_chart_set_range(ui.mtRate, LV_CHART_AXIS_PRIMARY_Y, 0, (int32_t)mxMt);
         for (int i = 0; i < 60; i++) {
             auto it = perMin.find(nowMin - 59 + (uint32_t)i);
             const uint32_t mc = it == perMin.end() ? 0 : it->second.first, mt = it == perMin.end() ? 0 : it->second.second;
-            lv_chart_set_value_by_id(ui.mcRate, ui.serMc, (uint32_t)i, (int32_t)(ui.split ? mc : mc + mt));
+            if (ui.mcRate)
+                lv_chart_set_value_by_id(ui.mcRate, ui.serMc, (uint32_t)i, (int32_t)(ui.split ? mc : mc + mt));
             if (ui.mtRate)
                 lv_chart_set_value_by_id(ui.mtRate, ui.serMt, (uint32_t)i, (int32_t)mt);
         }
-        lv_chart_refresh(ui.mcRate);
+        if (ui.mcRate)
+            lv_chart_refresh(ui.mcRate);
         if (ui.mtRate)
             lv_chart_refresh(ui.mtRate);
     }
     // noise: the model keeps a reading every 5 minutes
-    {
+    if (ui.noiseChart) {
         int16_t nh[288];
         const int n = model.noiseHistory(nh, 288);
         for (int i = 0; i < 288; i++) {

@@ -2,6 +2,7 @@
 #include "zero_tools.h"
 #include "hx_link.h"
 #include "hx_ui.h"
+#include "hx_sdr.h"
 #include "zero_model.h"
 #include "zero_text.h"
 #include <algorithm>
@@ -108,6 +109,7 @@ void Tools::close()
     if (box)
         lv_obj_delete(box);
     box = glass = body = nullptr;
+    wf.forget();
     mode = NONE;
 }
 
@@ -135,6 +137,35 @@ void Tools::showQr()
     lv_label_set_text_fmt(body, "%s\n\nScan with the MeshCore app (Add contact, Scan QR) to add this radio.\n\nany key: close",
                           model.nodeName());
     mode = QR;
+}
+
+// ---- the waterfall, full screen on the Zero ----
+void Tools::showWaterfall()
+{
+    if (!sdr || !sdr->running()) {
+        note("Waterfall", sdr && !sdr->status.empty()
+                              ? sdr->status.c_str()
+                              : "Plug an RTL-SDR into USB (through a hub with the Meshtastic radio). It starts by itself "
+                                "within a few seconds.\n\nNeeds: sudo apt install rtl-sdr");
+        return;
+    }
+    char t[48];
+    snprintf(t, sizeof(t), "Waterfall %.3f MHz", sdr->center);
+    panel(t);
+    lv_obj_set_style_text_font(body, &lv_font_montserrat_12, 0);
+    lv_label_set_text_fmt(body, "%d kHz wide   ticks: MeshCore decoded a packet", sdr->rate / 1000);
+    lv_obj_set_pos(body, 10, gh - 20);
+    wf.create(glass, gw - 2, gh - 56);
+    lv_obj_set_pos(wf.obj(), 1, 31);
+    mode = WATER;
+}
+
+void Tools::sdrLine(const float *db, int n, float floor)
+{
+    if (mode != WATER)
+        return;
+    wf.line(db, n, floor, mark ? 0x22D3EE : 0);
+    mark = false;
 }
 
 bool Tools::spawn(Child &c, const std::vector<std::string> &argv, size_t cap)
@@ -269,6 +300,7 @@ bool Tools::key(uint32_t k)
     switch (mode) {
     case QR:
     case DONE:
+    case WATER:
         if (k)
             close();
         return true;

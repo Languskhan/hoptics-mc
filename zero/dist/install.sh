@@ -31,10 +31,10 @@ if systemctl is-active --quiet wadamesh-zero 2>/dev/null; then
   systemctl stop wadamesh-zero
 fi
 missing=""
-for t in esptool:esptool rpicam-still:rpicam-apps zbarimg:zbar-tools python3:python3; do
+for t in esptool:esptool rpicam-still:rpicam-apps zbarimg:zbar-tools python3:python3 rtl_sdr:rtl-sdr; do
   command -v "${t%%:*}" >/dev/null || { [ "${t%%:*}" = esptool ] && command -v esptool.py >/dev/null; } || missing="$missing ${t##*:}"
 done
-[ -z "$missing" ] || echo "optional tools not installed:$missing  (field flasher: esptool; QR scan: rpicam-apps zbar-tools; #alerts: python3)
+[ -z "$missing" ] || echo "optional tools not installed:$missing  (field flasher: esptool; QR scan: rpicam-apps zbar-tools; #alerts: python3; RTL-SDR waterfall: rtl-sdr)
   to add them: sudo apt install$missing"
 systemctl daemon-reload
 systemctl enable hoptics-zero >/dev/null

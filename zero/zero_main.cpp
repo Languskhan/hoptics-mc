@@ -21,6 +21,7 @@
 #include "hx_ui.h"
 #include "lvgl.h"
 #include "map/hx_tiles.h"
+#include "hx_sdr.h"
 #include "zero_dash.h"
 #include "zero_model.h"
 #include "zero_tools.h"
@@ -307,6 +308,8 @@ void onKey(hx::App &app, hz::ZeroModel &model, int code)
                 return gTools->startScan();
             if (code == KEY_F)
                 return gTools->startFlasher();
+            if (code == KEY_W)
+                return gTools->showWaterfall();
         }
     }
     if (gAlt && code >= KEY_1 && code <= KEY_6)
@@ -387,7 +390,8 @@ void usage()
 {
     fprintf(stderr, "usage: hoptics-zero [--radio NAME=tcp:IP:PORT|serial:/dev/ttyX]... [--fb /dev/fbN] [--size WxH]\n"
                     "                    [--rotate 0|90|180|270] [--data DIR] [--gps /dev/serial0|off]\n"
-                    "                    [--app-port N [--app-lan]] [--hdmi auto|/dev/fbN [--hdmi-mirror]] [--no-log] [--no-map-download] [--no-grab]\n");
+                    "                    [--app-port N [--app-lan]] [--hdmi auto|/dev/fbN [--hdmi-mirror]] [--no-log] [--no-map-download] [--no-grab]\n"
+                    "                    [--sdr auto|on|off] [--sdr-freq MHz] [--sdr-gain dB] [--sdr-rate HZ]\n");
 }
 } // namespace
 
@@ -401,6 +405,9 @@ int main(int argc, char **argv)
     bool hdmiMirror = false;
     hz::AlertsConfig alertsCfg;
     std::string fwDir = "/var/lib/hoptics-firmware";
+    int sdrMode = 1; // 0 off, 1 auto (an RTL2832U stick on USB starts it), 2 on (always try: a stick with another USB id)
+    double sdrFreq = 0, sdrGain = 40; // 0: the MeshCore radio's frequency
+    int sdrRate = 1024000;
     for (int i = 1; i < argc; i++) {
         const std::string a = argv[i];
         const bool more = i + 1 < argc;
@@ -474,6 +481,31 @@ int main(int argc, char **argv)
             packetLog = false;
         } else if (a == "--no-grab") {
             gGrab = false;
+        } else if (a == "--sdr" && more) {
+            const std::string v = argv[++i];
+            if (v != "auto" && v != "off" && v != "on") {
+                usage();
+                return 2;
+            }
+            sdrMode = v == "off" ? 0 : v == "auto" ? 1 : 2;
+        } else if (a == "--sdr-freq" && more) {
+            sdrFreq = atof(argv[++i]);
+            if (!(sdrFreq >= 24 && sdrFreq <= 1766)) {
+                usage();
+                return 2;
+            }
+        } else if (a == "--sdr-gain" && more) {
+            sdrGain = atof(argv[++i]);
+            if (!(sdrGain >= 0 && sdrGain <= 50)) {
+                usage();
+                return 2;
+            }
+        } else if (a == "--sdr-rate" && more) {
+            sdrRate = atoi(argv[++i]);
+            if (sdrRate < 250000 || sdrRate > 2400000) {
+                usage();
+                return 2;
+            }
         } else {
             usage();
             return 2;
@@ -596,10 +628,28 @@ int main(int argc, char **argv)
             return hz::Dashboard::Unread{u.dm + u.chan, u.from};
         };
         dash.begin(tv, dataDir);
-        model.packetTap = [](const hx::Packet &p, const char *via, const char *kind) { dash.onPacket(p, via, kind); };
         dashOn = true;
         lv_display_set_default(disp); // everything else still builds on the Zero's own screen
     }
+
+    // every packet any radio heard: the TV, and a tick on the waterfall for MeshCore's
+    static bool gDashOn = dashOn;
+    model.packetTap = [](const hx::Packet &p, const char *via, const char *kind) {
+        if (gDashOn)
+            dash.onPacket(p, via, kind);
+        if (gTools && strncmp(p.from, "MT ", 3) != 0)
+            gTools->sdrMark();
+    };
+    // the RTL-SDR waterfall: started when a stick is plugged in, stopped when it goes, retuned with the radio
+    static hz::Sdr sdr;
+    tools.setSdr(&sdr);
+    sdr.onLine = [](const float *db, int n, float floor) {
+        if (gDashOn)
+            dash.sdrLine(db, n, floor);
+        if (gTools)
+            gTools->sdrLine(db, n, floor);
+    };
+    uint32_t sdrCheckAt = monoMs() + 3000, sdrRetryAt = 0;
 
     if (fileFb)
         fcntl(0, F_SETFL, fcntl(0, F_GETFL, 0) | O_NONBLOCK);
@@ -609,6 +659,7 @@ int main(int argc, char **argv)
         std::vector<int> fds;
         model.pollFds(fds);
         tools.pollFds(fds);
+        sdr.pollFds(fds);
         for (int fd : fds)
             pf.push_back({fd, POLLIN, 0});
         for (auto &k : gKbds)
@@ -632,6 +683,7 @@ int main(int argc, char **argv)
                 else if (c == 'R') gTools->showQr();
                 else if (c == 'F') gTools->startFlasher();
                 else if (c == 'S') gTools->startScan();
+                else if (c == 'W') gTools->showWaterfall();
                 else if (c == 't') { for (const char *m = "hello from the Zero"; *m; m++) toApp(app, (uint32_t)*m); }
                 else if (c == 'p') {
                     lv_refr_now(nullptr);
@@ -642,6 +694,27 @@ int main(int argc, char **argv)
             }
         model.poll(ms);
         tools.poll(ms);
+        sdr.poll();
+        if (sdrMode && (int32_t)(ms - sdrCheckAt) > 0) {
+            sdrCheckAt = ms + 3000;
+            const float radioMHz = model.radio().freq;
+            const double want = sdrFreq > 0 ? sdrFreq : radioMHz >= 24 && radioMHz <= 1766 ? radioMHz : 0;
+            if (sdrMode == 1 && !hz::Sdr::donglePresent()) {
+                if (sdr.running())
+                    sdr.stop();
+                sdr.status.clear();
+            } else if (want > 0 && sdr.running() && fabs(sdr.center - want) > 0.0005) {
+                sdr.start(want, sdrRate, sdrGain); // the radio moved: follow it
+            } else if (want > 0 && !sdr.running() && (int32_t)(ms - sdrRetryAt) >= 0) {
+                sdrRetryAt = ms + 15000; // stopped or never started: try again in a while, not every check
+                if (sdr.start(want, sdrRate, sdrGain))
+                    fprintf(stderr, "[zero] sdr: rtl_sdr at %.3f MHz, %d samples/s\n", want, sdrRate);
+                else
+                    fprintf(stderr, "[zero] sdr: %s\n", sdr.status.c_str());
+            }
+            if (gDashOn)
+                dash.setSdr(sdr.running(), sdr.center, sdr.rate);
+        }
         app.loop(ms);
         if (dashOn)
             dash.tick(ms);

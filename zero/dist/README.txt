@@ -15,6 +15,7 @@ Keys (the Cardputer Zero's printed legends)
   ctrl + R             my contact QR (scan it with the MeshCore app to add this radio)
   ctrl + S             scan a MeshCore contact or channel QR with the camera (asks before adding)
   ctrl + F             field flasher
+  ctrl + W             RTL-SDR waterfall
 
 Two radios at once: plug a MeshCore companion board into USB, then add to /etc/hoptics-zero/hoptics-zero.env:
   HOPTICS_ARGS=--radio cap=tcp:127.0.0.1:5000 --radio usb0=serial:/dev/ttyACM0
@@ -28,6 +29,8 @@ packets show in Live marked "MT", and its primary channel is the "Meshtastic" ch
 TV dashboard: add --hdmi auto, plug in HDMI and restart. The TV shows packets per minute (MeshCore and Meshtastic),
 the noise floor over 24 hours, the most-heard nodes, the repeaters you hear through, and a live list. It starts
 from the packet log, so the last 24 hours are there right away. Add --hdmi-mirror to show the Zero's screens instead.
+Next to each section's title, tabs show unread messages (who from, never the text), new nodes and a radio that's
+offline.
 
 Map: on Wi-Fi, the street map downloads OpenStreetMap tiles as you look at an area and keeps them on the card, so
 places you've viewed work offline later (up to 500 MB). Tiles you copy to /var/lib/hoptics-zero/tiles/<z>/<x>/<y>.png
@@ -46,5 +49,11 @@ Plug the board into the Zero's USB, press ctrl+F, pick the build, OK, then OK ag
 using are never offered. Needs esptool (sudo apt install esptool).
 
 QR scan: needs the camera and sudo apt install rpicam-apps zbar-tools. Nothing is added until you press OK.
+
+RTL-SDR waterfall: sudo apt install rtl-sdr, then unplug and plug the stick in again (so the TV-tuner driver lets it
+go). Plug an RTL-SDR (RTL2832U) into USB, through a hub with the Meshtastic radio, and within a few seconds the TV's
+noise panel becomes a live waterfall 1 MHz wide around the MeshCore radio's frequency. Each packet MeshCore decodes is
+ticked at its edges. ctrl+W shows it on the Zero's screen. Settings: --sdr-freq MHz, --sdr-gain dB (40), --sdr-rate
+(1024000), --sdr off, or --sdr on for a stick with another USB id.
 
 #alerts: see /etc/hoptics-zero/hoptics-zero.env. Join the channel first (Chats, join #alerts). Off by default.

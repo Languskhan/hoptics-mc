@@ -5,6 +5,7 @@
 // screen stays the controls. MIT licence, see LICENSE.
 #pragma once
 #include "hx_model.h"
+#include "zero_wf.h"
 #include "lvgl.h"
 #include <array>
 #include <deque>
@@ -27,6 +28,10 @@ class Dashboard
         std::string from; // the chat with the newest one
     };
     std::function<Unread(bool meshtastic)> unread;
+    // the RTL-SDR: while one runs, a waterfall takes the place of the noise panel (and, side by side with Meshtastic,
+    // of MeshCore's charts); packets MeshCore decodes are ticked on it
+    void setSdr(bool on, double centerMHz, int rate);
+    void sdrLine(const float *db, int n, float floor);
     // the size to draw at on a w x h screen: the screen's own size (crisp), up to 1920x1080, 16:9
     static void sizeFor(int w, int h, int &dw, int &dh);
     void begin(lv_display_t *disp, const std::string &dataDir); // builds the screen on that display, at its size
@@ -61,6 +66,7 @@ class Dashboard
         Rows mcMost, mcHops, mcLive, mtMost, mtLive, mtTypes;
         // each section's notices (MC, MT): unread messages, nodes new this hour, a radio that dropped out
         lv_obj_t *mail[2] = {}, *fresh[2] = {}, *down[2] = {};
+        lv_obj_t *wfNote = nullptr; // the waterfall's last decoded packet
     };
     enum { MC = 0, MT = 1 };
 
@@ -92,6 +98,12 @@ class Dashboard
     lv_obj_t *scr = nullptr, *hdrRight = nullptr, *hdrLinks = nullptr;
     Ui ui;
     bool wantSplit = false;
+    bool sdrOn = false;
+    double sdrCenter = 0;
+    int sdrRate = 0;
+    uint32_t sdrMark = 0;     // a decoded packet to tick on the next line (RGB)
+    Waterfall wf;
+    void waterfallCard(int x, int y, int w, int h);
     uint32_t splitSince = 0;
 
     // history, per protocol

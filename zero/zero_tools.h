@@ -2,10 +2,12 @@
 //   ctrl+R  my QR: this radio as a MeshCore contact QR code (the MeshCore app's "Scan QR" adds it)
 //   ctrl+S  scan a QR with the camera: a MeshCore contact or channel, added only after you confirm
 //   ctrl+F  field flasher: write a Hoptics build from the card to a board on USB, after you confirm
+//   ctrl+W  waterfall: what an RTL-SDR on USB sees around the mesh frequency, packets MeshCore decodes ticked
 // and the #alerts bot (off unless turned on): weather and earthquake alerts posted to a channel.
 // Everything that comes in (QR text, helper output, file names) is treated as hostile. MIT licence.
 #pragma once
 #include "lvgl.h"
+#include "zero_wf.h"
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -13,6 +15,7 @@
 namespace hz
 {
 class ZeroModel;
+class Sdr;
 
 struct AlertsConfig {
     bool on = false;
@@ -37,11 +40,15 @@ class Tools
     void showQr();
     void startScan();
     void startFlasher();
+    void showWaterfall();
+    void setSdr(const Sdr *s) { sdr = s; }
+    void sdrLine(const float *db, int n, float floor); // a line from the RTL-SDR (drawn while the waterfall is open)
+    void sdrMark() { mark = true; }                     // MeshCore decoded a packet
     void poll(uint32_t ms); // helpers' output, the alerts timer
     void pollFds(std::vector<int> &out) const;
 
   private:
-    enum Mode { NONE, QR, SCAN, CONFIRM_ADD, FLASH_PICK, FLASH_CONFIRM, FLASHING, DONE };
+    enum Mode { NONE, QR, SCAN, CONFIRM_ADD, FLASH_PICK, FLASH_CONFIRM, FLASHING, DONE, WATER };
     struct Child {
         int pid = -1, fd = -1;
         std::string out;
@@ -74,6 +81,9 @@ class Tools
     uint32_t alertAt = 0, lastPost = 0;
     std::vector<uint32_t> postTimes;
     std::vector<std::string> seen;
+    const Sdr *sdr = nullptr;
+    Waterfall wf;
+    bool mark = false;
 };
 
 } // namespace hz
