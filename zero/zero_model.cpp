@@ -523,7 +523,7 @@ void ZeroModel::onFrame(size_t link, const uint8_t *p, size_t n)
         if (r.bytes(ver, 20)) {
             char v[21];
             safeText(v, sizeof(v), ver, 20);
-            snprintf(fwVersion, sizeof(fwVersion), "Hoptics Zero 0.9 / MeshCore %s", v);
+            snprintf(fwVersion, sizeof(fwVersion), "Hoptics Zero " HZ_VERSION " / MeshCore %s", v);
         }
         clientRepeat = r.u8() != 0;
         const uint8_t hm = r.u8();

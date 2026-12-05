@@ -12,6 +12,8 @@
 #include <string>
 #include <vector>
 
+#define HZ_VERSION "0.9.2-beta" // the one place the version is set (build.sh reads it for the Download page)
+
 namespace hz
 {
 
@@ -142,7 +144,7 @@ class ZeroModel : public hx::Model
     std::string summary;
     hx::Ui *ui = nullptr;
     Self self;
-    char fwVersion[64] = "Hoptics Zero 0.9.2-beta";
+    char fwVersion[64] = "Hoptics Zero " HZ_VERSION;
     uint8_t maxChannels = 8;
     bool clientRepeat = false;
     int32_t hashMode = -1;

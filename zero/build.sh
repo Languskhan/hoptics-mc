@@ -50,7 +50,7 @@ if [ "$ARCH" = arm64 ]; then
   cp -r "$Z/dist/." "$O/"; rm -rf "$O/__pycache__"; chmod 0755 "$O/install.sh"
   (cd "$Z/out" && tar czf hoptics-zero.tar.gz hoptics-zero && sha256sum hoptics-zero.tar.gz > SHA256SUMS.txt)
   # the version the Download page shows, from the one the program reports
-  sed -n 's/.*"Hoptics Zero \([0-9][0-9A-Za-z.+-]*\)".*/\1/p' "$Z/zero_model.h" | head -1 > "$Z/out/version.txt"
+  sed -n 's/^#define HZ_VERSION "\([^"]*\)".*/\1/p' "$Z/zero_model.h" | head -1 > "$Z/out/version.txt"
   grep -Eq '^[0-9][0-9A-Za-z.+-]{0,31}$' "$Z/out/version.txt" || { echo "no version in zero_model.h"; exit 1; }
   echo "-> $Z/out/hoptics-zero.tar.gz"
 fi
