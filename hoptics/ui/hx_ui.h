@@ -54,6 +54,13 @@ class App : public Ui
     enum Tab { T_HOME, T_MAP, T_LIVE, T_NODES, T_CHATS, T_MORE, T_COUNT };
     void selectTab(int t);
     bool screenOn(void) const { return awake; }
+    // unread messages for another screen (the Zero's TV dashboard), over the chats pick() accepts: direct and
+    // channel counts, and the chat with the newest unread message
+    struct Unread {
+        unsigned dm = 0, chan = 0;
+        std::string from;
+    };
+    Unread unreadWhere(bool (*pick)(const ConvKey &)) const;
     // a firmware update came in from the web page: asks on the screen before it is installed (Model::updateAnswer)
     void askUpdate(unsigned kb);
     void askUpdateGone(void); // nobody answered in time: the question goes

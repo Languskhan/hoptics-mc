@@ -1,0 +1,4 @@
+# Hoptics Zero's waterfall: RTL2832U sticks readable by the plugdev group (the hoptics service and pi are in it).
+# The rtl-sdr package's own rule may only open them to whoever sits at the desktop, not to a service or ssh.
+SUBSYSTEM=="usb", ATTR{idVendor}=="0bda", ATTR{idProduct}=="2838", MODE="0660", GROUP="plugdev"
+SUBSYSTEM=="usb", ATTR{idVendor}=="0bda", ATTR{idProduct}=="2832", MODE="0660", GROUP="plugdev"

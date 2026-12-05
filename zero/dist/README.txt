@@ -1,0 +1,59 @@
+Hoptics Zero (beta) - Hoptics-MC on the M5Stack Cardputer Zero
+
+Needs: the MeshCoreRPI companion running on the Zero (raspberrypimc-companion, TCP port 5000).
+
+Install:  tar xzf hoptics-zero.tar.gz && cd hoptics-zero && sudo ./install.sh
+
+Keys (the Cardputer Zero's printed legends)
+  fn + F / X / Z / C   up, down, left, right       OK (Enter)   select / send
+  ESC                  back                         TAB          next item
+  fn + 1..6 (F1-F6)    Home, Map, Live, Nodes, Chats, More
+  fn + K (Home)        back to Home                 fn + L / M   page up / down
+  fn + U / I           brightness down / up         any key      wakes the screen
+  ctrl + P             Public channel, ready to type
+  ctrl + A             zero-hop advert              ctrl + shift + A   flood advert
+  ctrl + R             my contact QR (scan it with the MeshCore app to add this radio)
+  ctrl + S             scan a MeshCore contact or channel QR with the camera (asks before adding)
+  ctrl + F             field flasher
+  ctrl + W             RTL-SDR waterfall
+
+Two radios at once: plug a MeshCore companion board into USB, then add to /etc/hoptics-zero/hoptics-zero.env:
+  HOPTICS_ARGS=--radio cap=tcp:127.0.0.1:5000 --radio usb0=serial:/dev/ttyACM0
+Its packets show in the Live tab next to the cap's.
+
+Meshtastic at the same time: plug a Meshtastic radio into USB (or use one on Wi-Fi with its network API on) and add
+  --radio mt0=mt-serial:/dev/ttyACM0      or      --radio mt0=mt-tcp:<its IP>:4403
+Its nodes join the Nodes list and the Map (marked MT), each with its own direct chat (with delivery ticks), its
+packets show in Live marked "MT", and its primary channel is the "Meshtastic" chat: read and reply there.
+
+TV dashboard: add --hdmi auto, plug in HDMI and restart. The TV shows packets per minute (MeshCore and Meshtastic),
+the noise floor over 24 hours, the most-heard nodes, the repeaters you hear through, and a live list. It starts
+from the packet log, so the last 24 hours are there right away. Add --hdmi-mirror to show the Zero's screens instead.
+Next to each section's title, tabs show unread messages (who from, never the text), new nodes and a radio that's
+offline.
+
+Map: on Wi-Fi, the street map downloads OpenStreetMap tiles as you look at an area and keeps them on the card, so
+places you've viewed work offline later (up to 500 MB). Tiles you copy to /var/lib/hoptics-zero/tiles/<z>/<x>/<y>.png
+are used first. Map data (c) OpenStreetMap contributors.
+
+Phone app: connect the MeshCore app to this Zero's IP address, port 5001 (not 5000). Hoptics passes its commands
+to the radio and the answers back, so the app and the screens use the radio at the same time. Messages the app
+fetches show on the screen too. Off: remove --app-port 5001 --app-lan from /etc/hoptics-zero/hoptics-zero.env.
+
+GPS: read from the cap's GPS on /dev/serial0 (the map shows where you are once it has a fix).
+Packet log: every packet heard, one line each, in /var/lib/hoptics-zero/packets/<date>.jsonl (30 days kept).
+
+Field flasher: copy Hoptics .factory.bin builds (from the Hoptics download page) to the Zero:
+  scp hoptics-*.factory.bin pi@<zero>:/var/lib/hoptics-firmware/
+Plug the board into the Zero's USB, press ctrl+F, pick the build, OK, then OK again to flash. The radios Hoptics is
+using are never offered. Needs esptool (sudo apt install esptool).
+
+QR scan: needs the camera and sudo apt install rpicam-apps zbar-tools. Nothing is added until you press OK.
+
+RTL-SDR waterfall: sudo apt install rtl-sdr, then unplug and plug the stick in again (so the TV-tuner driver lets it
+go). Plug an RTL-SDR (RTL2832U) into USB, through a hub with the Meshtastic radio, and within a few seconds the TV's
+noise panel becomes a live waterfall 1 MHz wide around the MeshCore radio's frequency. Each packet MeshCore decodes is
+ticked at its edges. ctrl+W shows it on the Zero's screen. Settings: --sdr-freq MHz, --sdr-gain dB (40), --sdr-rate
+(1024000), --sdr off, or --sdr on for a stick with another USB id.
+
+#alerts: see /etc/hoptics-zero/hoptics-zero.env. Join the channel first (Chats, join #alerts). Off by default.

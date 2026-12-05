@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# Builds Hoptics Zero.  zero/build.sh            -> zero/out/hoptics-zero.tar.gz (arm64, for the Cardputer Zero)
+#                       ARCH=host zero/build.sh  -> zero/build-host/hoptics-zero (this PC, for tests)
+# Needs: g++ (host) or g++-aarch64-linux-gnu (arm64), python3 with Pillow, git. Fetches LVGL 9.6 and PNGdec once.
+set -euo pipefail
+Z="$(cd "$(dirname "$0")" && pwd)"; R="$(dirname "$Z")"
+ARCH=${ARCH:-arm64}
+if [ "$ARCH" = asan ]; then EXTRA_FLAGS="${EXTRA_FLAGS:-} -g -fsanitize=address,undefined -fno-omit-frame-pointer"; fi
+if [ "$ARCH" = arm64 ]; then CC=aarch64-linux-gnu-gcc; CXX=aarch64-linux-gnu-g++; CPU="-mcpu=cortex-a53"; STRIP=aarch64-linux-gnu-strip
+else CC=gcc; CXX=g++; CPU=""; STRIP=strip; fi
+[ "$ARCH" = asan ] && OPTL="-fsanitize=address,undefined" || OPTL=""
+B="$Z/build-$ARCH"; D="$Z/build-deps"; mkdir -p "$B/obj" "$D"
+L="$D/lvgl"; P="$D/PNGdec"
+[ -d "$L/src" ] || git clone -q --depth 1 -b v9.6.0 https://github.com/lvgl/lvgl.git "$L"
+[ -d "$P/src" ] || git clone -q --depth 1 -b 1.1.7 https://github.com/bitbank2/PNGdec.git "$P"
+OPT="-O2 $CPU ${EXTRA_FLAGS:-}"
+DEFS="-DLV_CONF_INCLUDE_SIMPLE -D__LINUX__ -DLV_USE_QRCODE=1 -DLV_FONT_MONTSERRAT_18=1 -DLV_FONT_MONTSERRAT_24=1 -DLV_FONT_MONTSERRAT_32=1 -DLV_FONT_MONTSERRAT_40=1 -DHOPTICS_MAP_CACHE_KB=512000 -DHOPTICS_MAP_FS_RESERVE_KB=262144"
+INC="-I$R/hoptics/config -I$R/hoptics/ui -I$R/hoptics/ui/map -I$L -I$L/src -I$P/src -I$Z"
+# LVGL (once per lv_conf.h change)
+STAMP="$B/lvgl.defs"; [ "$(cat "$STAMP" 2>/dev/null)" = "$DEFS" ] || rm -f "$B/liblvgl.a" # LVGL again when its options change
+if [ ! -f "$B/liblvgl.a" ] || [ "$R/hoptics/config/lv_conf.h" -nt "$B/liblvgl.a" ]; then
+  rm -f "$B"/obj/lv_*.o "$B/liblvgl.a"
+  find "$L/src" -name '*.c' | while read -r f; do $CC -c $OPT -w $DEFS $INC "$f" -o "$B/obj/lv_$(echo "$f" | md5sum | cut -c1-12).o"; done
+  ar rcs "$B/liblvgl.a" "$B"/obj/lv_*.o
+  echo "$DEFS" > "$STAMP"
+fi
+if [ ! -f "$B/libpngdec.a" ]; then
+  for f in "$P"/src/*.c "$P"/src/*.cpp; do
+    $CXX -x "$( [ "${f##*.}" = c ] && echo c || echo c++ )" -c $OPT -w -D__LINUX__ -I"$P/src" "$f" -o "$B/obj/png_$(basename "$f").o"; done
+  ar rcs "$B/libpngdec.a" "$B"/obj/png_*.o
+fi
+for f in "$R"/hoptics/ui/fonts/*.c "$Z"/fonts/*.c; do o="$B/obj/font_$(basename "$f" .c).o"; [ "$o" -nt "$f" ] || $CC -c $OPT $DEFS $INC "$f" -o "$o"; done
+# boot pictures (landscape set; the Zero starts straight into the screens)
+mkdir -p "$B/boot"
+[ -f "$B/boot/hx_boot_bg.h" ] || python3 "$R/tools/png_to_lvgl.py" "$B/boot/hx_boot_bg.h" "$R"/assets/boot_bg_ridgelines_320x240.png \
+  "$R"/assets/boot_bg_constellation_320x240.png "$R"/assets/boot_bg_aurora_320x240.png > /dev/null
+CXXF="-std=c++17 $OPT -Wall -Wno-unused-function -Wno-deprecated-declarations -fstack-protector-strong -D_FORTIFY_SOURCE=2 $DEFS $INC"
+$CXX $CXXF -c "$R/hoptics/ui/hx_ui.cpp" -o "$B/obj/hx_ui.o"
+$CXX $CXXF -c "$R/hoptics/ui/map/hx_tiles.cpp" -o "$B/obj/hx_tiles.o"
+$CXX $CXXF -c "$R/hoptics/ui/hx_sitecheck.cpp" -o "$B/obj/hx_sitecheck.o"
+$CXX $CXXF -I"$B/boot" -c "$R/hoptics/ui/hx_bootscreen.cpp" -o "$B/obj/hx_boot.o"
+for f in hx_link hx_gps hx_mt hx_sdr zero_model zero_dash zero_wf zero_tools zero_text zero_main; do $CXX $CXXF -c "$Z/$f.cpp" -o "$B/obj/$f.o"; done
+LINK="-pie -static-libstdc++ -static-libgcc"; [ "$ARCH" = arm64 ] && LINK="-static-pie"; [ "$ARCH" = asan ] && LINK="-pie"
+$CXX $OPT $OPTL $LINK -Wl,-z,relro,-z,now -o "$B/hoptics-zero" \
+  "$B"/obj/hx_*.o "$B"/obj/zero_*.o "$B"/obj/font_*.o "$B/liblvgl.a" "$B/libpngdec.a" -lm -pthread
+echo "-> $B/hoptics-zero"
+if [ "$ARCH" = arm64 ]; then
+  O="$Z/out/hoptics-zero"; rm -rf "$Z/out"; mkdir -p "$O"
+  $STRIP -o "$O/hoptics-zero" "$B/hoptics-zero"
+  cp -r "$Z/dist/." "$O/"; rm -rf "$O/__pycache__"; chmod 0755 "$O/install.sh"
+  (cd "$Z/out" && tar czf hoptics-zero.tar.gz hoptics-zero && sha256sum hoptics-zero.tar.gz > SHA256SUMS.txt)
+  # the version the Download page shows, from the one the program reports
+  sed -n 's/^#define HZ_VERSION "\([^"]*\)".*/\1/p' "$Z/zero_model.h" | head -1 > "$Z/out/version.txt"
+  grep -Eq '^[0-9][0-9A-Za-z.+-]{0,31}$' "$Z/out/version.txt" || { echo "no version in zero_model.h"; exit 1; }
+  echo "-> $Z/out/hoptics-zero.tar.gz"
+fi

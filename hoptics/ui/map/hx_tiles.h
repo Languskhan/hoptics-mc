@@ -126,6 +126,9 @@ class TileMap
     // tiles are read from sourceDir/z/x/y.png instead of the internet; saved ones go to cacheDir
     static void hostSetup(const char *cacheDir, const char *sourceDir);
     static void hostSetOnline(bool on);
+    // Linux handhelds (Hoptics Zero): tiles not in sourceDir are downloaded from HOPTICS_MAP_URL with the system's
+    // curl (TLS checked against the system's certificates), politely, one at a time, and saved in cacheDir
+    static void hostSetDownload(const char *userAgent);
     // the worker has finished everything it can do for the current view
     bool idle(void) const { return idleGen.load() == gen.load() && !working.load(); }
 
