@@ -1,0 +1,2 @@
+f17f0d51311421771995891bfb094fa605bff977779dd53c3f537abafface3ee  hoptics-mc-heltec-v4-expansion-kit-companion-0.3.0-beta.factory.bin
+ffff67624c9942e8193d83e1bffe3677c7efb2b6fe0c475e79b524ec59d83a52  hoptics-mc-heltec-v4-expansion-kit-companion-0.3.0-beta.update.bin
