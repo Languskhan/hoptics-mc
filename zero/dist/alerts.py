@@ -73,7 +73,11 @@ def main():
     ap.add_argument("--quake-km", type=int, default=150)
     ap.add_argument("--no-weather", action="store_true")
     ap.add_argument("--no-quakes", action="store_true")
+    ap.add_argument("--test", action="store_true", help="one test alert, nothing fetched (to check the bot can post)")
     a = ap.parse_args()
+    if a.test:
+        print(f"ALERT\ttest-{int(time.time())}\tHoptics #alerts test: the bot can post here. Real alerts are NWS and USGS.")
+        return
     if not (-90 <= a.lat <= 90 and -180 <= a.lon <= 180 and 1 <= a.quake_km <= 1000):
         sys.exit("bad position")
     found = []

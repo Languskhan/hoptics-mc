@@ -462,6 +462,10 @@ void Tools::runAlerts()
         argv.push_back("--no-weather");
     if (!alerts.quakes)
         argv.push_back("--no-quakes");
+    if (alerts.test) {
+        argv.push_back("--test");
+        alerts.test = false; // once per start
+    }
     spawn(alertChild, argv, 32768);
 }
 

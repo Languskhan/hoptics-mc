@@ -469,6 +469,8 @@ int main(int argc, char **argv)
                 usage();
                 return 2;
             }
+        } else if (a == "--alerts-test") {
+            alertsCfg.test = true;
         } else if (a == "--alerts-no-weather") {
             alertsCfg.weather = false;
         } else if (a == "--alerts-no-quakes") {

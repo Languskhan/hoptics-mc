@@ -24,6 +24,7 @@ struct AlertsConfig {
     double lat = 0, lon = 0; // 0,0: use the GPS fix
     bool fixedPos = false;
     int quakeKm = 150;
+    bool test = false; // the first run posts one test alert (to check the setup), then runs as usual
     std::string helper = "/usr/local/lib/hoptics-zero/alerts.py";
 };
 
