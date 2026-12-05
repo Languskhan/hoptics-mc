@@ -12,6 +12,22 @@ Hoptics-MC is MIT-licensed (see `LICENSE`). The firmware it builds also contains
 | [OpenStreetMap](https://www.openstreetmap.org/copyright) map data and tiles | ODbL / CC BY-SA | The street map, downloaded on the radio while it's in view; credited on the map. |
 | [RadioLib](https://github.com/jgromes/RadioLib), Arduino-ESP32, and MeshCore's own dependencies | MIT / LGPL-2.1 / Apache-2.0 | As pulled in by MeshCore. |
 
+Hoptics Radio (`zero/radio`, the Cardputer Zero's MeshCore radio program) is built from MeshCore's companion code with
+a Linux platform layer written for Hoptics, and links these, each fetched at a fixed commit (`zero/radio/build.sh`) and
+shipped with its licence in the Zero's package (`licenses/`):
+
+| Component | Licence | Used for |
+|---|---|---|
+| MeshCore, with `zero/radio/meshcore-linux.patch` (one line: clearing storage on Linux) | MIT | The companion radio itself. |
+| [ed25519](https://github.com/orlp/ed25519) (Orson Peters), in MeshCore's `lib/` | zlib | Identity keys and signatures. |
+| [RadioLib](https://github.com/jgromes/RadioLib) (Jan Gromeš) | MIT | The SX1262 driver. |
+| [Crypto](https://github.com/rweather/arduinolibs) (Southern Storm Software) | MIT | AES, SHA-256/512 and Ed25519 checks. |
+| [CayenneLPP](https://github.com/ElectronicCats/CayenneLPP) | MIT | Telemetry format. |
+| [base64](https://github.com/Densaugeo/base64_arduino) (Densaugeo) | MIT | Channel keys. |
+
+The cap's wiring (SPI device, GPIO pins, power switch, antenna-switch expander and its registers) comes from public
+documentation and other MIT-licensed Cardputer Zero projects: facts only, no code.
+
 No code from Meshtastic, or Meshtastic device-ui (both GPL-3.0) is included. Hardware facts
 (pin numbers, I2C addresses, key codes, the touch controller's register layout) were taken from public board
 documentation and the boards' variant files in MeshCore and Meshtastic: facts only, no code.

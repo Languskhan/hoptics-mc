@@ -89,6 +89,19 @@ jobs:
       - name: Radio links, Meshtastic, dashboard log and QR/alert text, hostile input included (ASan/UBSan)
         run: bash zero/test/run_parse.sh
 
+      - name: Hoptics Radio (MeshCore on the cap) in simulation, ASan/UBSan, two radios on a pretend air
+        run: |
+          ARCH=asan bash zero/radio/build.sh
+          bash zero/radio/test/run_unit.sh
+          python3 zero/radio/test/sim_e2e.py zero/radio/build-asan/hoptics-radio-sim
+          bash zero/radio/test/zero_e2e.sh /tmp/zero_e2e
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zero-radio-screens
+          path: /tmp/zero_e2e/*.png
+          retention-days: 14
+
       - name: Build for the Cardputer Zero (arm64, static)
         run: bash zero/build.sh
 
