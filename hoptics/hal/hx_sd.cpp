@@ -86,7 +86,7 @@ bool begin(void)
     REG_CLR_BIT(SPI_DMA_CONF_REG(2), SPI_DMA_TX_ENA | SPI_DMA_RX_ENA);
     const uint32_t t0 = millis();
     // A card can be slow to wake (the ThinkNode M9's built-in one does not answer its first tries at boot): a few
-    // tries with a pause, then slower clocks, as WADAMESH found on the same boards. No card costs about 1.2 s.
+    // tries with a pause, then slower clocks. No card costs about 1.2 s.
     static const struct {
         uint16_t settleMs;
         uint32_t hz;
