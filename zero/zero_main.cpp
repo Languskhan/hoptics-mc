@@ -588,6 +588,13 @@ int main(int argc, char **argv)
         static std::vector<uint16_t> tvBuf((size_t)gHdmi.uiW * 80);
         lv_display_set_buffers(tv, tvBuf.data(), nullptr, (uint32_t)(tvBuf.size() * 2), LV_DISPLAY_RENDER_MODE_PARTIAL);
         lv_display_set_flush_cb(tv, flushHdmiCb);
+        static hx::App *gApp = &app;
+        dash.unread = [](bool mt) {
+            bool (*mtChat)(const hx::ConvKey &) = [](const hx::ConvKey &k) { return hz::ZeroModel::isMeshtastic(k); };
+            bool (*mcChat)(const hx::ConvKey &) = [](const hx::ConvKey &k) { return !hz::ZeroModel::isMeshtastic(k); };
+            const auto u = gApp->unreadWhere(mt ? mtChat : mcChat);
+            return hz::Dashboard::Unread{u.dm + u.chan, u.from};
+        };
         dash.begin(tv, dataDir);
         model.packetTap = [](const hx::Packet &p, const char *via, const char *kind) { dash.onPacket(p, via, kind); };
         dashOn = true;

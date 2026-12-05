@@ -151,6 +151,21 @@ const char *ZeroModel::linkSummary()
     return summary.c_str();
 }
 
+std::string ZeroModel::linksDown(bool meshtastic) const
+{
+    std::string s;
+    if (meshtastic) {
+        for (auto &l : mtLinks)
+            if (!l->up())
+                s += (s.empty() ? "" : ", ") + l->name();
+    } else {
+        for (auto &l : links)
+            if (!l->up())
+                s += (s.empty() ? "" : ", ") + l->name();
+    }
+    return s;
+}
+
 void ZeroModel::pollFds(std::vector<int> &out) const
 {
     for (auto &l : links)

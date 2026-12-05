@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <cstring>
 #include <random>
+#include <string>
 int main() {
     hz::ZeroModel m("/tmp/hz-dash-test");
     hz::Dashboard d(m);
@@ -20,6 +21,26 @@ int main() {
         char *heap = (char *)malloc(n ? n : 1); memcpy(heap, b, n);
         d.logLine(heap, n, 0);
         free(heap);
+    }
+    // the screen itself, at 1080p, with notices from hostile names: an emoji cut, a 300-byte name, huge counts
+    {
+        lv_init();
+        lv_display_t *disp = lv_display_create(1920, 1080);
+        static uint16_t buf[1920 * 40];
+        lv_display_set_buffers(disp, buf, nullptr, sizeof(buf), LV_DISPLAY_RENDER_MODE_PARTIAL);
+        lv_display_set_flush_cb(disp, [](lv_display_t *dp, const lv_area_t *, uint8_t *) { lv_display_flush_ready(dp); });
+        static std::string longName(300, 'x');
+        int calls = 0;
+        d.unread = [&calls](bool mt) {
+            calls++;
+            if (mt)
+                return hz::Dashboard::Unread{4000000000u, "\xF0\x9F\x9F\xA6\xF0\x9F\x9F\xA6\xF0\x9F\x9F\xA6\xF0\x9F\x9F\xA6\xF0\x9F\x9F\xA6"};
+            return hz::Dashboard::Unread{3, longName};
+        };
+        d.begin(disp, "/tmp/hz-dash-test");
+        d.tick(5000);
+        lv_timer_handler();
+        fails += calls == 0; // the notices asked for the counts
     }
     printf(fails ? "%d FAILED\n" : "dash tests: ok\n", fails);
     return fails;

@@ -8,6 +8,7 @@
 #include "lvgl.h"
 #include <array>
 #include <deque>
+#include <functional>
 #include <map>
 #include <string>
 #include <vector>
@@ -20,6 +21,12 @@ class Dashboard
 {
   public:
     explicit Dashboard(ZeroModel &m) : model(m) {}
+    // unread messages for the notices, per protocol (set by main from the Zero's own chats)
+    struct Unread {
+        unsigned n = 0;
+        std::string from; // the chat with the newest one
+    };
+    std::function<Unread(bool meshtastic)> unread;
     // the size to draw at on a w x h screen: the screen's own size (crisp), up to 1920x1080, 16:9
     static void sizeFor(int w, int h, int &dw, int &dh);
     void begin(lv_display_t *disp, const std::string &dataDir); // builds the screen on that display, at its size
@@ -30,7 +37,7 @@ class Dashboard
   private:
     struct Node {
         std::string name;
-        uint32_t count = 0, last = 0;
+        uint32_t count = 0, last = 0, first = 0;
         int bestSnr4 = -128;
     };
     struct Row {
@@ -52,6 +59,8 @@ class Dashboard
         lv_obj_t *mcRate = nullptr, *mtRate = nullptr, *noiseChart = nullptr, *noiseNote = nullptr;
         lv_chart_series_t *serMc = nullptr, *serMt = nullptr, *serNoise = nullptr;
         Rows mcMost, mcHops, mcLive, mtMost, mtLive, mtTypes;
+        // each section's notices (MC, MT): unread messages, nodes new this hour, a radio that dropped out
+        lv_obj_t *mail[2] = {}, *fresh[2] = {}, *down[2] = {};
     };
     enum { MC = 0, MT = 1 };
 
@@ -67,6 +76,9 @@ class Dashboard
     Tile tile(lv_obj_t *parent, int x, int y, int w, int h, const char *title, lv_color_t accent, lv_color_t valColor);
     Rows list(lv_obj_t *parent, int x, int y, int w, int h, const char *title, lv_color_t accent, int rows);
     lv_obj_t *chart(lv_obj_t *card, int w, int h, lv_chart_type_t type);
+    lv_obj_t *pill(lv_obj_t *parent, lv_color_t c);
+    void section(int x, int y, int w, const char *title, lv_color_t c, int pr);
+    void notices(uint32_t now);
     int px(int v) const { return v * H / 540; } // layout units (a 960x540 design) to pixels
     uint32_t sum24(const std::array<uint32_t, 24> &a, uint32_t hour) const;
 

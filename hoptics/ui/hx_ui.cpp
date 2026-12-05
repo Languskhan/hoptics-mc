@@ -5574,6 +5574,22 @@ void App::showEnv(void)
     lv_obj_set_flag(hEnvCard, LV_OBJ_FLAG_HIDDEN, envLines.empty());
 }
 
+App::Unread App::unreadWhere(bool (*pick)(const ConvKey &)) const
+{
+    Unread u;
+    uint32_t newest = 0;
+    for (const Conv &c : convs) {
+        if (!c.unread || !pick(c.key))
+            continue;
+        (c.key.dm ? u.dm : u.chan) += c.unread;
+        if (c.last >= newest) {
+            newest = c.last;
+            u.from = c.title;
+        }
+    }
+    return u;
+}
+
 void App::loop(uint32_t ms)
 {
     (void)ms;

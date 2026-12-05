@@ -12,7 +12,7 @@
 #include <string>
 #include <vector>
 
-#define HZ_VERSION "0.9.2-beta" // the one place the version is set (build.sh reads it for the Download page)
+#define HZ_VERSION "0.9.3-beta" // the one place the version is set (build.sh reads it for the Download page)
 
 namespace hz
 {
@@ -33,7 +33,13 @@ class ZeroModel : public hx::Model
     void poll(uint32_t ms);
     void pollFds(std::vector<int> &out) const;
     bool radioUp() const { return !links.empty() && links[0]->up(); }
+    static constexpr uint8_t kMtChan = 39; // the Meshtastic primary channel's slot in the chat list
+    static bool isMeshtastic(const hx::ConvKey &k) // a Meshtastic chat: a DM with an "MT" contact, or kMtChan
+    {
+        return k.dm ? (k.key[0] == 'M' && k.key[1] == 'T') : k.channel == kMtChan;
+    }
     const char *linkSummary(); // "cap: up  usb0: down"
+    std::string linksDown(bool meshtastic) const; // radios configured but not connected (names), "" when all are up
 
     // hx::Model
     hx::Role role() const override { return hx::Role::Companion; }
@@ -163,8 +169,7 @@ class ZeroModel : public hx::Model
     int noiseN = 0;
     std::map<std::string, int> prefs;
     std::unique_ptr<Gps> gps;
-    // Meshtastic radios: their primary channel shows as one more channel in Chats
-    static constexpr uint8_t kMtChan = 39;
+    // Meshtastic radios (their primary channel is chat slot kMtChan)
     std::vector<std::unique_ptr<MtLink>> mtLinks;
     // Meshtastic nodes are listed with the MeshCore contacts: key "MT" + node number, so they show in Nodes, on the
     // Map, and get their own direct chats

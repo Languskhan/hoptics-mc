@@ -240,14 +240,15 @@ void Dashboard::build(bool split)
 
     if (!split) { // MeshCore across the whole screen
         const int tw = (960 - 12 * 6) / 5;
-        ui.mcPackets = tile(scr, 12, 50, tw, 88, "PACKETS 24H", CYAN, CYAN);
-        ui.mcNodes = tile(scr, 24 + tw, 50, tw, 88, "NODES HEARD 24H", GREEN, GREEN);
-        ui.mcNoise = tile(scr, 36 + 2 * tw, 50, tw, 88, "NOISE FLOOR", AMBER, AMBER);
-        ui.mcSignal = tile(scr, 48 + 3 * tw, 50, tw, 88, "LAST SIGNAL", BLUE, CYAN);
-        ui.mcAir = tile(scr, 60 + 4 * tw, 50, tw, 88, "TX AIRTIME", VIOLET, lv_color_hex(0xC4B5FD));
+        section(12, 44, 936, "MESHCORE", CYAN, MC);
+        ui.mcPackets = tile(scr, 12, 66, tw, 80, "PACKETS 24H", CYAN, CYAN);
+        ui.mcNodes = tile(scr, 24 + tw, 66, tw, 80, "NODES HEARD 24H", GREEN, GREEN);
+        ui.mcNoise = tile(scr, 36 + 2 * tw, 66, tw, 80, "NOISE FLOOR", AMBER, AMBER);
+        ui.mcSignal = tile(scr, 48 + 3 * tw, 66, tw, 80, "LAST SIGNAL", BLUE, CYAN);
+        ui.mcAir = tile(scr, 60 + 4 * tw, 66, tw, 80, "TX AIRTIME", VIOLET, lv_color_hex(0xC4B5FD));
         const int cw = (960 - 36) / 2;
-        lv_obj_t *c1 = card(scr, 12, 150, cw, 174, "PACKETS PER MINUTE, LAST HOUR", CYAN);
-        ui.mcRate = chart(c1, cw, 174, LV_CHART_TYPE_BAR);
+        lv_obj_t *c1 = card(scr, 12, 156, cw, 168, "PACKETS PER MINUTE, LAST HOUR", CYAN);
+        ui.mcRate = chart(c1, cw, 168, LV_CHART_TYPE_BAR);
         lv_obj_t *c2 = card(scr, 24 + cw, 150, cw, 174, "NOISE FLOOR, LAST 24 HOURS (dBm)", AMBER);
         ui.noiseChart = chart(c2, cw, 174, LV_CHART_TYPE_LINE);
         ui.noiseNote = label(c2, fSmall, DIM, "");
@@ -259,10 +260,8 @@ void Dashboard::build(bool split)
     } else { // MeshCore on the left, Meshtastic on the right
         const int colW = (960 - 36) / 2, x0 = 12, x1 = 24 + colW;
         const int tw = (colW - 16) / 3;
-        lv_obj_t *l0 = label(scr, fBody, CYAN, "MESHCORE");
-        lv_obj_set_pos(l0, px(x0 + 2), px(46));
-        lv_obj_t *l1 = label(scr, fBody, GREEN, "MESHTASTIC");
-        lv_obj_set_pos(l1, px(x1 + 2), px(46));
+        section(x0, 44, colW, "MESHCORE", CYAN, MC);
+        section(x1, 44, colW, "MESHTASTIC", GREEN, MT);
         // tiles, two rows of three
         ui.mcPackets = tile(scr, x0, 68, tw, 70, "PACKETS 24H", CYAN, CYAN);
         ui.mcNodes = tile(scr, x0 + tw + 8, 68, tw, 70, "NODES 24H", CYAN, CYAN);
@@ -446,6 +445,7 @@ void Dashboard::add(uint32_t t, const std::string &type, const std::string &from
             Node &nd = nodes[key];
             nd.name = key;
             nd.count++;
+            nd.first = nd.first ? std::min(nd.first, t) : t;
             nd.last = std::max(nd.last, t);
             nd.bestSnr4 = std::max(nd.bestSnr4, snr4);
         }
@@ -513,6 +513,92 @@ void Dashboard::fillList(Rows &rows, const std::vector<std::string> &lines, cons
     }
 }
 
+// a rounded notice in the header: tinted glass with a coloured rim, hidden until it has something to say
+lv_obj_t *Dashboard::pill(lv_obj_t *parent, lv_color_t c)
+{
+    lv_obj_t *p = lv_label_create(parent);
+    lv_obj_set_style_text_font(p, fSmall, 0);
+    lv_obj_set_style_text_color(p, c, 0);
+    lv_obj_set_style_bg_color(p, c, 0);
+    lv_obj_set_style_bg_opa(p, LV_OPA_20, 0);
+    lv_obj_set_style_border_color(p, c, 0);
+    lv_obj_set_style_border_opa(p, LV_OPA_70, 0);
+    lv_obj_set_style_border_width(p, 1, 0);
+    lv_obj_set_style_radius(p, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_pad_hor(p, px(10), 0);
+    lv_obj_set_style_pad_ver(p, px(3), 0);
+    lv_label_set_text(p, "");
+    lv_obj_add_flag(p, LV_OBJ_FLAG_HIDDEN);
+    return p;
+}
+
+// a section's title, followed by its notices: unread messages, nodes new this hour, a radio that dropped out
+void Dashboard::section(int x, int y, int w, const char *title, lv_color_t c, int pr)
+{
+    lv_obj_t *row = lv_obj_create(scr);
+    lv_obj_remove_style_all(row);
+    lv_obj_set_size(row, px(w), px(22)); // anything that doesn't fit is cut off, never over the next section
+    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(row, px(8), 0);
+    lv_obj_set_pos(row, px(x + 2), px(y));
+    label(row, fBody, c, title);
+    ui.mail[pr] = pill(row, c);
+    ui.fresh[pr] = pill(row, AMBER);
+    ui.down[pr] = pill(row, lv_color_hex(0xF87171));
+}
+
+namespace
+{
+void showPill(lv_obj_t *p, const std::string &text)
+{
+    if (!p)
+        return;
+    if (text.empty()) {
+        lv_obj_add_flag(p, LV_OBJ_FLAG_HIDDEN);
+        return;
+    }
+    if (strcmp(lv_label_get_text(p), text.c_str()))
+        lv_label_set_text(p, text.c_str());
+    lv_obj_remove_flag(p, LV_OBJ_FLAG_HIDDEN);
+}
+// "4 unread, last KJ6WEG" (who, never what: the messages stay on the Zero's own screen)
+std::string mailText(const Dashboard::Unread &u)
+{
+    const unsigned n = u.n;
+    if (!n)
+        return "";
+    char b[96];
+    snprintf(b, sizeof(b), LV_SYMBOL_ENVELOPE " %u unread%s%s", n, u.from.empty() ? "" : ", last ",
+             utf8Cut(u.from.c_str(), 18).c_str());
+    return b;
+}
+} // namespace
+
+void Dashboard::notices(uint32_t now)
+{
+    for (int pr = MC; pr <= MT; pr++) {
+        if (!ui.mail[pr])
+            continue; // not in this layout
+        showPill(ui.mail[pr], unread ? mailText(unread(pr == MT)) : std::string());
+        // nodes first heard in the last hour (the dashboard reads back the last 24 hours at start)
+        unsigned fresh = 0;
+        for (auto &kv : nodes)
+            if (kv.second.first + 3600 > now && (kv.first.compare(0, 3, "MT ") == 0) == (pr == MT))
+                fresh++;
+        char b[64] = "";
+        if (fresh)
+            snprintf(b, sizeof(b), LV_SYMBOL_BELL " %u new node%s", fresh, fresh == 1 ? "" : "s");
+        showPill(ui.fresh[pr], b);
+        std::string dn = model.linksDown(pr == MT);
+        if (!ui.split) { // one section: a Meshtastic radio that is set up but unplugged shows here too
+            const std::string mt = model.linksDown(true);
+            dn += (dn.empty() || mt.empty() ? "" : ", ") + mt;
+        }
+        showPill(ui.down[pr], dn.empty() ? std::string() : LV_SYMBOL_WARNING " offline " + utf8Cut(dn.c_str(), 24));
+    }
+}
+
 std::string Dashboard::systemLine()
 {
     std::string s = model.linkSummary();
@@ -572,6 +658,7 @@ void Dashboard::render()
     else
         snprintf(b, sizeof(b), "%s   %s", model.nodeName(), clock);
     setText(hdrRight, b);
+    notices(now);
 
     // per-minute bars (the newest minute last), scaled to the busiest
     {
