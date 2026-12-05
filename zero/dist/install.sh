@@ -24,7 +24,8 @@ fi
 grep -q -- "--app-port" /etc/hoptics-zero/hoptics-zero.env || echo "note: the phone-app relay is off in your settings; see /etc/hoptics-zero/hoptics-zero.env.example to turn it on"
 install -m 0644 hoptics-zero.service /etc/systemd/system/hoptics-zero.service
 install -m 0644 90-hoptics-backlight.rules /etc/udev/rules.d/90-hoptics-backlight.rules
-udevadm control --reload && udevadm trigger --subsystem-match=backlight || true
+install -m 0644 90-hoptics-rtlsdr.rules /etc/udev/rules.d/90-hoptics-rtlsdr.rules
+udevadm control --reload && udevadm trigger --subsystem-match=backlight --subsystem-match=usb || true
 # the WADAMESH port uses the same screen: only one at a time (it can be started again later)
 if systemctl is-active --quiet wadamesh-zero 2>/dev/null; then
   echo "stopping wadamesh-zero (same screen); start it again any time with: sudo systemctl start wadamesh-zero"
