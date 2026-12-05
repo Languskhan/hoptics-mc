@@ -26,11 +26,6 @@ install -m 0644 hoptics-zero.service /etc/systemd/system/hoptics-zero.service
 install -m 0644 90-hoptics-backlight.rules /etc/udev/rules.d/90-hoptics-backlight.rules
 install -m 0644 90-hoptics-rtlsdr.rules /etc/udev/rules.d/90-hoptics-rtlsdr.rules
 udevadm control --reload && udevadm trigger --subsystem-match=backlight --subsystem-match=usb || true
-# the WADAMESH port uses the same screen: only one at a time (it can be started again later)
-if systemctl is-active --quiet wadamesh-zero 2>/dev/null; then
-  echo "stopping wadamesh-zero (same screen); start it again any time with: sudo systemctl start wadamesh-zero"
-  systemctl stop wadamesh-zero
-fi
 missing=""
 for t in esptool:esptool rpicam-still:rpicam-apps zbarimg:zbar-tools python3:python3 rtl_sdr:rtl-sdr; do
   command -v "${t%%:*}" >/dev/null || { [ "${t%%:*}" = esptool ] && command -v esptool.py >/dev/null; } || missing="$missing ${t##*:}"
@@ -44,4 +39,4 @@ sleep 2
 systemctl --no-pager --lines=8 status hoptics-zero || true
 echo
 echo "Hoptics Zero installed. Logs: journalctl -u hoptics-zero -f   Settings: /etc/hoptics-zero/hoptics-zero.env"
-echo "To go back to WADAMESH: sudo systemctl disable --now hoptics-zero && sudo systemctl enable --now wadamesh-zero"
+echo "To stop Hoptics and get the stock M5Stack launcher back: sudo systemctl disable --now hoptics-zero"

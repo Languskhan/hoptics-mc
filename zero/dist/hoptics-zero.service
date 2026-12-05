@@ -2,7 +2,6 @@
 Description=Hoptics Zero (Hoptics-MC on the Cardputer Zero's screen and keyboard)
 After=raspberrypimc-companion.service
 Wants=raspberrypimc-companion.service
-Conflicts=wadamesh-zero.service
 
 [Service]
 Type=simple

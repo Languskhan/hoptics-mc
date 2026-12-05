@@ -148,5 +148,5 @@ and WebSocket client under ASan/UBSan (`harness/feed/run.sh`), the web server's 
 
 ## Licence
 
-MIT, see `LICENSE`. Third-party components are listed in `NOTICE.md`. No Meshtastic or WADAMESH (GPL) code is
+MIT, see `LICENSE`. Third-party components are listed in `NOTICE.md`. No Meshtastic (GPL) code is
 included.

@@ -12,7 +12,7 @@ Hoptics-MC is MIT-licensed (see `LICENSE`). The firmware it builds also contains
 | [OpenStreetMap](https://www.openstreetmap.org/copyright) map data and tiles | ODbL / CC BY-SA | The street map, downloaded on the radio while it's in view; credited on the map. |
 | [RadioLib](https://github.com/jgromes/RadioLib), Arduino-ESP32, and MeshCore's own dependencies | MIT / LGPL-2.1 / Apache-2.0 | As pulled in by MeshCore. |
 
-No code from Meshtastic, Meshtastic device-ui or WADAMESH (all GPL-3.0) is included. Hardware facts
+No code from Meshtastic, or Meshtastic device-ui (both GPL-3.0) is included. Hardware facts
 (pin numbers, I2C addresses, key codes, the touch controller's register layout) were taken from public board
 documentation and the boards' variant files in MeshCore and Meshtastic: facts only, no code.
 
