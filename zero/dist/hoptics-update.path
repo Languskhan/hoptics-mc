@@ -1,0 +1,9 @@
+[Unit]
+Description=Hoptics Zero updater: waits for Hoptics Zero to ask (ctrl+U on the Zero)
+
+[Path]
+PathExists=/var/lib/hoptics-zero/update-request
+Unit=hoptics-update.service
+
+[Install]
+WantedBy=multi-user.target

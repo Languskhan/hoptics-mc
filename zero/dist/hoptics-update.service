@@ -1,0 +1,20 @@
+[Unit]
+Description=Hoptics Zero updater (checks for and installs a newer Hoptics Zero when asked)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+# root: it installs programs and services. It takes nothing from Hoptics Zero but the word "check" or "install".
+ExecStart=/bin/sh /usr/local/lib/hoptics-zero/hoptics-update.sh
+TimeoutStartSec=15min
+PrivateTmp=yes
+NoNewPrivileges=yes
+ProtectHome=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK

@@ -62,6 +62,13 @@ fi
 command -v curl >/dev/null || echo "note: curl is missing, so the map can't download tiles (sudo apt install curl)"
 install -d -m 0755 /usr/local/lib/hoptics-zero
 install -m 0644 -o root -g root alerts.py /usr/local/lib/hoptics-zero/alerts.py
+# updates from the Zero itself (ctrl+U): a root helper, started when Hoptics Zero asks, that downloads, checks and
+# installs a newer build; Hoptics Zero only asks and shows its status
+install -m 0755 -o root -g root hoptics-update.sh /usr/local/lib/hoptics-zero/hoptics-update.sh
+install -m 0644 hoptics-update.service /etc/systemd/system/hoptics-update.service
+install -m 0644 hoptics-update.path /etc/systemd/system/hoptics-update.path
+install -d -m 0755 -o root -g root /var/lib/hoptics-update
+[ -f version ] && install -m 0644 -o root -g root version /usr/local/lib/hoptics-zero/version
 # builds for the field flasher: you copy them in (as pi), Hoptics only reads them
 OWNER=${SUDO_USER:-pi}
 install -d -m 2750 -o "$OWNER" -g hoptics /var/lib/hoptics-firmware
@@ -86,6 +93,7 @@ done
   to add them: sudo apt install$missing"
 systemctl daemon-reload
 systemctl enable hoptics-radio hoptics-zero >/dev/null
+systemctl enable --now hoptics-update.path >/dev/null 2>&1 || echo "note: the updater (ctrl+U) couldn't be turned on"
 if [ -n "$REBOOT" ]; then
   echo
   echo "Hoptics Zero installed. Reboot once (sudo reboot) so SPI and I2C come on; Hoptics starts by itself after that."

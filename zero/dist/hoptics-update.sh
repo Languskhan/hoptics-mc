@@ -1,0 +1,76 @@
+#!/bin/sh
+# Hoptics Zero updater (MIT licence). Runs as root, started by hoptics-update.path when Hoptics Zero (an unprivileged
+# user) writes "check" or "install" to /var/lib/hoptics-zero/update-request. That one word is all it takes from the
+# app: what to download, the checks and the install are all decided here.
+#   check:   is the published Hoptics Zero newer than the one installed?
+#   install: download it over HTTPS, check its SHA-256 against the published one, check every name in the archive,
+#            keep the running programs in /usr/local/lib/hoptics-zero/previous, then run its installer (which keeps
+#            settings, data and the radio's identity, and restarts Hoptics).
+# The status goes to /var/lib/hoptics-update/status (root's own folder; the app only reads it).
+set -eu
+umask 022
+REQ=/var/lib/hoptics-zero/update-request
+OUT=/var/lib/hoptics-update
+LIB=/usr/local/lib/hoptics-zero
+BASE=https://raw.githubusercontent.com/Languskhan/hoptics-mc/zero-builds
+install -d -m 0755 "$OUT"
+
+word=""
+if [ -f "$REQ" ] && [ ! -L "$REQ" ]; then
+  word=$(head -c 16 "$REQ" | tr -cd 'a-z')
+fi
+rm -f "$REQ"
+case "$word" in check|install) ;; *) exit 0 ;; esac
+
+CUR=$(head -c 32 "$LIB/version" 2>/dev/null | tr -cd '0-9A-Za-z.+-' || true)
+[ -n "$CUR" ] || CUR=0
+say() { # the status, replaced whole (a half-written file is never read)
+  printf '%s\n' "$@" > "$OUT/status.tmp"
+  chmod 0644 "$OUT/status.tmp"
+  mv -f "$OUT/status.tmp" "$OUT/status"
+}
+fail() { say state=error "msg=$1" "current=$CUR"; echo "hoptics-update: $1" >&2; exit 0; }
+
+T=$(mktemp -d)
+trap 'rm -rf "$T"' EXIT INT TERM
+get() { # file, most bytes, seconds: HTTPS only, certificates checked by curl
+  curl -fsS --proto =https --tlsv1.2 --max-redirs 0 --max-time "$3" --max-filesize "$2" -o "$T/$1" "$BASE/$1"
+}
+newer() { [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -n 1)" = "$1" ]; }
+
+[ "$word" = check ] && say state=checking "current=$CUR"
+command -v curl >/dev/null || fail "curl isn't installed (sudo apt install curl)"
+get version.txt 64 20 || fail "couldn't reach the update server (no internet?)"
+NEW=$(head -c 32 "$T/version.txt" | tr -d '\r\n')
+printf '%s' "$NEW" | grep -Eq '^[0-9][0-9A-Za-z.+-]{0,31}$' || fail "the published version isn't valid"
+if ! newer "$NEW" "$CUR"; then say state=current "current=$CUR" "latest=$NEW"; exit 0; fi
+if [ "$word" = check ]; then say state=available "current=$CUR" "latest=$NEW"; exit 0; fi
+
+say state=installing "current=$CUR" "latest=$NEW"
+get SHA256SUMS.txt 4096 20 || fail "couldn't download the checksums"
+get hoptics-zero.tar.gz 67108864 600 || fail "couldn't download the update"
+WANT=$(awk '$2 == "hoptics-zero.tar.gz" || $2 == "*hoptics-zero.tar.gz" { print $1; exit }' "$T/SHA256SUMS.txt")
+GOT=$(sha256sum "$T/hoptics-zero.tar.gz" | cut -d' ' -f1)
+printf '%s' "$WANT" | grep -Eq '^[0-9a-f]{64}$' && [ "$WANT" = "$GOT" ] || fail "the download's checksum doesn't match: not installed"
+# every name in the archive: plain names under hoptics-zero/, nothing absolute, no "..", only files and folders
+tar tzf "$T/hoptics-zero.tar.gz" > "$T/list" 2>/dev/null || fail "the archive can't be read"
+if grep -Evq '^hoptics-zero(/[A-Za-z0-9_][A-Za-z0-9._-]*)*/?$' "$T/list" || grep -q '\.\.' "$T/list"; then
+  fail "the archive holds unexpected names: not installed"
+fi
+mkdir "$T/x"
+tar xzf "$T/hoptics-zero.tar.gz" -C "$T/x" --no-same-owner --no-overwrite-dir || fail "the archive can't be unpacked"
+[ -z "$(find "$T/x" ! -type f ! -type d)" ] || fail "the archive holds links or special files: not installed"
+[ -f "$T/x/hoptics-zero/install.sh" ] && [ -f "$T/x/hoptics-zero/hoptics-zero" ] || fail "the archive isn't a Hoptics Zero build"
+# the running programs, to go back to by hand if the new one misbehaves (see README.txt)
+install -d -m 0755 "$LIB/previous"
+for f in /usr/local/bin/hoptics-zero /usr/local/bin/hoptics-radio "$LIB/version"; do
+  [ -f "$f" ] && cp -f "$f" "$LIB/previous/" || true
+done
+if ! (cd "$T/x/hoptics-zero" && sh ./install.sh) > "$T/log" 2>&1; then
+  cat "$T/log" >&2
+  fail "the installer stopped (journalctl -u hoptics-update shows why)"
+fi
+cat "$T/log"
+printf '%s\n' "$NEW" > "$LIB/version"
+CUR=$NEW
+say state=done "current=$NEW" "latest=$NEW"
