@@ -6,8 +6,8 @@ const fs = require("fs"), path = require("path"), vm = require("vm"), crypto = r
 // core.js is a browser script: give it the few globals it touches at load time
 const ctx = { window: { addEventListener() {} }, document: {}, getComputedStyle: () => ({ getPropertyValue: () => "" }), TextDecoder, TextEncoder, Uint8Array, Uint32Array, DataView, Math, Promise, Map, crypto: crypto.webcrypto };
 vm.createContext(ctx);
-vm.runInContext(fs.readFileSync(path.join(__dirname, "../../hoptics/web/core.js"), "utf8") + "\n;this.T = { SHA, AES, decodePacket, decryptGroup, channelKeys, hex, unhex, cardPath, fmtSize, mentions, withMention, advertCheck, ADV_DATA_MAX };", ctx);
-const { SHA, AES, decodePacket, decryptGroup, channelKeys, hex, unhex, cardPath, fmtSize, mentions, withMention, advertCheck, ADV_DATA_MAX } = ctx.T;
+vm.runInContext(fs.readFileSync(path.join(__dirname, "../../hoptics/web/core.js"), "utf8") + "\n;this.T = { SHA, AES, decodePacket, decryptGroup, channelKeys, hex, unhex, cardPath, fmtSize, mentions, withMention, advertCheck, ADV_DATA_MAX, verCmp, updateVerdict };", ctx);
+const { SHA, AES, decodePacket, decryptGroup, channelKeys, hex, unhex, cardPath, fmtSize, mentions, withMention, advertCheck, ADV_DATA_MAX, verCmp, updateVerdict } = ctx.T;
 const u8 = (b) => new Uint8Array(b);
 const sha = (b) => u8(crypto.createHash("sha256").update(b).digest());
 let n = 0;
@@ -146,5 +146,28 @@ const asPacket = (payHex) => unhex("11" + "00" + payHex); // a flood advert, no 
   vm.runInContext(fs.readFileSync(path.join(__dirname, "../../hoptics/web/core.js"), "utf8") + "\n;this.A = advertCheck;", ctx2);
   ok((await ctx2.A(a1)) === null, "no crypto.subtle: can't check, so it stays unverified");
   ok((await ctx2.A(flip(a1, 110))) === null, "and a forged one isn't called genuine either");
+  // "Check for updates": versions and build stamps (a rebuild of the same firmware is not an update)
+  const sg = (x) => (x === null ? null : Math.sign(x));
+  ok(sg(verCmp("0.3.1-beta", "0.3.0-beta")) === 1, "patch bump is newer");
+  ok(sg(verCmp("0.3.0", "0.3.0-beta")) === 1, "release beats its pre-release");
+  ok(sg(verCmp("0.3.0-beta", "0.3.0")) === -1, "pre-release is older than its release");
+  ok(sg(verCmp("0.10.0", "0.9.9")) === 1, "numbers, not text");
+  ok(sg(verCmp("0.3.0-beta.10", "0.3.0-beta.2")) === 1, "numeric pre-release parts");
+  ok(sg(verCmp("0.3.0-beta.2", "0.3.0-beta")) === 1, "longer pre-release is newer");
+  ok(verCmp("0.3.0-beta", "0.3.0-beta") === 0, "equal");
+  for (const bad of ["", "1", "1.2", "v1.2.3", "1.2.3.4", "1.2.3-", "1.2.3-a b", "9999999.0.0", null, undefined, 3, {}, "1.2.3-" + "x".repeat(30)])
+    ok(verCmp(bad, "0.3.0") === null && verCmp("0.3.0", bad) === null, "not a version: " + JSON.stringify(bad));
+  const node = { ver: "0.3.0-beta", build: 1764900000, app: "a".repeat(64) };
+  ok(updateVerdict({ version: "0.3.0-beta", build: 1764900000, app: "b".repeat(64) }, node) === "same", "rebuild of the same sources: up to date");
+  ok(updateVerdict({ version: "0.3.0-beta", app: "b".repeat(64) }, node) === "same", "same version, list without a stamp: up to date");
+  ok(updateVerdict({ version: "0.3.0-beta", build: 1764990000, app: "b".repeat(64) }, node) === "newer", "same version, newer sources");
+  ok(updateVerdict({ version: "0.3.0-beta", build: 1764800000, app: "b".repeat(64) }, node) === "older", "testing behind: older");
+  ok(updateVerdict({ version: "0.3.1-beta", build: 1, app: "b".repeat(64) }, node) === "newer", "version wins over the stamp");
+  ok(updateVerdict({ version: "0.2.9-beta", build: 1864900000, app: "b".repeat(64) }, node) === "older", "older version, later stamp");
+  ok(updateVerdict({ version: "0.2.9-beta", build: 1, app: "a".repeat(64) }, node) === "same", "the exact image: same");
+  ok(updateVerdict({ version: "junk", build: 5, app: "b".repeat(64) }, node) === "unknown", "unreadable version");
+  ok(updateVerdict({ version: "0.3.1", app: "b".repeat(64) }, {}) === "unknown", "old node: no version");
+  ok(updateVerdict({ version: "0.3.0-beta", build: -5, app: "b".repeat(64) }, node) === "same", "a bad stamp is ignored");
+  ok(updateVerdict({ version: "0.3.0-beta", build: 2 ** 60, app: "b".repeat(64) }, node) === "same", "an unsafe stamp is ignored");
   console.log("core_test: " + n + " checks passed");
 })().catch((e) => { console.error(e); process.exit(1); });

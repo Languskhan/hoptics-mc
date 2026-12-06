@@ -45,6 +45,11 @@ jobs:
           - { env: heltec_rc32_terminal_chat,               src: observer }
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the build stamp reads the history
+
+      - name: "Build stamp (tools/build_stamp.sh): same sources, same stamp"
+        run: echo "HX_BUILD=$(bash tools/build_stamp.sh)" >> "$GITHUB_ENV"
 
       - uses: actions/setup-python@v5
         with:
@@ -100,7 +105,7 @@ jobs:
       - name: Build
         working-directory: mc
         env:
-          PLATFORMIO_BUILD_FLAGS: -Wl,-u,hxBoardTag # keep the tag in the image, unused as it is
+          PLATFORMIO_BUILD_FLAGS: -Wl,-u,hxBoardTag -DHOPTICS_BUILD=${{ env.HX_BUILD }} # keep the tag in the image; the build stamp the node reports
         run: |
           pip install --quiet platformio
           E=${{ matrix.pio || matrix.env }}
@@ -125,7 +130,10 @@ jobs:
           fi
           echo "version $(cat $OUT/version.txt)"
           # what the pages' "Check for updates" reads
-          python tools/latest_json.py "$OUT/${{ matrix.env }}.update.bin" "$(cat $OUT/version.txt | grep -E '^[0-9A-Za-z.+-]+$' || echo 1)" "$OUT/latest.json"
+          # the Hoptics-MC page compares the full version (0.3.0-beta), as the node reports it; version.txt stays numeric for the dashboard
+          FULL=$(grep -oE "HOPTICS_VERSION='\"[^\"]+" platformio.local.ini | sed -E "s/.*\"//")
+          [ "${{ matrix.src }}" = hoptics ] || FULL=$(cat $OUT/version.txt | grep -E '^[0-9A-Za-z.+-]+$' || echo 1)
+          python tools/latest_json.py "$OUT/${{ matrix.env }}.update.bin" "$FULL" "$OUT/latest.json" "$HX_BUILD"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -159,3 +167,14 @@ jobs:
           git add -A
           git commit -qm "Heltec RC32 images from ${GITHUB_SHA::7}"
           git push -qf "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${GITHUB_REPOSITORY}.git" "$DEST"
+          # a new rc32-builds also becomes rc32-beta, unless rc32-beta holds the build of a pull request that is still open: testers never get
+          # an older build than the rc32-builds channel (the pages compare version and build stamp, tools/build_stamp.sh)
+          if [ "$DEST" = rc32-builds ]; then
+            old=$(GH_TOKEN=${{ github.token }} gh api "repos/$GITHUB_REPOSITORY/commits/rc32-beta" --jq .commit.message 2>/dev/null | grep -oE '[0-9a-f]{7,40}' | tail -1 || true)
+            open=0; [ -n "$old" ] && open=$(GH_TOKEN=${{ github.token }} gh api "repos/$GITHUB_REPOSITORY/commits/$old/pulls" --jq '[.[] | select(.state == "open")] | length' 2>/dev/null || echo 0)
+            if [ "$open" = 0 ]; then
+              git push -qf "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY.git" "HEAD:rc32-beta"
+            else
+              echo "Keeping rc32-beta: it holds the build of an open pull request ($old)"
+            fi
+          fi

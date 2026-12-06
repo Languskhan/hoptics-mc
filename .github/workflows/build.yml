@@ -189,6 +189,11 @@ jobs:
             art: ""
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the build stamp reads the history
+
+      - name: "Build stamp (tools/build_stamp.sh): same sources, same stamp"
+        run: echo "HX_BUILD=$(bash tools/build_stamp.sh)" >> "$GITHUB_ENV"
 
       - uses: actions/setup-python@v5
         with:
@@ -228,6 +233,7 @@ jobs:
         working-directory: mc
         run: |
           pip install --quiet platformio
+          export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS:-} -DHOPTICS_BUILD=$HX_BUILD" # the node reports it
           pio run -e ${{ matrix.env }}
           pio run -e ${{ matrix.env }} -t mergebin   # one image for a first install at 0x0 (MeshCore's merge-bin.py)
 
@@ -242,7 +248,7 @@ jobs:
           cp $B/firmware.elf "$OUT/hoptics-mc-${{ matrix.board }}-${{ matrix.role }}-$VER.elf" || true
           (cd $OUT && sha256sum *.bin > SHA256SUMS.txt)
           # what the page's "Check for updates" reads (tools/latest_json.py)
-          python tools/latest_json.py "$OUT/hoptics-mc-${{ matrix.board }}-${{ matrix.role }}-$VER.update.bin" "$VER" "$OUT/latest.json"
+          python tools/latest_json.py "$OUT/hoptics-mc-${{ matrix.board }}-${{ matrix.role }}-$VER.update.bin" "$VER" "$OUT/latest.json" "$HX_BUILD"
           ls -la $OUT
 
       - uses: actions/upload-artifact@v4
@@ -295,3 +301,14 @@ jobs:
           git add -A
           git commit -qm "Firmware built from $SRC"
           git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" "$DEST"
+          # a new builds also becomes builds-test, unless builds-test holds the build of a pull request that is still open: testers never get
+          # an older build than the builds channel (the pages compare version and build stamp, tools/build_stamp.sh)
+          if [ "$DEST" = builds ]; then
+            old=$(GH_TOKEN=${{ github.token }} gh api "repos/$GITHUB_REPOSITORY/commits/builds-test" --jq .commit.message 2>/dev/null | grep -oE '[0-9a-f]{7,40}' | tail -1 || true)
+            open=0; [ -n "$old" ] && open=$(GH_TOKEN=${{ github.token }} gh api "repos/$GITHUB_REPOSITORY/commits/$old/pulls" --jq '[.[] | select(.state == "open")] | length' 2>/dev/null || echo 0)
+            if [ "$open" = 0 ]; then
+              git push -qf "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY.git" "HEAD:builds-test"
+            else
+              echo "Keeping builds-test: it holds the build of an open pull request ($old)"
+            fi
+          fi

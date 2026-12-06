@@ -1284,9 +1284,11 @@ const Updates = {
     if (!r.ok) throw new Error(r.status === 404 ? "nothing published on that channel yet" : "GitHub answered " + r.status);
     const j = await r.json(), hex = /^[0-9a-f]{64}$/;
     if (!j || typeof j.file !== "string" || !/^[A-Za-z0-9._-]{1,120}\.update\.bin$/.test(j.file) || !hex.test(j.sha256) || !hex.test(j.app) ||
-        !(j.size > 100000 && j.size <= 6553600) || typeof j.version !== "string" || !/^[0-9A-Za-z.+-]{1,32}$/.test(j.version) || isNaN(Date.parse(j.built)))
+        !(j.size > 100000 && j.size <= 6553600) || typeof j.version !== "string" || !/^[0-9A-Za-z.+-]{1,32}$/.test(j.version) || isNaN(Date.parse(j.built)) ||
+        (j.build !== undefined && !(Number.isSafeInteger(j.build) && j.build >= 0)))
       throw new Error("the published description isn't valid");
-    return { dir, file: j.file, sha256: j.sha256, size: j.size, version: j.version, built: j.built, newer: !n.app || j.app !== n.app };
+    // the version and build stamp decide (core.js updateVerdict), so a rebuild of the same firmware isn't offered again
+    return { dir, file: j.file, sha256: j.sha256, size: j.size, version: j.version, built: j.built, verdict: updateVerdict(j, n) };
   },
   async fetch(u, say) {
     say("Downloading " + u.version + "...");
@@ -1465,7 +1467,7 @@ V.device = {
     };
     // "Check for updates": this board's newest published build, straight from GitHub
     const chk = el("div"); chk.style.cssText = "display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:0 0 10px";
-    const chan = el("select"); for (const [v, t] of [["stable", "Stable builds"], ["test", "Testing builds"]]) { const o = el("option", "", t); o.value = v; chan.append(o); }
+    const chan = el("select"); for (const [v, t] of [["stable", "Beta builds"], ["test", "Testing builds"]]) { const o = el("option", "", t); o.value = v; chan.append(o); }
     chan.value = store("updchan") === "test" ? "test" : "stable"; chan.onchange = () => store("updchan", chan.value);
     const look = el("button", "btn sm primary", "Check for updates");
     const updMsg = el("span", "muted"); updMsg.style.fontSize = "12.5px";
@@ -1473,11 +1475,15 @@ V.device = {
       if (DEMO) { toast("Not in the demo"); return; }
       look.disabled = true; updMsg.textContent = "Checking...";
       try {
-        const u = await Updates.check(me(), chan.value);
-        if (!u.newer) { updMsg.textContent = "Up to date: this node runs the newest " + (chan.value === "test" ? "testing" : "stable") + " build" + (u.version ? " (" + u.version + ")" : "") + "."; return; }
+        const u = await Updates.check(me(), chan.value), which = chan.value === "test" ? "testing" : "beta";
+        if (u.verdict === "same") { updMsg.textContent = "Up to date: this node runs the newest " + which + " build (" + u.version + ")."; return; }
         updMsg.textContent = "";
-        const inst = el("button", "btn sm primary", "Install " + u.version);
-        updMsg.append(u.version + ", built " + new Date(u.built).toLocaleString() + " ", inst);
+        // only a newer build is offered as an update; an older or unreadable one stays a deliberate choice
+        const inst = el("button", "btn sm" + (u.verdict === "newer" ? " primary" : ""), (u.verdict === "newer" ? "Install " : "Install anyway: ") + u.version);
+        const what = u.verdict === "newer" ? "Update available: " + u.version + ", built " + new Date(u.built).toLocaleDateString() + " "
+          : u.verdict === "older" ? "Up to date: this node runs a newer build (" + (me().ver || "?") + ") than the " + which + " channel (" + u.version + "). "
+          : "The " + which + " channel has " + u.version + " (this node's version can't be compared). ";
+        updMsg.append(what, inst);
         inst.onclick = async () => {
           inst.disabled = true;
           try { const blob = await Updates.fetch(u, (t) => (this.fwMsg.textContent = t)); updMsg.textContent = ""; await sendFw(blob); }

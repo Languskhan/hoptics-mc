@@ -40,6 +40,9 @@ SET_LOOP_TASK_STACK_SIZE(16 * 1024);
 #ifndef HOPTICS_VERSION
 #define HOPTICS_VERSION "0.1.0"
 #endif
+#ifndef HOPTICS_BUILD
+#define HOPTICS_BUILD 0 // a local build: CI sets tools/build_stamp.sh's stamp
+#endif
 
 namespace
 {
@@ -2405,7 +2408,9 @@ void UITask::webExtras(std::string &o, uint32_t histHave) const
     o += b;
     { // which builds "Check for updates" compares against, and the running build's own hash
         char app[65];
-        snprintf(b, sizeof(b), ",\"bid\":\"%s\",\"app\":\"%s\"", hxota::boardId(), hxota::appHash(app) ? app : "");
+        // ver + build (tools/build_stamp.sh) decide "newer"; app only says "this exact image"
+        snprintf(b, sizeof(b), ",\"bid\":\"%s\",\"app\":\"%s\",\"ver\":\"%s\",\"build\":%lu", hxota::boardId(),
+                 hxota::appHash(app) ? app : "", HOPTICS_VERSION, (unsigned long)HOPTICS_BUILD);
         o += b;
     }
     const hoptics::MapStatus ms = hoptics::TileMap::get().status();
