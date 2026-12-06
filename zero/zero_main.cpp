@@ -310,6 +310,8 @@ void onKey(hx::App &app, hz::ZeroModel &model, int code)
                 return gTools->startFlasher();
             if (code == KEY_W)
                 return gTools->showWaterfall();
+            if (code == KEY_U)
+                return gTools->showUpdate();
         }
     }
     if (gAlt && code >= KEY_1 && code <= KEY_6)
@@ -686,6 +688,7 @@ int main(int argc, char **argv)
                 else if (c == 'F') gTools->startFlasher();
                 else if (c == 'S') gTools->startScan();
                 else if (c == 'W') gTools->showWaterfall();
+                else if (c == 'U') gTools->showUpdate();
                 else if (c == 't') { for (const char *m = "hello from the Zero"; *m; m++) toApp(app, (uint32_t)*m); }
                 else if (c == 'p') {
                     lv_refr_now(nullptr);

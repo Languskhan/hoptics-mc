@@ -62,3 +62,10 @@ ticked at its edges. ctrl+W shows it on the Zero's screen. Settings: --sdr-freq 
 (1024000), --sdr off, or --sdr on for a stick with another USB id.
 
 #alerts: see /etc/hoptics-zero/hoptics-zero.env. Join the channel first (Chats, join #alerts). Off by default.
+
+Updates (ctrl+U)
+ctrl+U opens Software update: C checks for a newer Hoptics Zero, I installs it after you confirm with OK. A small
+root helper (hoptics-update.service) does the work: it downloads the newest build over HTTPS, checks its SHA-256
+and every file name in it, keeps the programs it replaces in /usr/local/lib/hoptics-zero/previous, and runs the
+installer, which keeps your settings, data and the radio's identity. Hoptics restarts by itself. What it did:
+journalctl -u hoptics-update. A Zero installed before 0.11 needs this installer run once to get the updater.

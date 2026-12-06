@@ -289,6 +289,89 @@ void Tools::startFlasher()
     key(0); // draw the list
 }
 
+// ---- software update: a root helper does all of it (download over HTTPS, the checksum, the installer); this
+// program, which runs as an unprivileged user, only asks it by writing one word to a file in its own folder ----
+namespace
+{
+const char *const kUpdStatus = "/var/lib/hoptics-update/status"; // written by the helper (root), read here
+// one "key=value" line of the status, or "" (the status is hostile input too: printable characters only, short)
+std::string statusField(const std::string &s, const char *key)
+{
+    const std::string k = std::string(key) + "=";
+    size_t p = 0;
+    while (p < s.size()) {
+        size_t e = s.find('\n', p);
+        if (e == std::string::npos)
+            e = s.size();
+        if (s.compare(p, k.size(), k) == 0) {
+            std::string v = s.substr(p + k.size(), std::min<size_t>(e - p - k.size(), 120));
+            for (char &c : v)
+                if ((unsigned char)c < 0x20 || (unsigned char)c > 0x7e)
+                    c = '?';
+            return v;
+        }
+        p = e + 1;
+    }
+    return "";
+}
+} // namespace
+
+bool Tools::askUpdater(const char *word)
+{
+    const std::string p = dir + "/update-request";
+    const int fd = ::open(p.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW | O_CLOEXEC, 0600);
+    if (fd < 0)
+        return false;
+    const size_t n = strlen(word);
+    const bool ok = ::write(fd, word, n) == (ssize_t)n;
+    ::close(fd);
+    return ok;
+}
+
+void Tools::drawUpdate()
+{
+    if (!body)
+        return;
+    updStatus.clear();
+    const int fd = ::open(kUpdStatus, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+    if (fd >= 0) {
+        char b[512];
+        const ssize_t n = ::read(fd, b, sizeof(b) - 1);
+        ::close(fd);
+        if (n > 0)
+            updStatus.assign(b, (size_t)n);
+    }
+    const std::string st = statusField(updStatus, "state"), latest = statusField(updStatus, "latest"),
+                      msg = statusField(updStatus, "msg");
+    updLatest = st == "available" ? latest : "";
+    std::string t = "This Zero runs " HZ_VERSION ".\n\n";
+    if (access("/usr/local/lib/hoptics-zero/hoptics-update.sh", X_OK) != 0)
+        t += "Updates from here need the updater: run the installer once more\n(sudo ./install.sh from the newest download).";
+    else if (st == "checking")
+        t += "Checking for a newer Hoptics Zero...";
+    else if (st == "available")
+        t += "Hoptics Zero " + latest + " is available.\n\nI: install it   C: check again";
+    else if (st == "current")
+        t += "Up to date (newest is " + latest + ").\n\nC: check again";
+    else if (st == "installing")
+        t += "Installing " + latest + "... Hoptics restarts by itself when it's done. Don't turn the Zero off.";
+    else if (st == "done")
+        t += "Installed " + statusField(updStatus, "current") + ".\n\nC: check again";
+    else if (st == "error")
+        t += "Not updated: " + msg + "\n\nC: try again";
+    else
+        t += "C: check for a newer Hoptics Zero (needs Wi-Fi).";
+    t += "\nESC: close";
+    lv_label_set_text(body, t.c_str());
+}
+
+void Tools::showUpdate()
+{
+    panel("Software update");
+    mode = UPDATE;
+    drawUpdate();
+}
+
 // ---- keys ----
 bool Tools::key(uint32_t k)
 {
@@ -303,6 +386,32 @@ bool Tools::key(uint32_t k)
     case WATER:
         if (k)
             close();
+        return true;
+    case UPDATE:
+        if (back)
+            return close(), true;
+        if ((k == 'c' || k == 'C') && statusField(updStatus, "state") != "installing") {
+            if (!askUpdater("check"))
+                return note("Software update", "Couldn't ask the updater (is the data folder writable?)."), true;
+            lv_label_set_text(body, "Checking for a newer Hoptics Zero...\n\nESC: close");
+        } else if ((k == 'i' || k == 'I') && !updLatest.empty()) {
+            panel("Install this update?");
+            lv_label_set_text_fmt(body, "Hoptics Zero %s replaces %s. The radio's identity, contacts, channels and settings "
+                                        "stay. Hoptics restarts by itself.\n\nOK: install   ESC: not now",
+                                  updLatest.c_str(), HZ_VERSION);
+            mode = UPDATE_CONFIRM;
+        }
+        return true;
+    case UPDATE_CONFIRM:
+        if (ok) {
+            if (!askUpdater("install"))
+                return note("Software update", "Couldn't ask the updater (is the data folder writable?)."), true;
+            panel("Software update");
+            mode = UPDATE;
+            lv_label_set_text(body, "Starting the update...\n\nESC: close");
+        } else if (back) {
+            showUpdate();
+        }
         return true;
     case SCAN:
         if (back) {
@@ -430,6 +539,11 @@ void Tools::poll(uint32_t ms)
                  WIFEXITED(st) && WEXITSTATUS(st) == 0
                      ? "Done. The board restarts with the new build."
                      : "esptool stopped. Hold BOOT while plugging the board in, then try again.");
+    }
+    // the update panel follows the helper's status, once a second
+    if (mode == UPDATE && (int32_t)(ms - updReadAt) > 1000) {
+        updReadAt = ms;
+        drawUpdate();
     }
     // #alerts: every 5 minutes, when turned on
     if (alerts.on) {

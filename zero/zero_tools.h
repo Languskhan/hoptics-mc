@@ -3,6 +3,8 @@
 //   ctrl+S  scan a QR with the camera: a MeshCore contact or channel, added only after you confirm
 //   ctrl+F  field flasher: write a Hoptics build from the card to a board on USB, after you confirm
 //   ctrl+W  waterfall: what an RTL-SDR on USB sees around the mesh frequency, packets MeshCore decodes ticked
+//   ctrl+U  software update: asks the root helper (hoptics-update.service) to check for, or install, a newer
+//           Hoptics Zero; this program only writes one word to its own folder and reads the helper's status
 // and the #alerts bot (off unless turned on): weather and earthquake alerts posted to a channel.
 // Everything that comes in (QR text, helper output, file names) is treated as hostile. MIT licence.
 #pragma once
@@ -42,6 +44,7 @@ class Tools
     void startScan();
     void startFlasher();
     void showWaterfall();
+    void showUpdate();
     void setSdr(const Sdr *s) { sdr = s; }
     void sdrLine(const float *db, int n, float floor); // a line from the RTL-SDR (drawn while the waterfall is open)
     void sdrMark() { mark = true; }                     // MeshCore decoded a packet
@@ -49,7 +52,7 @@ class Tools
     void pollFds(std::vector<int> &out) const;
 
   private:
-    enum Mode { NONE, QR, SCAN, CONFIRM_ADD, FLASH_PICK, FLASH_CONFIRM, FLASHING, DONE, WATER };
+    enum Mode { NONE, QR, SCAN, CONFIRM_ADD, FLASH_PICK, FLASH_CONFIRM, FLASHING, DONE, WATER, UPDATE, UPDATE_CONFIRM };
     struct Child {
         int pid = -1, fd = -1;
         std::string out;
@@ -65,6 +68,11 @@ class Tools
     void runAlerts();
     void alertsResult(const std::string &out);
     void loadSeen();
+    bool askUpdater(const char *word); // "check" or "install" for the root helper
+    void drawUpdate();                 // the update panel from the helper's status
+    std::string updStatus;             // the helper's status file as last read
+    std::string updLatest;             // the newer version it found, if any
+    uint32_t updReadAt = 0;
     void saveSeen();
 
     ZeroModel &model;
