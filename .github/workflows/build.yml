@@ -114,6 +114,15 @@ jobs:
             zero/out/version.txt
           retention-days: 14
 
+      - name: Attach to release (Hoptics Zero rides along with each Hoptics-MC release)
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd zero/out
+          cp SHA256SUMS.txt SHA256SUMS-hoptics-zero.txt
+          gh release upload "${{ github.event.release.tag_name }}" hoptics-zero.tar.gz SHA256SUMS-hoptics-zero.txt --clobber -R "${{ github.repository }}"
+
   # the Cardputer Zero's tarball on the zero-builds branch, where the Download page's Beta tab pins it: from main, and
   # until the Zero is merged from its own PR branch (zero) only
   publish-zero:
