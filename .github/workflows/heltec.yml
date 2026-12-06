@@ -38,6 +38,11 @@ jobs:
           - { board: v4r8, role: kiss,          src: observer, env: heltec_v4_r8_kiss_modem }
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the build stamp reads the history
+
+      - name: "Build stamp (tools/build_stamp.sh): same sources, same stamp"
+        run: echo "HX_BUILD=$(bash tools/build_stamp.sh)" >> "$GITHUB_ENV"
 
       - uses: actions/setup-python@v5
         with:
@@ -81,6 +86,7 @@ jobs:
         working-directory: mc
         run: |
           pip install --quiet platformio
+          export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS:-} -DHOPTICS_BUILD=$HX_BUILD" # the node reports it
           pio run -e ${{ matrix.env }}
           pio run -e ${{ matrix.env }} -t mergebin # one image for a first install at 0x0
 
@@ -95,7 +101,7 @@ jobs:
           # what the Hoptics-MC page's "Check for updates" reads (the stock roles have no page, but it costs nothing)
           VER=$(grep -oE "HOPTICS_VERSION='\"[^\"]+" platformio.local.ini | sed -E "s/.*\"//")
           [ "${{ matrix.src }}" = hoptics ] || VER=1
-          python tools/latest_json.py "$OUT/${{ matrix.role }}.update.bin" "$VER" "$OUT/${{ matrix.role }}.latest.json"
+          python tools/latest_json.py "$OUT/${{ matrix.role }}.update.bin" "$VER" "$OUT/${{ matrix.role }}.latest.json" "$HX_BUILD"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -129,3 +135,14 @@ jobs:
           git add -A
           git commit -qm "Heltec V4 images from $(cut -c1-7 version.txt)"
           git push -qf "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${GITHUB_REPOSITORY}.git" "$DEST"
+          # a new heltec-builds also becomes heltec-test, unless heltec-test holds the build of a pull request that is still open: testers never get
+          # an older build than the heltec-builds channel (the pages compare version and build stamp, tools/build_stamp.sh)
+          if [ "$DEST" = heltec-builds ]; then
+            old=$(GH_TOKEN=${{ github.token }} gh api "repos/$GITHUB_REPOSITORY/commits/heltec-test" --jq .commit.message 2>/dev/null | grep -oE '[0-9a-f]{7,40}' | tail -1 || true)
+            open=0; [ -n "$old" ] && open=$(GH_TOKEN=${{ github.token }} gh api "repos/$GITHUB_REPOSITORY/commits/$old/pulls" --jq '[.[] | select(.state == "open")] | length' 2>/dev/null || echo 0)
+            if [ "$open" = 0 ]; then
+              git push -qf "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY.git" "HEAD:heltec-test"
+            else
+              echo "Keeping heltec-test: it holds the build of an open pull request ($old)"
+            fi
+          fi

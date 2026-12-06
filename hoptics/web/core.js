@@ -31,6 +31,37 @@ function withMention(typed, name) {
   typed = typeof typed === "string" ? typed : "";
   return typed.startsWith(t) ? typed : t + typed.replace(/^@\[[^\]]*\]\s*/, "");
 }
+// versions as Hoptics writes them: 0.3.0, 0.3.0-beta, 0.3.1-beta.2. Negative, 0 or positive like a sort; null when
+// either isn't a version. A release is newer than its own pre-releases (0.3.0 > 0.3.0-beta), as in semver.
+function verCmp(a, b) {
+  const re = /^(\d{1,6})\.(\d{1,6})\.(\d{1,6})(?:-([0-9A-Za-z.]{1,24}))?$/;
+  const x = typeof a === "string" && a.match(re), y = typeof b === "string" && b.match(re);
+  if (!x || !y) return null;
+  for (let i = 1; i <= 3; i++) if (+x[i] !== +y[i]) return +x[i] - +y[i];
+  if (!x[4] || !y[4]) return (x[4] ? -1 : 0) - (y[4] ? -1 : 0);
+  const p = x[4].split("."), q = y[4].split(".");
+  for (let i = 0; i < Math.max(p.length, q.length); i++) {
+    if (p[i] === undefined) return -1;
+    if (q[i] === undefined) return 1;
+    const pn = /^\d+$/.test(p[i]), qn = /^\d+$/.test(q[i]);
+    if (pn && qn && +p[i] !== +q[i]) return +p[i] - +q[i];
+    if (pn !== qn) return pn ? -1 : 1;
+    if (p[i] !== q[i]) return p[i] < q[i] ? -1 : 1;
+  }
+  return 0;
+}
+// what "Check for updates" makes of a published build (pub: latest.json) for the running node (n: /api/state):
+// "same" (this firmware, even if rebuilt), "newer", "older", or "unknown" (a version that can't be read: the page
+// then offers it as a choice, never as an update). The same version with no build stamp on one side counts as the same.
+function updateVerdict(pub, n) {
+  if (n && n.app && pub && pub.app === n.app) return "same";
+  const c = n && pub ? verCmp(pub.version, n.ver) : null;
+  if (c === null) return "unknown";
+  if (c !== 0) return c > 0 ? "newer" : "older";
+  const pb = Number.isSafeInteger(pub.build) && pub.build > 0 ? pub.build : 0, nb = Number.isSafeInteger(n.build) && n.build > 0 ? n.build : 0;
+  if (!pb || !nb) return "same";
+  return pb > nb ? "newer" : pb < nb ? "older" : "same";
+}
 const clock = (t) => new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 function km(d) { return d < 1 ? Math.round(d * 1000) + " m" : d < 10 ? d.toFixed(1) + " km" : Math.round(d) + " km"; }
 function distKm(a, b) {
