@@ -1,0 +1,2 @@
+b1f88b09898c82b250d20040658a3f4dc280b28acd4f828b7f1f6357195c9393  heltec_rc32_companion_radio_usb.factory.bin
+df0bcb07caa9c47435368ccca7220ae3ef9f33fe3f41bbc27a7e355fa670955a  heltec_rc32_companion_radio_usb.update.bin
