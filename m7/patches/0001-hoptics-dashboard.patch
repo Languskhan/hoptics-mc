@@ -1339,33 +1339,80 @@ index 0823abd..a695b58 100644
 +build_src_filter =
 +  ${env:heltec_rc32_room_server_observer_mqtt.build_src_filter}
 +  ${hoptics_rc32.hoptics_src}
-diff --git a/variants/thinknode_m7/platformio.ini b/variants/thinknode_m7/platformio.ini
-index 3e035a9..30fd37a 100644
---- a/variants/thinknode_m7/platformio.ini
-+++ b/variants/thinknode_m7/platformio.ini
-@@ -290,3 +290,46 @@ lib_deps =
-   JChristensen/Timezone
-   paulstoffregen/Time@1.6.1
-   0neblock/SNMP_Agent
+diff --git a/variants/heltec_v4/platformio.ini b/variants/heltec_v4/platformio.ini
+index 6f12c6e..24b8bee 100644
+--- a/variants/heltec_v4/platformio.ini
++++ b/variants/heltec_v4/platformio.ini
+@@ -688,3 +688,47 @@ build_flags =
+   -DARDUINO_USB_MODE=1
+ build_src_filter = ${Heltec_lora32_v4.build_src_filter}
+   +<../examples/kiss_modem/>
 +
-+; ---------------------------------------------------------------- Hoptics M7 (dashboard builds)
-+[hoptics_m7]
++; ---------------------------------------------------------------- Hoptics dashboard builds (as on the ThinkNode M7)
++; The bare Heltec V4 with the Hoptics dashboard: observer / repeater and room server, on Wi-Fi. The 0.96" screen is
++; optional (the base envs draw on it when it is there). Every image carries HXBOARD:v4bare, the same id as the
++; Hoptics-MC Lite companion for this board, so the dashboard and the Lite page can switch between each other.
++[hoptics_v4]
 +build_flags =
-+  -D HOPTICS_M7
-+  -D HOPTICS_M7_VERSION='"0.5.6"'
-+  -D ENABLE_ADVERT_ON_BOOT=1
-+  -D MQTT_SELFHEAL_ALL_DOWN_MS=1800000UL ; every broker down 30 min with the internet up: one bounded restart (base: 2 h)
-+
-+[env:Hoptics_M7_repeater_observer]
-+extends = env:ThinkNode_M7_repeater_observer_mqtt
-+build_flags =
-+  ${env:ThinkNode_M7_repeater_observer_mqtt.build_flags}
 +  ${hoptics_m7.build_flags}
++  -D HX_BOARD_ID='"v4bare"'
++  -D HX_BRAND='"Hoptics V4"'
++  -D HX_MODEL='"Heltec V4"'
++  -D HX_REQUIRE_BOARD_TAG
++  -Wl,-u,hxBoardTag
++hoptics_src =
++  +<helpers/esp32/HopticsData.cpp>
++  +<helpers/esp32/HopticsRegion.cpp>
++  +<helpers/esp32/HopticsAlerts.cpp>
++  +<helpers/esp32/HopticsSafety.cpp>
++  +<helpers/esp32/HopticsDm.cpp>
++  +<helpers/esp32/HopticsHA.cpp>
++
++[env:Hoptics_V4_repeater_observer]
++extends = env:heltec_v4_repeater_observer_mqtt
++build_flags =
++  ${env:heltec_v4_repeater_observer_mqtt.build_flags}
++  ${hoptics_v4.build_flags}
 +  -D HOPTICS_M7_ROLE='"repeater"'
 +  -UADVERT_NAME
-+  -D ADVERT_NAME='"Hoptics M7"'
++  -D ADVERT_NAME='"Hoptics V4"'
 +build_src_filter =
-+  ${env:ThinkNode_M7_repeater_observer_mqtt.build_src_filter}
++  ${env:heltec_v4_repeater_observer_mqtt.build_src_filter}
++  ${hoptics_v4.hoptics_src}
++
++[env:Hoptics_V4_room_observer]
++extends = env:heltec_v4_room_server_observer_mqtt
++build_flags =
++  ${env:heltec_v4_room_server_observer_mqtt.build_flags}
++  ${hoptics_v4.build_flags}
++  -D HOPTICS_M7_ROLE='"room"'
++  -UADVERT_NAME
++  -D ADVERT_NAME='"Hoptics V4 Room"'
++build_src_filter =
++  ${env:heltec_v4_room_server_observer_mqtt.build_src_filter}
++  ${hoptics_v4.hoptics_src}
+diff --git a/variants/heltec_v4_r8/platformio.ini b/variants/heltec_v4_r8/platformio.ini
+index a8500d2..988d0c9 100644
+--- a/variants/heltec_v4_r8/platformio.ini
++++ b/variants/heltec_v4_r8/platformio.ini
+@@ -559,3 +559,47 @@ build_src_filter = ${Heltec_v4_r8.build_src_filter}
+ extends = heltec_v4_r8_tft
+ build_src_filter = ${heltec_v4_r8_tft.build_src_filter}
+   +<../examples/kiss_modem/>
++
++; ---------------------------------------------------------------- Hoptics dashboard builds (as on the ThinkNode M7)
++; The bare Heltec V4-R8 with the Hoptics dashboard: observer / repeater and room server, on Wi-Fi. The 0.96" screen is
++; optional (the base envs draw on it when it is there). Every image carries HXBOARD:v4r8bare, the same id as the
++; Hoptics-MC Lite companion for this board, so the dashboard and the Lite page can switch between each other.
++[hoptics_v4_r8]
++build_flags =
++  ${hoptics_m7.build_flags}
++  -D HX_BOARD_ID='"v4r8bare"'
++  -D HX_BRAND='"Hoptics V4-R8"'
++  -D HX_MODEL='"Heltec V4-R8"'
++  -D HX_REQUIRE_BOARD_TAG
++  -Wl,-u,hxBoardTag
++hoptics_src =
 +  +<helpers/esp32/HopticsData.cpp>
 +  +<helpers/esp32/HopticsRegion.cpp>
 +  +<helpers/esp32/HopticsAlerts.cpp>
@@ -1373,23 +1420,29 @@ index 3e035a9..30fd37a 100644
 +  +<helpers/esp32/HopticsDm.cpp>
 +  +<helpers/esp32/HopticsHA.cpp>
 +
-+; ---------------------------------------------------------------- Hoptics M7 (observer + room server, dashboard)
-+[env:Hoptics_M7_room_observer]
-+extends = env:ThinkNode_M7_room_server_observer_mqtt
++[env:Hoptics_V4R8_repeater_observer]
++extends = env:heltec_v4_r8_repeater_observer_mqtt
 +build_flags =
-+  ${env:ThinkNode_M7_room_server_observer_mqtt.build_flags}
-+  ${hoptics_m7.build_flags}
++  ${env:heltec_v4_r8_repeater_observer_mqtt.build_flags}
++  ${hoptics_v4_r8.build_flags}
++  -D HOPTICS_M7_ROLE='"repeater"'
++  -UADVERT_NAME
++  -D ADVERT_NAME='"Hoptics V4-R8"'
++build_src_filter =
++  ${env:heltec_v4_r8_repeater_observer_mqtt.build_src_filter}
++  ${hoptics_v4_r8.hoptics_src}
++
++[env:Hoptics_V4R8_room_observer]
++extends = env:heltec_v4_r8_room_server_observer_mqtt
++build_flags =
++  ${env:heltec_v4_r8_room_server_observer_mqtt.build_flags}
++  ${hoptics_v4_r8.build_flags}
 +  -D HOPTICS_M7_ROLE='"room"'
 +  -UADVERT_NAME
-+  -D ADVERT_NAME='"Hoptics M7 Room"'
++  -D ADVERT_NAME='"Hoptics V4-R8 Room"'
 +build_src_filter =
-+  ${env:ThinkNode_M7_room_server_observer_mqtt.build_src_filter}
-+  +<helpers/esp32/HopticsData.cpp>
-+  +<helpers/esp32/HopticsRegion.cpp>
-+  +<helpers/esp32/HopticsAlerts.cpp>
-+  +<helpers/esp32/HopticsSafety.cpp>
-+  +<helpers/esp32/HopticsDm.cpp>
-+  +<helpers/esp32/HopticsHA.cpp>
++  ${env:heltec_v4_r8_room_server_observer_mqtt.build_src_filter}
++  ${hoptics_v4_r8.hoptics_src}
 diff --git a/variants/station_g2/platformio.ini b/variants/station_g2/platformio.ini
 index 3d86c95..62f4153 100644
 --- a/variants/station_g2/platformio.ini
@@ -1442,3 +1495,54 @@ index 3d86c95..62f4153 100644
 +build_src_filter =
 +  ${env:Station_G2_room_server_observer_mqtt.build_src_filter}
 +  ${hoptics_g2.hoptics_src}
+diff --git a/variants/thinknode_m7/platformio.ini b/variants/thinknode_m7/platformio.ini
+index 3e035a9..30fd37a 100644
+--- a/variants/thinknode_m7/platformio.ini
++++ b/variants/thinknode_m7/platformio.ini
+@@ -290,3 +290,46 @@ lib_deps =
+   JChristensen/Timezone
+   paulstoffregen/Time@1.6.1
+   0neblock/SNMP_Agent
++
++; ---------------------------------------------------------------- Hoptics M7 (dashboard builds)
++[hoptics_m7]
++build_flags =
++  -D HOPTICS_M7
++  -D HOPTICS_M7_VERSION='"0.5.6"'
++  -D ENABLE_ADVERT_ON_BOOT=1
++  -D MQTT_SELFHEAL_ALL_DOWN_MS=1800000UL ; every broker down 30 min with the internet up: one bounded restart (base: 2 h)
++
++[env:Hoptics_M7_repeater_observer]
++extends = env:ThinkNode_M7_repeater_observer_mqtt
++build_flags =
++  ${env:ThinkNode_M7_repeater_observer_mqtt.build_flags}
++  ${hoptics_m7.build_flags}
++  -D HOPTICS_M7_ROLE='"repeater"'
++  -UADVERT_NAME
++  -D ADVERT_NAME='"Hoptics M7"'
++build_src_filter =
++  ${env:ThinkNode_M7_repeater_observer_mqtt.build_src_filter}
++  +<helpers/esp32/HopticsData.cpp>
++  +<helpers/esp32/HopticsRegion.cpp>
++  +<helpers/esp32/HopticsAlerts.cpp>
++  +<helpers/esp32/HopticsSafety.cpp>
++  +<helpers/esp32/HopticsDm.cpp>
++  +<helpers/esp32/HopticsHA.cpp>
++
++; ---------------------------------------------------------------- Hoptics M7 (observer + room server, dashboard)
++[env:Hoptics_M7_room_observer]
++extends = env:ThinkNode_M7_room_server_observer_mqtt
++build_flags =
++  ${env:ThinkNode_M7_room_server_observer_mqtt.build_flags}
++  ${hoptics_m7.build_flags}
++  -D HOPTICS_M7_ROLE='"room"'
++  -UADVERT_NAME
++  -D ADVERT_NAME='"Hoptics M7 Room"'
++build_src_filter =
++  ${env:ThinkNode_M7_room_server_observer_mqtt.build_src_filter}
++  +<helpers/esp32/HopticsData.cpp>
++  +<helpers/esp32/HopticsRegion.cpp>
++  +<helpers/esp32/HopticsAlerts.cpp>
++  +<helpers/esp32/HopticsSafety.cpp>
++  +<helpers/esp32/HopticsDm.cpp>
++  +<helpers/esp32/HopticsHA.cpp>

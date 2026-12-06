@@ -10,9 +10,9 @@ name: Build Heltec V4 roles
 on:
   push:
     branches: [main]
-    paths: ['hoptics/**', 'patches/**', 'platformio.local.ini', 'MESHCORE_PIN', 'm7/OBSERVER_PIN', '.github/workflows/heltec.yml']
+    paths: ['hoptics/**', 'patches/**', 'platformio.local.ini', 'MESHCORE_PIN', 'm7/**', '.github/workflows/heltec.yml']
   pull_request:
-    paths: ['.github/workflows/heltec.yml', 'm7/OBSERVER_PIN']
+    paths: ['.github/workflows/heltec.yml', 'm7/**']
   workflow_dispatch:
 
 permissions:
@@ -27,6 +27,12 @@ jobs:
       matrix:
         include:
           - { board: v4,   role: companion-ble, src: hoptics,  env: hoptics_heltec_v4_bare_companion }
+          # the Hoptics dashboard (as on the M7, RC32 and G2): observer + repeater / room, updates and role switching on
+          # its web page. Testing builds until someone has run them on a bare board
+          - { board: v4,   role: dash-repeater, src: dash,     env: Hoptics_V4_repeater_observer }
+          - { board: v4,   role: dash-room,     src: dash,     env: Hoptics_V4_room_observer }
+          - { board: v4r8, role: dash-repeater, src: dash,     env: Hoptics_V4R8_repeater_observer }
+          - { board: v4r8, role: dash-room,     src: dash,     env: Hoptics_V4R8_room_observer }
           - { board: v4,   role: companion-usb, src: observer, env: heltec_v4_companion_radio_usb }
           - { board: v4,   role: repeater,      src: observer, env: heltec_v4_repeater }
           - { board: v4,   role: observer,      src: observer, env: heltec_v4_repeater_observer_mqtt }
@@ -66,13 +72,21 @@ jobs:
             assets/boot_bg_constellation.png assets/boot_bg_aurora.png
 
       - name: Fetch pinned observer firmware
-        if: matrix.src == 'observer'
+        if: matrix.src == 'observer' || matrix.src == 'dash'
         run: |
           PIN=$(cat m7/OBSERVER_PIN)
           git init -q mc && cd mc
           git remote add origin https://github.com/agessaman/MeshCore.git
           git fetch -q --depth 1 origin "$PIN"
           git checkout -q FETCH_HEAD
+
+      - name: Add the Hoptics dashboard
+        if: matrix.src == 'dash'
+        run: |
+          cd mc
+          for p in ../m7/patches/*.patch; do git apply --whitespace=nowarn "$p"; done
+          cp ../m7/src/* src/helpers/esp32/
+          python ../m7/tools/make_page.py ../m7/web/hoptics.html src/helpers/esp32/HopticsPage.h
 
       - uses: actions/cache@v4
         with:
@@ -89,6 +103,10 @@ jobs:
           export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS:-} -DHOPTICS_BUILD=$HX_BUILD" # the node reports it
           pio run -e ${{ matrix.env }}
           pio run -e ${{ matrix.env }} -t mergebin # one image for a first install at 0x0
+          if [ "${{ matrix.src }}" = dash ]; then
+            ID=$([ "${{ matrix.board }}" = v4 ] && echo v4bare || echo v4r8bare)
+            grep -aq "HXBOARD:$ID;" .pio/build/${{ matrix.env }}/firmware.bin || { echo "::error::no HXBOARD:$ID tag in the image"; exit 1; }
+          fi
 
       - name: Collect
         run: |
@@ -102,6 +120,23 @@ jobs:
           VER=$(grep -oE "HOPTICS_VERSION='\"[^\"]+" platformio.local.ini | sed -E "s/.*\"//")
           [ "${{ matrix.src }}" = hoptics ] || VER=1
           python tools/latest_json.py "$OUT/${{ matrix.role }}.update.bin" "$VER" "$OUT/${{ matrix.role }}.latest.json" "$HX_BUILD"
+          # the dashboard's layout (as on the M7, RC32 and G2): <env>/<env>.update.bin, SHA256SUMS.txt and version.txt.
+          # The Lite companion goes there too, as the dashboard's "Companion + Hoptics-MC page" choice
+          D=""
+          [ "${{ matrix.src }}" = dash ] && D=${{ matrix.env }}
+          [ "${{ matrix.role }}" = companion-ble ] && D=Hoptics_$([ "${{ matrix.board }}" = v4 ] && echo V4 || echo V4R8)_companion
+          if [ -n "$D" ]; then
+            mkdir -p out/$D
+            cp $B/firmware.bin out/$D/$D.update.bin
+            cp $B/firmware-merged.bin out/$D/$D.factory.bin
+            (cd out/$D && sha256sum *.bin > SHA256SUMS.txt)
+            if [ "${{ matrix.src }}" = dash ]; then
+              sed -n "s/.*HOPTICS_M7_VERSION='\"\([0-9.]*\)\"'.*/\1/p" mc/variants/thinknode_m7/platformio.ini | head -1 > out/$D/version.txt
+            else
+              sed -n "s/.*HOPTICS_VERSION='\"\([0-9.]*\)[^']*'.*/\1/p" platformio.local.ini | head -1 > out/$D/version.txt
+            fi
+            grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$' out/$D/version.txt || { echo "::error::no version for $D"; exit 1; }
+          fi
 
       - uses: actions/upload-artifact@v4
         with:
@@ -125,9 +160,12 @@ jobs:
         run: |
           cd out
           # a whole set or nothing: the flasher page offers every one of these
-          for b in v4 v4r8; do for r in companion-ble companion-usb repeater observer kiss; do
+          for b in v4 v4r8; do for r in companion-ble companion-usb repeater observer kiss dash-repeater dash-room; do
             [ -s "$b/$r.factory.bin" ] && [ -s "$b/$r.update.bin" ] || { echo "missing $b/$r, not publishing"; exit 1; }
           done; done
+          for d in Hoptics_V4_repeater_observer Hoptics_V4_room_observer Hoptics_V4_companion Hoptics_V4R8_repeater_observer Hoptics_V4R8_room_observer Hoptics_V4R8_companion; do
+            [ -s "$d/$d.update.bin" ] && [ -s "$d/SHA256SUMS.txt" ] && [ -s "$d/version.txt" ] || { echo "missing $d, not publishing"; exit 1; }
+          done
           echo "${{ github.event.pull_request.head.sha || github.sha }}" > version.txt
           git init -q -b "$DEST"
           git config user.name "github-actions[bot]"
