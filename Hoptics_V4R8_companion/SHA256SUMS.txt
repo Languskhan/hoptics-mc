@@ -1,0 +1,2 @@
+2537da9d677abae0a7dbd92e8f6e72d15e7d3f9dba3e74c9d8afb612af7f6b1d  Hoptics_V4R8_companion.factory.bin
+35279c204d93011aaa9b50f120e59e7ed724591d2ca9bc8d3ceccb950556a36f  Hoptics_V4R8_companion.update.bin

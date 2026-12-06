@@ -1,0 +1,2 @@
+a6150f734b9f72846e789b46b2fa5c554111ab6bf2390799454d1926d0f24532  Hoptics_V4_companion.factory.bin
+656ba9544bcd670226fc436907663ec834fbbc08c274a0ca9678d7b4ea90019c  Hoptics_V4_companion.update.bin
