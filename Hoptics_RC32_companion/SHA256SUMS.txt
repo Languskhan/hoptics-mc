@@ -1,0 +1,2 @@
+75817d5376f31eb1d3342a4954f79e5ec3e859a8897eb123b34b1bfb51257b7c  Hoptics_RC32_companion.factory.bin
+b8c68ba83f6a197bc51b69b55c7859d4a1460cf81ee0e1c64227a71520015d53  Hoptics_RC32_companion.update.bin

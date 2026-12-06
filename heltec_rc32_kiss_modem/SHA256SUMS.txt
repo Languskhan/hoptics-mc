@@ -1,0 +1,2 @@
+be66a8a126e29971e0e51babeb5cc68bce5ab765afe41175f5bfc065c51ab85d  heltec_rc32_kiss_modem.factory.bin
+640b961b500c6e597486412f268547fec00d4022e116b1ab070ecf1088303eb9  heltec_rc32_kiss_modem.update.bin
