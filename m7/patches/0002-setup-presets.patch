@@ -1,0 +1,103 @@
+diff --git a/webui/index.html b/webui/index.html
+index a7e4e7d..a6211c8 100644
+--- a/webui/index.html
++++ b/webui/index.html
+@@ -270,12 +270,22 @@ body.tab-cli{padding-bottom:0}
+       <div class="f"><label>Region preset</label>
+         <select id="wz-rp" onchange="wzRadioSel(this)"></select>
+         <div class="hint" id="wz-rp-cur"></div></div>
++      <div id="wz-custom" class="hide">
++        <div class="note">Use the exact numbers your mesh publishes. Frequency, bandwidth and SF must match or this node won't hear anyone.</div>
++        <div class="f"><label>Frequency (MHz)</label><input type="number" data-wc="freq" step="0.001" min="150" max="2500" inputmode="decimal"></div>
++        <div class="f"><label>Bandwidth (kHz)</label>
++          <select data-wc="bw"><option>7.8</option><option>10.4</option><option>15.6</option><option>20.8</option><option>31.25</option><option>41.7</option><option>62.5</option><option>125</option><option>250</option><option>500</option></select></div>
++        <div class="f"><label>Spreading factor</label>
++          <select data-wc="sf"><option>5</option><option>6</option><option>7</option><option>8</option><option>9</option><option>10</option><option>11</option><option>12</option></select></div>
++        <div class="f"><label>Coding rate</label>
++          <select data-wc="cr"><option>5</option><option>6</option><option>7</option><option>8</option></select></div>
++      </div>
+       <div class="f"><label>TX power (dBm)</label>
+         <input type="number" data-k="tx" min="-9" max="30" style="max-width:120px">
+         <div class="hint">Maximum legal power varies by region &mdash; check local rules.</div></div>
+       <div class="sw"><span><b>Repeat</b><i>Forward mesh traffic. Off = listen-only (still observes and publishes).</i></span>
+         <span class="tgl"><input type="checkbox" data-k="repeat"><u></u></span></div>
+-      <div class="note">Need settings that aren't listed? Choose <b>Keep current settings</b>, finish setup, then fine-tune in the <a href="#" onclick="enterApp();return false">Advanced editor</a>.</div>
++      <div class="note">Mesh not listed? Choose <b>Custom settings</b> and type its frequency, bandwidth, SF and CR. Everything else is in the <a href="#" onclick="enterApp();return false">Advanced editor</a>.</div>
+     </div>
+     <div class="card">
+       <h2>Admin password</h2>
+@@ -786,6 +796,12 @@ document.addEventListener("input",function(ev){
+     markDirty(el.dataset.k,elVal(el),el);
+   }else if(el.dataset.cfm){ // confirm-only twin, mirrored but never submitted
+     $$('[data-cfm="'+el.dataset.cfm+'"]').forEach(function(o){if(o!==el)o.value=el.value});
++  }else if(el.dataset.wc){ // wizard custom fields drive the same radio fields as the advanced editor
++    var f=parseFloat($('[data-wc="freq"]').value);
++    if(!isFinite(f)||f<150||f>2500)return; // half-typed: wait for a real frequency
++    var c=wcCombo(),parts=c.split(",");
++    $$("[data-rg]").forEach(function(o){o.value=parts[{freq:0,bw:1,sf:2,cr:3}[o.dataset.rg]];o.classList.toggle("dirty",c!==st.orig.radio)});
++    markDirty("radio",c);
+   }else if(el.dataset.rg){
+     var v=radioCombo();
+     $$("[data-rg]").forEach(function(o){o.classList.toggle("dirty",v!==st.orig.radio)});
+@@ -793,7 +809,7 @@ document.addEventListener("input",function(ev){
+     var s=$("#wz-rp"); // keep the wizard preset dropdown honest
+     if(s&&s.options.length){
+       var m=-1;RADIO_PRESETS.forEach(function(p,i){if(comboEq(presetCombo(p),v))m=i});
+-      s.value=m>=0?String(m):(("radio" in st.dirty)?"keep":s.value);
++      if(s.value!=="custom")s.value=m>=0?String(m):(("radio" in st.dirty)?"keep":s.value);
+     }
+   }
+ });
+@@ -1280,6 +1296,11 @@ $("#scan-list").addEventListener("click",function(ev){
+ // f=MHz, bw=kHz — submitted as `set radio f,bw,sf,cr`.
+ var RADIO_PRESETS=[
+   {t:"USA/Canada (Recommended)",f:"910.525",bw:"62.5",sf:"7",cr:"5"},
++  {t:"USA: Sacramento / Foothills (SMF)",f:"909.875",bw:"62.5",sf:"9",cr:"5"},
++  {t:"USA: Southern California",f:"927.875",bw:"62.5",sf:"7",cr:"5"},
++  {t:"USA: Florida / Gulf Coast",f:"910.525",bw:"62.5",sf:"7",cr:"8"},
++  {t:"USA: Philadelphia (500 kHz)",f:"919.500",bw:"500",sf:"10",cr:"5"},
++  {t:"USA: Off-grid 918",f:"918.000",bw:"62.5",sf:"7",cr:"5"},
+   {t:"Australia",f:"915.800",bw:"250",sf:"10",cr:"5"},
+   {t:"Australia (Narrow)",f:"916.575",bw:"62.5",sf:"7",cr:"8"},
+   {t:"Australia (Mid)",f:"915.075",bw:"125",sf:"9",cr:"5"},
+@@ -1300,6 +1321,10 @@ var RADIO_PRESETS=[
+   {t:"Vietnam (Narrow)",f:"920.250",bw:"62.5",sf:"8",cr:"5"},
+   {t:"Vietnam (Deprecated)",f:"920.250",bw:"250",sf:"11",cr:"5"}
+ ];
++function wcCombo(){
++  var p={};$$("[data-wc]").forEach(function(el){p[el.dataset.wc]=el.value});
++  return p.freq+","+p.bw+","+p.sf+","+p.cr;
++}
+ function presetCombo(p){return p.f+","+p.bw+","+p.sf+","+p.cr}
+ function comboEq(a,b){ // numeric compare: "62.5"=="62.50", "250"=="250.0"
+   if(!a||!b)return false;
+@@ -1316,8 +1341,10 @@ function wzRadioFill(){
+     if(comboEq(presetCombo(p),cur))match=i;
+     html+='<option value="'+i+'">'+esc(p.t)+' &mdash; '+presetDesc(p)+'</option>';
+   });
++  html+='<option value="custom">Custom settings&hellip;</option>';
+   html+='<option value="keep">Keep current settings</option>';
+   sel.innerHTML=html;
++  $("#wz-custom").classList.add("hide");
+   // preselect when the node already matches a known preset; otherwise force a choice
+   if(match>=0)sel.value=String(match);
+   var c=(st.cfg&&st.cfg.radio)||{};
+@@ -1326,8 +1353,16 @@ function wzRadioFill(){
+   sel.classList.remove("dirty");
+ }
+ function wzRadioSel(sel){
+-  var v=sel.value,combo;
+-  if(v===""||v==="keep"){combo=st.orig.radio}
++  var v=sel.value,combo,cw=$("#wz-custom");
++  cw.classList.toggle("hide",v!=="custom");
++  if(v==="custom"){ // start from what the node has now; the radio changes as the fields change
++    var cur=radioCombo().split(",");
++    $$("[data-wc]").forEach(function(el){var x=cur[{freq:0,bw:1,sf:2,cr:3}[el.dataset.wc]];
++      if(el.tagName==="SELECT"){var o=Array.prototype.find.call(el.options,function(op){return Number(op.value)===Number(x)});if(o)el.value=o.value}
++      else el.value=x});
++    combo=wcCombo();
++  }
++  else if(v===""||v==="keep"){combo=st.orig.radio}
+   else{var p=RADIO_PRESETS[+v];combo=presetCombo(p)}
+   // drive the shared `radio` key through the same path as the advanced editor
+   $$("[data-rg]").forEach(function(el){
