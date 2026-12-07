@@ -123,7 +123,10 @@ details{margin-top:6px}summary{cursor:pointer;color:var(--cyan);font-size:13px}
   </div>
 </section>
 <section id="t-map">
-  <div class="row glass" style="padding:10px 14px;border-radius:14px"><select id="mapsel" title="Map style"></select><label><input type="checkbox" id="showreg" checked> Region nodes</label><span id="areas" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center"></span><span class="dim" id="mapnote"></span></div>
+  <div class="row glass" style="padding:10px 14px;border-radius:14px"><select id="mapsel" title="Map style"></select><label><input type="checkbox" id="showreg" checked> Region nodes</label><span id="areas" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center"></span><span class="dim" id="mapnote"></span><button class="b admin-only" id="locset" style="margin-left:auto">Set this node's location</button></div>
+  <div class="row glass admin-only" id="locbox" hidden style="padding:10px 14px;border-radius:14px;margin-top:8px"><span>Click the map where this node is.</span><b id="locval" class="mono"></b>
+    <button class="b p" id="locsave" disabled>Save</button><button class="b" id="loccancel">Cancel</button><span class="dim" id="locmsg"></span>
+    <span class="dim" style="flex-basis:100%;font-size:12px">This node's adverts share this spot with everyone on the mesh, so you can pick a point near it instead of its exact place.</span></div>
   <div id="map" class="glass"></div>
 </section>
 <section id="t-nbrs">
@@ -1092,7 +1095,7 @@ function renderOverview(){safe(renderLinks);
   renderWarnings()}
 function renderWarnings(){
   const W=[],nb=strongNbrs(),air=airLastHour(),cp=copiesNow(),hrs=histHours(),rep=S.repeat;
-  if(!hasLoc())W.push(["info","Set this node's location","The map, distances and the too-close check need it. In Console: set lat &lt;latitude&gt; then set lon &lt;longitude&gt;, or use Settings."]);
+  if(!hasLoc())W.push(["info","Set this node's location","The map, distances and the too-close check need it. On the Live map, press Set this node's location and click where it is."]);
   if(rep===true&&nb.length>=3)W.push(["warn","This spot may add little coverage",`It hears ${nb.length} repeaters with strong signal. Each repeater that hears a flood packet sends it again, so one more repeater in an already-covered area mostly adds airtime and collisions. Consider observer only (Console: set repeat off), or keep repeating with a longer txdelay (see Advisor).`]);
   if(rep===false&&S.nbrs.length<=1&&!(S.self&&S.self.role==="room"))W.push(["warn","You may be the only link here",`Repeat is off and this node hears ${S.nbrs.length} other repeater${S.nbrs.length===1?"":"s"}. If nothing else covers this area, turning repeat on helps people nearby.`]);
   if(hasLoc()&&rep!==false){const seen=new Set(),close=[...S.nodes,...S.region].filter(n=>n.type===2&&n.lat!=null&&!S.self.id.startsWith(n.id)&&distTo(n)<1&&(!n.region||nowEpoch()-n.seen<7*86400)&&!seen.has(n.id)&&seen.add(n.id));
@@ -1128,7 +1131,22 @@ function initMap(){
   map=L.map("map",{zoomControl:true});
   $("mapsel").innerHTML=MAPS.map(m=>`<option value="${m.id}">${esc(m.name)}</option>`).join("");let pick="dark";try{pick=localStorage.getItem("hx.map")||"dark"}catch(e){}
   setBase(pick);$("mapsel").onchange=()=>{setBase($("mapsel").value);try{localStorage.setItem("hx.map",$("mapsel").value)}catch(e){}};
-  nodeLayer=L.layerGroup().addTo(map);lineLayer=L.layerGroup().addTo(map);mapReady=true}
+  nodeLayer=L.layerGroup().addTo(map);lineLayer=L.layerGroup().addTo(map);mapReady=true;
+  map.on("click",e=>{if(!locPick)return;const p=e.latlng.wrap(),lat=+p.lat.toFixed(5),lon=+p.lng.toFixed(5);
+    if(!(Math.abs(lat)<=90&&Math.abs(lon)<=180))return;locPick={lat,lon};
+    if(locMk)locMk.setLatLng([lat,lon]);else locMk=L.marker([lat,lon]).addTo(map);
+    $("locval").textContent=lat.toFixed(5)+", "+lon.toFixed(5);$("locsave").disabled=false;$("locmsg").textContent=""})}
+// ---- set this node's location by clicking the map (admins only; sent as the firmware's own set lat / set lon)
+let locPick=null,locMk=null;
+function locMode(on){locPick=on?{}:null;$("locbox").hidden=!on;$("locset").hidden=on;$("locsave").disabled=true;$("locval").textContent="";$("locmsg").textContent="";
+  if(!on&&locMk){map.removeLayer(locMk);locMk=null}if(mapReady)map.getContainer().style.cursor=on?"crosshair":""}
+$("locset").onclick=()=>{if(!mapReady)initMap();if(mapReady)locMode(true)};
+$("loccancel").onclick=()=>locMode(false);
+$("locsave").onclick=async()=>{const p=locPick;if(!p||p.lat==null)return;$("locsave").disabled=true;$("locmsg").textContent="Saving...";
+  try{const r=(await cli(["set lat "+p.lat,"set lon "+p.lon])).map(val);
+    if(r.length<2||r.some(x=>!/^ok/i.test(x))){$("locmsg").textContent="Not saved: "+(r.find(x=>!/^ok/i.test(x))||"no reply");$("locsave").disabled=false;return}
+    if(S.self){S.self.lat=p.lat;S.self.lon=p.lon}locMode(false);renderMapNodes(false);$("mapnote").textContent="Location saved: "+p.lat.toFixed(5)+", "+p.lon.toFixed(5)+". The next advert carries it."}
+  catch(e){$("locmsg").textContent="Not saved: "+(e.message==="auth"?"sign in again":e.message);$("locsave").disabled=false}};
 function renderMapNodes(fit){if(!mapReady)return;nodeLayer.clearLayers();const pts=[];
   if($("showreg").checked){const heardIds=new Set(S.nodes.map(n=>n.id));const now=nowEpoch();
     S.region.filter(n=>n.lat!=null&&!heardIds.has(n.id)&&(now-n.seen)<14*86400&&!areaOff.has(n.area||"?")).forEach(n=>{const col=n.type===2?"#46e08a":"#a78bfa";
