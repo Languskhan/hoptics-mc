@@ -277,7 +277,7 @@ void App::openRemote(const uint8_t key[6])
     rm->vals.assign(N_RSETS, "");
     rm->ctl.assign(N_RSETS, nullptr);
     char t[48];
-    snprintf(t, sizeof(t), "Manage %s", rm->name);
+    snprintf(t, sizeof(t), c.type == NodeType::Room ? "Join %s" : "Manage %s", rm->name);
     lv_label_set_text(rmTitle, t);
     char pw[24];
     const bool kept = m.savedPassword(key, pw, sizeof(pw));
@@ -518,6 +518,18 @@ void App::onRemoteLogin(const uint8_t key[6], bool ok, uint8_t perms)
         m.savePassword(rm->key, rm->pw.c_str());
     else if (!rm->remember)
         m.savePassword(rm->key, "");
+    if (rm->type == NodeType::Room && rm->perms != 3) { // joined a room: its posts are what you came for
+        const bool readOnly = rm->perms == 1;
+        ConvKey k;
+        k.dm = true;
+        memcpy(k.key, rm->key, 6);
+        closeRemote();
+        closeNode(); // the node page it was opened from
+        openChat(k);
+        toast(readOnly ? "Joined the room to read: its posts arrive here (this password can't post)"
+                       : "Joined the room: its posts arrive here, and what you send goes to everyone in it");
+        return;
+    }
     rm->page = 0;
     rmRender();
     rmAsk(Remote::A_STATUS);
@@ -746,7 +758,9 @@ lv_obj_t *App::rmLoginPage(const std::string &typed)
     char b[160];
     lv_obj_t *c = card(rmBody, rm->type == NodeType::Room ? "LOG IN TO THIS ROOM SERVER" : "LOG IN TO THIS REPEATER");
     wrap(label(c, F12, C_TEXT,
-               "Its admin password lets you see its status and change its settings. The guest password shows its status."));
+               rm->type == NodeType::Room
+                   ? "Type the room's password to read and post in it (ask whoever runs it). Its admin password opens its settings instead."
+                   : "Its admin password lets you see its status and change its settings. The guest password shows its status."));
     snprintf(b, sizeof(b), "Route: %s", rm->hops < 0 ? "none yet: the login floods the mesh to find it" : route(rm->hops).c_str());
     wrap(label(c, F12, C_MUTED, b));
     rm->pass = field(c, "Password", 15);
