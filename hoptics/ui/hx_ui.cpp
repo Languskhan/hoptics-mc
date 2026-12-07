@@ -1343,7 +1343,8 @@ void App::openNode(const uint8_t key[6])
             LV_EVENT_CLICKED, nullptr);
     }
     if (c.type == NodeType::Repeater || c.type == NodeType::Room) {
-        lv_obj_t *mg = button(acts, LV_SYMBOL_SETTINGS " Manage", C_GREEN, bw, 32);
+        // a room: you join it to read and post; its owner signs in the same way with the admin password to manage it
+        lv_obj_t *mg = button(acts, c.type == NodeType::Room ? LV_SYMBOL_RIGHT " Join room" : LV_SYMBOL_SETTINGS " Manage", C_GREEN, bw, 32);
         lv_obj_add_event_cb(mg, [](lv_event_t *) { self->openRemote(self->nodeOvKey); }, LV_EVENT_CLICKED, nullptr);
     }
     lv_obj_t *rp = button(acts, LV_SYMBOL_REFRESH " Reset path", C_AMBER, bw, 32);
