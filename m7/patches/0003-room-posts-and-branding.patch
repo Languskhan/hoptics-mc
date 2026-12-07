@@ -1,0 +1,178 @@
+diff --git a/examples/simple_room_server/MyMesh.cpp b/examples/simple_room_server/MyMesh.cpp
+index 3b4299d..0bdec8d 100644
+--- a/examples/simple_room_server/MyMesh.cpp
++++ b/examples/simple_room_server/MyMesh.cpp
+@@ -75,7 +75,10 @@ void MyMesh::storePost(const mesh::Identity &author, const char *postData) {
+   posts[idx].author = author; // add to cyclic queue
+   StrHelper::strncpy(posts[idx].text, postData, MAX_POST_TEXT_LEN);
+ 
+-  posts[idx].post_timestamp = getRTCClock()->getCurrentTimeUnique();
++  uint32_t ts = getRTCClock()->getCurrentTimeUnique();
++  if (ts <= newest_post_ts) ts = newest_post_ts + 1; // after a restart the clock may be behind posts loaded from flash
++  newest_post_ts = ts;
++  posts[idx].post_timestamp = ts;
+   MESH_DEBUG_PRINTLN("room.post: storePost idx=%d text=%s", idx, posts[idx].text);
+   MESH_DEBUG_PRINTLN("room.post: timestamp=%u", posts[idx].post_timestamp);
+   next_post_idx = (next_post_idx + 1) % MAX_UNSYNCED_POSTS;
+@@ -83,7 +86,76 @@ void MyMesh::storePost(const mesh::Identity &author, const char *postData) {
+   next_push = futureMillis(PUSH_NOTIFY_DELAY_MILLIS);
+   _num_posted++; // stats
+   MESH_DEBUG_PRINTLN("room.post: next_post_idx=%d num_posted=%d push scheduled", next_post_idx, _num_posted);
++  savePosts();
++}
++
++// ---- Hoptics: room posts in flash. Fixed-size file: 8-byte header ("HXRP", version, slots, next index, 0) then
++// one record per slot (author key, timestamp, text). Written to a temp file and renamed, so a power cut mid-write
++// leaves the last good copy. Everything read back is checked before use: size, header, index, and every text is
++// cut to its buffer and NUL-terminated.
++#if defined(ESP32)
++#define HX_POSTS_FILE "/room_posts"
++#define HX_POSTS_TMP  "/room_posts.tmp"
++static const uint8_t HX_POSTS_MAGIC[4] = {'H', 'X', 'R', 'P'};
++static const size_t HX_POST_REC = PUB_KEY_SIZE + 4 + (MAX_POST_TEXT_LEN + 1);
++static const size_t HX_POSTS_SIZE = 8 + HX_POST_REC * MAX_UNSYNCED_POSTS;
++
++void MyMesh::savePosts() {
++  if (!_fs) return;
++  File f = _fs->open(HX_POSTS_TMP, "w", true);
++  if (!f) return;
++  uint8_t hdr[8] = {HX_POSTS_MAGIC[0], HX_POSTS_MAGIC[1], HX_POSTS_MAGIC[2], HX_POSTS_MAGIC[3], 1,
++                    (uint8_t)MAX_UNSYNCED_POSTS, (uint8_t)next_post_idx, 0};
++  bool ok = f.write(hdr, sizeof(hdr)) == sizeof(hdr);
++  for (int i = 0; ok && i < MAX_UNSYNCED_POSTS; i++) {
++    uint8_t rec[HX_POST_REC];
++    memcpy(rec, posts[i].author.pub_key, PUB_KEY_SIZE);
++    uint32_t ts = posts[i].post_timestamp;
++    rec[PUB_KEY_SIZE] = ts & 0xFF; rec[PUB_KEY_SIZE + 1] = (ts >> 8) & 0xFF;
++    rec[PUB_KEY_SIZE + 2] = (ts >> 16) & 0xFF; rec[PUB_KEY_SIZE + 3] = (ts >> 24) & 0xFF;
++    memcpy(&rec[PUB_KEY_SIZE + 4], posts[i].text, MAX_POST_TEXT_LEN + 1);
++    rec[HX_POST_REC - 1] = 0;
++    ok = f.write(rec, sizeof(rec)) == sizeof(rec);
++  }
++  f.close();
++  if (!ok) { _fs->remove(HX_POSTS_TMP); return; }
++  _fs->remove(HX_POSTS_FILE);
++  _fs->rename(HX_POSTS_TMP, HX_POSTS_FILE);
++}
++
++void MyMesh::loadPosts() {
++  if (!_fs || !_fs->exists(HX_POSTS_FILE)) return;
++  File f = _fs->open(HX_POSTS_FILE, "r");
++  if (!f) return;
++  uint8_t hdr[8];
++  if (f.size() != HX_POSTS_SIZE || f.read(hdr, sizeof(hdr)) != sizeof(hdr) || memcmp(hdr, HX_POSTS_MAGIC, 4) != 0 ||
++      hdr[4] != 1 || hdr[5] != MAX_UNSYNCED_POSTS || hdr[6] >= MAX_UNSYNCED_POSTS) {
++    f.close();
++    return; // not ours or damaged: start with an empty room rather than trust it
++  }
++  PostInfo* loaded = (PostInfo*)calloc(MAX_UNSYNCED_POSTS, sizeof(PostInfo)); // only while loading
++  if (!loaded) { f.close(); return; }
++  uint32_t newest = 0;
++  for (int i = 0; i < MAX_UNSYNCED_POSTS; i++) {
++    uint8_t rec[HX_POST_REC];
++    if (f.read(rec, sizeof(rec)) != sizeof(rec)) { f.close(); free(loaded); return; }
++    memcpy(loaded[i].author.pub_key, rec, PUB_KEY_SIZE);
++    loaded[i].post_timestamp = (uint32_t)rec[PUB_KEY_SIZE] | ((uint32_t)rec[PUB_KEY_SIZE + 1] << 8) |
++                               ((uint32_t)rec[PUB_KEY_SIZE + 2] << 16) | ((uint32_t)rec[PUB_KEY_SIZE + 3] << 24);
++    memcpy(loaded[i].text, &rec[PUB_KEY_SIZE + 4], MAX_POST_TEXT_LEN);
++    loaded[i].text[MAX_POST_TEXT_LEN] = 0;
++    if (loaded[i].post_timestamp > newest) newest = loaded[i].post_timestamp;
++  }
++  f.close();
++  memcpy(posts, loaded, sizeof(posts));
++  free(loaded);
++  next_post_idx = hdr[6];
++  newest_post_ts = newest;
+ }
++#else
++void MyMesh::savePosts() {}
++void MyMesh::loadPosts() {}
++#endif
+ 
+ void MyMesh::pushPostToClient(ClientInfo *client, PostInfo &post) {
+   MESH_DEBUG_PRINTLN("room.post: pushPostToClient text=%s", post.text);
+@@ -1035,6 +1107,7 @@ void MyMesh::begin(FILESYSTEM *fs) {
+ 
+   acl.load(_fs, self_id);
+   region_map.load(_fs);
++  loadPosts();
+ 
+   // establish default-scope
+   {
+diff --git a/examples/simple_room_server/MyMesh.h b/examples/simple_room_server/MyMesh.h
+index d3c67b3..4f17367 100644
+--- a/examples/simple_room_server/MyMesh.h
++++ b/examples/simple_room_server/MyMesh.h
+@@ -223,6 +223,10 @@ class MyMesh : public mesh::Mesh, public CommonCLICallbacks
+ #endif
+ 
+   void addPost(ClientInfo* client, const char* postData);
++  // Hoptics: the room's posts are kept in flash so a restart or update doesn't empty the room
++  uint32_t newest_post_ts = 0;
++  void savePosts();
++  void loadPosts();
+   void storePost(const mesh::Identity& author, const char* postData);
+   void pushPostToClient(ClientInfo* client, PostInfo& post);
+   uint8_t getUnsyncedCount(ClientInfo* client);
+diff --git a/src/helpers/esp32/WebConfigServer.cpp b/src/helpers/esp32/WebConfigServer.cpp
+index 654eefb..c7f5da6 100644
+--- a/src/helpers/esp32/WebConfigServer.cpp
++++ b/src/helpers/esp32/WebConfigServer.cpp
+@@ -292,7 +292,7 @@ bool WebConfigServer::startSetupMode(char reply[]) {
+   // purely so WiFi.scanNetworks() below can populate the SSID picker.
+   WiFi.setAutoReconnect(false);
+   WiFi.disconnect(false /*keep radio on*/, true /*erase stored AP so it can't reconnect*/);
+-  snprintf(_ap_ssid, sizeof(_ap_ssid), "MeshCore-Setup-%02X%02X", _pub_key[0], _pub_key[1]);
++  snprintf(_ap_ssid, sizeof(_ap_ssid), "Hoptics-Setup-%02X%02X", _pub_key[0], _pub_key[1]);
+ #ifdef WEBCONFIG_AP_PASSWORD
+   bool ap_ok = WiFi.softAP(_ap_ssid, WEBCONFIG_AP_PASSWORD);
+ #else
+diff --git a/webui/index.html b/webui/index.html
+index bf0a8f4..22dc928 100644
+--- a/webui/index.html
++++ b/webui/index.html
+@@ -3,7 +3,7 @@
+ <head>
+ <meta charset="utf-8">
+ <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+-<title>MeshCore Config</title>
++<title>Hoptics Settings</title>
+ <style>
+ :root{
+   --bg:#f4f6f8; --card:#fff; --ink:#1a2330; --mut:#66738a; --line:#e2e7ee;
+@@ -211,7 +211,7 @@ body.tab-cli{padding-bottom:0}
+     <path d="M7.7 7.7a6 6 0 0 0 0 8.6M16.3 7.7a6 6 0 0 1 0 8.6M4.9 4.9a10 10 0 0 0 0 14.2M19.1 4.9a10 10 0 0 1 0 14.2"/>
+   </svg>
+   <div class="hmeta">
+-    <h1 id="h-name">MeshCore</h1>
++    <h1 id="h-name">Hoptics</h1>
+     <div id="h-sub">connecting&hellip;</div>
+   </div>
+   <span class="badge hide" id="h-badge"></span>
+@@ -578,7 +578,7 @@ body.tab-cli{padding-bottom:0}
+       <li>Open Safari or Chrome on this device.</li>
+       <li>Go to <b style="font-size:17px" id="exit-url">http://192.168.4.1</b></li>
+     </ol>
+-    <div class="note" style="margin-top:14px">Stay connected to the <b>MeshCore-Setup</b> WiFi network. Your progress here isn't carried over &mdash; the setup restarts in the browser, where it survives the screen locking.</div>
++    <div class="note" style="margin-top:14px">Stay connected to the <b>Hoptics-Setup</b> WiFi network. Your progress here isn't carried over &mdash; the setup restarts in the browser, where it survives the screen locking.</div>
+     <p style="text-align:center;margin-top:10px"><a href="#" onclick="document.getElementById('exit-ov').classList.remove('show');return false" style="font-size:13px">Go back</a></p>
+   </div>
+ </div>
+@@ -669,7 +669,7 @@ function boot(){
+     setBoardCmds(s.board_cmds);
+     // Room servers don't forward traffic (the firmware refuses "set repeat on"), so don't offer a switch that can't work
+     $$('[data-k="repeat"]').forEach(function(el){var row=el.closest(".sw");if(row)row.classList.toggle("hide",s.role==="room_server")});
+-    $("#h-name").textContent=s.name||"MeshCore";
++    $("#h-name").textContent=s.name||"Hoptics";
+     $("#h-sub").textContent=s.role+" · "+shortVer()+" · "+s.board;
+     var b=$("#h-badge");b.classList.remove("hide");
+     if(s.mode==="setup"){b.textContent="SETUP";b.classList.add("setup")}else{b.textContent="LAN"}
+@@ -1470,7 +1470,7 @@ function wizardSave(){
+         st.dirty={};
+         return;
+       }
+-      $("#wz-err").textContent="Couldn't reach the node to save. Check this device is still on the MeshCore-Setup WiFi, then retry.";
++      $("#wz-err").textContent="Couldn't reach the node to save. Check this device is still on the Hoptics-Setup WiFi, then retry.";
+       return;
+     }
+     var fails=(r.results||[]).filter(function(x){return!/^OK/i.test(x.reply)});
