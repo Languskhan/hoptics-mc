@@ -100,7 +100,7 @@ details{margin-top:6px}summary{cursor:pointer;color:var(--cyan);font-size:13px}
   <div class="two">
     <div class="card glass" style="display:flex;gap:20px;align-items:center">
       <canvas class="ring" id="ring"></canvas>
-      <div><div class="dim" style="font-size:12px;font-weight:600;letter-spacing:.5px">REPEATER HEALTH</div><div class="score" id="hscore">-</div><div class="dim" id="hsum">Needs 10 minutes of data.</div></div>
+      <div><div class="dim" style="font-size:12px;font-weight:600;letter-spacing:.5px">NODE HEALTH</div><div class="score" id="hscore">-</div><div class="dim" id="hsum">Needs 10 minutes of data.</div></div>
     </div>
     <div class="card glass"><h3>Health over time</h3><div class="chart"><canvas id="g-health" style="height:120px"></canvas><div class="tip"></div></div></div>
   </div>
@@ -112,7 +112,7 @@ details{margin-top:6px}summary{cursor:pointer;color:var(--cyan);font-size:13px}
   <div class="row glass" style="padding:10px 14px;border-radius:14px"><span class="dim">Range</span>
     <select id="range"><option value="3600">1 hour</option><option value="21600">6 hours</option><option value="86400" selected>24 hours</option><option value="604800">7 days</option><option value="2592000">30 days</option></select>
     <span class="dim" id="gnote"></span><span class="sp"></span><span class="dim">Click any point for the full picture of that 5 minutes.</span><button class="b" id="hcsv">Download history (CSV)</button></div>
-  <div class="card glass"><h3>Repeater health (0-100)</h3><div class="chart"><canvas id="g-health2"></canvas><div class="tip"></div></div></div>
+  <div class="card glass"><h3>Node health (0-100)</h3><div class="chart"><canvas id="g-health2"></canvas><div class="tip"></div></div></div>
   <div class="two">
     <div class="card glass"><h3>Noise floor (dBm)</h3><div class="chart"><canvas id="g-noise"></canvas><div class="tip"></div></div></div>
     <div class="card glass"><h3>Airtime used (%)</h3><div class="chart"><canvas id="g-air"></canvas><div class="tip"></div></div></div>
