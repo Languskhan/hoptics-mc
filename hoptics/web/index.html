@@ -15,7 +15,7 @@
   <div class="lcard">
     <div class="brand"><div class="dot"></div><div><h1>HOPTICS-MC</h1><small>MeshCore node</small></div></div>
     <h2>Sign in</h2>
-    <p>Enter the 6-digit PIN shown on the node under More &rarr; Web page (a board with no screen: on the Hoptics flasher after setting Wi-Fi, or <code>hx status</code> over USB).</p>
+    <p>Enter the 6-digit PIN shown on the node under More &rarr; Connect &rarr; Web page (a small screen: its Web page screen; no screen: on the Hoptics Download page after setting Wi-Fi, or <code>hx status</code> over USB).</p>
     <div class="pin">
       <input inputmode="numeric" autocomplete="one-time-code" maxlength="1" aria-label="PIN digit 1">
       <input inputmode="numeric" maxlength="1" aria-label="PIN digit 2">
@@ -26,7 +26,7 @@
     </div>
     <button class="btn primary wide" id="loginBtn">Sign in</button>
     <div class="err" id="loginErr"></div>
-    <div class="hint" id="loginHint">This page comes from the node itself, over your own Wi-Fi, encrypted (HTTPS) with a certificate the node made for itself. The first visit shows a browser warning: to be sure it's your node, compare the certificate's fingerprint with the one under More &rarr; Web page, or trust the node's certificate once (download it from /hoptics.crt). A new PIN can be made on the node at any time; it signs everyone out.</div>
+    <div class="hint" id="loginHint">This page comes from the node itself, over your own Wi-Fi, encrypted (HTTPS) with a certificate the node made for itself. The first visit shows a browser warning: to be sure it's your node, compare the certificate's fingerprint with the one under More &rarr; Connect &rarr; Web page, or trust the node's certificate once (download it from /hoptics.crt). A new PIN can be made on the node at any time; it signs everyone out.</div>
   </div>
 </div>
 <div id="app" class="hidden">

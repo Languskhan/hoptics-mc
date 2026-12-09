@@ -3,21 +3,25 @@
 The Hoptics touch interface on **MeshCore**: the same look as [Hoptics MT](https://github.com/Languskhan/hoptics-mt)
 (Meshtastic), with a MeshCore-style layout. Works with the MeshCore phone and web apps.
 
-**Status: public beta. The companion runs on all four boards below**; the version is on the [latest release](https://github.com/Languskhan/hoptics-mc/releases/latest) and on the colour screens under More > System > About. Testing it? See
+**Status: public beta** (the ThinkNode M7 dashboard also has a stable build). The version is on the [latest release](https://github.com/Languskhan/hoptics-mc/releases/latest) and on the colour screens under More > System > About. Testing it? See
 [docs/TESTING.md](docs/TESTING.md): installing, updating, what to try, and how to send a log when something goes wrong.
 
-| Board | Companion | Repeater | Room server | Observer |
-|---|---|---|---|---|
-| LilyGO T-Deck / T-Deck Plus | beta | planned | planned | planned |
-| Elecrow ThinkNode M9 | beta | planned | planned | planned |
-| Heltec V4 + touch kit | beta | planned | planned | planned |
-| Heltec V4-R8 + Expansion Kit V2 | beta | planned | planned | planned |
-| Heltec V4 on its own (0.96" screen or none) | new, untested on hardware | planned | planned | planned |
-| Heltec V4-R8 on its own (0.96" screen or none) | new, untested on hardware | planned | planned | planned |
-| B&Q Station G2 (1.3" screen) | new, untested on hardware | planned | planned | planned |
+| Board | What it runs | Channel |
+|---|---|---|
+| LilyGO T-Deck / T-Deck Plus | Companion: the Hoptics-MC screens and web page | beta |
+| Elecrow ThinkNode M9 | Companion: the Hoptics-MC screens and web page | beta |
+| Heltec V4 + touch kit | Companion: the Hoptics-MC screens and web page | beta |
+| Heltec V4-R8 + Expansion Kit V2 | Companion: the Hoptics-MC screens and web page | beta |
+| Heltec V4 or V4-R8 on its own (0.96" screen or none) | Hoptics-MC Lite companion, plus MeshCore's USB companion, repeater, observer and KISS modem; the Hoptics dashboard roles are in testing | new, untested on hardware |
+| B&Q Station G2 (1.3" screen) | Hoptics-MC Lite companion, the Hoptics dashboard (observer + repeater or room server), and MeshCore's other roles | beta |
+| Heltec RadioCore RC32 (1.08" screen or none) | The Hoptics dashboard (observer + repeater or room server); companion and MeshCore's other roles are in testing | beta |
+| Elecrow ThinkNode M7 (no screen, PoE) | The Hoptics dashboard (observer + repeater or room server), companion and KISS modem: see [m7/README.md](m7/README.md) | stable and beta |
+| M5Stack Cardputer Zero (Linux) | Hoptics Zero: see [zero/](zero/) | beta |
 
 Works anywhere MeshCore does: pick your country's radio band and your mesh's settings under More → Radio.
-Download the firmware for your board from the [latest release](https://github.com/Languskhan/hoptics-mc/releases/latest).
+Install the firmware for your board from the [Hoptics Download page](https://languskhan.github.io/hoptics-mt/download/), which lists every
+build by channel (Stable, Beta, Testing) and checks each file before it installs. The files are also on the
+[latest release](https://github.com/Languskhan/hoptics-mc/releases/latest).
 
 ## What it does (companion)
 
@@ -82,11 +86,11 @@ starts off, as B&Q advise. There is no battery reading, so Home shows "DC" where
 The board on its own, with its small screen or without one, runs the same companion and the same web page as the
 kits. Use it with the MeshCore apps over Bluetooth as usual; the web page is extra and off until you turn it on.
 
-- **Wi-Fi name and password go in over USB**, since there is no keyboard: plug the board into a computer and use the Wi-Fi box
-  on the Hoptics flasher page, or open a serial terminal (115200) and send `hx ssid <name>`, then `hx pass <password>`. That saves the network and turns the
+- **Wi-Fi name and password go in over USB**, since there is no keyboard: plug the board into a computer and use Set up this radio over USB
+  on the Hoptics Download page (or the Wi-Fi box on its Testers page), or open a serial terminal (115200) and send `hx ssid <name>`, then `hx pass <password>`. That saves the network and turns the
   web page on. `hx status` shows the address, the sign-in PIN and the Bluetooth PIN; `hx tz <minutes from UTC>` sets the
-  clock's time zone (the flasher page sends your computer's); `hx help` lists the rest.
-- **With the 0.96" screen:** click the button to change page (Home, Web page, Radio, Advert). On the Web page, hold
+  clock's time zone (those pages send your computer's); `hx help` lists the rest.
+- **With the 0.96" screen:** click the button to change page (Home, Web page, Radio, Site check, Advert). On the Web page, hold
   the button for a second to turn Wi-Fi and the page on or off; the screen then shows the address and the 6-digit
   PIN. Three clicks make a new PIN. The screen rests after a minute; any press wakes it.
 - **Without a screen:** hold the button for a second to turn the web page on (two flashes of the LED) or off (one
@@ -113,7 +117,7 @@ What strangers can send the radio (packets over the air, the live feed, a browse
 as hostile; [SECURITY.md](SECURITY.md) has the rules the code follows and how to report a problem. In short:
 
 - **The web page is encrypted (HTTPS).** The PIN, the sign-in cookie (Secure, HttpOnly) and backups can't be read
-  off the Wi-Fi. The certificate is the node's own: check its fingerprint against More → Web page, or trust it
+  off the Wi-Fi. The certificate is the node's own: check its fingerprint against More → Connect → Web page, or trust it
   once on your phone or computer. If HTTPS can't start, the page stays off. Backups leave private channels' keys out unless you tick
   "Include private channel keys"; restoring a backup without keys keeps the keys already on the node.
 - **Wrong PINs lock out only the device that sent them:** five tries, then a minute, doubling up to 15 minutes.
