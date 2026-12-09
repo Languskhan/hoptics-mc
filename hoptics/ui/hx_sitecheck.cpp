@@ -64,16 +64,23 @@ const Filter FILTERS[] = {
 };
 } // namespace
 
-int thermalFloor(float bwKHz)
+int thermalFloor(float bwKHz, float lnaDb, float lnaNf)
 {
     if (!finite(bwKHz) || bwKHz < 1.0f || bwKHz > 2000.0f)
         bwKHz = 62.5f;
-    return (int)std::lround(-174.0f + 10.0f * std::log10(bwKHz * 1000.0f)) + NOISE_FIGURE;
+    float nf = (float)NOISE_FIGURE, gain = 0;
+    if (finite(lnaDb) && finite(lnaNf) && lnaDb > 0.0f && lnaDb <= 40.0f && lnaNf >= 0.0f && lnaNf <= 20.0f) {
+        // Friis: F = F1 + (F2 - 1) / G1
+        const float f = std::pow(10.0f, lnaNf / 10.0f) + (std::pow(10.0f, nf / 10.0f) - 1.0f) / std::pow(10.0f, lnaDb / 10.0f);
+        nf = 10.0f * std::log10(f);
+        gain = lnaDb;
+    }
+    return (int)std::lround(-174.0f + 10.0f * std::log10(bwKHz * 1000.0f) + nf + gain);
 }
 
-void noiseBands(float bwKHz, int &quietMax, int &noisyMin)
+void noiseBands(float bwKHz, int &quietMax, int &noisyMin, float lnaDb, float lnaNf)
 {
-    const int f = thermalFloor(bwKHz);
+    const int f = thermalFloor(bwKHz, lnaDb, lnaNf);
     quietMax = f + QUIET_OVER;
     noisyMin = f + NOISY_OVER;
 }
@@ -110,7 +117,8 @@ Result analyze(const Input &in)
         r.median = r.p95 = in.gainBoosted; // one reading, from the gain step
     }
     int quietMax, noisyMin;
-    noiseBands(in.bw, quietMax, noisyMin);
+    noiseBands(in.bw, quietMax, noisyMin, in.lnaDb, in.lnaNf);
+    r.lna = finite(in.lnaDb) && in.lnaDb > 0.0f;
     r.quietMax = (int16_t)quietMax, r.noisyMin = (int16_t)noisyMin;
     if (r.median)
         r.level = r.median <= quietMax ? Level::Quiet : r.median >= noisyMin ? Level::Noisy : Level::Elevated;
@@ -273,7 +281,12 @@ void describe(const Result &r, char *out, size_t n)
 
     switch (r.gain) {
     case Gain::Overload: o.add("Gain test: the floor dropped %d dB with less gain - the receiver is being overloaded\n", -r.gainDelta); break;
-    case Gain::External: o.add("Gain test: no change with less gain - the noise comes from outside the radio\n"); break;
+    case Gain::External:
+        if (r.lna)
+            o.add("Gain test: no change with less gain - normal for this board, whose receive amplifier sets the noise\n");
+        else
+            o.add("Gain test: no change with less gain - the noise comes from outside the radio\n");
+        break;
     case Gain::ReceiverLimited: o.add("Gain test: the floor rose %d dB with less gain - normal for a quiet site\n", r.gainDelta); break;
     case Gain::Unknown: o.add("Gain test: not available on this radio\n"); break;
     }

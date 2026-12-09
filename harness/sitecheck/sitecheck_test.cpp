@@ -186,6 +186,23 @@ int main()
         CHECK(analyze(in).ratingW == 2.0f); // 1 W out
     }
 
+    { // a receive amplifier ahead of the chip: the Station G2's 18.8 dB of gain and 1.8 dB noise figure make a pair
+      // with a 1.9 dB noise figure (B&Q's own sum), so a quiet site reads -174 + 48 + 1.9 + 18.8 = -105 dBm at 62.5 kHz
+        CHECK(thermalFloor(62.5f, 18.8f, 1.8f) == -105);
+        CHECK(thermalFloor(62.5f, 0, 0) == -120);
+        CHECK(thermalFloor(62.5f, std::numeric_limits<float>::quiet_NaN(), 1.8f) == -120);
+        CHECK(thermalFloor(62.5f, 500.0f, 1.8f) == -120);
+        Input in = site(-104, -104, -104, -100);
+        CHECK(analyze(in).level == Level::Noisy); // a bare radio reading -104 is noisy
+        in.lnaDb = 18.8f, in.lnaNf = 1.8f;
+        Result r = analyze(in);
+        CHECK(r.level == Level::Quiet); // a G2 reading -104 is as quiet as it gets
+        CHECK(r.verdict == Verdict::NoFilter);
+        char b[1200];
+        describe(r, b, sizeof(b));
+        CHECK(strstr(b, "receive amplifier") != nullptr);
+    }
+
     // ---- readings no radio should give
     {
         Input in = site(-100, -100, -106, -105, 890, 60, 10);

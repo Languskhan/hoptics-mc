@@ -41,6 +41,8 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
     in.agcSecs = r.get<uint16_t>();
     in.bw = r.get<float>();
     in.txOutTenths = r.get<int16_t>();
+    in.lnaDb = r.get<float>();
+    in.lnaNf = r.get<float>();
     const uint16_t outLen = r.get<uint16_t>() % 1600;
     for (int i = 0; i < MAX_NOISE; i++)
         in.noise[i] = r.get<int16_t>();

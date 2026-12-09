@@ -481,7 +481,7 @@ V.overview = {
     $("tNodesV").textContent = heard; $("tNodesS").textContent = "in 24 h · " + S.nodes.size + " known";
     const m = Math.floor(now / 60), rf = d.perMin ? d.perMin[d.perMin.length - 1] || 0 : S.rfMin.get(m) || 0, net = S.netMin.get(m - 1) || 0;
     $("tRateV").replaceChildren(String(rf), el("small", "", net ? "+" + net + " net" : "")); $("tRateS").textContent = (st.rx || 0) + " heard · " + (st.tx || 0) + " sent";
-    $("tNoiseV").replaceChildren(st.noise ? String(st.noise) : "-", el("small", "", "dBm")); $("tNoiseS").textContent = st.noise ? noiseWord(st.noise, (S.snap.radio || {}).bw) : "measuring";
+    $("tNoiseV").replaceChildren(st.noise ? String(st.noise) : "-", el("small", "", "dBm")); $("tNoiseS").textContent = st.noise ? noiseWord(st.noise, (S.snap.radio || {}).bw, (S.snap.radio || {}).floor) : "measuring";
     const b = d.node.batt || {};
     $("tBattV").replaceChildren(b.pct >= 101 ? "USB" : b.pct >= 0 ? String(b.pct) : "-", el("small", "", b.pct >= 0 && b.pct < 101 ? "%" : "")); $("tBattS").textContent = b.mv ? (b.mv / 1000).toFixed(2) + " V" : "";
     const air = d.up ? (st.airTxS || 0) / d.up * 100 : 0;
@@ -1734,8 +1734,9 @@ V.files = {
 // The noise-floor bands, the same as the node's (hx_sitecheck.cpp): thermal noise in the channel (-174 dBm/Hz + 10 log10
 // of the bandwidth) plus a 6 dB noise figure is the floor; quiet up to 8 dB over it, noisy from 15 dB over it. At
 // 62.5 kHz that is -112 and -105 dBm.
+// A board with a receive amplifier (the Station G2) reads higher, so the node sends its own floor (radio.floor).
 const noiseFloorOf = (bw) => Math.round(-174 + 10 * Math.log10((bw > 1 && bw < 2000 ? bw : 62.5) * 1000)) + 6;
-const noiseWord = (nf, bw) => { const f = noiseFloorOf(bw); return nf <= f + 8 ? "quiet" : nf < f + 15 ? "some noise" : "noisy"; };
+const noiseWord = (nf, bw, floor) => { const f = Number.isFinite(floor) && floor < 0 ? floor : noiseFloorOf(bw); return nf <= f + 8 ? "quiet" : nf < f + 15 ? "some noise" : "noisy"; };
 const SITE_TONE = { nofilter: "--green", wideband: "--amber", cavity: "--amber", notch: "--amber", wonthelp: "--red", maybe: "--muted", needdata: "--muted" };
 const SITE_HELP = [
   ["What it measures", [

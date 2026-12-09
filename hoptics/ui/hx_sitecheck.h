@@ -38,10 +38,21 @@ constexpr float SCAN_SLICE = 0.5f; // MHz the radio hears at each point
 // it down to SAFE_DBM
 constexpr int STRONG_DBM = -50, SAFE_DBM = -60;
 
-// thermal noise in a channel bwKHz wide plus a 6 dB noise figure (dBm); 62.5 kHz when the bandwidth isn't known
-int thermalFloor(float bwKHz);
+// A receive amplifier ahead of the radio chip raises every level the chip reads by its gain, and MeshCore does not
+// take that off. The Station G2's is 18.8 dB of gain with a 1.8 dB noise figure at 915 MHz (B&Q's wiki, "Ultra-Low
+// Noise Figure LNA for LoRa"), so a perfectly quiet G2 reads about -105 dBm at 62.5 kHz, not -120. The Heltec V4's
+// front-end module has one too, but no published gain: its readings are not corrected yet.
+#ifdef STATION_G2
+constexpr float BOARD_LNA_DB = 18.8f, BOARD_LNA_NF = 1.8f;
+#else
+constexpr float BOARD_LNA_DB = 0.0f, BOARD_LNA_NF = 0.0f;
+#endif
+// the level the chip reads at a perfectly quiet site (dBm): thermal noise in a channel bwKHz wide (62.5 when unknown)
+// plus the receiver's noise figure. The chip's own is 6 dB (the figure B&Q use for the SX1262, from Semtech's
+// AN1200.22); with an amplifier ahead of it, Friis' formula gives the pair's, and the amplifier's gain is added
+int thermalFloor(float bwKHz, float lnaDb = BOARD_LNA_DB, float lnaNf = BOARD_LNA_NF);
 // the noise-floor bands for that bandwidth: quiet at or under quietMax, noisy at or over noisyMin
-void noiseBands(float bwKHz, int &quietMax, int &noisyMin);
+void noiseBands(float bwKHz, int &quietMax, int &noisyMin, float lnaDb = BOARD_LNA_DB, float lnaNf = BOARD_LNA_NF);
 // the Station G2's setting feeds its amplifier: what leaves the socket, in tenths of a dBm, from B&Q's measurements
 // for settings 6 to 19 (19 is 36.5 dBm, 4.47 W, on US915); any other setting is returned as it is (x 10)
 int16_t g2OutputTenths(int8_t setting, float freqMhz);
@@ -56,6 +67,7 @@ struct Input {
     float scanStart = SCAN_START, scanStep = SCAN_STEP;
     float freq = 0;      // the radio's frequency (MHz)
     float bw = 0;        // its bandwidth (kHz); 0 = unknown, taken as 62.5
+    float lnaDb = BOARD_LNA_DB, lnaNf = BOARD_LNA_NF; // a receive amplifier ahead of the chip (0: none)
     int8_t txPower = 22; // the transmit power setting (dBm)
     int16_t txOutTenths = 0; // what leaves the board after an amplifier, in tenths of a dBm; 0 = the same as txPower
     bool agcKnown = false;
@@ -80,6 +92,7 @@ struct Result {
     Confidence confidence = Confidence::Low;
     Level level = Level::Unknown;
     Gain gain = Gain::Unknown;
+    bool lna = false; // the board has a receive amplifier ahead of the chip
     int16_t median = 0, p95 = 0; // noise floor (dBm), 0 = unknown
     int samples = 0;             // noise samples used
     int8_t gainDelta = 0;        // saving - boosted (dB)

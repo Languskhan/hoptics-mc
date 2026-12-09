@@ -5815,7 +5815,7 @@ void App::webJson(std::string &o, uint32_t contactsHave, uint32_t packetsHave, u
     int32_t hashMode = -1;
     if (!m.getSetting("hash_mode", hashMode))
         hashMode = -1;
-    jsf(o, ",\"radio\":{\"freq\":%.3f,\"bw\":%g,\"sf\":%u,\"cr\":%u,\"tx\":%d,\"hash\":%ld}", r.freq, r.bw, r.sf, r.cr, r.txPower,
+    jsf(o, ",\"radio\":{\"freq\":%.3f,\"bw\":%g,\"sf\":%u,\"cr\":%u,\"tx\":%d,\"floor\":%d,\"hash\":%ld}", r.freq, r.bw, r.sf, r.cr, r.txPower, hxsite::thermalFloor(r.bw),
         (long)hashMode);
     jsf(o, ",\"stats\":{\"rx\":%lu,\"tx\":%lu,\"flood\":%lu,\"direct\":%lu,\"dups\":%lu,\"airTxS\":%lu,\"noise\":%d,\"lastRssi\":%d,\"lastSnr\":%.2f}",
         (unsigned long)s.rx, (unsigned long)s.tx, (unsigned long)s.rxFlood, (unsigned long)s.rxDirect, (unsigned long)s.dups,
