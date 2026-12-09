@@ -15,6 +15,9 @@
 #include "NodePrefs.h"
 #include "hx_hal.h"
 #include "hx_ui.h"
+#ifdef HOPTICS_CITY
+#include "hx_city.h"
+#endif
 
 class UITask : public AbstractUITask, public hx::Model
 {
@@ -47,6 +50,10 @@ class UITask : public AbstractUITask, public hx::Model
     bool gpsFix(int32_t &lat, int32_t &lon) const override;
     int gpsSatellites(bool &on, bool &fix) const override;
     bool gpsCanSleep() const override;
+#ifdef HOPTICS_CITY
+    const char *cityName() const override { return citySteady.shown(); }
+    bool cityInfo(char *out, size_t n) const override;
+#endif
     hx::Radio radio() const override;
     hx::Stats stats() const override;
     size_t contactCount() const override;
@@ -156,6 +163,22 @@ class UITask : public AbstractUITask, public hx::Model
     bool gpsAsleep = false; // the power schedule has it off
     uint32_t gpsSince = 0, gpsFixAt = 0;
     void gpsSchedule(LocationProvider *lp, uint32_t ms);
+#ifdef HOPTICS_CITY
+    // the city locator: /cities.bin on the card is read into PSRAM a piece per loop pass (the card shares its bus
+    // with the radio on some boards, so one long read would stall it), at the first GPS fix after a start; then the
+    // fix is looked up every 10 s. Nothing is sent and nothing goes in the log: the position stays on the node
+    enum class City : uint8_t { Waiting, NoCard, NoFile, Loading, Ready, Bad, TooBig, NoMemory };
+    City cityState = City::Waiting;
+    uint8_t *cityBuf = nullptr;
+    void *cityFile = nullptr; // FatFS FIL, while loading
+    size_t cityLen = 0, cityGot = 0;
+    int64_t cityBadSize = -1; // the size of the file refused: a different file is looked at again
+    uint32_t cityNext = 0;
+    hxcity::Steady citySteady;
+    void cityTick(uint32_t ms);
+    void cityLoadStep(void);
+    void cityLoadEnd(City result);
+#endif
     // live feed. Recent packets by hash: what the radio heard itself, what the feed showed, what we sent and which
     // observers heard it (to say "heard by 3 observers")
     struct Seen {

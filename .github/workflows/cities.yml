@@ -1,0 +1,106 @@
+name: city-files
+
+# Builds the city locator's boundary file for every US state (plus DC and Puerto Rico) from US Census TIGER/Line
+# place boundaries (public domain) and attaches them to a GitHub Release. A state too big for one file (over about
+# 4 MB) is split into north/south or east/west parts by tools/make_cities.py; none is today (the biggest is 2.1 MB).
+# Run it from the Actions tab: "city-files" -> Run workflow. No secrets; it only needs to edit the Release.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to attach the files to (made if missing)"
+        required: true
+        default: "cities-v1"
+      year:
+        description: "TIGER/Line year"
+        required: true
+        default: "2024"
+
+permissions:
+  contents: write
+
+jobs:
+  cities:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Tools
+        run: pip install pyshp shapely
+
+      - name: Build a file for every state
+        env:
+          YEAR: ${{ github.event.inputs.year }}
+        run: |
+          set -euo pipefail
+          case "$YEAR" in (20[0-9][0-9]) ;; (*) echo "year must be four digits"; exit 1;; esac
+          mkdir -p dist census
+          STATES="01:alabama 02:alaska 04:arizona 05:arkansas 06:california 08:colorado
+            09:connecticut 10:delaware 11:district-of-columbia 12:florida 13:georgia 15:hawaii
+            16:idaho 17:illinois 18:indiana 19:iowa 20:kansas 21:kentucky 22:louisiana 23:maine
+            24:maryland 25:massachusetts 26:michigan 27:minnesota 28:mississippi 29:missouri
+            30:montana 31:nebraska 32:nevada 33:new-hampshire 34:new-jersey 35:new-mexico
+            36:new-york 37:north-carolina 38:north-dakota 39:ohio 40:oklahoma 41:oregon
+            42:pennsylvania 44:rhode-island 45:south-carolina 46:south-dakota 47:tennessee
+            48:texas 49:utah 50:vermont 51:virginia 53:washington 54:west-virginia
+            55:wisconsin 56:wyoming 72:puerto-rico"
+          : > census/index.txt
+          for s in $STATES; do
+            fips=${s%%:*}; slug=${s#*:}
+            base="tl_${YEAR}_${fips}_place"
+            echo "::group::$slug ($fips)"
+            curl -sSfL --retry 4 --retry-delay 10 -o "census/$base.zip" \
+              "https://www2.census.gov/geo/tiger/TIGER${YEAR}/PLACE/$base.zip"
+            unzip -q -o "census/$base.zip" -d "census/$fips"
+            python3 tools/make_cities.py --state "census/$fips/$base" "dist/cities-$slug" | tee -a census/index.txt
+            rm -rf "census/$fips" "census/$base.zip"
+            echo "::endgroup::"
+          done
+          # a smaller file for the Sacramento area
+          curl -sSfL --retry 4 -o census/ca.zip "https://www2.census.gov/geo/tiger/TIGER${YEAR}/PLACE/tl_${YEAR}_06_place.zip"
+          unzip -q -o census/ca.zip -d census/06
+          python3 tools/make_cities.py "census/06/tl_${YEAR}_06_place" dist/cities-sacramento-foothills.bin
+          (cd dist && sha256sum *.bin > SHA256SUMS-cities.txt)
+          ls -la dist
+
+      - name: Write the release notes
+        env:
+          YEAR: ${{ github.event.inputs.year }}
+        run: |
+          {
+            echo "City files for the Hoptics-MC **city locator** (T-Deck Plus, ThinkNode M9, Heltec V4-R8 Kit V2)."
+            echo
+            echo "1. Download the file for your state and rename it to \`cities.bin\`."
+            echo "2. Put it in the top folder of the node's microSD card: with a card reader, or on the web page's **Files** tab (Wi-Fi)."
+            echo "3. Restart the node, turn GPS on and go outside. Within a minute of a fix the screen says \"Now in ...\"."
+            echo
+            echo "Nothing is sent: the position never leaves the node. Census-designated places (Orangevale, Fair Oaks...) are"
+            echo "statistical areas, not legal city limits. Boundaries: US Census Bureau TIGER/Line $YEAR (public domain), simplified to about 5 m."
+            echo
+            if grep -qE -- '-(north|south|east|west)[a-z]*\.bin ' census/index.txt; then
+              echo "Big states come in parts (north/south or east/west): pick the part you are in. Towns on a dividing line are in both."
+              echo
+            fi
+            echo "| File | Places | Size |"
+            echo "| --- | ---: | ---: |"
+            grep '^FILE ' census/index.txt | sort -k2 | awk '{ printf "| `%s` | %s | %.1f MB |\n", $2, $3, $4/1048576 }'
+          } > notes.md
+          cat notes.md
+
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.inputs.tag }}
+        run: |
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" dist/*.bin dist/SHA256SUMS-cities.txt --clobber
+            gh release edit "$TAG" --notes-file notes.md
+          else
+            gh release create "$TAG" dist/*.bin dist/SHA256SUMS-cities.txt --target "$GITHUB_SHA" \
+              --title "Hoptics city files ($TAG)" --notes-file notes.md --latest=false
+          fi

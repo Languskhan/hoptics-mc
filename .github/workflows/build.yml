@@ -50,6 +50,9 @@ jobs:
       - name: Site check analysis, hostile readings included (ASan/UBSan)
         run: bash harness/sitecheck/run.sh
 
+      - name: City locator, hostile card files included (ASan/UBSan)
+        run: bash harness/city/run.sh
+
       - name: Fuzz the parsers that read strangers' input (libFuzzer, ASan/UBSan)
         timeout-minutes: 14
         run: |
