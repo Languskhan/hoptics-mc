@@ -8,6 +8,7 @@
 #include "hx_tls.h"
 #include "hx_ota.h"
 #include "hx_parse.h"
+#include "hx_sitecheck.h"
 #include "hx_sd.h"
 #include "map/hx_tiles.h"
 #include "hx_hal.h"
@@ -660,6 +661,14 @@ hx::Stats UITask::stats() const
     s.rx = radio_driver.getPacketsRecv();
     s.tx = radio_driver.getPacketsSent();
     s.noiseFloor = (int16_t)radio_driver.getNoiseFloor();
+    // which receive amplifier is ahead of the chip right now (hx_sitecheck.h): it shifts every level the chip reads
+#if defined(STATION_G2)
+    hxsite::setBoardLna(18.8f, 1.8f);
+#elif defined(HELTEC_V4_R8)
+    hxsite::setBoardLna(board.isLoRaFemLnaEnabled() ? 23.0f : 0.0f, 2.0f);
+#elif defined(HELTEC_LORA_V4) // a V4.3 has the KCT8103L, earlier ones the GC1109: the board's name says which
+    hxsite::setBoardLna(!board.isLoRaFemLnaEnabled() ? 0.0f : strstr(board.getManufacturerName(), "V4.3") ? 23.0f : 17.0f, 2.0f);
+#endif
     s.airtimeTxMs = the_mesh.getTotalAirTime();
     s.uptimeS = millis() / 1000;
     s.lastRssi = (int16_t)radio_driver.getLastRSSI();

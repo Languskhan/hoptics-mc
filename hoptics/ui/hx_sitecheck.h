@@ -39,23 +39,31 @@ constexpr float SCAN_SLICE = 0.5f; // MHz the radio hears at each point
 constexpr int STRONG_DBM = -50, SAFE_DBM = -60;
 
 // A receive amplifier ahead of the radio chip raises every level the chip reads by its gain, and MeshCore does not
-// take that off. The Station G2's is 18.8 dB of gain with a 1.8 dB noise figure at 915 MHz (B&Q's wiki, "Ultra-Low
-// Noise Figure LNA for LoRa"), so a perfectly quiet G2 reads about -105 dBm at 62.5 kHz, not -120. The Heltec V4's
-// front-end module has one too, but no published gain: its readings are not corrected yet.
-#ifdef STATION_G2
-constexpr float BOARD_LNA_DB = 18.8f, BOARD_LNA_NF = 1.8f;
-#else
-constexpr float BOARD_LNA_DB = 0.0f, BOARD_LNA_NF = 0.0f;
-#endif
+// take that off. Published figures (gain, noise figure):
+//   Station G2            18.8 dB, 1.8 dB  (B&Q's wiki, "Ultra-Low Noise Figure LNA for LoRa")
+//   Heltec V4 (GC1109)    17 dB,   2 dB    (Heltec's wiki, "LoRa 32 V4 receiver sensitivity issue discussed")
+//   Heltec V4.3 / V4-R8   23 dB,   2 dB    (KCT8103L: Meshtastic's 23 dB correction, and bench readings of 21.5-23.5 dB;
+//                                           its noise figure is not published: 2 dB is assumed, and 1 dB either way
+//                                           moves the floor by 1 dB)
+// So a perfectly quiet site reads about -105, -107 and -101 dBm on them at 62.5 kHz, not -120. The firmware says which
+// amplifier is in the path right now (the Heltec's can be switched off): 0 dB = none.
+void setBoardLna(float gainDb, float nfDb);
+float boardLnaDb();
+float boardLnaNf();
 // the level the chip reads at a perfectly quiet site (dBm): thermal noise in a channel bwKHz wide (62.5 when unknown)
-// plus the receiver's noise figure. The chip's own is 6 dB (the figure B&Q use for the SX1262, from Semtech's
-// AN1200.22); with an amplifier ahead of it, Friis' formula gives the pair's, and the amplifier's gain is added
-int thermalFloor(float bwKHz, float lnaDb = BOARD_LNA_DB, float lnaNf = BOARD_LNA_NF);
+// plus the receiver's noise figure. The chip's own is 6 dB (the figure B&Q and Heltec both use for the SX1262); with
+// an amplifier ahead of it, Friis' formula gives the pair's, and the amplifier's gain is added
+int thermalFloor(float bwKHz, float lnaDb, float lnaNf);
+inline int thermalFloor(float bwKHz) { return thermalFloor(bwKHz, boardLnaDb(), boardLnaNf()); }
 // the noise-floor bands for that bandwidth: quiet at or under quietMax, noisy at or over noisyMin
-void noiseBands(float bwKHz, int &quietMax, int &noisyMin, float lnaDb = BOARD_LNA_DB, float lnaNf = BOARD_LNA_NF);
+void noiseBands(float bwKHz, int &quietMax, int &noisyMin, float lnaDb, float lnaNf);
+inline void noiseBands(float bwKHz, int &quietMax, int &noisyMin) { noiseBands(bwKHz, quietMax, noisyMin, boardLnaDb(), boardLnaNf()); }
 // the Station G2's setting feeds its amplifier: what leaves the socket, in tenths of a dBm, from B&Q's measurements
 // for settings 6 to 19 (19 is 36.5 dBm, 4.47 W, on US915); any other setting is returned as it is (x 10)
 int16_t g2OutputTenths(int8_t setting, float freqMhz);
+// the Heltec V4's setting feeds its amplifier too: about 12 dB more comes out (MeshCore's board file: 10 gives 22 dBm;
+// Heltec: 11 gives about 22), up to the 28 dBm the board is rated for. Tenths of a dBm
+int16_t v4OutputTenths(int8_t setting);
 
 struct Input {
     int16_t noise[MAX_NOISE] = {}; // noise floor samples (dBm), oldest first; 0 = no reading
@@ -67,7 +75,7 @@ struct Input {
     float scanStart = SCAN_START, scanStep = SCAN_STEP;
     float freq = 0;      // the radio's frequency (MHz)
     float bw = 0;        // its bandwidth (kHz); 0 = unknown, taken as 62.5
-    float lnaDb = BOARD_LNA_DB, lnaNf = BOARD_LNA_NF; // a receive amplifier ahead of the chip (0: none)
+    float lnaDb = boardLnaDb(), lnaNf = boardLnaNf(); // a receive amplifier ahead of the chip (0: none)
     int8_t txPower = 22; // the transmit power setting (dBm)
     int16_t txOutTenths = 0; // what leaves the board after an amplifier, in tenths of a dBm; 0 = the same as txPower
     bool agcKnown = false;

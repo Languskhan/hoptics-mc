@@ -3273,8 +3273,10 @@ void App::runSiteCheck(void)
     const Radio rd = m.radio();
     in.freq = rd.freq;
     in.bw = rd.bw;
-#ifdef STATION_G2 // the setting feeds the amplifier: the filter has to carry what comes out of it
+#if defined(STATION_G2) // the setting feeds the amplifier: the filter has to carry what comes out of it
     in.txOutTenths = hxsite::g2OutputTenths(rd.txPower, rd.freq);
+#elif defined(HELTEC_LORA_V4) || defined(HELTEC_V4_R8)
+    in.txOutTenths = hxsite::v4OutputTenths(rd.txPower);
 #endif
     in.txPower = rd.txPower;
     int32_t agc = 0;

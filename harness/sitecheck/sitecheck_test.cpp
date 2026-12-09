@@ -203,6 +203,28 @@ int main()
         CHECK(strstr(b, "receive amplifier") != nullptr);
     }
 
+    { // the Heltec boards: the GC1109 (17 dB, 2 dB) reads -107 dBm at a quiet site, the KCT8103L (23 dB) -101; and
+      // the board's own setting is used when the firmware says an amplifier is in the path
+        CHECK(thermalFloor(62.5f, 17.0f, 2.0f) == -107);
+        CHECK(thermalFloor(62.5f, 23.0f, 2.0f) == -101);
+        setBoardLna(23.0f, 2.0f);
+        CHECK(thermalFloor(62.5f) == -101);
+        Input in = site(-90, -90, -90, -95); // Heltec's own median for a V4 with no SAW filter is -88 dBm
+        CHECK(in.lnaDb == 23.0f);
+        CHECK(analyze(in).level == Level::Elevated);
+        setBoardLna(0, 0); // switched off: back to the chip's own floor
+        CHECK(thermalFloor(62.5f) == -120);
+        CHECK(Input().lnaDb == 0.0f);
+        // its amplifier: 12 dB over the setting, up to 28 dBm (0.63 W), so 2 W at the top and 1 W at the default
+        CHECK(v4OutputTenths(10) == 220);
+        CHECK(v4OutputTenths(22) == 280);
+        CHECK(v4OutputTenths(-9) == 30);
+        in.txPower = 22, in.txOutTenths = v4OutputTenths(22);
+        CHECK(analyze(in).ratingW == 2.0f);
+        in.txPower = 10, in.txOutTenths = v4OutputTenths(10);
+        CHECK(analyze(in).ratingW == 1.0f);
+    }
+
     // ---- readings no radio should give
     {
         Input in = site(-100, -100, -106, -105, 890, 60, 10);

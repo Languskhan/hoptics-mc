@@ -64,6 +64,16 @@ const Filter FILTERS[] = {
 };
 } // namespace
 
+namespace
+{
+float lnaGain = 0, lnaNoise = 0;
+}
+void setBoardLna(float gainDb, float nfDb) { lnaGain = gainDb, lnaNoise = nfDb; }
+float boardLnaDb() { return lnaGain; }
+float boardLnaNf() { return lnaNoise; }
+
+int16_t v4OutputTenths(int8_t setting) { return (int16_t)std::max(-90, std::min(280, (int)setting * 10 + 120)); }
+
 int thermalFloor(float bwKHz, float lnaDb, float lnaNf)
 {
     if (!finite(bwKHz) || bwKHz < 1.0f || bwKHz > 2000.0f)
