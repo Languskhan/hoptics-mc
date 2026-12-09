@@ -170,15 +170,20 @@ int main()
         in.bw = 62.5f;
         CHECK(analyze(in).level == Level::Elevated);
     }
-    { // the Station G2's setting is not its output: 19 is 36.5 dBm (about 4.5 W), so the filter needs 8 W or more
-        CHECK(g2OutputDbm(19, 910.525f) == 37);
-        CHECK(g2OutputDbm(10, 910.525f) == 30);
-        CHECK(g2OutputDbm(6, 869.618f) == 27);
-        CHECK(g2OutputDbm(22, 910.525f) == 22);
-        CHECK(g2OutputDbm(-9, 910.525f) == -9);
+    { // the Station G2's setting is not its output: 19 is 36.5 dBm (4.47 W) on US915, so twice that is 8.9 W: 9 W
+        CHECK(g2OutputTenths(19, 910.525f) == 365);
+        CHECK(g2OutputTenths(10, 910.525f) == 300); // 1 W
+        CHECK(g2OutputTenths(6, 869.618f) == 270);
+        CHECK(g2OutputTenths(19, 869.618f) == 370);
+        CHECK(g2OutputTenths(22, 910.525f) == 220);
+        CHECK(g2OutputTenths(-9, 910.525f) == -90);
         Input in = site(-100, -100, -106, -105, 890, 60, 10);
-        in.txPower = g2OutputDbm(19, in.freq);
-        CHECK(analyze(in).ratingW == 11.0f); // 2 x 5.01 W, rounded up
+        in.txPower = 19;
+        in.txOutTenths = g2OutputTenths(19, in.freq);
+        CHECK(analyze(in).ratingW == 9.0f);
+        in.txPower = 10;
+        in.txOutTenths = g2OutputTenths(10, in.freq);
+        CHECK(analyze(in).ratingW == 2.0f); // 1 W out
     }
 
     // ---- readings no radio should give

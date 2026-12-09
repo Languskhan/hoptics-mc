@@ -78,15 +78,15 @@ void noiseBands(float bwKHz, int &quietMax, int &noisyMin)
     noisyMin = f + NOISY_OVER;
 }
 
-int8_t g2OutputDbm(int8_t setting, float freqMhz)
+int16_t g2OutputTenths(int8_t setting, float freqMhz)
 {
     // tenths of a dBm for settings 6..19 (wiki.bqvoy.com, "Summary for Lora Power Amplifier Conduction Test")
     static const uint16_t US[] = {260, 270, 280, 290, 300, 310, 320, 330, 340, 345, 350, 355, 360, 365};
     static const uint16_t EU[] = {270, 280, 290, 300, 310, 320, 330, 340, 345, 350, 355, 360, 365, 370};
     if (setting < 6 || setting > 19)
-        return setting;
+        return (int16_t)(setting * 10);
     const bool eu = finite(freqMhz) && freqMhz > 0 && freqMhz < 880;
-    return (int8_t)(((eu ? EU : US)[setting - 6] + 9) / 10);
+    return (int16_t)(eu ? EU : US)[setting - 6];
 }
 
 Result analyze(const Input &in)
@@ -193,8 +193,8 @@ Result analyze(const Input &in)
     }
 
     // the power rating to look for: twice the transmit power, at least 1 W
-    const int tx = std::max(-10, std::min(40, (int)in.txPower));
-    const float w = std::pow(10.0f, (float)tx / 10.0f) / 1000.0f * 2.0f;
+    const int tx = std::max(-100, std::min(400, in.txOutTenths ? (int)in.txOutTenths : (int)in.txPower * 10));
+    const float w = std::pow(10.0f, (float)tx / 100.0f) / 1000.0f * 2.0f;
     r.ratingW = w <= 1.0f ? 1.0f : std::ceil(w);
 
     r.suggestAgc = in.agcKnown && in.agcSecs == 0 && (r.level == Level::Elevated || r.level == Level::Noisy || r.gain == Gain::Overload);

@@ -42,9 +42,9 @@ constexpr int STRONG_DBM = -50, SAFE_DBM = -60;
 int thermalFloor(float bwKHz);
 // the noise-floor bands for that bandwidth: quiet at or under quietMax, noisy at or over noisyMin
 void noiseBands(float bwKHz, int &quietMax, int &noisyMin);
-// the Station G2's setting feeds its amplifier: what leaves the socket (dBm, rounded up), from B&Q's measurements for
-// settings 6 to 19; any other setting is returned as it is
-int8_t g2OutputDbm(int8_t setting, float freqMhz);
+// the Station G2's setting feeds its amplifier: what leaves the socket, in tenths of a dBm, from B&Q's measurements
+// for settings 6 to 19 (19 is 36.5 dBm, 4.47 W, on US915); any other setting is returned as it is (x 10)
+int16_t g2OutputTenths(int8_t setting, float freqMhz);
 
 struct Input {
     int16_t noise[MAX_NOISE] = {}; // noise floor samples (dBm), oldest first; 0 = no reading
@@ -56,7 +56,8 @@ struct Input {
     float scanStart = SCAN_START, scanStep = SCAN_STEP;
     float freq = 0;      // the radio's frequency (MHz)
     float bw = 0;        // its bandwidth (kHz); 0 = unknown, taken as 62.5
-    int8_t txPower = 22; // dBm leaving the board (after any amplifier)
+    int8_t txPower = 22; // the transmit power setting (dBm)
+    int16_t txOutTenths = 0; // what leaves the board after an amplifier, in tenths of a dBm; 0 = the same as txPower
     bool agcKnown = false;
     uint16_t agcSecs = 0; // MeshCore's periodic AGC reset (0 = off)
 };
@@ -91,7 +92,7 @@ struct Result {
     bool peakIsolated = false;
     uint8_t rejection = 0;  // rejection the filter needs at peakMhz (dB, a rough tier)
     float tuneMhz = 0;      // what to tune it to: the radio's own frequency
-    float ratingW = 0;      // power rating to look for (W)
+    float ratingW = 0;      // power rating to look for (W): twice what the board puts out, a safety margin (our rule)
     bool suggestAgc = false; // the AGC reset is off: try it first
 };
 

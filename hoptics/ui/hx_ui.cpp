@@ -3274,10 +3274,9 @@ void App::runSiteCheck(void)
     in.freq = rd.freq;
     in.bw = rd.bw;
 #ifdef STATION_G2 // the setting feeds the amplifier: the filter has to carry what comes out of it
-    in.txPower = hxsite::g2OutputDbm(rd.txPower, rd.freq);
-#else
-    in.txPower = rd.txPower;
+    in.txOutTenths = hxsite::g2OutputTenths(rd.txPower, rd.freq);
 #endif
+    in.txPower = rd.txPower;
     int32_t agc = 0;
     in.agcKnown = m.getSetting("agc_int", agc);
     in.agcSecs = (uint16_t)std::max<int32_t>(0, std::min<int32_t>(agc, 65535));
