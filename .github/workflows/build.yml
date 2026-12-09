@@ -54,7 +54,7 @@ jobs:
         run: bash harness/city/run.sh
 
       - name: Fuzz the parsers that read strangers' input (libFuzzer, ASan/UBSan)
-        timeout-minutes: 14
+        timeout-minutes: 17 # nine fuzzers at 90 s each, plus building them
         run: |
           sudo apt-get install -y -qq clang libclang-rt-18-dev > /dev/null
           bash harness/fuzz/run.sh 90
