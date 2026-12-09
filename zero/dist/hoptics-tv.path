@@ -1,0 +1,9 @@
+[Unit]
+Description=Hoptics Zero TV switch: waits for Hoptics Zero to ask (ctrl+D on the Zero, or a TV plugged in)
+
+[Path]
+PathExists=/var/lib/hoptics-zero/tv-request
+Unit=hoptics-tv.service
+
+[Install]
+WantedBy=multi-user.target

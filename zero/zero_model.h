@@ -12,7 +12,7 @@
 #include <string>
 #include <vector>
 
-#define HZ_VERSION "0.11.1-beta" // the one place the version is set (build.sh reads it for the Download page)
+#define HZ_VERSION "0.12.0-beta" // the one place the version is set (build.sh reads it for the Download page)
 
 namespace hz
 {

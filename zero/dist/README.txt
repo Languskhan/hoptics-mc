@@ -21,6 +21,7 @@ Keys (the Cardputer Zero's printed legends)
   ctrl + S             scan a MeshCore contact or channel QR with the camera (asks before adding)
   ctrl + F             field flasher
   ctrl + W             RTL-SDR waterfall
+  ctrl + D             the TV: Hoptics or the Pi desktop (see "The TV and the Pi desktop" below)
 
 Two radios at once: plug a MeshCore companion board into USB, then add to /etc/hoptics-zero/hoptics-zero.env:
   HOPTICS_ARGS=--radio cap=tcp:127.0.0.1:5000 --radio usb0=serial:/dev/ttyACM0
@@ -31,11 +32,20 @@ Meshtastic at the same time: plug a Meshtastic radio into USB (or use one on Wi-
 Its nodes join the Nodes list and the Map (marked MT), each with its own direct chat (with delivery ticks), its
 packets show in Live marked "MT", and its primary channel is the "Meshtastic" chat: read and reply there.
 
-TV dashboard: add --hdmi auto, plug in HDMI and restart. The TV shows packets per minute (MeshCore and Meshtastic),
-the noise floor over 24 hours, the most-heard nodes, the repeaters you hear through, and a live list. It starts
-from the packet log, so the last 24 hours are there right away. Add --hdmi-mirror to show the Zero's screens instead.
+TV dashboard: add --hdmi auto to /etc/hoptics-zero/hoptics-zero.env and restart Hoptics (sudo systemctl restart
+hoptics-zero). Plug the TV in before or after: one plugged in later shows the dashboard within seconds. The TV
+shows packets per minute (MeshCore and Meshtastic), the noise floor over 24 hours, the most-heard nodes, the
+repeaters you hear through, and a live list. It starts from the packet log, so the last 24 hours are there right
+away. Add --hdmi-mirror to show the Zero's screens instead.
 Next to each section's title, tabs show unread messages (who from, never the text), new nodes and a radio that's
 offline.
+
+The TV and the Pi desktop: with --hdmi, the TV is Hoptics' from boot and the Pi desktop isn't started, which also
+leaves Hoptics more memory. ctrl+D on the Zero, then OK, gives the TV to the desktop, along with your USB or
+Bluetooth keyboard; the Zero's own keys stay with Hoptics. ctrl+D and OK again bring the TV back to Hoptics, which
+closes the desktop and anything open in it. Hoptics restarts by itself each time (the radio keeps running). The
+desktop keeps the TV until you switch back or the Zero reboots. Over SSH: sudo hoptics-tv desktop, or
+sudo hoptics-tv hoptics. To keep the desktop at boot instead, leave --hdmi out: Hoptics then leaves the TV alone.
 
 Map: on Wi-Fi, the street map downloads OpenStreetMap tiles as you look at an area and keeps them on the card, so
 places you've viewed work offline later (up to 500 MB). Tiles you copy to /var/lib/hoptics-zero/tiles/<z>/<x>/<y>.png
@@ -69,3 +79,6 @@ root helper (hoptics-update.service) does the work: it downloads the newest buil
 and every file name in it, keeps the programs it replaces in /usr/local/lib/hoptics-zero/previous, and runs the
 installer, which keeps your settings, data and the radio's identity. Hoptics restarts by itself. What it did:
 journalctl -u hoptics-update. A Zero installed before 0.11 needs this installer run once to get the updater.
+
+Going back to the stock Zero: sudo systemctl disable --now hoptics-zero hoptics-radio. The M5Stack launcher comes
+back, and the desktop starts at boot as usual again.

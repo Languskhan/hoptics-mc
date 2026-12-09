@@ -69,6 +69,20 @@ install -m 0644 hoptics-update.service /etc/systemd/system/hoptics-update.servic
 install -m 0644 hoptics-update.path /etc/systemd/system/hoptics-update.path
 install -d -m 0755 -o root -g root /var/lib/hoptics-update
 [ -f version ] && install -m 0644 -o root -g root version /usr/local/lib/hoptics-zero/version
+# the TV switch (ctrl+D): a root helper that gives the TV on HDMI to Hoptics or to the Pi desktop when Hoptics Zero
+# asks, and holds the desktop back while booting when Hoptics is set up to use a TV (--hdmi). Hoptics Zero only asks.
+install -m 0755 -o root -g root hoptics-tv.sh /usr/local/lib/hoptics-zero/hoptics-tv.sh
+ln -sfn /usr/local/lib/hoptics-zero/hoptics-tv.sh /usr/local/bin/hoptics-tv
+install -m 0644 hoptics-tv.service /etc/systemd/system/hoptics-tv.service
+install -m 0644 hoptics-tv.path /etc/systemd/system/hoptics-tv.path
+install -d -m 0755 /etc/systemd/system/lightdm.service.d
+install -m 0644 hoptics-tv-lightdm.conf /etc/systemd/system/lightdm.service.d/hoptics-tv.conf
+# an install or update never takes the TV from a desktop that's running: it keeps it until ctrl+D or the next boot
+if systemctl -q is-active lightdm 2>/dev/null; then
+  install -d -m 0755 /run/hoptics-tv
+  printf 'desktop\n' > /run/hoptics-tv/owner
+  chmod 0644 /run/hoptics-tv/owner
+fi
 # builds for the field flasher: you copy them in (as pi), Hoptics only reads them
 OWNER=${SUDO_USER:-pi}
 install -d -m 2750 -o "$OWNER" -g hoptics /var/lib/hoptics-firmware
@@ -94,6 +108,7 @@ done
 systemctl daemon-reload
 systemctl enable hoptics-radio hoptics-zero >/dev/null
 systemctl enable --now hoptics-update.path >/dev/null 2>&1 || echo "note: the updater (ctrl+U) couldn't be turned on"
+systemctl enable --now hoptics-tv.path >/dev/null 2>&1 || echo "note: the TV switch (ctrl+D) couldn't be turned on"
 if [ -n "$REBOOT" ]; then
   echo
   echo "Hoptics Zero installed. Reboot once (sudo reboot) so SPI and I2C come on; Hoptics starts by itself after that."
@@ -114,4 +129,5 @@ systemctl --no-pager --lines=4 status hoptics-zero || true
 echo
 echo "Hoptics Zero installed. Logs: journalctl -u hoptics-radio -u hoptics-zero -f   Settings: /etc/hoptics-zero/hoptics-zero.env"
 echo "First time? Set your region in More > Radio > Preset before you advert or send: the radio sends no adverts by itself."
+echo "TV (--hdmi): ctrl+D on the Zero gives the TV to the Pi desktop and back (over SSH: sudo hoptics-tv desktop|hoptics)."
 echo "To stop Hoptics and get the stock M5Stack launcher back: sudo systemctl disable --now hoptics-zero hoptics-radio"
