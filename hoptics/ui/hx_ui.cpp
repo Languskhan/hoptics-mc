@@ -3272,7 +3272,12 @@ void App::runSiteCheck(void)
         in.nScan = 0;
     const Radio rd = m.radio();
     in.freq = rd.freq;
+    in.bw = rd.bw;
+#ifdef STATION_G2 // the setting feeds the amplifier: the filter has to carry what comes out of it
+    in.txPower = hxsite::g2OutputDbm(rd.txPower, rd.freq);
+#else
     in.txPower = rd.txPower;
+#endif
     int32_t agc = 0;
     in.agcKnown = m.getSetting("agc_int", agc);
     in.agcSecs = (uint16_t)std::max<int32_t>(0, std::min<int32_t>(agc, 65535));
@@ -4612,26 +4617,36 @@ double kmBetween(int32_t la1, int32_t lo1, int32_t la2, int32_t lo2)
     return 6371.0 * acos(std::min(1.0, sin(p1) * sin(p2) + cos(p1) * cos(p2) * cos(dl)));
 }
 
-const char *noiseRating(int16_t nf, lv_color_t &c, const char *&note)
+// the same bands as the site check (hx_sitecheck.h), which follow the channel's bandwidth: at 62.5 kHz, very quiet to
+// -115 dBm, quiet to -112, some noise to -106, noisy from -105
+const char *noiseRating(int16_t nf, float bwKHz, lv_color_t &c, const char *&note)
 {
-    if (nf <= -115) {
+    int quietMax, noisyMin;
+    hxsite::noiseBands(bwKHz, quietMax, noisyMin);
+    if (nf <= hxsite::thermalFloor(bwKHz) + 5) {
         c = C_GREEN;
         note = "Very quiet. Weak, far-off packets have the best chance of getting through.";
         return "Very quiet";
     }
-    if (nf <= -105) {
+    if (nf <= quietMax) {
         c = C_GREEN;
         note = "Quiet. A normal reading for a radio away from other electronics.";
         return "Quiet";
     }
-    if (nf <= -95) {
+    if (nf < noisyMin) {
         c = C_AMBER;
         note = "Some noise. Weak packets may be missed; a charger, computer or LED light nearby can do this.";
         return "Some noise";
     }
     c = C_RED;
-    note = "Noisy. Something close is drowning out weak signals: move the radio or its antenna away from other electronics.";
+    note = "Noisy. Weak signals are being drowned out: move the radio or its antenna away from other electronics, then run the Site check.";
     return "Noisy";
+}
+lv_color_t noiseColour(int16_t nf, float bwKHz)
+{
+    int quietMax, noisyMin;
+    hxsite::noiseBands(bwKHz, quietMax, noisyMin);
+    return nf <= quietMax ? C_GREEN : nf < noisyMin ? C_AMBER : C_RED;
 }
 } // namespace
 
@@ -4895,7 +4910,7 @@ void App::renderStat(void)
         lv_color_t c = C_MUTED;
         const char *note = "";
         if (st.noiseFloor) {
-            const char *rating = noiseRating(st.noiseFloor, c, note);
+            const char *rating = noiseRating(st.noiseFloor, m.radio().bw, c, note);
             snprintf(v, sizeof(v), "%d", (int)st.noiseFloor);
             snprintf(b, sizeof(b), "dBm  -  %s", rating);
             headline(statBody, v, b, note, c);
@@ -5738,11 +5753,13 @@ void App::webSite(std::string &o)
     jsf(o, ",\"at\":%lu,\"busy\":%s,\"verdict\":\"%s\",\"conf\":\"%s\",\"head\":", (unsigned long)rp.at, rp.radioBusy ? "true" : "false",
         hxsite::verdictKey(r.verdict), hxsite::confidenceName(r.confidence));
     jsStr(o, hxsite::headline(r.verdict));
-    jsf(o, ",\"noise\":{\"median\":%d,\"p95\":%d,\"n\":%d,\"level\":\"%s\"}", r.median, r.p95, r.samples, lv);
+    jsf(o, ",\"noise\":{\"median\":%d,\"p95\":%d,\"n\":%d,\"level\":\"%s\",\"quiet\":%d,\"noisy\":%d}", r.median, r.p95, r.samples, lv,
+        r.quietMax, r.noisyMin);
     jsf(o, ",\"gain\":{\"has\":%s,\"boosted\":%d,\"saving\":%d,\"delta\":%d,\"kind\":\"%s\"}", rp.hasGain ? "true" : "false", rp.gainBoosted,
         rp.gainSaving, r.gainDelta, gk);
-    jsf(o, ",\"scan\":{\"start\":%.1f,\"step\":%.1f,\"base\":%d,\"peak\":%.1f,\"excess\":%d,\"isolated\":%s,\"pts\":[", (double)hxsite::SCAN_START,
-        (double)hxsite::SCAN_STEP, r.scanned ? r.baseline : 0, jsNum(r.peakMhz), r.peakExcess, r.peakIsolated ? "true" : "false");
+    jsf(o, ",\"scan\":{\"start\":%.1f,\"step\":%.1f,\"base\":%d,\"peak\":%.1f,\"excess\":%d,\"dbm\":%d,\"strong\":%d,\"isolated\":%s,\"pts\":[",
+        (double)hxsite::SCAN_START, (double)hxsite::SCAN_STEP, r.scanned ? r.baseline : 0, jsNum(r.peakMhz), r.peakExcess, r.scanned ? r.peakDbm : 0,
+        hxsite::STRONG_DBM, r.peakIsolated ? "true" : "false");
     const int n = std::max(0, std::min(rp.nScan, hxsite::MAX_SCAN));
     for (int i = 0; i < n; i++)
         jsf(o, i ? ",%d" : "%d", rp.scan[i]);

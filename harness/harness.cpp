@@ -106,7 +106,8 @@ class Fake : public hx::Model
     {
         for (int i = 0; i < max; i++) {
             const float f = start + step * i;
-            out[i] = (int16_t)(f >= 869 && f <= 894 ? -78 : f >= 929 && f <= 931 ? -95 : -108);
+            // a cell site close by: about -48 dBm in every slice of 869-894 MHz, and a weaker pager
+            out[i] = (int16_t)(f >= 869 && f <= 894 ? -48 : f >= 929 && f <= 931 ? -70 : -108);
         }
         return max;
     }

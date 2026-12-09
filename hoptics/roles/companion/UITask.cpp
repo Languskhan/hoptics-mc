@@ -685,17 +685,17 @@ bool radioIdle() { return radio_driver.hxListeningIdle(); }
 // the mean of a few level readings at the antenna (dBm); false if a packet started meanwhile
 bool levelNow(int16_t &out, int reads, uint32_t gapUs)
 {
-    int32_t sum = 0;
+    float sum = 0; // the chip reads in half-dB steps: keep them, and round once at the end
     for (int i = 0; i < reads; i++) {
         if (radio_driver.isReceiving())
             return false;
         const float v = radio_driver.getCurrentRSSI();
         if (!(v > -200.0f && v < 50.0f))
             return false;
-        sum += (int32_t)v;
+        sum += v;
         delayMicroseconds(gapUs);
     }
-    out = (int16_t)(sum / reads);
+    out = (int16_t)lroundf(sum / (float)reads);
     return true;
 }
 } // namespace
@@ -704,18 +704,38 @@ bool UITask::siteGainStep(int16_t &boosted, int16_t &saving)
 {
     if (!prefs || !radioIdle())
         return false;
+    // The two gains differ by only a few dB of sensitivity (the SX1262 data sheet: -137 against -133 dBm at SF12), and
+    // the band is bursty, so one reading in each gain can be fooled by a single packet. Five pairs, back to back; the
+    // middle pair is the answer, and pairs that disagree by more than 4 dB mean the band was too busy to tell
+    constexpr int PAIRS = 5;
     const bool was = radio_driver.getRxBoostedGainMode();
-    bool ok = radio_driver.setRxBoostedGainMode(true); // false: this radio has no gain choice
-    if (ok) {
-        delay(5);
-        ok = levelNow(boosted, 64, 1500); // ~100 ms in each gain
-    }
-    if (ok) {
-        ok = radio_driver.setRxBoostedGainMode(false);
-        delay(5);
-        ok = ok && levelNow(saving, 64, 1500);
+    int16_t b[PAIRS], s[PAIRS], d[PAIRS];
+    bool ok = true;
+    for (int i = 0; ok && i < PAIRS; i++) {
+        ok = radio_driver.setRxBoostedGainMode(true); // false: this radio has no gain choice
+        if (ok) {
+            delay(5);
+            ok = levelNow(b[i], 16, 1500); // ~25 ms in each gain
+        }
+        if (ok) {
+            ok = radio_driver.setRxBoostedGainMode(false);
+            delay(5);
+            ok = ok && levelNow(s[i], 16, 1500);
+        }
+        if (ok)
+            d[i] = (int16_t)(s[i] - b[i]);
     }
     radio_driver.setRxBoostedGainMode(was); // always back as it was
+    if (ok) {
+        // the pair with the middle difference, so boosted and saving are from the same moment
+        int order[PAIRS];
+        for (int i = 0; i < PAIRS; i++)
+            order[i] = i;
+        std::sort(order, order + PAIRS, [&](int x, int y) { return d[x] < d[y]; });
+        ok = d[order[PAIRS - 1]] - d[order[0]] <= 4;
+        boosted = b[order[PAIRS / 2]];
+        saving = s[order[PAIRS / 2]];
+    }
     if (ok)
         hxlog::line("site check: gain step %d / %d dBm", boosted, saving);
     else

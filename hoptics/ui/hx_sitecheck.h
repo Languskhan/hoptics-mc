@@ -7,10 +7,19 @@
 // analyze() turns those into a verdict (no filter / which kind / a filter won't help), what to tune it to, how much
 // rejection and power rating it needs, and which measured filters fit. Pure C++: no Arduino, no LVGL, tested on a PC.
 //
-// The method and every threshold come from the LoRa Mesh Filter Guide (sources there): the noise-floor bands from
-// CSRA's MeshCore testing, the gain step from receiver theory (an overloaded front end gets quieter with less gain),
-// and the near/far split from measured filters (wide boards reject 2-7 dB at 894 and 930 MHz, cavities 48-71 dB).
-// The thresholds are a first version, to be tuned from the community's test results.
+// Where each threshold comes from:
+//  - noise floor: thermal noise in the channel, -174 dBm/Hz + 10 log10(bandwidth) + a 6 dB receiver noise figure, is
+//    -120 dBm at 62.5 kHz; CSRA's MeshCore testing calls -115 to -120 quiet and -105 or higher noisy there. The bands
+//    are kept as floor + 8 dB and floor + 15 dB, so they stay right at every bandwidth (noiseBands()).
+//  - a "strong" signal is an absolute level at the radio, not a level above the band: the SX1262 data sheet (Semtech
+//    DS.SX1261-2, table 3-8) gives a third-order intercept of -5 dBm and 88 / 99 dB of blocking 1 / 10 MHz away from a
+//    signal 3 dB over sensitivity. Two tones at P dBm make an in-channel product at 3P + 10 dBm, which reaches the
+//    -120 dBm floor at P = -43 dBm; blocking starts between about -46 and -35 dBm. STRONG_DBM sits a little under that.
+//  - the gain step: receiver theory (an overloaded front end gets quieter with less gain). It is a heuristic: there is
+//    no published test of it on this chip, so it only ever supports the scan, and it is measured several times over.
+//  - the near/far split: measured filters (wide boards reject 2-7 dB at 894 and 930 MHz, cavities 48-71 dB).
+// What it cannot see: a carrier narrower than the gap between two scan slices (500 kHz every 1 MHz), and anything a
+// board's own front-end filter has already removed. To be tuned from the community's test results.
 #pragma once
 #include <cstddef>
 #include <cstdint>
@@ -24,6 +33,18 @@ constexpr int MAX_SCAN = 128;
 // the scan the radio runs (UITask::siteScan): 860..960 MHz in 1 MHz steps
 constexpr float SCAN_START = 860.0f, SCAN_STEP = 1.0f;
 constexpr int SCAN_POINTS = 101;
+constexpr float SCAN_SLICE = 0.5f; // MHz the radio hears at each point
+// a signal outside the band this strong at the radio (dBm, all of it added up) can overload it; a filter should bring
+// it down to SAFE_DBM
+constexpr int STRONG_DBM = -50, SAFE_DBM = -60;
+
+// thermal noise in a channel bwKHz wide plus a 6 dB noise figure (dBm); 62.5 kHz when the bandwidth isn't known
+int thermalFloor(float bwKHz);
+// the noise-floor bands for that bandwidth: quiet at or under quietMax, noisy at or over noisyMin
+void noiseBands(float bwKHz, int &quietMax, int &noisyMin);
+// the Station G2's setting feeds its amplifier: what leaves the socket (dBm, rounded up), from B&Q's measurements for
+// settings 6 to 19; any other setting is returned as it is
+int8_t g2OutputDbm(int8_t setting, float freqMhz);
 
 struct Input {
     int16_t noise[MAX_NOISE] = {}; // noise floor samples (dBm), oldest first; 0 = no reading
@@ -34,7 +55,8 @@ struct Input {
     int nScan = 0;
     float scanStart = SCAN_START, scanStep = SCAN_STEP;
     float freq = 0;      // the radio's frequency (MHz)
-    int8_t txPower = 22; // dBm
+    float bw = 0;        // its bandwidth (kHz); 0 = unknown, taken as 62.5
+    int8_t txPower = 22; // dBm leaving the board (after any amplifier)
     bool agcKnown = false;
     uint16_t agcSecs = 0; // MeshCore's periodic AGC reset (0 = off)
 };
@@ -64,6 +86,8 @@ struct Result {
     int16_t baseline = 0;  // median in-band level of the scan (dBm)
     float peakMhz = 0;     // the strongest signal outside 902-928 MHz
     int16_t peakExcess = 0; // how far above the in-band level it is (dB)
+    int16_t peakDbm = 0;    // its level at the radio, a wide carrier's slices added up (dBm)
+    int16_t quietMax = 0, noisyMin = 0; // the noise-floor bands used (dBm)
     bool peakIsolated = false;
     uint8_t rejection = 0;  // rejection the filter needs at peakMhz (dB, a rough tier)
     float tuneMhz = 0;      // what to tune it to: the radio's own frequency
