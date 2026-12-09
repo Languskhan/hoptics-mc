@@ -102,6 +102,7 @@ class MtLink
     std::string name_, target_;
     int fd = -1;
     bool serial = false;
+    int openErr = 0; // errno of the "can't open" already logged, 0 = none since the link was last up
     uint32_t retryAt = 0, beatAt = 0, nextId = 1;
     std::vector<uint8_t> in, out;
     Events ev;
