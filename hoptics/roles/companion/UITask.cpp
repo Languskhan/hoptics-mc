@@ -8,6 +8,7 @@
 #include "hx_tls.h"
 #include "hx_ota.h"
 #include "hx_parse.h"
+#include "hx_sitecheck.h"
 #include "hx_sd.h"
 #include "map/hx_tiles.h"
 #include "hx_hal.h"
@@ -660,6 +661,14 @@ hx::Stats UITask::stats() const
     s.rx = radio_driver.getPacketsRecv();
     s.tx = radio_driver.getPacketsSent();
     s.noiseFloor = (int16_t)radio_driver.getNoiseFloor();
+    // which receive amplifier is ahead of the chip right now (hx_sitecheck.h): it shifts every level the chip reads
+#if defined(STATION_G2)
+    hxsite::setBoardLna(18.8f, 1.8f);
+#elif defined(HELTEC_V4_R8)
+    hxsite::setBoardLna(board.loRaFEMControl.isLNAEnabled() ? 23.0f : 0.0f, 2.0f);
+#elif defined(HELTEC_LORA_V4) // a V4.3 has the KCT8103L, earlier ones the GC1109: the board finds out which at start-up
+    hxsite::setBoardLna(!board.loRaFEMControl.isLNAEnabled() ? 0.0f : board.loRaFEMControl.getFEMType() == KCT8103L_PA ? 23.0f : 17.0f, 2.0f);
+#endif
     s.airtimeTxMs = the_mesh.getTotalAirTime();
     s.uptimeS = millis() / 1000;
     s.lastRssi = (int16_t)radio_driver.getLastRSSI();
@@ -685,17 +694,17 @@ bool radioIdle() { return radio_driver.hxListeningIdle(); }
 // the mean of a few level readings at the antenna (dBm); false if a packet started meanwhile
 bool levelNow(int16_t &out, int reads, uint32_t gapUs)
 {
-    int32_t sum = 0;
+    float sum = 0; // the chip reads in half-dB steps: keep them, and round once at the end
     for (int i = 0; i < reads; i++) {
         if (radio_driver.isReceiving())
             return false;
         const float v = radio_driver.getCurrentRSSI();
         if (!(v > -200.0f && v < 50.0f))
             return false;
-        sum += (int32_t)v;
+        sum += v;
         delayMicroseconds(gapUs);
     }
-    out = (int16_t)(sum / reads);
+    out = (int16_t)lroundf(sum / (float)reads);
     return true;
 }
 } // namespace
@@ -704,18 +713,38 @@ bool UITask::siteGainStep(int16_t &boosted, int16_t &saving)
 {
     if (!prefs || !radioIdle())
         return false;
+    // The two gains differ by only a few dB of sensitivity (the SX1262 data sheet: -137 against -133 dBm at SF12), and
+    // the band is bursty, so one reading in each gain can be fooled by a single packet. Five pairs, back to back; the
+    // middle pair is the answer, and pairs that disagree by more than 4 dB mean the band was too busy to tell
+    constexpr int PAIRS = 5;
     const bool was = radio_driver.getRxBoostedGainMode();
-    bool ok = radio_driver.setRxBoostedGainMode(true); // false: this radio has no gain choice
-    if (ok) {
-        delay(5);
-        ok = levelNow(boosted, 64, 1500); // ~100 ms in each gain
-    }
-    if (ok) {
-        ok = radio_driver.setRxBoostedGainMode(false);
-        delay(5);
-        ok = ok && levelNow(saving, 64, 1500);
+    int16_t b[PAIRS], s[PAIRS], d[PAIRS];
+    bool ok = true;
+    for (int i = 0; ok && i < PAIRS; i++) {
+        ok = radio_driver.setRxBoostedGainMode(true); // false: this radio has no gain choice
+        if (ok) {
+            delay(5);
+            ok = levelNow(b[i], 16, 1500); // ~25 ms in each gain
+        }
+        if (ok) {
+            ok = radio_driver.setRxBoostedGainMode(false);
+            delay(5);
+            ok = ok && levelNow(s[i], 16, 1500);
+        }
+        if (ok)
+            d[i] = (int16_t)(s[i] - b[i]);
     }
     radio_driver.setRxBoostedGainMode(was); // always back as it was
+    if (ok) {
+        // the pair with the middle difference, so boosted and saving are from the same moment
+        int order[PAIRS];
+        for (int i = 0; i < PAIRS; i++)
+            order[i] = i;
+        std::sort(order, order + PAIRS, [&](int x, int y) { return d[x] < d[y]; });
+        ok = d[order[PAIRS - 1]] - d[order[0]] <= 4;
+        boosted = b[order[PAIRS / 2]];
+        saving = s[order[PAIRS / 2]];
+    }
     if (ok)
         hxlog::line("site check: gain step %d / %d dBm", boosted, saving);
     else

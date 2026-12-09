@@ -844,7 +844,7 @@ void App::rmStatusPage(void)
         snprintf(v, sizeof(v), "%.2f V", st.battMv / 1000.0);
         tile("BATTERY", st.battMv ? v : "-", st.battMv && st.battMv < 3500 ? C_RED : C_GREEN);
         snprintf(v, sizeof(v), "%d dBm", st.noiseFloor);
-        tile("NOISE FLOOR", st.noiseFloor ? v : "-", st.noiseFloor <= -110 ? C_GREEN : st.noiseFloor <= -100 ? C_AMBER : C_RED);
+        tile("NOISE FLOOR", st.noiseFloor ? v : "-", noiseColour(st.noiseFloor, m.radio().bw));
         snprintf(v, sizeof(v), "%+.1f dB", st.lastSnr4 / 4.0);
         tile("LAST SNR", v, snrColor(st.lastSnr4));
         snprintf(v, sizeof(v), "%lu / %lu", (unsigned long)st.recvFlood, (unsigned long)st.recvDirect);

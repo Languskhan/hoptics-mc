@@ -481,7 +481,7 @@ V.overview = {
     $("tNodesV").textContent = heard; $("tNodesS").textContent = "in 24 h · " + S.nodes.size + " known";
     const m = Math.floor(now / 60), rf = d.perMin ? d.perMin[d.perMin.length - 1] || 0 : S.rfMin.get(m) || 0, net = S.netMin.get(m - 1) || 0;
     $("tRateV").replaceChildren(String(rf), el("small", "", net ? "+" + net + " net" : "")); $("tRateS").textContent = (st.rx || 0) + " heard · " + (st.tx || 0) + " sent";
-    $("tNoiseV").replaceChildren(st.noise ? String(st.noise) : "-", el("small", "", "dBm")); $("tNoiseS").textContent = st.noise ? (st.noise < -110 ? "quiet" : st.noise < -100 ? "some noise" : "noisy") : "measuring";
+    $("tNoiseV").replaceChildren(st.noise ? String(st.noise) : "-", el("small", "", "dBm")); $("tNoiseS").textContent = st.noise ? noiseWord(st.noise, (S.snap.radio || {}).bw, (S.snap.radio || {}).floor) : "measuring";
     const b = d.node.batt || {};
     $("tBattV").replaceChildren(b.pct >= 101 ? "USB" : b.pct >= 0 ? String(b.pct) : "-", el("small", "", b.pct >= 0 && b.pct < 101 ? "%" : "")); $("tBattS").textContent = b.mv ? (b.mv / 1000).toFixed(2) + " V" : "";
     const air = d.up ? (st.airTxS || 0) / d.up * 100 : 0;
@@ -1731,13 +1731,19 @@ V.files = {
 // ------------------------------------------------------------------ the site check: "do I need a filter?"
 // The node measures (hx_sitecheck.h); this page shows the same report as its screen, the numbers behind it and a longer
 // explanation. Every string from the node goes in with textContent.
+// The noise-floor bands, the same as the node's (hx_sitecheck.cpp): thermal noise in the channel (-174 dBm/Hz + 10 log10
+// of the bandwidth) plus a 6 dB noise figure is the floor; quiet up to 8 dB over it, noisy from 15 dB over it. At
+// 62.5 kHz that is -112 and -105 dBm.
+// A board with a receive amplifier (the Station G2) reads higher, so the node sends its own floor (radio.floor).
+const noiseFloorOf = (bw) => Math.round(-174 + 10 * Math.log10((bw > 1 && bw < 2000 ? bw : 62.5) * 1000)) + 6;
+const noiseWord = (nf, bw, floor) => { const f = Number.isFinite(floor) && floor < 0 ? floor : noiseFloorOf(bw); return nf <= f + 8 ? "quiet" : nf < f + 15 ? "some noise" : "noisy"; };
 const SITE_TONE = { nofilter: "--green", wideband: "--amber", cavity: "--amber", notch: "--amber", wonthelp: "--red", maybe: "--muted", needdata: "--muted" };
 const SITE_HELP = [
   ["What it measures", [
     "The node only listens: nothing is transmitted for the test, and its radio settings are put back when it is done. It takes about two seconds.",
-    "1. The noise floor over the last day. It is the level the radio hears when nobody is talking. Quiet sites read about -115 to -120 dBm; at -105 dBm or higher a site is noisy and weak signals get lost in it.",
-    "2. A gain test. The radio reads the noise floor in its normal (boosted) receive gain and again with less gain. The reading is the level at the antenna, so outside noise reads the same both ways. If it reads lower with less gain, the radio's front end is being overloaded by a strong signal, which is the problem a filter fixes.",
-    "3. A scan from 860 to 960 MHz, 1 MHz at a time, compared with the level inside the 902-928 MHz band. Strong signals just outside the band (cell towers at 869-894 MHz, pagers around 929-932 MHz) are what desense a LoRa receiver.",
+    "1. The noise floor over the last day. It is the level the radio hears when nobody is talking. On MeshCore's 62.5 kHz channel quiet sites read about -115 to -120 dBm, and at -105 dBm or higher a site is noisy and weak signals get lost in it. A wider channel lets in more noise (3 dB for each doubling), so the node moves both lines up to match your bandwidth.",
+    "2. A gain test. The radio reads the noise floor in its normal (boosted) receive gain and again with less gain. The reading is the level at the antenna, so outside noise reads the same both ways. If it reads lower with less gain, the radio's front end is being overloaded by a strong signal, which is the problem a filter fixes. The two gains are only a few dB apart, so the node takes five pairs of readings and uses the middle one; this test supports the scan and is not proof by itself.",
+    "3. A scan from 860 to 960 MHz, 1 MHz at a time. Strong signals just outside the band (cell towers at 869-894 MHz, pagers around 929-932 MHz) are what desense a LoRa receiver. What counts is how strong they are at the radio, not how far they stand above the band: the SX1262's data sheet figures put the start of overload at roughly -45 to -35 dBm, so the node calls -50 dBm or more strong, and adds up a wide carrier's slices because all of it hits the radio at once.",
   ]],
   ["Which filter, and why", [
     "Whole-band filter: a small board that passes all of 902-928 MHz. Fine against strong signals far from the band. Close to the band edges these boards only cut a few dB (measured: 2-7 dB at 894 and 930 MHz).",
@@ -1752,7 +1758,8 @@ const SITE_HELP = [
   ["Getting a good answer", [
     "Run it on the radio where it lives, with its own antenna and coax, after it has been switched on for a day so the noise history is full.",
     "To prove a filter works: fit it, leave the node a day, and run the check again. The noise floor and the gain test should both improve.",
-    "The rejection figure is a rough tier. The node's level readings are coarse, so treat it as a minimum to look for, not a measurement.",
+    "The rejection figure is what brings the strongest signal down to -60 dBm at the radio, rounded up to a 10 dB tier. The node's level readings are coarse, so treat it as a minimum to look for, not a measurement.",
+    "What the scan can miss: it listens to a 500 kHz slice every 1 MHz, so a narrow carrier that falls between two slices reads low; and a filter already on the board hides what it has removed.",
   ]],
   ["Experimental", [
     "This is a first version. Its thresholds come from published testing (CSRA's MeshCore noise-floor figures, measured filter sweeps) and will be tuned from the community's before-and-after results. It is a guide to act on, not a lab measurement.",
@@ -1823,17 +1830,17 @@ V.site = {
     const kv = [], n = r.noise, g = r.gain, s = r.scan;
     if (n.median) kv.push(["Noise floor", n.median + " dBm typical, " + n.p95 + " worst"], ["Noise level", n.level + (n.n ? " (" + n.n + " readings)" : "")]);
     if (g.has) kv.push(["Gain test", g.boosted + " / " + g.saving + " dBm"], ["Means", g.kind === "overload" ? "front end overloaded" : g.kind === "external" ? "noise from outside" : g.kind === "receiver" ? "quiet: the radio's own noise" : "-"]);
-    if (s.pts && s.pts.length) kv.push(["In-band level", s.base + " dBm"], ["Strongest outside", s.excess > 0 ? s.peak.toFixed(0) + " MHz, +" + s.excess + " dB" + (s.isolated ? " (one signal)" : "") : "nothing strong"]);
+    if (s.pts && s.pts.length) kv.push(["In-band level", s.base + " dBm"], ["Strongest outside", s.dbm ? s.peak.toFixed(0) + " MHz, about " + s.dbm + " dBm" + (s.dbm >= s.strong ? (s.isolated ? " (one signal)" : "") : " (too weak to overload the radio)") : "nothing"]);
     if (r.rejection) kv.push(["Rejection needed", "about " + r.rejection + " dB"]);
     if (r.tune && ["cavity", "notch", "wideband"].includes(r.verdict)) kv.push(["Must pass", r.tune.toFixed(3) + " MHz"], ["Power rating", r.ratingW + " W or more"]);
     this.meas.replaceChildren();
     for (const [k, val] of kv) this.meas.append(el("span", "", k), el("span", "", String(val)));
     this.text.textContent = r.text;
-    // the scan, with the in-band level and the "strong" line (15 dB above it) to read it against
+    // the scan, with the in-band level and the "strong" line (an absolute level at the radio) to read it against
     if (s.pts && s.pts.length) {
       const pts = s.pts.map((y, i) => [s.start + i * s.step, y]);
-      const flat = (dy) => [[pts[0][0], s.base + dy], [pts[pts.length - 1][0], s.base + dy]];
-      this.chart.set([{ name: "Level", color: "--cyan", data: pts }, { name: "In-band level", color: "--green", data: flat(0) }, { name: "Strong (+15 dB)", color: "--amber", data: flat(15) }]);
+      const flat = (y) => [[pts[0][0], y], [pts[pts.length - 1][0], y]], strong = Number.isFinite(s.strong) ? s.strong : -50;
+      this.chart.set([{ name: "Level", color: "--cyan", data: pts }, { name: "In-band level", color: "--green", data: flat(s.base) }, { name: "Strong (" + strong + " dBm)", color: "--amber", data: flat(strong) }]);
     } else this.chart.set([], { empty: "The scan didn't run (the radio was busy)" });
     this.filters.replaceChildren();
     if (!["cavity", "notch", "wideband"].includes(r.verdict)) this.filters.append(el("p", "muted", "None needed for this result."));

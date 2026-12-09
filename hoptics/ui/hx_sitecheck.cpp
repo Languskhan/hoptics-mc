@@ -11,15 +11,16 @@ namespace hxsite
 {
 namespace
 {
-// noise floor (MeshCore's, dBm in the channel): CSRA measured quiet sites at -115 to -120 and called -105 or higher
-// noisy, where a filter is very likely worth trying; between is "elevated"
-constexpr int QUIET_MAX = -112, NOISY_MIN = -105;
+// noise floor (MeshCore's, dBm in the channel): quiet up to 8 dB over the thermal floor, noisy from 15 dB over it. At
+// 62.5 kHz that is -112 and -105: CSRA measured quiet sites at -115 to -120 and called -105 or higher noisy
+constexpr int QUIET_OVER = 8, NOISY_OVER = 15, NOISE_FIGURE = 6;
 // gain step (power-saving minus boosted, dB): the reading is the level at the antenna, so outside noise reads the same
 // in both gains; a radio limited by its own noise reads up to ~3 dB higher with less gain; an overloaded front end
 // (blocking, intermod made inside the radio) reads lower with less gain, because the overload shrinks faster
 constexpr int OVERLOAD_MAX = -2, RECEIVER_MIN = 1;
-// scan: a signal this far above the in-band level counts as strong
-constexpr int STRONG_DB = 15, QUIET_DB = 8;
+// scan: slices within this far of a point, and within 10 dB of it, are taken as one carrier and added up
+constexpr float CARRIER_HALF_MHZ = 5.0f;
+constexpr int CARRIER_DB = 10;
 // near the band edges: where measured wide boards reject only 2-7 dB and a cavity is needed
 constexpr float BAND_LO = 902.0f, BAND_HI = 928.0f, NEAR_LO = 880.0f, NEAR_HI = 941.0f;
 constexpr int FULL_DAY = 240; // ~20 h of 5-minute samples counts as a full day
@@ -33,6 +34,7 @@ int16_t medianOf(int16_t *v, int n) // sorts v
 }
 
 bool finite(float f) { return std::isfinite(f) != 0; }
+float mw(int dbm) { return std::pow(10.0f, (float)dbm / 10.0f); }
 
 // appends to a fixed buffer; never writes past it and always leaves it terminated
 struct Out {
@@ -62,6 +64,48 @@ const Filter FILTERS[] = {
 };
 } // namespace
 
+namespace
+{
+float lnaGain = 0, lnaNoise = 0;
+}
+void setBoardLna(float gainDb, float nfDb) { lnaGain = gainDb, lnaNoise = nfDb; }
+float boardLnaDb() { return lnaGain; }
+float boardLnaNf() { return lnaNoise; }
+
+int16_t v4OutputTenths(int8_t setting) { return (int16_t)std::max(-90, std::min(280, (int)setting * 10 + 120)); }
+
+int thermalFloor(float bwKHz, float lnaDb, float lnaNf)
+{
+    if (!finite(bwKHz) || bwKHz < 1.0f || bwKHz > 2000.0f)
+        bwKHz = 62.5f;
+    float nf = (float)NOISE_FIGURE, gain = 0;
+    if (finite(lnaDb) && finite(lnaNf) && lnaDb > 0.0f && lnaDb <= 40.0f && lnaNf >= 0.0f && lnaNf <= 20.0f) {
+        // Friis: F = F1 + (F2 - 1) / G1
+        const float f = std::pow(10.0f, lnaNf / 10.0f) + (std::pow(10.0f, nf / 10.0f) - 1.0f) / std::pow(10.0f, lnaDb / 10.0f);
+        nf = 10.0f * std::log10(f);
+        gain = lnaDb;
+    }
+    return (int)std::lround(-174.0f + 10.0f * std::log10(bwKHz * 1000.0f) + nf + gain);
+}
+
+void noiseBands(float bwKHz, int &quietMax, int &noisyMin, float lnaDb, float lnaNf)
+{
+    const int f = thermalFloor(bwKHz, lnaDb, lnaNf);
+    quietMax = f + QUIET_OVER;
+    noisyMin = f + NOISY_OVER;
+}
+
+int16_t g2OutputTenths(int8_t setting, float freqMhz)
+{
+    // tenths of a dBm for settings 6..19 (wiki.bqvoy.com, "Summary for Lora Power Amplifier Conduction Test")
+    static const uint16_t US[] = {260, 270, 280, 290, 300, 310, 320, 330, 340, 345, 350, 355, 360, 365};
+    static const uint16_t EU[] = {270, 280, 290, 300, 310, 320, 330, 340, 345, 350, 355, 360, 365, 370};
+    if (setting < 6 || setting > 19)
+        return (int16_t)(setting * 10);
+    const bool eu = finite(freqMhz) && freqMhz > 0 && freqMhz < 880;
+    return (int16_t)(eu ? EU : US)[setting - 6];
+}
+
 Result analyze(const Input &in)
 {
     Result r;
@@ -82,8 +126,12 @@ Result analyze(const Input &in)
     } else if (in.hasGain && plausible(in.gainBoosted)) {
         r.median = r.p95 = in.gainBoosted; // one reading, from the gain step
     }
+    int quietMax, noisyMin;
+    noiseBands(in.bw, quietMax, noisyMin, in.lnaDb, in.lnaNf);
+    r.lna = finite(in.lnaDb) && in.lnaDb > 0.0f;
+    r.quietMax = (int16_t)quietMax, r.noisyMin = (int16_t)noisyMin;
     if (r.median)
-        r.level = r.median <= QUIET_MAX ? Level::Quiet : r.median >= NOISY_MIN ? Level::Noisy : Level::Elevated;
+        r.level = r.median <= quietMax ? Level::Quiet : r.median >= noisyMin ? Level::Noisy : Level::Elevated;
 
     // B. the gain step
     if (in.hasGain && plausible(in.gainBoosted) && plausible(in.gainSaving)) {
@@ -108,40 +156,56 @@ Result analyze(const Input &in)
         if (nb) {
             r.scanned = true;
             r.baseline = medianOf(band, nb);
-            // the strongest signal outside the band; but a strong one near the band edges decides what is needed (a
+            // each point's carrier: its own slice plus the slices around it that belong to the same signal, as power.
+            // A wide carrier (LTE is 5-10 MHz) overloads the radio with all of it, not with one slice; the slices only
+            // cover SCAN_SLICE of every step, so a carrier seen in more than one is scaled up for the gaps
+            const float gaps = std::max(1.0f, in.scanStep / SCAN_SLICE);
+            const auto outside = [&](int i, float &f) -> bool {
+                f = in.scanStart + in.scanStep * (float)i;
+                return !(f >= BAND_LO && f <= BAND_HI) && plausible(in.scan[i]);
+            };
+            const auto carrier = [&](int i) -> int {
+                float fi, fj, sum = 0;
+                int k = 0;
+                outside(i, fi);
+                for (int j = 0; j < ns; j++)
+                    if (outside(j, fj) && std::fabs(fj - fi) <= CARRIER_HALF_MHZ && std::abs((int)in.scan[j] - (int)in.scan[i]) <= CARRIER_DB)
+                        sum += mw(in.scan[j]), k++;
+                if (!(sum > 0.0f)) // can't happen (the point itself is always counted), but log10(0) must not either
+                    return (int)in.scan[i];
+                const float d = 10.0f * std::log10(k > 1 ? sum * gaps : sum);
+                return (int)std::lround(std::max(-150.0f, std::min(20.0f, d)));
+            };
+            // the strongest carrier outside the band; but a strong one near the band edges decides what is needed (a
             // wide board barely touches it), so it is the one reported even when something further out is stronger
-            int best = -1, bestEx = -1000, near = -1, nearEx = -1000, strongCount = 0, strongNearPeak = 0;
+            int best = -1, bestP = -1000, near = -1, nearP = -1000;
             for (int i = 0; i < ns; i++) {
-                const float f = in.scanStart + in.scanStep * (float)i;
-                if ((f >= BAND_LO && f <= BAND_HI) || !plausible(in.scan[i]))
+                float f;
+                if (!outside(i, f))
                     continue;
-                const int ex = (int)in.scan[i] - (int)r.baseline;
-                if (ex > bestEx)
-                    bestEx = ex, best = i;
-                if (f >= NEAR_LO && f <= NEAR_HI && ex >= nearEx)
-                    nearEx = ex, near = i; // >=: the one closest to the band above it
+                const int p = carrier(i);
+                if (p > bestP)
+                    bestP = p, best = i;
+                if (f >= NEAR_LO && f <= NEAR_HI && p >= nearP)
+                    nearP = p, near = i; // >=: the one closest to the band above it
             }
-            if (near >= 0 && nearEx >= STRONG_DB)
-                best = near, bestEx = nearEx;
+            if (near >= 0 && nearP >= STRONG_DBM)
+                best = near, bestP = nearP;
             if (best >= 0) {
                 r.peakMhz = in.scanStart + in.scanStep * (float)best;
-                r.peakExcess = (int16_t)std::max(-200, std::min(200, bestEx));
-                strong = bestEx >= STRONG_DB;
-                // isolated: one carrier (a pager), with everything else outside the band quiet
+                r.peakDbm = (int16_t)bestP;
+                r.peakExcess = (int16_t)std::max(-200, std::min(200, (int)in.scan[best] - (int)r.baseline));
+                strong = bestP >= STRONG_DBM;
+                // isolated: one narrow carrier (a pager), with nothing else outside the band above the safe level
+                bool alone = true;
                 for (int i = 0; i < ns; i++) {
-                    const float f = in.scanStart + in.scanStep * (float)i;
-                    if ((f >= BAND_LO && f <= BAND_HI) || !plausible(in.scan[i]))
-                        continue;
-                    const int ex = (int)in.scan[i] - (int)r.baseline;
-                    const bool nearPeak = std::fabs(f - r.peakMhz) <= 1.01f * in.scanStep;
-                    if (ex >= QUIET_DB) {
-                        strongCount++;
-                        strongNearPeak += nearPeak;
-                    }
+                    float f;
+                    if (outside(i, f) && std::fabs(f - r.peakMhz) > 1.01f * in.scanStep && in.scan[i] >= SAFE_DBM)
+                        alone = false;
                 }
-                r.peakIsolated = strong && strongCount == strongNearPeak;
-                if (strong) {
-                    const int tier = ((bestEx + 10 + 9) / 10) * 10; // excess + 10 dB margin, rounded up to a tier
+                r.peakIsolated = strong && alone;
+                if (strong) { // bring it down to the safe level, rounded up to a 10 dB tier
+                    const int tier = ((bestP - SAFE_DBM + 9) / 10) * 10;
                     r.rejection = (uint8_t)std::max(20, std::min(60, tier));
                 }
             }
@@ -149,8 +213,8 @@ Result analyze(const Input &in)
     }
 
     // the power rating to look for: twice the transmit power, at least 1 W
-    const int tx = std::max(-10, std::min(36, (int)in.txPower));
-    const float w = std::pow(10.0f, (float)tx / 10.0f) / 1000.0f * 2.0f;
+    const int tx = std::max(-100, std::min(400, in.txOutTenths ? (int)in.txOutTenths : (int)in.txPower * 10));
+    const float w = std::pow(10.0f, (float)tx / 100.0f) / 1000.0f * 2.0f;
     r.ratingW = w <= 1.0f ? 1.0f : std::ceil(w);
 
     r.suggestAgc = in.agcKnown && in.agcSecs == 0 && (r.level == Level::Elevated || r.level == Level::Noisy || r.gain == Gain::Overload);
@@ -229,17 +293,22 @@ void describe(const Result &r, char *out, size_t n)
 
     switch (r.gain) {
     case Gain::Overload: o.add("Gain test: the floor dropped %d dB with less gain - the receiver is being overloaded\n", -r.gainDelta); break;
-    case Gain::External: o.add("Gain test: no change with less gain - the noise comes from outside the radio\n"); break;
+    case Gain::External:
+        if (r.lna)
+            o.add("Gain test: no change with less gain - normal for this board, whose receive amplifier sets the noise\n");
+        else
+            o.add("Gain test: no change with less gain - the noise comes from outside the radio\n");
+        break;
     case Gain::ReceiverLimited: o.add("Gain test: the floor rose %d dB with less gain - normal for a quiet site\n", r.gainDelta); break;
     case Gain::Unknown: o.add("Gain test: not available on this radio\n"); break;
     }
 
     if (r.scanned) {
-        if (r.peakExcess >= STRONG_DB)
-            o.add("Scan: strongest signal outside the band at %.0f MHz, %d dB above the band%s\n", r.peakMhz, r.peakExcess,
+        if (r.peakDbm >= STRONG_DBM)
+            o.add("Scan: strongest signal outside the band at %.0f MHz, about %d dBm at the radio%s\n", r.peakMhz, r.peakDbm,
                   r.peakIsolated ? " (a single carrier)" : "");
         else
-            o.add("Scan: nothing strong outside the band\n");
+            o.add("Scan: nothing outside the band strong enough to overload the radio (%d dBm or more)\n", STRONG_DBM);
     } else
         o.add("Scan: not run\n");
 
@@ -259,7 +328,8 @@ void describe(const Result &r, char *out, size_t n)
         else
             o.add("Tune / passband: must pass %.3f MHz with 1 MHz to spare\n", r.tuneMhz);
         if (r.rejection)
-            o.add("Rejection: about %u dB or more at %.0f MHz (a rough tier)\n", (unsigned)r.rejection, r.peakMhz);
+            o.add("Rejection: about %u dB or more at %.0f MHz (to bring it under %d dBm; a rough tier)\n", (unsigned)r.rejection,
+                  r.peakMhz, SAFE_DBM);
         o.add("Power rating: %.0f W or more (it carries your transmit too)\n", r.ratingW);
         break;
     case Verdict::NoFilter: o.add("A filter would only cost you 0.5-2.5 dB of hearing here.\n"); break;
