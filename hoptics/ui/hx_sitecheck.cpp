@@ -171,6 +171,8 @@ Result analyze(const Input &in)
                 for (int j = 0; j < ns; j++)
                     if (outside(j, fj) && std::fabs(fj - fi) <= CARRIER_HALF_MHZ && std::abs((int)in.scan[j] - (int)in.scan[i]) <= CARRIER_DB)
                         sum += mw(in.scan[j]), k++;
+                if (!(sum > 0.0f)) // can't happen (the point itself is always counted), but log10(0) must not either
+                    return (int)in.scan[i];
                 const float d = 10.0f * std::log10(k > 1 ? sum * gaps : sum);
                 return (int)std::lround(std::max(-150.0f, std::min(20.0f, d)));
             };

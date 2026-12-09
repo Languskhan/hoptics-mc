@@ -665,9 +665,9 @@ hx::Stats UITask::stats() const
 #if defined(STATION_G2)
     hxsite::setBoardLna(18.8f, 1.8f);
 #elif defined(HELTEC_V4_R8)
-    hxsite::setBoardLna(board.isLoRaFemLnaEnabled() ? 23.0f : 0.0f, 2.0f);
-#elif defined(HELTEC_LORA_V4) // a V4.3 has the KCT8103L, earlier ones the GC1109: the board's name says which
-    hxsite::setBoardLna(!board.isLoRaFemLnaEnabled() ? 0.0f : strstr(board.getManufacturerName(), "V4.3") ? 23.0f : 17.0f, 2.0f);
+    hxsite::setBoardLna(board.loRaFEMControl.isLNAEnabled() ? 23.0f : 0.0f, 2.0f);
+#elif defined(HELTEC_LORA_V4) // a V4.3 has the KCT8103L, earlier ones the GC1109: the board finds out which at start-up
+    hxsite::setBoardLna(!board.loRaFEMControl.isLNAEnabled() ? 0.0f : board.loRaFEMControl.getFEMType() == KCT8103L_PA ? 23.0f : 17.0f, 2.0f);
 #endif
     s.airtimeTxMs = the_mesh.getTotalAirTime();
     s.uptimeS = millis() / 1000;
