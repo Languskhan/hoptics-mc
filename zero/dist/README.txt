@@ -22,6 +22,7 @@ Keys (the Cardputer Zero's printed legends)
   ctrl + F             field flasher
   ctrl + W             RTL-SDR waterfall
   ctrl + D             the TV: Hoptics or the Pi desktop (see "The TV and the Pi desktop" below)
+  ctrl + T             the Zero's keys drive the TV dashboard, or come back (see "Using the TV" below)
 
 Two radios at once: plug a MeshCore companion board into USB, then add to /etc/hoptics-zero/hoptics-zero.env:
   HOPTICS_ARGS=--radio cap=tcp:127.0.0.1:5000 --radio usb0=serial:/dev/ttyACM0
@@ -39,6 +40,24 @@ repeaters you hear through, and a live list. It starts from the packet log, so t
 away. Add --hdmi-mirror to show the Zero's screens instead.
 Next to each section's title, tabs show unread messages (who from, never the text), new nodes and a radio that's
 offline.
+
+Using the TV: the dashboard has two pages, Deck (the overview) and Nodes (every node heard in 24 hours), and each
+node has its own page. Plug a USB mouse into the Zero (or use a Bluetooth one already paired) and click anything: a
+tile opens the Nodes page filtered or sorted to match, a name opens that node, a point on a chart shows its time
+and counts. The wheel scrolls the Nodes list, the right button goes back. A cursor shows while the mouse moves.
+Keyboards: ctrl+T on the Zero hands its keys to the TV (the header says "Keys on the TV"); ctrl+T again, or ESC
+on the Deck, gives them back. A USB or Bluetooth keyboard works the same way. With the keys on the TV:
+  arrows               move the highlight (on a chart: pick a point)
+  OK / Enter / Space   open or press the highlighted thing
+  ESC / Backspace      back (clears a picked point first)
+  Tab                  Deck and Nodes in turn          PgUp / PgDn   page through the Nodes list
+  F1 / F2              Deck / Nodes
+Other ctrl shortcuts (ctrl+D, ctrl+P, ...) still work while the TV has the keys.
+The Nodes page: show All, MeshCore or Meshtastic; sort by Recent, Most heard, Strongest or Name. Zero-hop advert
+and Flood advert are there too (a flood needs a second click within 5 seconds, as it crosses the whole mesh).
+A node's page: its signal over 24 hours (RSSI and SNR per quarter hour), how it reaches you (MeshCore: direct or
+through which repeater; Meshtastic: how many hops), its details, and actions: open it or message it on the Zero,
+or reset a MeshCore path.
 
 The TV and the Pi desktop: with --hdmi, the TV is Hoptics' from boot and the Pi desktop isn't started, which also
 leaves Hoptics more memory. ctrl+D on the Zero, then OK, gives the TV to the desktop, along with your USB or

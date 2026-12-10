@@ -17,6 +17,8 @@
 //       Ctrl+R: my contact QR, Ctrl+S: scan a QR with the camera, Ctrl+F: field flasher,
 //       Ctrl+D: the TV (HDMI): Hoptics or the Pi desktop. With --hdmi the TV is Hoptics' from boot; a TV plugged in
 //       later is picked up. While the desktop has it, the USB and Bluetooth keyboards are left to the desktop.
+//       Ctrl+T: the keys drive the TV dashboard (arrows, OK, ESC, Tab, PgUp/PgDn, F1/F2) or come back. A mouse
+//       works on the TV too: click, wheel, right button for back.
 //   #alerts: --alerts [--alerts-channel '#alerts'] [--alerts-at LAT,LON] [--alerts-quake-km N]
 //            [--alerts-no-weather] [--alerts-no-quakes]; builds for the flasher: --firmware-dir DIR
 // MIT licence, see LICENSE.
@@ -25,6 +27,7 @@
 #include "map/hx_tiles.h"
 #include "hx_sdr.h"
 #include "zero_dash.h"
+#include "zero_fb.h"
 #include "zero_model.h"
 #include "zero_text.h"
 #include "zero_tools.h"
@@ -63,14 +66,9 @@ uint32_t monoMs()
 uint32_t tickCb(void) { return monoMs(); }
 
 // ---- framebuffer ----
-struct Fb {
-    int fd = -1;
-    uint8_t *mem = nullptr;
-    size_t len = 0;
-    int w = 0, h = 0, bpp = 0, stride = 0;
-    int uiW = 320, uiH = 170, rot = 0, scale = 1, offX = 0, offY = 0;
-    fb_var_screeninfo v{};
-} gFb, gHdmi; // gHdmi: a mirror on a TV (--hdmi), used when its fd >= 0
+using hz::Fb;
+using hz::flushTo;
+hz::Fb gFb, gHdmi; // gHdmi: a mirror on a TV (--hdmi), used when its fd >= 0
 
 // a plain file instead of /dev/fbN (tests and screenshots on a PC): RGB565, w x h, made to size
 bool fbOpenFile(const std::string &path, int w, int h, Fb &o = gFb)
@@ -149,44 +147,6 @@ bool isTvFb(const std::string &p)
     return tv;
 }
 
-inline void putPx(Fb &o, int x, int y, uint16_t c)
-{
-    if ((unsigned)x >= (unsigned)o.w || (unsigned)y >= (unsigned)o.h)
-        return;
-    const size_t off = (size_t)y * o.stride + (size_t)x * (o.bpp / 8);
-    if (off + o.bpp / 8 > o.len)
-        return;
-    if (o.bpp == 16) {
-        *(uint16_t *)(o.mem + off) = c;
-    } else { // XRGB8888 from RGB565
-        const uint32_t r = (c >> 11) & 31, g = (c >> 5) & 63, b = c & 31;
-        *(uint32_t *)(o.mem + off) = 0xFF000000u | ((r << 3 | r >> 2) << 16) | ((g << 2 | g >> 4) << 8) | (b << 3 | b >> 2);
-    }
-}
-
-void flushTo(Fb &o, const lv_area_t *a, const uint16_t *s)
-{
-    const int W = o.uiW, H = o.uiH, S = o.scale;
-    for (int y = a->y1; y <= a->y2; y++)
-        for (int x = a->x1; x <= a->x2; x++) {
-            const uint16_t c = *s++;
-            int fx = x, fy = y; // where this UI pixel lands on the panel
-            switch (o.rot) {
-            case 90: fx = H - 1 - y, fy = x; break;
-            case 180: fx = W - 1 - x, fy = H - 1 - y; break;
-            case 270: fx = y, fy = W - 1 - x; break;
-            default: break;
-            }
-            if (S == 1) {
-                putPx(o, fx + o.offX, fy + o.offY, c);
-            } else {
-                for (int dy = 0; dy < S; dy++)
-                    for (int dx = 0; dx < S; dx++)
-                        putPx(o, o.offX + fx * S + dx, o.offY + fy * S + dy, c);
-            }
-        }
-}
-
 bool gMirror = false; // the TV shows the same screens (else its own dashboard, drawn by flushHdmiCb)
 void flushCb(lv_display_t *d, const lv_area_t *a, uint8_t *px)
 {
@@ -229,7 +189,9 @@ void consoleGraphics(bool on)
 struct Kbd {
     int fd;
     std::string path;
+    bool mouse = false; // moves the TV's pointer (a mouse, or the mouse half of a combo receiver)
 };
+hz::Dashboard *gDash = nullptr; // the TV's dashboard, when there is one
 std::vector<Kbd> gKbds;
 bool gGrab = true, gShift = false, gCtrl = false, gAlt = false, gCaps = false;
 bool gTvDesktop = false;           // the TV switch gave the TV to the Pi desktop: so are USB and Bluetooth keyboards
@@ -240,6 +202,16 @@ bool isExternal(int fd)
 {
     input_id id{};
     return ioctl(fd, EVIOCGID, &id) == 0 && (id.bustype == BUS_USB || id.bustype == BUS_BLUETOOTH);
+}
+
+bool isMouse(int fd)
+{
+    unsigned long rel[(REL_MAX + 8 * sizeof(long)) / (8 * sizeof(long))] = {};
+    unsigned long key[(KEY_MAX + 8 * sizeof(long)) / (8 * sizeof(long))] = {};
+    if (ioctl(fd, EVIOCGBIT(EV_REL, sizeof(rel)), rel) < 0 || ioctl(fd, EVIOCGBIT(EV_KEY, sizeof(key)), key) < 0)
+        return false;
+    auto has = [](const unsigned long *b, int k) { return (b[k / (8 * sizeof(long))] >> (k % (8 * sizeof(long)))) & 1; };
+    return has(rel, REL_X) && has(rel, REL_Y) && has(key, BTN_LEFT);
 }
 
 bool isKeyboard(int fd)
@@ -270,7 +242,8 @@ void scanKeyboards()
         int fd = open(p.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
         if (fd < 0)
             continue;
-        if (!isKeyboard(fd)) {
+        const bool mouse = gDash && isMouse(fd); // a mouse only matters with the TV's dashboard on
+        if (!isKeyboard(fd) && !mouse) {
             close(fd);
             continue;
         }
@@ -286,8 +259,9 @@ void scanKeyboards()
             ioctl(fd, EVIOCGRAB, 1); // our keys don't also type into the console behind us
         char name[64] = {};
         ioctl(fd, EVIOCGNAME(sizeof(name) - 1), name);
-        fprintf(stderr, "[zero] keyboard %s (%s)\n", p.c_str(), name);
-        gKbds.push_back({fd, p});
+        fprintf(stderr, "[zero] %s %s (%s)\n", mouse && !isKeyboard(fd) ? "mouse" : mouse ? "keyboard and mouse" : "keyboard",
+                p.c_str(), name);
+        gKbds.push_back({fd, p, mouse});
     }
     closedir(d);
 }
@@ -323,9 +297,44 @@ void toApp(hx::App &app, uint32_t k)
 }
 
 // one key press (or auto-repeat) -> the screens
+// the keys on the TV (ctrl+T): moving around its pages; nothing types on the Zero meanwhile
+bool tvKey(int code)
+{
+    if (!gDash || !gDash->keysOn())
+        return false;
+    using K = hz::Dashboard;
+    switch (code) {
+    case KEY_UP: gDash->key(K::K_UP); break;
+    case KEY_DOWN: gDash->key(K::K_DOWN); break;
+    case KEY_LEFT: gDash->key(K::K_LEFT); break;
+    case KEY_RIGHT: gDash->key(K::K_RIGHT); break;
+    case KEY_ENTER:
+    case KEY_KPENTER:
+    case KEY_SPACE: gDash->key(K::K_OK); break;
+    case KEY_ESC:
+    case KEY_BACKSPACE: gDash->key(K::K_BACK); break;
+    case KEY_TAB: gDash->key(K::K_TAB); break;
+    case KEY_PAGEUP: gDash->key(K::K_PGUP); break;
+    case KEY_PAGEDOWN: gDash->key(K::K_PGDN); break;
+    case KEY_F1: gDash->key(K::K_PAGE1); break;
+    case KEY_F2: gDash->key(K::K_PAGE2); break;
+    case KEY_1:
+    case KEY_2:
+        if (gAlt)
+            gDash->key(code == KEY_1 ? K::K_PAGE1 : K::K_PAGE2);
+        break;
+    default: break;
+    }
+    return true;
+}
+
 void onKey(hx::App &app, hz::ZeroModel &model, int code)
 {
     using namespace hx;
+    if (gCtrl && code == KEY_T && gDash) // the keyboards to the TV and back
+        return gDash->setKeys(!gDash->keysOn());
+    if (!gCtrl && tvKey(code))
+        return;
     if (gCtrl) {
         if (code == KEY_Q) {
             gQuit = 1;
@@ -400,6 +409,23 @@ void readKeys(hx::App &app, hz::ZeroModel &model)
         }
         for (ssize_t j = 0; n > 0 && j < n / (ssize_t)sizeof(input_event); j++) {
             const input_event &e = ev[j];
+            if (gKbds[i].mouse && gDash) {
+                if (e.type == EV_REL && (e.code == REL_X || e.code == REL_Y) && e.value > -10000 && e.value < 10000) {
+                    gDash->mouseMove(e.code == REL_X ? e.value : 0, e.code == REL_Y ? e.value : 0);
+                    continue;
+                }
+                if (e.type == EV_REL && e.code == REL_WHEEL && e.value > -100 && e.value < 100) {
+                    gDash->mouseWheel(e.value);
+                    continue;
+                }
+                if (e.type == EV_KEY && (e.code == BTN_LEFT || e.code == BTN_RIGHT)) {
+                    if (e.code == BTN_LEFT && e.value != 2)
+                        gDash->mouseButton(e.value == 1);
+                    else if (e.code == BTN_RIGHT && e.value == 1)
+                        gDash->key(hz::Dashboard::K_BACK); // right click: back, like ESC
+                    continue;
+                }
+            }
             if (e.type != EV_KEY)
                 continue;
             const bool down = e.value != 0;
@@ -677,8 +703,22 @@ int main(int argc, char **argv)
             const auto u = gApp->unreadWhere(mt ? mtChat : mcChat);
             return hz::Dashboard::Unread{u.dm + u.chan, u.from};
         };
+        dash.openOnZero = [](const uint8_t key[6]) { gApp->showNode(key); };
+        dash.chatOnZero = [](const uint8_t key[6]) {
+            hx::ConvKey k;
+            k.dm = true;
+            memcpy(k.key, key, 6);
+            gApp->showChat(k);
+            gDash->setKeys(false); // typing happens on the Zero: the keys go with the chat
+        };
+        dash.keysChanged = [](bool on) {
+            gApp->toast(on ? "Keys on the TV: arrows, OK, ESC. ctrl+T gives them back." : "Keys back on the Zero.");
+        };
         dash.begin(tv, dataDir);
+        gDash = &dash;
         dashOn = true;
+        for (auto &k : gKbds) // opened before the TV was: a combo receiver's mouse half counts now
+            k.mouse = k.mouse || isMouse(k.fd);
         lv_display_set_default(disp); // everything else still builds on the Zero's own screen
     }
 
@@ -718,9 +758,36 @@ int main(int argc, char **argv)
         ::poll(pf.data(), pf.size(), (int)std::min<uint32_t>(wait, 15));
         const uint32_t ms = monoMs();
         readKeys(app, model);
-        if (fileFb) // tests on a PC: keys from stdin (1-6 tabs, u d l r arrows, e enter, b back, a advert, p snapshot)
+        // tests on a PC: keys from stdin (1-6 tabs, u d l r arrows, e enter, b back, a advert, p snapshot; the TV: T keys
+        // to the TV and back, x tab, P its snapshot, @X,Y; points there, [ ] press and release, + - the wheel)
+        if (fileFb)
             for (char c; read(0, &c, 1) == 1;) {
                 using namespace hx;
+                if (gDash && gDash->keysOn() && strchr("udlrebx", c)) {
+                    using K = hz::Dashboard;
+                    gDash->key(c == 'u' ? K::K_UP : c == 'd' ? K::K_DOWN : c == 'l' ? K::K_LEFT : c == 'r' ? K::K_RIGHT
+                               : c == 'e' ? K::K_OK : c == 'b' ? K::K_BACK : K::K_TAB);
+                    continue;
+                }
+                if (c == 'T' && gDash) { gDash->setKeys(!gDash->keysOn()); continue; }
+                if (c == '[' && gDash) { gDash->mouseButton(true); continue; }
+                if (c == ']' && gDash) { gDash->mouseButton(false); continue; }
+                if ((c == '+' || c == '-') && gDash) { gDash->mouseWheel(c == '+' ? 1 : -1); continue; }
+                if (c == '@' && gDash) {
+                    char num[16] = {};
+                    int x = -1, y = -1;
+                    for (size_t k = 0; k + 1 < sizeof(num) && read(0, &num[k], 1) == 1 && num[k] != ';'; k++) {}
+                    if (sscanf(num, "%d,%d", &x, &y) == 2)
+                        gDash->pointTo(x, y);
+                    continue;
+                }
+                if (c == 'P' && gHdmi.fd >= 0) {
+                    lv_refr_now(nullptr);
+                    static int tvShot = 0;
+                    const std::string o = hdmiDev + "." + std::to_string(tvShot++);
+                    if (FILE *f = fopen(o.c_str(), "wb")) { fwrite(gHdmi.mem, 1, gHdmi.len, f); fclose(f); }
+                    continue;
+                }
                 if (c >= '1' && c <= '6') toApp(app, K_GOTO + (uint32_t)(c - '1'));
                 else if (c == 'u') toApp(app, K_UP);
                 else if (c == 'd') toApp(app, K_DOWN);
