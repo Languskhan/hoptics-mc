@@ -14,3 +14,5 @@ g++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Wa
 /tmp/hz_tools_test
 g++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Wall -I"$Z" "$Z/test/sdr_test.cpp" "$Z/hx_sdr.cpp" -o /tmp/hz_sdr_test
 /tmp/hz_sdr_test
+# the TV switch's root helper, against a stand-in systemctl (no root needed)
+bash "$Z/test/tv_test.sh"

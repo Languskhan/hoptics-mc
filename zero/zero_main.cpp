@@ -14,7 +14,9 @@
 // Keys: arrows (fn + F X Z C on the Zero) move, OK selects, ESC goes back, TAB next, fn+1..6 (F1..F6) or Alt+1..6
 //       jump to a tab,
 //       Ctrl+P: Public channel, Ctrl+A: zero-hop advert, Ctrl+Shift+A: flood advert, Ctrl+Q: quit,
-//       Ctrl+R: my contact QR, Ctrl+S: scan a QR with the camera, Ctrl+F: field flasher.
+//       Ctrl+R: my contact QR, Ctrl+S: scan a QR with the camera, Ctrl+F: field flasher,
+//       Ctrl+D: the TV (HDMI): Hoptics or the Pi desktop. With --hdmi the TV is Hoptics' from boot; a TV plugged in
+//       later is picked up. While the desktop has it, the USB and Bluetooth keyboards are left to the desktop.
 //   #alerts: --alerts [--alerts-channel '#alerts'] [--alerts-at LAT,LON] [--alerts-quake-km N]
 //            [--alerts-no-weather] [--alerts-no-quakes]; builds for the flasher: --firmware-dir DIR
 // MIT licence, see LICENSE.
@@ -24,6 +26,7 @@
 #include "hx_sdr.h"
 #include "zero_dash.h"
 #include "zero_model.h"
+#include "zero_text.h"
 #include "zero_tools.h"
 
 #include <algorithm>
@@ -134,6 +137,18 @@ std::string findLcd()
     return "/dev/fb0";
 }
 
+// a framebuffer that is there now and 640+ wide: a TV on HDMI
+bool isTvFb(const std::string &p)
+{
+    const int fd = open(p.c_str(), O_RDONLY | O_CLOEXEC);
+    if (fd < 0)
+        return false;
+    fb_var_screeninfo v{};
+    const bool tv = !ioctl(fd, FBIOGET_VSCREENINFO, &v) && v.xres >= 640;
+    close(fd);
+    return tv;
+}
+
 inline void putPx(Fb &o, int x, int y, uint16_t c)
 {
     if ((unsigned)x >= (unsigned)o.w || (unsigned)y >= (unsigned)o.h)
@@ -217,6 +232,15 @@ struct Kbd {
 };
 std::vector<Kbd> gKbds;
 bool gGrab = true, gShift = false, gCtrl = false, gAlt = false, gCaps = false;
+bool gTvDesktop = false;           // the TV switch gave the TV to the Pi desktop: so are USB and Bluetooth keyboards
+std::vector<std::string> gLeftKbds; // keyboards left to the desktop (said once, not opened again)
+
+// a keyboard plugged into USB or paired over Bluetooth (not the Zero's own, which is on I2C)
+bool isExternal(int fd)
+{
+    input_id id{};
+    return ioctl(fd, EVIOCGID, &id) == 0 && (id.bustype == BUS_USB || id.bustype == BUS_BLUETOOTH);
+}
 
 bool isKeyboard(int fd)
 {
@@ -239,6 +263,8 @@ void scanKeyboards()
         bool have = false;
         for (auto &k : gKbds)
             have |= k.path == p;
+        for (auto &l : gLeftKbds)
+            have |= l == p;
         if (have)
             continue;
         int fd = open(p.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
@@ -246,6 +272,14 @@ void scanKeyboards()
             continue;
         if (!isKeyboard(fd)) {
             close(fd);
+            continue;
+        }
+        if (gTvDesktop && isExternal(fd)) { // the desktop's, with the TV
+            char name[64] = {};
+            ioctl(fd, EVIOCGNAME(sizeof(name) - 1), name);
+            close(fd);
+            fprintf(stderr, "[zero] keyboard %s (%s) left to the desktop\n", p.c_str(), name);
+            gLeftKbds.push_back(p);
             continue;
         }
         if (gGrab)
@@ -312,6 +346,8 @@ void onKey(hx::App &app, hz::ZeroModel &model, int code)
                 return gTools->showWaterfall();
             if (code == KEY_U)
                 return gTools->showUpdate();
+            if (code == KEY_D)
+                return gTools->showTv();
         }
     }
     if (gAlt && code >= KEY_1 && code <= KEY_6)
@@ -538,6 +574,16 @@ int main(int argc, char **argv)
         fprintf(stderr, "[zero] %dx%d doesn't fit on %s (%dx%d)\n", gFb.uiW, gFb.uiH, fbDev.c_str(), gFb.w, gFb.h);
         return 1;
     }
+    // the TV switch (ctrl+D) may have given the TV to the Pi desktop: then it, and the USB keyboards, are left alone
+    gTvDesktop = !fileFb && hz::tvDesktop("/run/hoptics-tv/owner");
+    const bool tvAuto = hdmiDev == "auto" && !gTvDesktop;
+    if (gTvDesktop && !hdmiDev.empty()) {
+        fprintf(stderr, "[zero] TV: the Pi desktop has it (ctrl+D gives it to Hoptics)\n");
+        hdmiDev.clear();
+    }
+    bool fbAtStart[4] = {}; // a TV plugged in later shows up as a framebuffer that wasn't here at the start
+    for (int i = 0; i < 4; i++)
+        fbAtStart[i] = access(("/dev/fb" + std::to_string(i)).c_str(), F_OK) == 0;
     // the mirror on a TV: the same screens, scaled up whole (6x on 1080p for the LCD's 320x170)
     if (!hdmiDev.empty()) {
         std::string dev = hdmiDev;
@@ -689,6 +735,7 @@ int main(int argc, char **argv)
                 else if (c == 'S') gTools->startScan();
                 else if (c == 'W') gTools->showWaterfall();
                 else if (c == 'U') gTools->showUpdate();
+                else if (c == 'D') gTools->showTv();
                 else if (c == 't') { for (const char *m = "hello from the Zero"; *m; m++) toApp(app, (uint32_t)*m); }
                 else if (c == 'p') {
                     lv_refr_now(nullptr);
@@ -734,6 +781,16 @@ int main(int argc, char **argv)
         if (!fileFb && (int32_t)(ms - rescanAt) > 0) { // a USB or Bluetooth keyboard plugged in later
             rescanAt = ms + 5000;
             scanKeyboards();
+            // a TV plugged in after the start (--hdmi auto): the switch restarts Hoptics, which then opens it
+            static bool tvAsked = false;
+            for (int i = 0; i < 4 && tvAuto && gHdmi.fd < 0 && !tvAsked; i++) {
+                const std::string p = "/dev/fb" + std::to_string(i);
+                if (!fbAtStart[i] && isTvFb(p)) {
+                    tvAsked = true;
+                    fprintf(stderr, "[zero] TV plugged in (%s): %s\n", p.c_str(),
+                            tools.askTv("hoptics") ? "restarting to show the dashboard" : "can't ask the TV switch");
+                }
+            }
         }
     }
     fprintf(stderr, "[zero] stopping\n");

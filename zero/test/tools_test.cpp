@@ -1,7 +1,12 @@
 // QR links and alert lines: good ones read, everything odd refused, nothing read out of bounds. MIT licence.
 #include "zero_text.h"
 #include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include <random>
+#include <string>
+#include <sys/stat.h>
+#include <unistd.h>
 using namespace hz;
 int main() {
     int fails = 0;
@@ -23,6 +28,52 @@ int main() {
         for (size_t j = 0; j < len; j++) s += al[rng() % (sizeof(al) - 1)];
         parseMeshcoreUri(s, k, n, h, ty); alertLine(s, id, t);
         if (n.size() > 31 || t.size() > 130) fails++;
+    }
+    // the TV switch's choice: exactly "desktop" (a newline allowed) gives the TV to the desktop; anything else, a link,
+    // a folder, a pipe with nobody writing (no hang), or no file at all leaves it with Hoptics
+    {
+        char tmpl[] = "/tmp/hz_tv_XXXXXX";
+        const std::string d = mkdtemp(tmpl) ? tmpl : "";
+        fails += d.empty();
+        auto put = [&](const char *name, const void *p, size_t n) {
+            const std::string f = d + "/" + name;
+            FILE *o = fopen(f.c_str(), "wb");
+            if (o) { fwrite(p, 1, n, o); fclose(o); }
+            return f;
+        };
+        fails += !tvDesktop(put("a", "desktop", 7).c_str()) || !tvDesktop(put("b", "desktop\n", 8).c_str());
+        const char *no[] = {"", "deskto", "desktopx", "Desktop", "desktop\n\n", " desktop", "hoptics\n", "desktop\r\n",
+                            "desktop\n........"};
+        int k = 0;
+        for (const char *s : no) {
+            const std::string name = "n" + std::to_string(k++);
+            fails += tvDesktop(put(name.c_str(), s, strlen(s)).c_str());
+        }
+        fails += tvDesktop(put("z", "desktop\0", 8).c_str());
+        fails += tvDesktop((d + "/missing").c_str());
+        fails += symlink((d + "/a").c_str(), (d + "/link").c_str()) != 0 || tvDesktop((d + "/link").c_str());
+        fails += mkdir((d + "/dir").c_str(), 0700) != 0 || tvDesktop((d + "/dir").c_str());
+        fails += mkfifo((d + "/fifo").c_str(), 0600) != 0 || tvDesktop((d + "/fifo").c_str());
+
+        // a request for a root helper: the word exactly, replacing what was there, never through a link
+        char got[32] = {};
+        auto read1 = [&](const std::string &f) {
+            memset(got, 0, sizeof(got));
+            FILE *i = fopen(f.c_str(), "rb");
+            if (i) { if (fread(got, 1, sizeof(got) - 1, i) == 0) got[0] = 0; fclose(i); }
+            return std::string(got);
+        };
+        put("req", "a much longer word than before", 30);
+        fails += !writeRequest(d + "/req", "desktop") || read1(d + "/req") != "desktop";
+        struct stat st{};
+        fails += stat((d + "/new").c_str(), &st) == 0 || !writeRequest(d + "/new", "hoptics") ||
+                 stat((d + "/new").c_str(), &st) != 0 || (st.st_mode & 0777) != 0600;
+        put("target", "untouched", 9);
+        fails += symlink((d + "/target").c_str(), (d + "/reqlink").c_str()) != 0 || writeRequest(d + "/reqlink", "desktop") ||
+                 read1(d + "/target") != "untouched";
+        fails += writeRequest(d + "/no-such-folder/req", "desktop");
+        if (!d.empty())
+            fails += system(("rm -rf '" + d + "'").c_str()) != 0;
     }
     printf(fails ? "%d FAILED\n" : "tools tests: ok\n", fails);
     return fails;
