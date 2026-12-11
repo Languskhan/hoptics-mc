@@ -21,6 +21,49 @@ const HxTheme = (() => {
       for (let i = 0; i < 36; i++) { const a = i * 10, [x1, y1] = P(80, a), [x2, y2] = P(i % 3 ? 86 : 92, a + (i % 2 ? 4 : -4)); ticks += `<path d='M${x1.toFixed(1)} ${y1.toFixed(1)}L${x2.toFixed(1)} ${y2.toFixed(1)}'/>`; }
       return enc(svg(200, 200, `<g fill='none' stroke='#c1121f' stroke-width='1.1'><circle cx='100' cy='100' r='96'/><circle cx='100' cy='100' r='78'/><circle cx='100' cy='100' r='26'/><polygon points='${star}'/>${ticks}</g>`));
     },
+    pentacle(c, glow) { // a big ringed pentagram with runes in the ring, for Hellfire's backdrop and the node ring
+      const P = (r, a) => [200 + r * Math.cos((a * Math.PI) / 180), 200 + r * Math.sin((a * Math.PI) / 180)];
+      const star = [0, 2, 4, 1, 3].map((k) => P(150, 90 + k * 72).map((v) => v.toFixed(1)).join(",")).join(" ");
+      const runes = "ᚠᚢᚦᚨᚱᚲᚷᚹᚺᚾᛁᛃᛇᛈᛉᛊᛏᛒᛖᛗᛚᛜᛞᛟ"; let ring = "";
+      for (let i = 0; i < 24; i++) { const a = i * 15, [x, y] = P(171, a); ring += `<text x='${x.toFixed(1)}' y='${y.toFixed(1)}' transform='rotate(${(a + 90).toFixed(0)} ${x.toFixed(1)} ${y.toFixed(1)})'>${runes[i]}</text>`; }
+      return enc(svg(400, 400, `<g fill='none' stroke='${c}' stroke-width='2.2'${glow ? " filter='url(#g)'" : ""}><circle cx='200' cy='200' r='190'/><circle cx='200' cy='200' r='186' stroke-width='.8'/><circle cx='200' cy='200' r='156'/><polygon points='${star}' stroke-linejoin='miter'/></g>` +
+        `<g fill='${c}' font-family='serif' font-size='17' text-anchor='middle' dominant-baseline='central'>${ring}</g>` + (glow ? "<defs><filter id='g'><feGaussianBlur stdDeviation='2.5' result='b'/><feMerge><feMergeNode in='b'/><feMergeNode in='SourceGraphic'/></feMerge></filter></defs>" : "")));
+    },
+    arches(c) { // a row of pointed gothic arches (cathedral tracery) along the top of a card
+      return enc(svg(48, 16, `<g fill='none' stroke='${c}' stroke-width='1.2'><path d='M2 16V9Q2 3 12 1Q22 3 22 9V16'/><path d='M26 16V9Q26 3 36 1Q46 3 46 9V16'/><circle cx='12' cy='9' r='2.4'/><circle cx='36' cy='9' r='2.4'/></g>`));
+    },
+    drips(c) { // blood running down from the header's edge
+      const r = seeded(13); let b = "";
+      for (let x = 6; x < 300; x += 14 + r() * 22) { const l = 6 + r() * 26, w = 2 + r() * 3; b += `<path d='M${(x - w).toFixed(1)} 0Q${(x - w).toFixed(1)} ${(l * 0.7).toFixed(1)} ${x.toFixed(1)} ${l.toFixed(1)}Q${(x + w).toFixed(1)} ${(l * 0.7).toFixed(1)} ${(x + w).toFixed(1)} 0Z' fill='${c}'/><circle cx='${x.toFixed(1)}' cy='${(l - 0.5).toFixed(1)}' r='${(w * 0.9).toFixed(1)}' fill='${c}'/>`; }
+      return enc(svg(300, 36, b));
+    },
+    neoncity() { // Tokyo at midnight: towers, lit windows, vertical neon signs, an expressway with sodium lamps
+      const r = seeded(2046), signs = ["東京", "首都高", "湾岸", "夜", "新宿", "渋谷", "走", "銀座"], neon = ["#ff2e88", "#00e5ff", "#ffcc33", "#b46bff", "#ff5a1f"]; let b = "", x = 0;
+      while (x < 1600) {
+        const w = 46 + r() * 110, hh = 120 + r() * 300, y = 460 - hh;
+        b += `<rect x='${x.toFixed(0)}' y='${y.toFixed(0)}' width='${w.toFixed(0)}' height='${hh.toFixed(0)}' fill='#07080f'/>`;
+        for (let wy = y + 10; wy < 440; wy += 13) for (let wx = x + 6; wx < x + w - 8; wx += 11)
+          if (r() < 0.2) b += `<rect x='${wx.toFixed(0)}' y='${wy.toFixed(0)}' width='5' height='6' fill='${r() < 0.8 ? "#ffd38a" : "#9fe8ff"}' opacity='${(0.35 + r() * 0.5).toFixed(2)}'/>`;
+        if (r() < 0.45) { const t = signs[Math.floor(r() * signs.length)], c = neon[Math.floor(r() * neon.length)], sx = x + w * (0.2 + r() * 0.6), sy = y + 16;
+          b += `<rect x='${(sx - 11).toFixed(0)}' y='${sy.toFixed(0)}' width='22' height='${(t.length * 22 + 10).toFixed(0)}' rx='3' fill='#05060b' stroke='${c}' stroke-width='1.6'/>`;
+          [...t].forEach((ch, i) => { b += `<text x='${sx.toFixed(0)}' y='${(sy + 22 + i * 22).toFixed(0)}' fill='${c}' font-size='17' font-family='sans-serif' text-anchor='middle'>${ch}</text>`; }); }
+        if (r() < 0.25) b += `<rect x='${(x + w / 2 - 1).toFixed(0)}' y='${(y - 30).toFixed(0)}' width='2' height='30' fill='#07080f'/><circle cx='${(x + w / 2).toFixed(0)}' cy='${(y - 31).toFixed(0)}' r='3' fill='#ff2e2e'/>`;
+        x += w + 2 + r() * 8;
+      }
+      b += "<rect x='0' y='452' width='1600' height='10' fill='#0b0d18'/><rect x='0' y='450' width='1600' height='2' fill='#ffa63d' opacity='.55'/>";
+      for (let lx = 20; lx < 1600; lx += 80) b += `<rect x='${lx}' y='428' width='2' height='24' fill='#1a1d2b'/><rect x='${lx - 6}' y='426' width='14' height='3' fill='#1a1d2b'/><circle cx='${lx + 6}' cy='430' r='3' fill='#ffb35c'/><ellipse cx='${lx + 6}' cy='432' rx='14' ry='5' fill='#ffa63d' opacity='.18'/>`;
+      return enc(svg(1600, 462, b));
+    },
+    driftcar() { // a low coupe sliding sideways: tail-light trails behind, tyre smoke at the back
+      return enc(svg(360, 90, "<defs><linearGradient id='t' x1='0' x2='1'><stop offset='0' stop-color='#ff2040' stop-opacity='0'/><stop offset='1' stop-color='#ff2040'/></linearGradient>" +
+        "<radialGradient id='s'><stop offset='0' stop-color='#cfd6e6' stop-opacity='.55'/><stop offset='1' stop-color='#cfd6e6' stop-opacity='0'/></radialGradient></defs>" +
+        "<ellipse cx='70' cy='62' rx='70' ry='22' fill='url(#s)'/><ellipse cx='40' cy='50' rx='46' ry='18' fill='url(#s)'/>" +
+        "<rect x='60' y='47' width='120' height='3' fill='url(#t)'/><rect x='60' y='54' width='120' height='2' fill='url(#t)' opacity='.6'/>" +
+        "<path d='M172 58L178 44Q186 36 204 34L236 31Q252 22 276 22Q300 22 314 32L340 38Q352 42 352 52V60Q352 64 346 64H178Q172 64 172 58Z' fill='#0b0c14' stroke='#00e5ff' stroke-width='1.4'/>" +
+        "<path d='M242 33Q256 26 276 26Q296 26 306 33Z' fill='#16233a' stroke='#00e5ff' stroke-width='.8'/><rect x='176' y='46' width='10' height='4' rx='1' fill='#ff2040'/><rect x='340' y='46' width='10' height='4' rx='1' fill='#fff6c8'/>" +
+        "<circle cx='206' cy='64' r='11' fill='#05060a' stroke='#3a3f55' stroke-width='2'/><circle cx='318' cy='64' r='11' fill='#05060a' stroke='#3a3f55' stroke-width='2'/>" +
+        "<path d='M190 70H340' stroke='#ff2e88' stroke-width='3' opacity='.55'/><ellipse cx='265' cy='76' rx='90' ry='4' fill='#ff2e88' opacity='.25'/>"));
+    },
     thorns(c) { const w = 28; return enc(svg(w, 10, `<path d='M0 0L${w / 2} 10L${w} 0Z' fill='${c}'/>`)); },
     embers() { // sparks drifting up; tile is one screen tall, the layer is two, and it slides one tile
       const r = seeded(666); let b = "";
@@ -103,20 +146,24 @@ const HxTheme = (() => {
       css: "body.hxt h1,body.hxt .card h3{font-style:italic}body.hxt h1{background:linear-gradient(90deg,#fede5d,#ff7edb,#36f9f6);-webkit-background-clip:text;background-clip:text;color:transparent}" +
         "body.hxt .card,body.hxt .tile{box-shadow:0 18px 50px -20px rgba(255,126,219,.45),inset 0 1px 0 rgba(255,255,255,.12)}",
       scene: { line: "#ff7edb", acc: "#36f9f6", text: "#fff0fb", soft: "#9170aa", bg: "#12002b", glow: 1 } },
-    { id: "hellfire", name: "Hellfire", tag: "Red and black. Runes, embers, blackletter: death metal",
+    { id: "hellfire", name: "Hellfire", tag: "Black cathedral: a burning pentagram behind glass, runes, blood and embers",
       prev: "radial-gradient(circle at 50% 110%,#ff3b1f,#7a0000 40%,#070303 75%)", dot: ["#e0222f", "#ff8a1e", "#efe3d0"],
-      v: { bg: "#070303", panel: "rgba(20,6,6,.8)", panel2: "rgba(170,10,20,.13)", edge: "rgba(190,20,30,.36)", edge2: "rgba(235,40,40,.62)", text: "#efe3d0", muted: "#b9a08a", dim: "#7d6151",
+      v: { bg: "#050202", panel: "rgba(16,4,5,.52)", panel2: "rgba(170,10,20,.14)", edge: "rgba(190,20,30,.42)", edge2: "rgba(235,40,40,.7)", text: "#efe3d0", muted: "#bca38c", dim: "#7d6151",
         cyan: "#e0222f", green: "#9cc84a", amber: "#ff8a1e", red: "#ff2a2a", violet: "#b0304a", blue: "#c45a3a", pink: "#ff4d6d", orange: "#ff6a00", onAcc: "#fff3e6",
-        radius: "2px", blur: "10px", hfont: '"Old English Text MT","UnifrakturMaguntia","Blackletter","Luminari",Georgia,"Times New Roman",serif', hcase: "none", htrack: ".03em", sky: ".55",
+        radius: "2px", blur: "5px", hfont: '"Old English Text MT","UnifrakturMaguntia","Blackletter","Luminari",Georgia,"Times New Roman",serif', hcase: "none", htrack: ".03em", sky: ".35",
         btn: "linear-gradient(180deg,#e0222f,#7a0a12)" },
-      wall: "radial-gradient(120% 60% at 50% 118%,rgba(255,70,0,.4),rgba(130,0,0,.28) 38%,transparent 66%),radial-gradient(80% 50% at 50% -12%,rgba(100,0,0,.5),transparent 70%),#070303",
-      under: () => layer(`left:50%;right:auto;top:50%;height:auto;width:min(88vmin,760px);aspect-ratio:1;margin:calc(min(88vmin,760px) / -2) 0 0 calc(min(88vmin,760px) / -2);opacity:.16;background:${art.sigil()} center/contain no-repeat;animation:hxt-turn 240s linear infinite;`),
-      over: () => layer(`opacity:.7;background:${art.embers()} 0 0/400px 50% repeat;` + drift("up")),
-      css: () => "body.hxt h1{text-shadow:0 0 18px rgba(255,40,40,.65),0 2px 0 #000}body.hxt .card h3{font-size:19px;color:#f2e6d2;text-shadow:0 0 10px rgba(255,40,40,.35)}" +
-        "body.hxt .card,body.hxt .tile{border-top-color:rgba(255,50,40,.75);box-shadow:inset 0 1px 0 rgba(255,80,60,.25),inset 0 -40px 60px -40px rgba(255,40,0,.18),0 18px 40px rgba(0,0,0,.6)}" +
-        `body.hxt header::after{content:'';position:absolute;left:24px;right:24px;bottom:-9px;height:9px;pointer-events:none;background:${art.thorns("rgba(200,20,30,.85)")} 0 0/28px 9px repeat-x}` +
-        "body.hxt .tile .v{color:#fff0e0;text-shadow:0 0 16px rgba(255,60,20,.45)}",
-      scene: { line: "#8a1016", acc: "#ff3b1f", text: "#efe3d0", soft: "#7d6151", bg: "#070303", glow: 1 } },
+      wall: "radial-gradient(120% 60% at 50% 118%,rgba(255,70,0,.45),rgba(130,0,0,.3) 38%,transparent 66%),radial-gradient(80% 50% at 50% -12%,rgba(100,0,0,.55),transparent 70%),radial-gradient(circle at 50% 50%,rgba(90,0,0,.35),transparent 60%),#050202",
+      // the pentagram fills the middle of the page and glows through the cards' glass; it turns slowly and breathes
+      under: () => layer(`left:50%;right:auto;top:50%;height:auto;width:min(96vmin,900px);aspect-ratio:1;margin:calc(min(96vmin,900px) / -2) 0 0 calc(min(96vmin,900px) / -2);opacity:.42;background:${art.pentacle("#d0101c", true)} center/contain no-repeat;animation:hxt-turn 300s linear infinite,hxt-breathe 6s ease-in-out infinite alternate;`),
+      over: () => layer(`opacity:.8;background:${art.embers()} 0 0/400px 50% repeat;` + drift("up")),
+      css: () => "body.hxt h1{text-shadow:0 0 18px rgba(255,40,40,.7),0 2px 0 #000;animation:hxt-flicker 3.2s steps(1) infinite}body.hxt .card h3{font-size:19px;color:#f2e6d2;text-shadow:0 0 10px rgba(255,40,40,.4)}" +
+        `body.hxt .card,body.hxt .tile{border-top-color:rgba(255,50,40,.8);box-shadow:inset 0 1px 0 rgba(255,80,60,.25),inset 0 -40px 60px -40px rgba(255,40,0,.2),0 18px 40px rgba(0,0,0,.65)}` +
+        `body.hxt .card{background-image:${art.arches("rgba(210,30,40,.55)")};background-repeat:repeat-x;background-size:36px 12px;background-position:top center}` +
+        `body.hxt header::after{content:'';position:absolute;left:0;right:0;bottom:0;height:22px;pointer-events:none;background:${art.drips("rgba(150,0,10,.9)")} 0 0/300px 22px repeat-x;opacity:.85;filter:drop-shadow(0 2px 2px rgba(0,0,0,.6))}` +
+        // the node's picture stands in a turning ring of runes
+        `body.hxt .devwrap::before,body.hxt .hx-node-ring::before{content:'';position:absolute;left:50%;top:50%;width:118px;height:118px;margin:-59px 0 0 -59px;background:${art.pentacle("#ff2a2a", true)} center/contain no-repeat;opacity:.85;animation:hxt-turn 40s linear infinite;pointer-events:none;z-index:0}` +
+        "body.hxt .devwrap>*{position:relative;z-index:1}body.hxt .tile .v{color:#fff0e0;text-shadow:0 0 16px rgba(255,60,20,.5)}",
+      scene: { line: "#8a1016", acc: "#ff3b1f", text: "#efe3d0", soft: "#7d6151", bg: "#050202", glow: 1 } },
     { id: "geometry", name: "Geometry", tag: "Bauhaus shapes, bold blocks, flat colour and hard shadows",
       prev: "radial-gradient(circle at 75% 30%,#f5c518 0 22%,transparent 23%),linear-gradient(135deg,transparent 60%,#2ec4b6 60%),#101418", dot: ["#f5c518", "#2ec4b6", "#ff595e"],
       v: { bg: "#101418", panel: "rgba(24,29,36,.94)", panel2: "rgba(255,255,255,.06)", edge: "rgba(242,239,232,.16)", edge2: "rgba(245,197,24,.7)", text: "#f2efe8", muted: "#aeb2b8", dim: "#737a83",
@@ -169,16 +216,23 @@ const HxTheme = (() => {
       under: layer("height:60vh;opacity:.5;filter:blur(30px);background:radial-gradient(60% 40% at 30% 30%,rgba(163,190,140,.55),transparent 70%),radial-gradient(50% 35% at 65% 20%,rgba(136,192,208,.5),transparent 70%),radial-gradient(40% 30% at 85% 40%,rgba(180,142,173,.45),transparent 70%);animation:hxt-sway 30s ease-in-out infinite alternate;will-change:transform;"),
       over: () => layer(`opacity:.55;background:${art.snow()} 0 0/400px 50% repeat;` + drift("down")),
       scene: { line: "#81a1c1", acc: "#88c0d0", text: "#eceff4", soft: "#7b8598", bg: "#242933", glow: 0.7 } },
-    { id: "tokyo", name: "Tokyo Night", tag: "Downtown at night: indigo, neon windows and rain",
-      prev: "linear-gradient(0deg,#11121b 0 26%,transparent 26%),linear-gradient(180deg,#1a1b26,#24283b)", dot: ["#7aa2f7", "#bb9af7", "#7dcfff"],
-      v: { bg: "#16161e", panel: "rgba(26,27,38,.8)", panel2: "rgba(41,46,66,.6)", edge: "rgba(122,162,247,.22)", edge2: "rgba(122,162,247,.55)", text: "#c0caf5", muted: "#a9b1d6", dim: "#565f89",
-        cyan: "#7aa2f7", green: "#9ece6a", amber: "#e0af68", red: "#f7768e", violet: "#bb9af7", blue: "#7dcfff", pink: "#ff007c", orange: "#ff9e64", onAcc: "#16161e",
-        radius: "14px", blur: "20px", sky: ".4" },
-      wall: "radial-gradient(70vmax 50vmax at 50% 110%,rgba(187,154,247,.18),transparent 60%),linear-gradient(180deg,#1a1b26,#16161e)",
-      under: layer("opacity:.12;background:repeating-linear-gradient(105deg,transparent 0 22px,rgba(125,207,255,.5) 22px 23px,transparent 23px 61px) 0 0/100% 50%;height:200vh;animation:hxt-down 6s linear infinite;will-change:transform;"),
-      over: () => layer(`top:auto;bottom:0;height:min(32vh,300px);opacity:.82;background:${art.skyline()} bottom center/auto 100% repeat-x;-webkit-mask-image:linear-gradient(to top,#000 60%,transparent);mask-image:linear-gradient(to top,#000 60%,transparent);`),
-      css: "body.hxt h1{text-shadow:0 0 14px rgba(187,154,247,.5)}",
-      scene: { line: "#3b4261", acc: "#bb9af7", text: "#c0caf5", soft: "#565f89", bg: "#16161e", glow: 0.9 } },
+    { id: "tokyo", name: "Tokyo Midnight", tag: "Expressway after midnight: neon signs, wet asphalt, a car drifting past",
+      prev: "linear-gradient(0deg,#ff2e8855 0 3%,#07080f 3% 30%,transparent 30%),linear-gradient(180deg,#0b0c1d,#1a0f2e)", dot: ["#ff2e88", "#00e5ff", "#ffa63d"],
+      v: { bg: "#07070f", panel: "rgba(12,12,26,.5)", panel2: "rgba(255,46,136,.1)", edge: "rgba(0,229,255,.26)", edge2: "rgba(255,46,136,.7)", text: "#eef1ff", muted: "#a8b0d6", dim: "#5c638c",
+        cyan: "#00e5ff", green: "#7dff9b", amber: "#ffa63d", red: "#ff3b5c", violet: "#b46bff", blue: "#4d8bff", pink: "#ff2e88", orange: "#ff7a1f", onAcc: "#07070f",
+        radius: "6px", blur: "14px", sky: ".3", hfont: '"Arial Black","Segoe UI Black","Helvetica Neue",Impact,sans-serif', hcase: "uppercase", htrack: ".06em",
+        btn: "linear-gradient(90deg,#ff2e88,#b46bff)" },
+      wall: "radial-gradient(80vmax 40vmax at 50% 105%,rgba(255,166,61,.18),transparent 60%),radial-gradient(60vmax 40vmax at 85% 20%,rgba(255,46,136,.16),transparent 60%),radial-gradient(60vmax 40vmax at 10% 25%,rgba(0,229,255,.12),transparent 60%),linear-gradient(180deg,#0b0c1d,#07070f)",
+      // rain falling over the whole page
+      under: layer("opacity:.16;background:repeating-linear-gradient(100deg,transparent 0 22px,rgba(160,220,255,.6) 22px 23px,transparent 23px 61px) 0 0/100% 50%;height:200vh;animation:hxt-down 2.4s linear infinite;will-change:transform;"),
+      // the city and the expressway along the bottom, with a wet reflection under it
+      over: () => layer(`top:auto;bottom:0;height:min(58vh,560px);opacity:.95;background:linear-gradient(to top,rgba(255,46,136,.16),transparent 22%),${art.neoncity()} bottom center/auto 100% repeat-x;-webkit-mask-image:linear-gradient(to top,#000 55%,transparent);mask-image:linear-gradient(to top,#000 55%,transparent);`),
+      css: () => "body.hxt h1{font-style:italic;text-shadow:0 0 6px #ff2e88,0 0 18px rgba(255,46,136,.7),0 0 40px rgba(0,229,255,.35);animation:hxt-flicker 5s steps(1) infinite}" +
+        "body.hxt .card,body.hxt .tile{border-top:2px solid #ff2e88;box-shadow:inset 0 1px 0 rgba(0,229,255,.25),0 0 0 1px rgba(0,229,255,.12),0 18px 40px rgba(0,0,0,.6),0 -6px 24px -12px rgba(255,46,136,.6)}" +
+        "body.hxt .card h3{font-style:italic}body.hxt .tile .v{color:#fff;text-shadow:0 0 12px rgba(0,229,255,.6)}" +
+        // a drift car slides across the bottom now and then, tail lights trailing and smoke behind
+        `html[data-hx-theme="tokyo"]::after{content:'';position:fixed;left:0;bottom:3vh;width:240px;height:60px;pointer-events:none;z-index:-1;background:${art.driftcar()} center/contain no-repeat;animation:hxt-drift 16s cubic-bezier(.45,.05,.4,1) infinite;opacity:.95}`,
+      scene: { line: "#2a1f4a", acc: "#ff2e88", text: "#eef1ff", soft: "#5c638c", bg: "#07070f", glow: 1 } },
     { id: "catppuccin", name: "Catppuccin Mocha", tag: "Soft pastels on warm dark: the cosy one",
       prev: "radial-gradient(circle at 25% 30%,#cba6f799,transparent 45%),radial-gradient(circle at 75% 70%,#f5c2e799,transparent 45%),#1e1e2e", dot: ["#cba6f7", "#f5c2e7", "#a6e3a1"],
       v: { bg: "#11111b", panel: "rgba(30,30,46,.78)", panel2: "rgba(49,50,68,.6)", edge: "rgba(108,112,134,.35)", edge2: "rgba(203,166,247,.6)", text: "#cdd6f4", muted: "#bac2de", dim: "#7f849c",
@@ -205,11 +259,15 @@ const HxTheme = (() => {
       "--solid": v.bg, "--muted": v.muted, "--dim": v.dim, "--quiet": v.panel2, "--r": v.radius, "--glass": glass, "--shadow": sh,
       "--glow": "0 0 0 1px " + v.edge2 + ",0 8px 30px color-mix(in srgb," + v.cyan + " 14%,transparent)",
       "--mapf": "invert(1) hue-rotate(180deg) brightness(.8) contrast(.92) saturate(.5)" };
-    return Object.entries({ ...shared, ...(page === "m7" ? m7 : mc) }).map(([k, x]) => k + ":" + x).join(";");
+    const mt = { "--bg": v.bg, "--bar": "color-mix(in srgb," + v.bg + " 80%,transparent)", "--card": v.panel, "--card2": v.panel2, "--line": v.edge, "--muted": v.muted, "--dim": v.dim,
+      "--glass": v.panel, "--edge": v.edge, "--faint": v.panel2, "--blur": v.blur, "--shadow": sh };
+    return Object.entries({ ...shared, ...(page === "m7" ? m7 : page === "mt" ? mt : mc) }).map(([k, x]) => k + ":" + x).join(";");
   }
   const KEYFRAMES = "@keyframes hxt-up{to{transform:translateY(-50%)}}@keyframes hxt-down{from{transform:translateY(-50%)}to{transform:translateY(0)}}" +
+    "@keyframes hxt-breathe{from{filter:brightness(.75)}to{filter:brightness(1.35)}}@keyframes hxt-flicker{0%,100%{opacity:1}92%{opacity:1}93%{opacity:.55}94%{opacity:1}97%{opacity:.7}98%{opacity:1}}" +
+    "@keyframes hxt-drift{0%{transform:translateX(-30vw) rotate(-4deg)}8%{transform:translateX(-30vw) rotate(-4deg)}45%{transform:translateX(45vw) rotate(-14deg)}70%{transform:translateX(130vw) rotate(-6deg)}100%{transform:translateX(130vw) rotate(-6deg)}}" +
     "@keyframes hxt-turn{to{transform:rotate(360deg)}}@keyframes hxt-sway{from{transform:translateX(-6%)}to{transform:translateX(6%)}}" +
-    "@media (prefers-reduced-motion:reduce){body.hxt::before,body.hxt::after{animation:none!important}}";
+    "@media (prefers-reduced-motion:reduce){body.hxt::before,body.hxt::after,html::after,body.hxt h1,body.hxt .devwrap::before{animation:none!important}}";
   function cssFor(t) {
     if (!t.v) return "";
     return `body.hxt{${varsFor(t)};color-scheme:dark}` + (t.under ? `body.hxt::before{${val(t.under)}}` : "") + (t.over ? `body.hxt::after{${val(t.over)}}` : "") + val(t.css) + KEYFRAMES;
@@ -269,16 +327,17 @@ const HxTheme = (() => {
     document.body.classList.toggle("hxt", !!t.v);
     document.documentElement.dataset.hxTheme = cur;
     const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute("content", t.v ? t.v.bg : page === "m7" ? "#071016" : "#070a14");
+    if (meta) meta.setAttribute("content", t.v ? t.v.bg : page === "mc" ? "#070a14" : "#071016");
     document.dispatchEvent(new CustomEvent("hxtheme", { detail: { id: cur } }));
   }
-  // init({page: "m7" | "mc"}): call once the body exists
+  // init({page: "m7" | "mt" | "mc", extra: [themes without v, handled by the page], fallback: id}): call once the body exists
   function init(o) {
-    page = o && o.page === "m7" ? "m7" : "mc";
+    page = o && (o.page === "m7" || o.page === "mt") ? o.page : "mc";
+    for (const x of (o && o.extra) || []) if (!byId(x.id)) THEMES.push(x);
     const base = document.createElement("style"); base.textContent = PICK_CSS; document.head.append(base);
     styleEl = document.createElement("style"); styleEl.id = "hx-theme-css"; document.head.append(styleEl); // after the page's own CSS, so it wins
     let saved = null; try { saved = localStorage.getItem(KEY); } catch (e) { saved = null; }
-    set(byId(saved) ? saved : "hoptics", true);
+    set(byId(saved) ? saved : (o && o.fallback && byId(o.fallback)) ? o.fallback : "hoptics", true);
   }
   // colours for the 3D valley and the header mark: the theme's, or the page's own (fallback) for Hoptics
   const scene = (fallback) => { const t = byId(cur); return t && t.scene ? t.scene : fallback(); };
