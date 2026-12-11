@@ -145,6 +145,169 @@ const HxTheme = (() => {
         "<circle cx='206' cy='64' r='11' fill='#05060a' stroke='#3a3f55' stroke-width='2'/><circle cx='318' cy='64' r='11' fill='#05060a' stroke='#3a3f55' stroke-width='2'/>" +
         "<path d='M190 70H340' stroke='#ff2e88' stroke-width='3' opacity='.55'/><ellipse cx='265' cy='76' rx='90' ry='4' fill='#ff2e88' opacity='.25'/>"));
     },
+    // ---- full-screen scenes (1600 x 1000, shown with background-size: cover, anchored at the bottom)
+    gridScene() { // a light-cycle arena: neon floor to the horizon, wireframe peaks, two cycles racing and their walls of light
+      const r = seeded(1982), W = 1600, H = 1000, vx = 800, hy = 560; let b = "<defs><filter id='g' x='-20%' y='-20%' width='140%' height='140%'><feGaussianBlur stdDeviation='4' result='a'/><feMerge><feMergeNode in='a'/><feMergeNode in='a'/><feMergeNode in='SourceGraphic'/></feMerge></filter>" +
+        "<linearGradient id='fl' x1='0' y1='0' x2='0' y2='1'><stop offset='0' stop-color='#00f0ff' stop-opacity='.9'/><stop offset='1' stop-color='#00f0ff' stop-opacity='.25'/></linearGradient>" +
+        "<radialGradient id='hz' cx='.5' cy='1' r='.6'><stop offset='0' stop-color='#00f0ff' stop-opacity='.5'/><stop offset='1' stop-color='#00f0ff' stop-opacity='0'/></radialGradient></defs>";
+      b += `<rect width='${W}' height='${H}' fill='#010308'/>`;
+      for (let i = 0; i < 90; i++) b += `<circle cx='${(r() * W).toFixed(0)}' cy='${(r() * hy * 0.9).toFixed(0)}' r='${(0.5 + r()).toFixed(1)}' fill='#9ff8ff' opacity='${(0.2 + r() * 0.5).toFixed(2)}'/>`;
+      b += `<rect x='0' y='${hy - 220}' width='${W}' height='220' fill='url(#hz)'/>`;
+      // wireframe peaks
+      let pk = `M0 ${hy}`; for (let x = 0; x <= W; x += 50) pk += `L${x} ${(hy - 30 - Math.abs(Math.sin(x / 140)) * 110 - r() * 50).toFixed(0)}`; pk += `L${W} ${hy}Z`;
+      b += `<path d='${pk}' fill='#02101a' stroke='#00f0ff' stroke-width='1.4' opacity='.85' filter='url(#g)'/>`;
+      // a far tower
+      b += `<g filter='url(#g)' stroke='#00f0ff' fill='none' stroke-width='1.5'><path d='M800 ${hy}L770 ${hy - 260}L830 ${hy - 260}Z'/><path d='M770 ${hy - 260}L800 ${hy - 330}L830 ${hy - 260}'/><path d='M785 ${hy}L800 ${hy - 330}L815 ${hy}'/></g>`;
+      // the floor
+      b += `<rect x='0' y='${hy}' width='${W}' height='${H - hy}' fill='#00060c'/>`;
+      for (let k = 1; k < 16; k++) { const t = k / 16, y = hy + (H - hy) * t * t; b += `<path d='M0 ${y.toFixed(1)}H${W}' stroke='url(#fl)' stroke-width='${(0.6 + t * 1.6).toFixed(1)}' opacity='${(0.25 + t * 0.6).toFixed(2)}'/>`; }
+      for (let k = -20; k <= 20; k++) b += `<path d='M${vx} ${hy}L${vx + k * 160} ${H}' stroke='#00f0ff' stroke-width='1.2' opacity='.5'/>`;
+      b += `<path d='M0 ${hy}H${W}' stroke='#7ff9ff' stroke-width='2.5' filter='url(#g)'/>`;
+      // two cycles and their light walls, turning at right angles
+      const trail = (pts, c) => `<polyline points='${pts}' fill='none' stroke='${c}' stroke-width='5' stroke-linejoin='miter' filter='url(#g)'/>`;
+      b += trail(`0,900 520,900 520,760 980,760 980,700`, "#00f0ff") + trail(`${W},830 1180,830 1180,720 760,720 760,665`, "#ff8a1e");
+      b += `<g filter='url(#g)'><rect x='966' y='676' width='28' height='18' rx='6' fill='#dffcff'/><rect x='748' y='644' width='24' height='16' rx='5' fill='#ffe0c0'/></g>`;
+      return enc(svg(W, H, b));
+    },
+    outrunScene() { // a synthwave sunset: banded sun, magenta peaks, palms, and a road into the grid
+      const r = seeded(84), W = 1600, H = 1000, vx = 800, hy = 600; let b = "<defs><linearGradient id='sk' x1='0' y1='0' x2='0' y2='1'><stop offset='0' stop-color='#0d0221'/><stop offset='.6' stop-color='#3b0a4f'/><stop offset='1' stop-color='#ff3d7f'/></linearGradient>" +
+        "<linearGradient id='sun' x1='0' y1='0' x2='0' y2='1'><stop offset='0' stop-color='#ffe35a'/><stop offset='.55' stop-color='#ff7a5c'/><stop offset='1' stop-color='#ff2a95'/></linearGradient>" +
+        "<clipPath id='bands'>" + [...Array(9)].map((_, i) => `<rect x='0' y='${(hy - 300 + i * 34 + (i > 3 ? (i - 3) * 2 : 0)).toFixed(0)}' width='${W}' height='${(34 - (i > 3 ? (i - 3) * 4 : 0)).toFixed(0)}'/>`).join("") + "</clipPath>" +
+        "<filter id='g' x='-20%' y='-20%' width='140%' height='140%'><feGaussianBlur stdDeviation='5' result='a'/><feMerge><feMergeNode in='a'/><feMergeNode in='SourceGraphic'/></feMerge></filter></defs>";
+      b += `<rect width='${W}' height='${hy}' fill='url(#sk)'/>`;
+      for (let i = 0; i < 70; i++) b += `<circle cx='${(r() * W).toFixed(0)}' cy='${(r() * hy * 0.6).toFixed(0)}' r='${(0.5 + r()).toFixed(1)}' fill='#fff' opacity='${(0.3 + r() * 0.6).toFixed(2)}'/>`;
+      b += `<circle cx='${vx}' cy='${hy - 150}' r='240' fill='url(#sun)' clip-path='url(#bands)' filter='url(#g)'/>`;
+      const peaks = (base, amp, seed, fill, stroke) => { const q = seeded(seed); let d = `M0 ${hy}`; for (let x = 0; x <= W; x += 40) d += `L${x} ${(hy - base - Math.abs(Math.sin(x / 210 + seed)) * amp - q() * 30).toFixed(0)}`; return `<path d='${d}L${W} ${hy}Z' fill='${fill}' stroke='${stroke}' stroke-width='1.5'/>`; };
+      b += peaks(40, 150, 3, "#2a0640", "#ff4fd8") + peaks(10, 70, 7, "#1a0330", "#b84dff");
+      b += `<rect x='0' y='${hy}' width='${W}' height='${H - hy}' fill='#12002b'/>`;
+      for (let k = 1; k < 14; k++) { const t = k / 14, y = hy + (H - hy) * t * t; b += `<path d='M0 ${y.toFixed(1)}H${W}' stroke='#ff4fd8' stroke-width='${(0.8 + t * 2).toFixed(1)}' opacity='${(0.3 + t * 0.6).toFixed(2)}'/>`; }
+      for (let k = -18; k <= 18; k++) b += `<path d='M${vx} ${hy}L${vx + k * 180} ${H}' stroke='#ff4fd8' stroke-width='1.4' opacity='.55'/>`;
+      b += `<polygon points='${vx - 6},${hy} ${vx + 6},${hy} ${vx + 330},${H} ${vx - 330},${H}' fill='#0a0018'/><path d='M${vx - 6} ${hy}L${vx - 330} ${H}M${vx + 6} ${hy}L${vx + 330} ${H}' stroke='#36f9f6' stroke-width='3' filter='url(#g)'/>`;
+      for (let k = 0; k < 8; k++) { const t0 = Math.pow(k / 8, 1.7), t1 = Math.pow((k + 0.4) / 8, 1.7); b += `<path d='M${vx} ${(hy + (H - hy) * t0).toFixed(1)}V${(hy + (H - hy) * t1).toFixed(1)}' stroke='#fede5d' stroke-width='${(2 + 10 * t0).toFixed(1)}'/>`; }
+      b += `<path d='M0 ${hy}H${W}' stroke='#ff9de6' stroke-width='3' filter='url(#g)'/>`;
+      // palm silhouettes on both sides
+      const palm = (x, y, s, f) => { let p = `<g transform='translate(${x} ${y}) scale(${f * s} ${s})' fill='#090014'><path d='M-6 0Q-2 -160 14 -300L22 -300Q8 -160 6 0Z'/>`;
+        for (const a of [-160, -125, -90, -55, -20, 15]) p += `<path d='M18 -300Q${(18 + 120 * Math.cos(a * Math.PI / 180)).toFixed(0)} ${(-300 + 60 * Math.sin(a * Math.PI / 180) - 40).toFixed(0)} ${(18 + 190 * Math.cos(a * Math.PI / 180)).toFixed(0)} ${(-300 + 120 * Math.sin(a * Math.PI / 180) + 70).toFixed(0)}Q${(18 + 100 * Math.cos(a * Math.PI / 180)).toFixed(0)} ${(-300 + 30 * Math.sin(a * Math.PI / 180) - 10).toFixed(0)} 18 -294Z'/>`;
+        return p + "</g>"; };
+      b += palm(150, hy + 120, 1.15, 1) + palm(330, hy + 40, 0.75, 1) + palm(1460, hy + 130, 1.2, -1) + palm(1270, hy + 50, 0.8, -1);
+      return enc(svg(W, H, b));
+    },
+    geometryScene() { // a Bauhaus poster on dark paper: big circles, a half moon, bars and a dot grid
+      const W = 1600, H = 1000; let b = `<defs><filter id='pp' x='0' y='0' width='100%' height='100%'><feTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='3' seed='5'/><feColorMatrix values='0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 .09 0'/><feComposite in2='SourceGraphic' operator='in'/></filter></defs>`;
+      b += `<rect width='${W}' height='${H}' fill='#14181d'/>`;
+      b += `<circle cx='1260' cy='260' r='210' fill='#f5c518'/><path d='M1050 260A210 210 0 0 0 1470 260Z' fill='#ff924c'/>`;
+      b += `<rect x='120' y='560' width='520' height='90' fill='#ff595e'/><rect x='120' y='680' width='340' height='30' fill='#f2efe8'/><rect x='640' y='520' width='26' height='420' fill='#f2efe8'/>`;
+      b += `<path d='M180 520A170 170 0 0 1 520 520Z' fill='#1982c4'/><circle cx='980' cy='720' r='150' fill='none' stroke='#2ec4b6' stroke-width='38'/><path d='M860 880L1180 560' stroke='#14181d' stroke-width='40'/>`;
+      b += `<rect x='1240' y='640' width='220' height='220' fill='#8ac926' transform='rotate(14 1350 750)'/><path d='M260 120L430 420H90Z' fill='#9b72cf'/>`;
+      for (let y = 0; y < 5; y++) for (let x = 0; x < 9; x++) b += `<circle cx='${760 + x * 34}' cy='${120 + y * 34}' r='7' fill='#f2efe8' opacity='.85'/>`;
+      b += `<path d='M0 960H${W}' stroke='#f5c518' stroke-width='14'/><path d='M1500 0V480' stroke='#ff595e' stroke-width='18'/>`;
+      b += `<rect width='${W}' height='${H}' fill='#fff' filter='url(#pp)'/>`;
+      return enc(svg(W, H, b));
+    },
+    terminalScene() { // an old green CRT: boot log, a big ASCII banner, scanlines, curved-glass vignette
+      const r = seeded(31337), W = 1600, H = 1000; let b = "<defs><radialGradient id='vg' cx='.5' cy='.5' r='.75'><stop offset='.55' stop-color='#000' stop-opacity='0'/><stop offset='1' stop-color='#000' stop-opacity='.9'/></radialGradient>" +
+        "<pattern id='sl' width='4' height='4' patternUnits='userSpaceOnUse'><rect width='4' height='2' fill='#000' opacity='.35'/></pattern>" +
+        "<filter id='ph' x='-10%' y='-10%' width='120%' height='120%'><feGaussianBlur stdDeviation='2.2' result='a'/><feMerge><feMergeNode in='a'/><feMergeNode in='SourceGraphic'/></feMerge></filter></defs>";
+      b += `<rect width='${W}' height='${H}' fill='#010a03'/><rect width='${W}' height='${H}' fill='#0d3a14' opacity='.35'/>`;
+      const log = ["[  OK  ] hoptics: radio sx1262 up, 906.875 MHz", "[  OK  ] mesh: 47 nodes in table", "[  OK  ] wifi: joined, web on :443", "[ INFO ] rx  !a3f2 > ^all  snr 9.25  rssi -87", "[ INFO ] tx  text 24 B  hops 3", "[ WARN ] channel util 31%", "[  OK  ] mqtt: uplink ok", "[ INFO ] trace !7c1e > !b204 > !a3f2", "[  OK  ] gps: 9 sats, fix 3D", "[ INFO ] airtime 2.6% last hour"];
+      let t = `<g font-family='ui-monospace,Menlo,Consolas,monospace' font-size='20' fill='#33ff66' filter='url(#ph)'>`;
+      for (let i = 0; i < 34; i++) { const l = i < 10 ? log[i] : (r() < 0.5 ? log[Math.floor(r() * log.length)] : [...Array(12)].map(() => Math.floor(r() * 256).toString(16).padStart(2, "0")).join(" "));
+        t += `<text x='60' y='${(60 + i * 27).toFixed(0)}' opacity='${(0.35 + r() * 0.5).toFixed(2)}'>${l.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}</text>`; }
+      const ban = ["#   # ##### ##### ##### ##### ##### #####", "#   # #   # #   #   #     #   #     #    ", "##### #   # #####   #     #   #     #####", "#   # #   # #       #     #   #         #", "#   # ##### #       #   ##### ##### #####"];
+      ban.forEach((l, i) => { t += `<text x='860' y='${(620 + i * 30).toFixed(0)}' font-size='26' fill='#5dff8a' xml:space='preserve'>${l}</text>`; });
+      t += `<text x='860' y='800' font-size='22'>&gt; mesh status_<animate attributeName='opacity' values='1;1;0;0' dur='1.1s' repeatCount='indefinite'/></text></g>`;
+      b += t + `<rect width='${W}' height='${H}' fill='url(#sl)'/><rect width='${W}' height='${H}' fill='url(#vg)'/>`;
+      return enc(svg(W, H, b));
+    },
+    prismScene() { // northern lights in every colour over a mountain lake, the ridge mirrored in the water
+      const r = seeded(77), W = 1600, H = 1000, wy = 700; let b = "<defs><linearGradient id='sk' x1='0' y1='0' x2='0' y2='1'><stop offset='0' stop-color='#05031a'/><stop offset='1' stop-color='#1a1046'/></linearGradient>" +
+        "<filter id='au' x='-20%' y='-50%' width='140%' height='200%'><feGaussianBlur stdDeviation='18'/></filter>" +
+        ["#ff5fa2", "#ffd25f", "#5fffb0", "#5fc8ff", "#b27dff"].map((c, i) => `<linearGradient id='a${i}' x1='0' y1='0' x2='0' y2='1'><stop offset='0' stop-color='${c}' stop-opacity='0'/><stop offset='.5' stop-color='${c}' stop-opacity='.9'/><stop offset='1' stop-color='${c}' stop-opacity='0'/></linearGradient>`).join("") + "</defs>";
+      b += `<rect width='${W}' height='${wy}' fill='url(#sk)'/>`;
+      for (let i = 0; i < 160; i++) b += `<circle cx='${(r() * W).toFixed(0)}' cy='${(r() * wy).toFixed(0)}' r='${(0.4 + r() * 1.2).toFixed(1)}' fill='#fff' opacity='${(0.2 + r() * 0.7).toFixed(2)}'/>`;
+      const ribbon = (y, a, ph, gi) => { let top = `M-50 ${y}`, bot = ""; const pts = []; for (let x = -50; x <= W + 50; x += 50) pts.push([x, y + Math.sin(x / 260 + ph) * a + Math.sin(x / 90 + ph * 2) * a * 0.25]);
+        pts.forEach(([x, yy]) => { top += `L${x} ${yy.toFixed(0)}`; }); [...pts].reverse().forEach(([x, yy]) => { bot += `L${x} ${(yy + 220).toFixed(0)}`; });
+        return `<path d='${top}${bot}Z' fill='url(#a${gi})' opacity='.75' filter='url(#au)'><animateTransform attributeName='transform' type='translate' values='0 0;-40 10;0 0' dur='${(14 + gi * 3)}s' repeatCount='indefinite'/></path>`; };
+      b += ribbon(120, 70, 0, 4) + ribbon(180, 90, 1.7, 3) + ribbon(240, 60, 3.1, 2) + ribbon(150, 50, 4.6, 0) + ribbon(260, 40, 5.5, 1);
+      let ridge = `M0 ${wy}`; for (let x = 0; x <= W; x += 40) ridge += `L${x} ${(wy - 60 - Math.abs(Math.sin(x / 230 + 1)) * 190 - r() * 40).toFixed(0)}`; ridge += `L${W} ${wy}Z`;
+      b += `<path d='${ridge}' fill='#0a0720'/><g transform='translate(0 ${2 * wy}) scale(1 -1)' opacity='.5'><path d='${ridge}' fill='#0a0720'/></g>`;
+      b += `<rect x='0' y='${wy}' width='${W}' height='${H - wy}' fill='#120c34' opacity='.7'/>`;
+      for (let i = 0; i < 26; i++) b += `<rect x='${(r() * W).toFixed(0)}' y='${(wy + 10 + r() * (H - wy - 20)).toFixed(0)}' width='${(40 + r() * 160).toFixed(0)}' height='1.5' fill='${["#ff5fa2", "#5fffb0", "#5fc8ff", "#b27dff"][i % 4]}' opacity='.35'/>`;
+      return enc(svg(W, H, b));
+    },
+    draculaScene() { // a castle on a crag under a huge moon, bats crossing, fog rolling through dead trees
+      const r = seeded(1897), W = 1600, H = 1000; let b = "<defs><linearGradient id='sk' x1='0' y1='0' x2='0' y2='1'><stop offset='0' stop-color='#0e0b1d'/><stop offset='.7' stop-color='#2d1f4d'/><stop offset='1' stop-color='#44336b'/></linearGradient>" +
+        "<radialGradient id='mn' cx='.42' cy='.4' r='.6'><stop offset='0' stop-color='#fffbe8'/><stop offset='.7' stop-color='#f1e3c4'/><stop offset='1' stop-color='#d6c39c'/></radialGradient>" +
+        "<radialGradient id='halo'><stop offset='0' stop-color='#bd93f9' stop-opacity='.45'/><stop offset='1' stop-color='#bd93f9' stop-opacity='0'/></radialGradient>" +
+        "<filter id='fog' x='0' y='0' width='100%' height='100%'><feTurbulence type='fractalNoise' baseFrequency='.006 .02' numOctaves='4' seed='2'/><feColorMatrix values='0 0 0 0 .78  0 0 0 0 .72  0 0 0 0 .95  0 0 0 .9 -.3'/><feComposite in2='SourceGraphic' operator='in'/></filter></defs>";
+      b += `<rect width='${W}' height='${H}' fill='url(#sk)'/>`;
+      for (let i = 0; i < 90; i++) b += `<circle cx='${(r() * W).toFixed(0)}' cy='${(r() * 520).toFixed(0)}' r='${(0.4 + r()).toFixed(1)}' fill='#f8f8f2' opacity='${(0.2 + r() * 0.6).toFixed(2)}'/>`;
+      b += `<circle cx='1080' cy='300' r='330' fill='url(#halo)'/><circle cx='1080' cy='300' r='170' fill='url(#mn)'/>` + [[1030, 250, 22], [1120, 330, 30], [1060, 360, 14], [1150, 250, 12]].map(([x, y, s]) => `<circle cx='${x}' cy='${y}' r='${s}' fill='#cdb98f' opacity='.35'/>`).join("");
+      // crag and castle
+      b += `<path d='M520 1000L560 760L640 700L700 640L780 620L860 600L940 640L1000 700L1080 760L1140 1000Z' fill='#120d20'/>`;
+      const tower = (x, w, h, roof) => `<rect x='${x}' y='${620 - h}' width='${w}' height='${h}' fill='#0b0816'/>` + (roof ? `<path d='M${x - 6} ${620 - h}L${x + w / 2} ${620 - h - roof}L${x + w + 6} ${620 - h}Z' fill='#0b0816'/>` : [...Array(Math.floor(w / 10))].map((_, i) => i % 2 ? "" : `<rect x='${x + i * 10}' y='${620 - h - 10}' width='10' height='10' fill='#0b0816'/>`).join(""));
+      b += tower(660, 60, 160, 90) + tower(730, 120, 120, 0) + tower(860, 50, 220, 110) + tower(920, 80, 100, 0) + tower(1005, 40, 170, 80);
+      for (let i = 0; i < 14; i++) b += `<rect x='${(670 + r() * 360).toFixed(0)}' y='${(470 + r() * 140).toFixed(0)}' width='5' height='9' fill='#ffcf6a' opacity='${(0.5 + r() * 0.5).toFixed(2)}'/>`;
+      // bats
+      for (let i = 0; i < 11; i++) { const x = 200 + r() * 1300, y = 120 + r() * 360, s = 0.6 + r() * 1.2;
+        b += `<path transform='translate(${x.toFixed(0)} ${y.toFixed(0)}) scale(${s.toFixed(2)})' d='M0 0Q-8 -8 -18 -4Q-14 -1 -20 4Q-12 2 -8 6Q-4 2 0 6Q4 2 8 6Q12 2 20 4Q14 -1 18 -4Q8 -8 0 0Z' fill='#05040a'/>`; }
+      // dead trees in front
+      const tree = (x, s, f) => `<g transform='translate(${x} 1000) scale(${f * s} ${s})' stroke='#07060d' stroke-linecap='round' fill='none'><path d='M0 0Q4 -120 -6 -230' stroke-width='16'/><path d='M-4 -150Q-50 -190 -80 -260' stroke-width='8'/><path d='M-4 -190Q40 -230 70 -300' stroke-width='7'/><path d='M-50 -200Q-90 -205 -110 -230' stroke-width='4'/><path d='M40 -240Q70 -240 95 -265' stroke-width='4'/></g>`;
+      b += tree(140, 1.6, 1) + tree(1470, 1.5, -1) + tree(330, 1, 1);
+      b += `<rect x='0' y='640' width='${W}' height='360' fill='#fff' filter='url(#fog)' opacity='.8'/>`;
+      return enc(svg(W, H, b));
+    },
+    nordScene() { // an arctic night: green aurora, snowy peaks, a pine forest and a cabin with a warm window
+      const r = seeded(66), W = 1600, H = 1000; let b = "<defs><linearGradient id='sk' x1='0' y1='0' x2='0' y2='1'><stop offset='0' stop-color='#101624'/><stop offset='1' stop-color='#2e3a52'/></linearGradient>" +
+        "<linearGradient id='au' x1='0' y1='0' x2='0' y2='1'><stop offset='0' stop-color='#a3be8c' stop-opacity='0'/><stop offset='.5' stop-color='#8fbcbb' stop-opacity='.8'/><stop offset='1' stop-color='#88c0d0' stop-opacity='0'/></linearGradient>" +
+        "<linearGradient id='sn' x1='0' y1='0' x2='0' y2='1'><stop offset='0' stop-color='#eceff4'/><stop offset='1' stop-color='#a9b7cc'/></linearGradient>" +
+        "<filter id='bl' x='-20%' y='-50%' width='140%' height='200%'><feGaussianBlur stdDeviation='16'/></filter><filter id='gw'><feGaussianBlur stdDeviation='6'/></filter></defs>";
+      b += `<rect width='${W}' height='${H}' fill='url(#sk)'/>`;
+      for (let i = 0; i < 140; i++) b += `<circle cx='${(r() * W).toFixed(0)}' cy='${(r() * 560).toFixed(0)}' r='${(0.4 + r() * 1.1).toFixed(1)}' fill='#eceff4' opacity='${(0.2 + r() * 0.7).toFixed(2)}'/>`;
+      let au = "M-50 160"; for (let x = -50; x <= W + 50; x += 50) au += `L${x} ${(170 + Math.sin(x / 220) * 70 + Math.sin(x / 70) * 15).toFixed(0)}`; au += `L${W + 50} 420L-50 420Z`;
+      b += `<path d='${au}' fill='url(#au)' filter='url(#bl)'><animateTransform attributeName='transform' type='translate' values='0 0;-60 14;0 0' dur='18s' repeatCount='indefinite'/></path>`;
+      const range = (base, amp, seed, fill) => { const q = seeded(seed); let d = `M0 ${H}`; for (let x = 0; x <= W; x += 60) d += `L${x} ${(base - Math.abs(Math.sin(x / 260 + seed)) * amp - q() * 40).toFixed(0)}`; return `<path d='${d}L${W} ${H}Z' fill='${fill}'/>`; };
+      b += range(560, 260, 1, "url(#sn)") + range(640, 150, 4, "#d8dee9") + range(720, 80, 9, "#c3cad6");
+      // pines
+      const pine = (x, y, s) => `<g transform='translate(${x.toFixed(0)} ${y.toFixed(0)}) scale(${s.toFixed(2)})'><path d='M0 -90L-26 -40H-12L-34 0H34L12 -40H26Z' fill='#1f2a36'/><path d='M0 -90L-10 -66H10ZM-20 -38H-8L-16 -30ZM8 -38H20L16 -30Z' fill='#eceff4'/><rect x='-4' y='0' width='8' height='12' fill='#1a1f28'/></g>`;
+      for (let i = 0; i < 46; i++) { const x = r() * W, y = 820 + r() * 170; b += pine(x, y, 0.6 + (y - 800) / 140); }
+      // cabin
+      b += `<g transform='translate(1180 860)'><rect x='-70' y='-60' width='140' height='70' fill='#2e3440'/><path d='M-86 -58L0 -120L86 -58Z' fill='#eceff4'/><rect x='30' y='-112' width='16' height='34' fill='#3b4252'/>` +
+        `<rect x='-46' y='-40' width='30' height='26' fill='#ebcb8b'/><rect x='14' y='-40' width='30' height='26' fill='#ebcb8b'/><circle cx='0' cy='-28' r='70' fill='#ebcb8b' opacity='.18' filter='url(#gw)'/>` +
+        `<circle cx='38' cy='-130' r='10' fill='#d8dee9' opacity='.4'><animate attributeName='cy' values='-120;-170' dur='4s' repeatCount='indefinite'/><animate attributeName='opacity' values='.5;0' dur='4s' repeatCount='indefinite'/></circle></g>`;
+      return enc(svg(W, H, b));
+    },
+    cosyScene() { // a cosy room at night: a big window with the moon, fairy lights, plants, a mug steaming and a cat asleep on the sill
+      const r = seeded(9), W = 1600, H = 1000; let b = "<defs><linearGradient id='wl' x1='0' y1='0' x2='0' y2='1'><stop offset='0' stop-color='#1e1e2e'/><stop offset='1' stop-color='#181825'/></linearGradient>" +
+        "<linearGradient id='nt' x1='0' y1='0' x2='0' y2='1'><stop offset='0' stop-color='#11111b'/><stop offset='1' stop-color='#313244'/></linearGradient>" +
+        "<filter id='gl' x='-100%' y='-100%' width='300%' height='300%'><feGaussianBlur stdDeviation='5' result='a'/><feMerge><feMergeNode in='a'/><feMergeNode in='SourceGraphic'/></feMerge></filter><filter id='sf'><feGaussianBlur stdDeviation='3'/></filter></defs>";
+      b += `<rect width='${W}' height='${H}' fill='url(#wl)'/>`;
+      // the window
+      b += `<rect x='420' y='120' width='760' height='560' rx='18' fill='url(#nt)'/>`;
+      for (let i = 0; i < 70; i++) b += `<circle cx='${(440 + r() * 720).toFixed(0)}' cy='${(140 + r() * 400).toFixed(0)}' r='${(0.5 + r() * 1.3).toFixed(1)}' fill='#f5e0dc' opacity='${(0.3 + r() * 0.6).toFixed(2)}'/>`;
+      b += `<circle cx='1000' cy='260' r='62' fill='#f9e2af' filter='url(#gl)'/><circle cx='1024' cy='246' r='56' fill='#1e1e2e' opacity='.92'/>`;
+      b += `<path d='M420 560Q560 500 700 540T980 520T1180 540V680H420Z' fill='#181825'/>`;
+      b += `<path d='M800 120V680M420 400H1180' stroke='#45475a' stroke-width='14'/><rect x='420' y='120' width='760' height='560' rx='18' fill='none' stroke='#585b70' stroke-width='18'/>`;
+      // curtains
+      b += `<path d='M330 90Q380 400 350 760H440Q470 420 420 90Z' fill='#cba6f7' opacity='.85'/><path d='M1270 90Q1220 400 1250 760H1160Q1130 420 1180 90Z' fill='#cba6f7' opacity='.85'/><rect x='300' y='80' width='1000' height='14' rx='7' fill='#6c7086'/>`;
+      // the sill, the cat, a mug and plants
+      b += `<rect x='360' y='680' width='880' height='34' rx='8' fill='#585b70'/>`;
+      b += `<g transform='translate(640 680)' fill='#11111b'><ellipse cx='0' cy='-34' rx='92' ry='38'/><circle cx='70' cy='-52' r='32'/><path d='M50 -78L58 -104L74 -82ZM82 -80L98 -102L102 -74Z'/><path d='M-90 -24Q-140 -20 -130 -60Q-126 -34 -90 -40Z'/>` +
+        `<path d='M60 -52Q66 -48 72 -52M78 -52Q84 -48 90 -52' stroke='#f5c2e7' stroke-width='2' fill='none'/></g>` +
+        `<g font-family='sans-serif' font-size='22' fill='#f5c2e7' opacity='.8'><text x='730' y='640'>z<animate attributeName='y' values='650;600' dur='3s' repeatCount='indefinite'/><animate attributeName='opacity' values='1;0' dur='3s' repeatCount='indefinite'/></text></g>`;
+      b += `<g transform='translate(980 680)'><rect x='-26' y='-58' width='52' height='58' rx='8' fill='#f38ba8'/><path d='M26 -46Q48 -46 48 -28Q48 -12 26 -14' stroke='#f38ba8' stroke-width='8' fill='none'/>` +
+        [0, 1, 2].map((i) => `<path d='M${-10 + i * 10} -66Q${-20 + i * 10} -86 ${-10 + i * 10} -106' stroke='#cdd6f4' stroke-width='4' fill='none' opacity='.5' filter='url(#sf)'><animate attributeName='opacity' values='0;.6;0' dur='${3 + i}s' repeatCount='indefinite'/></path>`).join("") + "</g>";
+      const plant = (x, c) => `<g transform='translate(${x} 680)'><path d='M-30 0L-24 -50H24L30 0Z' fill='${c}'/>` + [-40, -10, 20, 50].map((a, i) => `<path d='M0 -50Q${a} -110 ${a * 1.4} -${130 + i * 12}Q${a * 0.6} -100 0 -50Z' fill='#a6e3a1'/>`).join("") + "</g>";
+      b += plant(460, "#fab387") + plant(1150, "#89b4fa");
+      // fairy lights along the curtain rail
+      let wire = "M300 100"; const bulbs = [];
+      for (let i = 0; i <= 20; i++) { const x = 300 + i * 50, y = 100 + 26 * Math.sin((i / 20) * Math.PI * 4) ** 2 + 10; wire += `L${x} ${y.toFixed(0)}`; bulbs.push([x, y]); }
+      b += `<path d='${wire}' stroke='#45475a' stroke-width='2' fill='none'/>`;
+      bulbs.forEach(([x, y], i) => { const c = ["#f5c2e7", "#f9e2af", "#a6e3a1", "#89dceb", "#cba6f7"][i % 5];
+        b += `<circle cx='${x}' cy='${(y + 9).toFixed(0)}' r='6' fill='${c}' filter='url(#gl)'><animate attributeName='opacity' values='1;.45;1' dur='${(2 + (i % 4) * 0.7).toFixed(1)}s' repeatCount='indefinite'/></circle>`; });
+      b += `<rect x='0' y='714' width='${W}' height='${H - 714}' fill='#11111b'/>`;
+      return enc(svg(W, H, b));
+    },
     thorns(c) { const w = 28; return enc(svg(w, 10, `<path d='M0 0L${w / 2} 10L${w} 0Z' fill='${c}'/>`)); },
     embers() { // sparks drifting up; tile is one screen tall, the layer is two, and it slides one tile
       const r = seeded(666); let b = "";
@@ -202,30 +365,31 @@ const HxTheme = (() => {
   // valley; css: the theme's own touches; scene: colours for the valley; prev: the swatch in the picker.
   const THEMES = [
     { id: "hoptics", name: "Hoptics", tag: "The original: glass, teal and the valley at night", prev: "radial-gradient(circle at 50% 40%,#0f2a33,#060c11)", dot: ["#3fd6e0", "#46e08a", "#a78bfa"] },
-    { id: "grid", name: "Grid Runner", tag: "Neon light-cycle grid, black glass and hard edges",
+    { id: "grid", name: "Grid Runner", tag: "A light-cycle arena: neon floor, wireframe peaks and racing walls of light",
       prev: "linear-gradient(#00f0ff55 1px,transparent 1px) 0 0/10px 10px,linear-gradient(90deg,#00f0ff55 1px,transparent 1px) 0 0/10px 10px,#020509", dot: ["#00f0ff", "#ff7a00", "#dffcff"],
-      v: { bg: "#020509", panel: "rgba(0,14,22,.74)", panel2: "rgba(0,240,255,.08)", edge: "rgba(0,240,255,.34)", edge2: "rgba(0,240,255,.62)", text: "#dffcff", muted: "#86c1cc", dim: "#4f7d88",
+      v: { bg: "#020509", panel: "rgba(0,14,22,.56)", panel2: "rgba(0,240,255,.08)", edge: "rgba(0,240,255,.34)", edge2: "rgba(0,240,255,.62)", text: "#dffcff", muted: "#86c1cc", dim: "#4f7d88",
         cyan: "#00f0ff", green: "#00ffa3", amber: "#ffb000", red: "#ff3b5c", violet: "#8f7bff", blue: "#2f9bff", pink: "#ff4fd8", orange: "#ff7a00", onAcc: "#001218",
         radius: "3px", blur: "8px", hfont: '"Orbitron","Eurostile","Bank Gothic","Michroma","Segoe UI",sans-serif', hcase: "uppercase", htrack: ".14em", sky: ".8" },
       wall: "radial-gradient(ellipse 120% 60% at 50% 110%,rgba(0,240,255,.16),transparent 60%),#020509",
-      under: layer("background:repeating-linear-gradient(0deg,rgba(0,240,255,.03) 0 1px,transparent 1px 3px);"),
-      over: floor("rgba(0,240,255,.55)", ".22"),
+      under: () => layer(`background:${art.gridScene()} center bottom/cover no-repeat;`),
+      over: layer("background:repeating-linear-gradient(0deg,rgba(0,240,255,.035) 0 1px,transparent 1px 3px);"),
       css: "body.hxt .card,body.hxt .tile,body.hxt header,body.hxt nav{box-shadow:0 0 0 1px rgba(0,240,255,.22),0 0 26px rgba(0,240,255,.12),inset 0 0 22px rgba(0,240,255,.05)}" +
         "body.hxt h1{text-shadow:0 0 12px rgba(0,240,255,.7)}body.hxt nav button.on{box-shadow:inset 0 -2px 0 #ff7a00,0 0 14px rgba(255,122,0,.25)}body.hxt .tile .v{text-shadow:0 0 14px rgba(0,240,255,.45)}",
+      grain: 0.06,
+      artUnder: true,
       scene: { line: "#00f0ff", acc: "#ff7a00", text: "#dffcff", soft: "#4f7d88", bg: "#020509", glow: 1 } },
-    { id: "outrun", name: "Outrun", tag: "Synthwave sunset: hot pink, chrome cyan, the retro sun",
+    { id: "outrun", name: "Outrun", tag: "Synthwave sunset: a banded sun, magenta peaks, palms and the endless grid",
       prev: "linear-gradient(#fede5d,#ff7edb 50%,#2b0a4a 51%,#12002b)", dot: ["#ff7edb", "#36f9f6", "#fede5d"],
-      v: { bg: "#12002b", panel: "rgba(34,8,64,.58)", panel2: "rgba(255,126,219,.09)", edge: "rgba(255,126,219,.3)", edge2: "rgba(255,126,219,.58)", text: "#fff0fb", muted: "#d0a9e0", dim: "#9170aa",
+      v: { bg: "#12002b", panel: "rgba(34,8,64,.5)", panel2: "rgba(255,126,219,.09)", edge: "rgba(255,126,219,.3)", edge2: "rgba(255,126,219,.58)", text: "#fff0fb", muted: "#d0a9e0", dim: "#9170aa",
         cyan: "#36f9f6", green: "#72f1b8", amber: "#fede5d", red: "#fe4450", violet: "#b893ff", blue: "#6c8cff", pink: "#ff7edb", orange: "#f97e72", onAcc: "#12002b",
         radius: "14px", blur: "22px", hfont: '"Futura","Trebuchet MS","Avenir Next","Segoe UI",sans-serif', hcase: "uppercase", htrack: ".12em", sky: ".7",
         btn: "linear-gradient(135deg,#ff7edb,#b893ff)" },
       wall: "linear-gradient(180deg,#12002b 0%,#2b0a4a 42%,#4a0d4f 62%,#1a0033 80%,#12002b 100%)",
-      under: layer("left:50%;right:auto;top:12vh;height:auto;width:min(48vw,480px);aspect-ratio:1;transform:translateX(-50%);border-radius:50%;opacity:.6;background:linear-gradient(180deg,#fede5d 0%,#ff7edb 55%,#b83fff 100%);" +
-        "-webkit-mask-image:linear-gradient(180deg,#000 0 50%,transparent 50% 54%,#000 54% 62%,transparent 62% 66%,#000 66% 73%,transparent 73% 78%,#000 78% 84%,transparent 84% 90%,#000 90% 94%,transparent 94%);" +
-        "mask-image:linear-gradient(180deg,#000 0 50%,transparent 50% 54%,#000 54% 62%,transparent 62% 66%,#000 66% 73%,transparent 73% 78%,#000 78% 84%,transparent 84% 90%,#000 90% 94%,transparent 94%);"),
-      over: floor("rgba(255,126,219,.6)", ".28"),
+      under: () => layer(`background:${art.outrunScene()} center bottom/cover no-repeat;`),
       css: "body.hxt h1,body.hxt .card h3{font-style:italic}body.hxt h1{background:linear-gradient(90deg,#fede5d,#ff7edb,#36f9f6);-webkit-background-clip:text;background-clip:text;color:transparent}" +
         "body.hxt .card,body.hxt .tile{box-shadow:0 18px 50px -20px rgba(255,126,219,.45),inset 0 1px 0 rgba(255,255,255,.12)}",
+      grain: 0.07,
+      artUnder: true,
       scene: { line: "#ff7edb", acc: "#36f9f6", text: "#fff0fb", soft: "#9170aa", bg: "#12002b", glow: 1 } },
     { id: "hellfire", name: "Hellfire", tag: "Black cathedral: a burning pentagram behind glass, runes, blood and embers",
       prev: "radial-gradient(circle at 50% 110%,#ff3b1f,#7a0000 40%,#070303 75%)", dot: ["#e0222f", "#ff8a1e", "#efe3d0"],
@@ -247,57 +411,65 @@ const HxTheme = (() => {
         `body.hxt .devwrap::before,body.hxt .hx-node-ring::before{content:'';position:absolute;left:50%;top:50%;width:118px;height:118px;margin:-59px 0 0 -59px;background:${art.pentacle("#ff2a2a", true)} center/contain no-repeat;opacity:.85;animation:hxt-turn 40s linear infinite;pointer-events:none;z-index:0}` +
         "body.hxt .devwrap>*{position:relative;z-index:1}body.hxt .tile .v{color:#fff0e0;text-shadow:0 0 16px rgba(255,60,20,.5)}",
       scene: { line: "#8a1016", acc: "#ff3b1f", text: "#efe3d0", soft: "#7d6151", bg: "#050202", glow: 1 } },
-    { id: "geometry", name: "Geometry", tag: "Bauhaus shapes, bold blocks, flat colour and hard shadows",
+    { id: "geometry", name: "Geometry", tag: "A Bauhaus poster: big shapes, bold bars and paper grain",
       prev: "radial-gradient(circle at 75% 30%,#f5c518 0 22%,transparent 23%),linear-gradient(135deg,transparent 60%,#2ec4b6 60%),#101418", dot: ["#f5c518", "#2ec4b6", "#ff595e"],
-      v: { bg: "#101418", panel: "rgba(24,29,36,.94)", panel2: "rgba(255,255,255,.06)", edge: "rgba(242,239,232,.16)", edge2: "rgba(245,197,24,.7)", text: "#f2efe8", muted: "#aeb2b8", dim: "#737a83",
+      v: { bg: "#101418", panel: "rgba(24,29,36,.95)", panel2: "rgba(255,255,255,.06)", edge: "rgba(242,239,232,.16)", edge2: "rgba(245,197,24,.7)", text: "#f2efe8", muted: "#aeb2b8", dim: "#737a83",
         cyan: "#2ec4b6", green: "#8ac926", amber: "#f5c518", red: "#ff595e", violet: "#9b72cf", blue: "#1982c4", pink: "#ff6fb5", orange: "#ff924c", onAcc: "#101418",
         radius: "0px", blur: "0px", hfont: '"Futura","Century Gothic","Avenir Next","Montserrat","Segoe UI",sans-serif', hcase: "uppercase", htrack: ".1em", sky: ".3",
         btn: "#f5c518" },
       wall: "#101418",
-      under: () => layer(`opacity:.14;background:${art.shapes()} 0 0/240px 240px repeat;`),
-      over: layer("opacity:.2;background:radial-gradient(circle at 104% -6%,#f5c518 0 22vmin,transparent calc(22vmin + 1px)),linear-gradient(36deg,#2ec4b6 0 16%,transparent 16%),radial-gradient(circle at -4% 60%,transparent 0 16vmin,#ff595e calc(16vmin + 1px) calc(16vmin + 14px),transparent calc(16vmin + 15px));"),
+      under: () => layer(`background:${art.geometryScene()} center bottom/cover no-repeat;`),
       css: "body.hxt .card,body.hxt .tile,body.hxt header,body.hxt nav{border-width:2px;box-shadow:7px 7px 0 rgba(0,0,0,.55)}" +
         "body.hxt .tile{border-top:6px solid var(--amber)}body.hxt .tile:nth-child(5n+2){border-top-color:var(--cyan)}body.hxt .tile:nth-child(5n+3){border-top-color:var(--red)}body.hxt .tile:nth-child(5n+4){border-top-color:var(--blue)}body.hxt .tile:nth-child(5n){border-top-color:var(--orange)}" +
         "body.hxt nav button.on{background:var(--amber);color:#101418;box-shadow:none}body.hxt h1{font-weight:800}",
+      artUnder: true,
       scene: { line: "#2ec4b6", acc: "#f5c518", text: "#f2efe8", soft: "#737a83", bg: "#101418", glow: 0.2 } },
-    { id: "terminal", name: "Terminal", tag: "Green phosphor, scanlines and falling code",
+    { id: "terminal", name: "Terminal", tag: "An old green CRT: boot log, scanlines and falling code",
       prev: "repeating-linear-gradient(0deg,#33ff6622 0 1px,transparent 1px 3px),radial-gradient(circle,#032a0c,#000500)", dot: ["#33ff66", "#ffd23f", "#b6ffc4"],
-      v: { bg: "#000500", panel: "rgba(0,18,5,.84)", panel2: "rgba(51,255,102,.07)", edge: "rgba(51,255,102,.28)", edge2: "rgba(51,255,102,.6)", text: "#b6ffc4", muted: "#62d47d", dim: "#2f7a45",
+      v: { bg: "#000500", panel: "rgba(0,18,5,.7)", panel2: "rgba(51,255,102,.07)", edge: "rgba(51,255,102,.28)", edge2: "rgba(51,255,102,.6)", text: "#b6ffc4", muted: "#62d47d", dim: "#2f7a45",
         cyan: "#33ff66", green: "#33ff66", amber: "#ffd23f", red: "#ff4141", violet: "#7dffb0", blue: "#39d0ff", pink: "#d4ff3b", orange: "#ffb000", onAcc: "#001a06",
         radius: "2px", blur: "4px", font: MONO, hfont: MONO, hcase: "uppercase", htrack: ".08em", sky: ".45" },
       wall: "radial-gradient(ellipse at center,#031a08 0%,#000500 75%)",
-      under: () => layer(`opacity:.22;background:${art.rain()} 0 0/400px 50% repeat;` + drift("down")),
+      under: () => layer(`background:${art.terminalScene()} center bottom/cover no-repeat;`),
       over: layer("background:repeating-linear-gradient(0deg,rgba(0,0,0,.28) 0 1px,transparent 1px 3px),radial-gradient(ellipse at center,transparent 55%,rgba(0,0,0,.6));"),
       css: "body.hxt{text-shadow:0 0 6px rgba(51,255,102,.28)}body.hxt .card h3::before{content:'> ';color:var(--cyan)}body.hxt .tile .v{text-shadow:0 0 12px rgba(51,255,102,.6)}",
+      grain: 0.08,
+      artUnder: true,
       scene: { line: "#1f9e3f", acc: "#33ff66", text: "#b6ffc4", soft: "#2f7a45", bg: "#000500", glow: 1 } },
-    { id: "prism", name: "Prism", tag: "Colourful: aurora gradients and rainbow-edged glass",
+    { id: "prism", name: "Prism", tag: "Northern lights in every colour over a mountain lake",
       prev: "radial-gradient(circle at 20% 20%,#f472b6,transparent 50%),radial-gradient(circle at 80% 30%,#22d3ee,transparent 50%),radial-gradient(circle at 50% 90%,#facc15,transparent 50%),#0b0820", dot: ["#f472b6", "#22d3ee", "#facc15"],
       v: { bg: "#0b0820", panel: "rgba(22,16,52,.5)", panel2: "rgba(255,255,255,.08)", edge: "rgba(255,255,255,.16)", edge2: "rgba(255,255,255,.34)", text: "#fbf8ff", muted: "#c3badf", dim: "#857caa",
         cyan: "#22d3ee", green: "#4ade80", amber: "#facc15", red: "#fb7185", violet: "#a78bfa", blue: "#60a5fa", pink: "#f472b6", orange: "#fb923c", onAcc: "#0b0820",
         radius: "22px", blur: "30px", sky: ".55", btn: "linear-gradient(120deg,#22d3ee,#a78bfa,#f472b6)" },
       wall: "radial-gradient(60vmax 50vmax at 10% 0%,rgba(244,114,182,.35),transparent 60%),radial-gradient(60vmax 50vmax at 95% 15%,rgba(34,211,238,.3),transparent 60%),radial-gradient(60vmax 50vmax at 60% 105%,rgba(250,204,21,.22),transparent 60%),radial-gradient(50vmax 40vmax at 0% 90%,rgba(167,139,250,.3),transparent 60%),#0b0820",
-      over: layer("left:50%;top:50%;width:140vmax;height:140vmax;margin:-70vmax 0 0 -70vmax;opacity:.16;filter:blur(60px);background:conic-gradient(from 0deg,#f472b6,#facc15,#4ade80,#22d3ee,#a78bfa,#f472b6);border-radius:50%;animation:hxt-turn 90s linear infinite;will-change:transform;"),
+      under: () => layer(`background:${art.prismScene()} center bottom/cover no-repeat;`),
       css: "body.hxt .card,body.hxt .tile,body.hxt header,body.hxt nav{position:relative;border-color:transparent}" +
         "body.hxt .card::before,body.hxt .tile::before,body.hxt header::before,body.hxt nav::before{content:'';position:absolute;inset:0;border-radius:inherit;padding:1px;pointer-events:none;background:linear-gradient(120deg,#22d3ee,#a78bfa,#f472b6,#facc15);" +
         "-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);mask-composite:exclude;opacity:.75}" +
         "body.hxt nav button.on{background:linear-gradient(120deg,rgba(34,211,238,.3),rgba(244,114,182,.3))}body.hxt h1{background:linear-gradient(90deg,#22d3ee,#a78bfa,#f472b6,#facc15);-webkit-background-clip:text;background-clip:text;color:transparent}",
+      grain: 0.05,
+      artUnder: true,
       scene: { line: "#a78bfa", acc: "#f472b6", text: "#fbf8ff", soft: "#857caa", bg: "#0b0820", glow: 1 } },
-    { id: "dracula", name: "Dracula", tag: "The popular purple dark palette, under a crescent moon",
+    { id: "dracula", name: "Dracula", tag: "A castle on a crag under a huge moon: bats, fog and dead trees",
       prev: "radial-gradient(circle at 78% 26%,#f1fa8c 0 9%,transparent 10%),linear-gradient(160deg,#282a36,#1e1f29)", dot: ["#bd93f9", "#ff79c6", "#50fa7b"],
-      v: { bg: "#1e1f29", panel: "rgba(40,42,54,.82)", panel2: "rgba(68,71,90,.55)", edge: "rgba(98,114,164,.38)", edge2: "rgba(189,147,249,.62)", text: "#f8f8f2", muted: "#bfc3dc", dim: "#6272a4",
+      v: { bg: "#1e1f29", panel: "rgba(40,42,54,.66)", panel2: "rgba(68,71,90,.55)", edge: "rgba(98,114,164,.38)", edge2: "rgba(189,147,249,.62)", text: "#f8f8f2", muted: "#bfc3dc", dim: "#6272a4",
         cyan: "#bd93f9", green: "#50fa7b", amber: "#ffb86c", red: "#ff5555", violet: "#ff79c6", blue: "#8be9fd", pink: "#ff79c6", orange: "#ffb86c", onAcc: "#1e1f29",
         radius: "12px", blur: "18px", sky: ".55" },
       wall: "radial-gradient(80vmax 60vmax at 80% -10%,rgba(189,147,249,.2),transparent 60%),radial-gradient(60vmax 50vmax at 0% 100%,rgba(255,121,198,.12),transparent 60%),#1e1f29",
-      under: () => layer(`background:${art.moon()} top right/min(100vw,1100px) auto no-repeat;opacity:.9;`),
+      under: () => layer(`background:${art.draculaScene()} center bottom/cover no-repeat;`),
+      grain: 0.07,
+      artUnder: true,
       scene: { line: "#6272a4", acc: "#ff79c6", text: "#f8f8f2", soft: "#6272a4", bg: "#1e1f29", glow: 0.8 } },
-    { id: "nord", name: "Nord", tag: "Arctic calm: frost blues, aurora and falling snow",
+    { id: "nord", name: "Nord", tag: "Arctic night: aurora, snowy peaks, pines and a cabin with a warm window",
       prev: "linear-gradient(180deg,rgba(163,190,140,.5),rgba(136,192,208,.25) 30%,transparent 55%),#242933", dot: ["#88c0d0", "#a3be8c", "#b48ead"],
-      v: { bg: "#242933", panel: "rgba(46,52,64,.78)", panel2: "rgba(67,76,94,.55)", edge: "rgba(129,161,193,.3)", edge2: "rgba(136,192,208,.6)", text: "#eceff4", muted: "#c3cad6", dim: "#7b8598",
+      v: { bg: "#242933", panel: "rgba(46,52,64,.62)", panel2: "rgba(67,76,94,.55)", edge: "rgba(129,161,193,.3)", edge2: "rgba(136,192,208,.6)", text: "#eceff4", muted: "#c3cad6", dim: "#7b8598",
         cyan: "#88c0d0", green: "#a3be8c", amber: "#ebcb8b", red: "#bf616a", violet: "#b48ead", blue: "#81a1c1", pink: "#b48ead", orange: "#d08770", onAcc: "#2e3440",
         radius: "10px", blur: "20px", sky: ".6" },
       wall: "linear-gradient(180deg,#2e3440,#242933 60%)",
-      under: layer("height:60vh;opacity:.5;filter:blur(30px);background:radial-gradient(60% 40% at 30% 30%,rgba(163,190,140,.55),transparent 70%),radial-gradient(50% 35% at 65% 20%,rgba(136,192,208,.5),transparent 70%),radial-gradient(40% 30% at 85% 40%,rgba(180,142,173,.45),transparent 70%);animation:hxt-sway 30s ease-in-out infinite alternate;will-change:transform;"),
+      under: () => layer(`background:${art.nordScene()} center bottom/cover no-repeat;`),
       over: () => layer(`opacity:.55;background:${art.snow()} 0 0/400px 50% repeat;` + drift("down")),
+      grain: 0.05,
+      artUnder: true,
       scene: { line: "#81a1c1", acc: "#88c0d0", text: "#eceff4", soft: "#7b8598", bg: "#242933", glow: 0.7 } },
     { id: "tokyo", name: "Tokyo Midnight", tag: "A neon side street after midnight: signs, lanterns, power lines, rain on wet asphalt",
       prev: "linear-gradient(0deg,#ff2e8855 0 3%,#07080f 3% 30%,transparent 30%),linear-gradient(180deg,#0b0c1d,#1a0f2e)", dot: ["#ff2e88", "#00e5ff", "#ffa63d"],
@@ -313,16 +485,19 @@ const HxTheme = (() => {
       css: () => "body.hxt h1{font-style:italic;text-shadow:0 0 6px #ff2e88,0 0 18px rgba(255,46,136,.7),0 0 40px rgba(0,229,255,.35);animation:hxt-flicker 5s steps(1) infinite}" +
         "body.hxt .card,body.hxt .tile{border-top:2px solid #ff2e88;box-shadow:inset 0 1px 0 rgba(0,229,255,.25),0 0 0 1px rgba(0,229,255,.12),0 18px 40px rgba(0,0,0,.6),0 -6px 24px -12px rgba(255,46,136,.6)}" +
         "body.hxt .card h3{font-style:italic}body.hxt .tile .v{color:#fff;text-shadow:0 0 12px rgba(0,229,255,.6)}" +
-        // film grain over the whole page, so the city reads like a night photo
-        `html[data-hx-theme="tokyo"]::after{content:'';position:fixed;inset:0;pointer-events:none;z-index:-1;background:${art.grain(0.12)} 0 0/240px 240px repeat;mix-blend-mode:overlay}`,
+        "",
+      grain: .12,
+      artUnder: true,
       scene: { line: "#2a1f4a", acc: "#ff2e88", text: "#eef1ff", soft: "#5c638c", bg: "#06060e", glow: 1 } },
-    { id: "catppuccin", name: "Catppuccin Mocha", tag: "Soft pastels on warm dark: the cosy one",
+    { id: "catppuccin", name: "Catppuccin Mocha", tag: "The cosy one: a window, fairy lights, a steaming mug and a sleeping cat",
       prev: "radial-gradient(circle at 25% 30%,#cba6f799,transparent 45%),radial-gradient(circle at 75% 70%,#f5c2e799,transparent 45%),#1e1e2e", dot: ["#cba6f7", "#f5c2e7", "#a6e3a1"],
-      v: { bg: "#11111b", panel: "rgba(30,30,46,.78)", panel2: "rgba(49,50,68,.6)", edge: "rgba(108,112,134,.35)", edge2: "rgba(203,166,247,.6)", text: "#cdd6f4", muted: "#bac2de", dim: "#7f849c",
+      v: { bg: "#11111b", panel: "rgba(30,30,46,.66)", panel2: "rgba(49,50,68,.6)", edge: "rgba(108,112,134,.35)", edge2: "rgba(203,166,247,.6)", text: "#cdd6f4", muted: "#bac2de", dim: "#7f849c",
         cyan: "#cba6f7", green: "#a6e3a1", amber: "#f9e2af", red: "#f38ba8", violet: "#b4befe", blue: "#89b4fa", pink: "#f5c2e7", orange: "#fab387", onAcc: "#11111b",
         radius: "20px", blur: "24px", sky: ".45", btn: "linear-gradient(135deg,#cba6f7,#f5c2e7)" },
       wall: "radial-gradient(50vmax 40vmax at 15% 10%,rgba(203,166,247,.22),transparent 60%),radial-gradient(50vmax 40vmax at 90% 30%,rgba(245,194,231,.16),transparent 60%),radial-gradient(60vmax 40vmax at 50% 110%,rgba(137,220,235,.14),transparent 60%),#11111b",
-      under: () => layer(`opacity:.7;background:${art.sparkle()} 0 0/600px 600px repeat;`),
+      under: () => layer(`background:${art.cosyScene()} center bottom/cover no-repeat;`),
+      grain: 0.05,
+      artUnder: true,
       scene: { line: "#6c7086", acc: "#cba6f7", text: "#cdd6f4", soft: "#7f849c", bg: "#11111b", glow: 0.7 } },
   ];
   const byId = (id) => THEMES.find((t) => t.id === id);
@@ -354,7 +529,24 @@ const HxTheme = (() => {
     "@media (prefers-reduced-motion:reduce){body.hxt::before,body.hxt::after,html::after,body.hxt h1,body.hxt .devwrap::before{animation:none!important}}";
   function cssFor(t) {
     if (!t.v) return "";
-    return `body.hxt{${varsFor(t)};color-scheme:dark}` + (t.under ? `body.hxt::before{${val(t.under)}}` : "") + (t.over ? `body.hxt::after{${val(t.over)}}` : "") + val(t.css) + KEYFRAMES;
+    return `body.hxt{${varsFor(t)};color-scheme:dark}` + (t.under ? `body.hxt::before{${val(t.under)}}` : "") + (t.over ? `body.hxt::after{${val(t.over)}}` : "") + val(t.css) +
+      // film grain over the page art, so flat colour reads like a photo
+      (t.grain ? `html[data-hx-theme="${t.id}"]::after{content:'';position:fixed;inset:0;pointer-events:none;z-index:-1;background:${art.grain(t.grain)} 0 0/240px 240px repeat;mix-blend-mode:overlay}` : "") + KEYFRAMES;
+  }
+
+  // Hi-res artwork: the same scenes, painted once at high resolution with glow and grain, kept on the Hoptics website.
+  // Loaded only when the browser can reach it and the person hasn't turned it off; until then (or offline) the drawn
+  // scene shows. The address is fixed here and nothing is sent but the request for the picture.
+  const ART_BASE = "https://languskhan.github.io/hoptics-mt/img/themes/", ART_VER = "1";
+  const artWanted = () => { try { return localStorage.getItem("hx.art") !== "0"; } catch (e) { return true; } };
+  let artEl = null, artTry = 0;
+  function loadArt(t) {
+    const n = ++artTry;
+    artEl.textContent = "";
+    if (!t.v || !t.artUnder || !artWanted()) return;
+    const url = ART_BASE + t.id + ".webp?v=" + ART_VER, img = new Image();
+    img.onload = () => { if (n === artTry && img.naturalWidth > 0) artEl.textContent = `body.hxt::before{background:url("${url}") center bottom/cover no-repeat!important}`; };
+    img.src = url; // no picture (offline, blocked, not made yet): the drawn scene stays
   }
 
   // the picker: a button that opens a grid of themes. Everything is built from DOM nodes and textContent.
@@ -365,7 +557,7 @@ const HxTheme = (() => {
     ".hxtp-o:hover{transform:translateY(-2px)}.hxtp-o.on{border-color:var(--cyan);box-shadow:0 0 0 2px color-mix(in srgb,var(--cyan) 40%,transparent)}" +
     ".hxtp-sw{position:relative;display:block;height:58px;border-radius:10px;overflow:hidden;border:1px solid rgba(255,255,255,.12)}.hxtp-sw i{position:absolute;bottom:8px;width:12px;height:12px;border-radius:50%;box-shadow:0 0 8px currentColor}" +
     ".hxtp-o b{font-size:13px}.hxtp-o small{font-size:11.5px;line-height:1.3;color:var(--hc-ink2,#aaa)}" +
-    ".hxtp-b svg{width:16px;height:16px;display:block}";
+    ".hxtp-b svg{width:16px;height:16px;display:block}.hxtp-art{display:flex;gap:8px;align-items:flex-start;margin:0 0 12px;font-size:12px;color:var(--hc-ink2,#aaa);cursor:pointer}.hxtp-art input{margin:2px 0 0}";
   let pop = null;
   const closePop = () => { if (pop) { pop.remove(); pop = null; } };
   function openPop(btn) {
@@ -373,6 +565,11 @@ const HxTheme = (() => {
     pop = document.createElement("div"); pop.className = "hxtp"; pop.setAttribute("role", "dialog"); pop.setAttribute("aria-label", "Themes");
     const h4 = document.createElement("h4"); h4.textContent = "Theme";
     const p = document.createElement("p"); p.textContent = "Saved in this browser only. Everyone who opens this page picks their own.";
+    const al = document.createElement("label"); al.className = "hxtp-art";
+    const ab = document.createElement("input"); ab.type = "checkbox"; ab.checked = artWanted();
+    ab.onchange = () => { try { localStorage.setItem("hx.art", ab.checked ? "1" : "0"); } catch (e) { /* storage blocked */ } loadArt(byId(cur)); };
+    const at = document.createElement("span"); at.textContent = "Hi-res artwork from the Hoptics website (needs internet; the drawn art shows without it)";
+    al.append(ab, at);
     const g = document.createElement("div"); g.className = "hxtp-g";
     for (const t of THEMES) {
       const o = document.createElement("button"); o.type = "button"; o.className = "hxtp-o" + (t.id === cur ? " on" : ""); o.setAttribute("aria-pressed", t.id === cur);
@@ -384,7 +581,7 @@ const HxTheme = (() => {
       o.onclick = () => { set(t.id); closePop(); btn.focus(); };
       g.append(o);
     }
-    pop.append(h4, p, g); document.body.append(pop);
+    pop.append(h4, p, al, g); document.body.append(pop);
     const r = btn.getBoundingClientRect(), w = pop.offsetWidth;
     pop.style.top = Math.min(r.bottom + 8, innerHeight - pop.offsetHeight - 10) + "px";
     pop.style.left = Math.max(10, Math.min(r.right - w, innerWidth - w - 10)) + "px";
@@ -408,6 +605,7 @@ const HxTheme = (() => {
     cur = t.id;
     if (!quiet) try { localStorage.setItem(KEY, cur); } catch (e) { /* storage blocked: still applies for this visit */ }
     styleEl.textContent = cssFor(t);
+    loadArt(t);
     document.body.classList.toggle("hxt", !!t.v);
     document.documentElement.dataset.hxTheme = cur;
     const meta = document.querySelector('meta[name="theme-color"]');
@@ -420,6 +618,7 @@ const HxTheme = (() => {
     for (const x of (o && o.extra) || []) if (!byId(x.id)) THEMES.push(x);
     const base = document.createElement("style"); base.textContent = PICK_CSS; document.head.append(base);
     styleEl = document.createElement("style"); styleEl.id = "hx-theme-css"; document.head.append(styleEl); // after the page's own CSS, so it wins
+    artEl = document.createElement("style"); artEl.id = "hx-theme-art"; document.head.append(artEl);
     let saved = null; try { saved = localStorage.getItem(KEY); } catch (e) { saved = null; }
     set(byId(saved) ? saved : (o && o.fallback && byId(o.fallback)) ? o.fallback : "hoptics", true);
   }

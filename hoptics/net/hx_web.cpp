@@ -119,12 +119,12 @@ std::string *reply = nullptr;
 // on the main loop, so it's written under the lock and copied out per request)
 char csp[480] = "";
 // img-src https: lets chat show pictures people link to (GIFs and the like) and the map tiles; scripts and
-// connections stay limited to this node and the few sites named here
+// connections stay limited to this node and the few sites named here; font-src data: is for the theme fonts built into the page
 void makeCsp(const char *feedOrigin)
 {
     snprintf(csp, sizeof(csp),
              "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: "
-             "https:; connect-src 'self'%s%s https://api.open-meteo.com https://raw.githubusercontent.com; frame-ancestors 'none'; "
+             "https:; font-src 'self' data:; connect-src 'self'%s%s https://api.open-meteo.com https://raw.githubusercontent.com; frame-ancestors 'none'; "
              "base-uri 'none'; form-action 'none'",
              feedOrigin[0] ? " " : "", feedOrigin);
 }
