@@ -57,38 +57,55 @@ const HxTheme = (() => {
       for (let lx = 20; lx < 1600; lx += 80) b += `<rect x='${lx}' y='428' width='2' height='24' fill='#1a1d2b'/><rect x='${lx - 6}' y='426' width='14' height='3' fill='#1a1d2b'/><circle cx='${lx + 6}' cy='430' r='3' fill='#ffb35c'/><ellipse cx='${lx + 6}' cy='432' rx='14' ry='5' fill='#ffa63d' opacity='.18'/>`;
       return enc(svg(1600, 462, b));
     },
+    grain(a) { // fine film grain to lay over the page art, so flat colour reads like a photo
+      return enc(svg(240, 240, `<filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 ${a} 0'/></filter><rect width='240' height='240' filter='url(#n)'/>`));
+    },
     street() { // a Tokyo side street at night, seen down the middle of the road: neon signs on both sides, wet asphalt
       const r = seeded(4096), neon = ["#ff2e88", "#00e5ff", "#ffcc33", "#b46bff", "#ff5a1f", "#4dffb8"], words = ["東京", "首都高", "湾岸", "渋谷", "新宿", "ラーメン", "走り屋", "夜", "銀座", "カラオケ", "居酒屋", "ドリフト"];
-      const W = 1600, H = 600, vx = 800, vy = 250; let b = "";
+      const W = 1600, H = 1000, vx = 800, vy = 560; let b = "";
       b += `<defs><linearGradient id='sk' x1='0' y1='0' x2='0' y2='1'><stop offset='0' stop-color='#050616'/><stop offset='1' stop-color='#1b0c33'/></linearGradient>` +
         `<linearGradient id='rd' x1='0' y1='0' x2='0' y2='1'><stop offset='0' stop-color='#120c22'/><stop offset='1' stop-color='#05050b'/></linearGradient>` +
         `<filter id='gl' x='-50%' y='-50%' width='200%' height='200%'><feGaussianBlur stdDeviation='7' result='b'/><feMerge><feMergeNode in='b'/><feMergeNode in='b'/><feMergeNode in='SourceGraphic'/></feMerge></filter>` +
-        `<filter id='bl'><feGaussianBlur stdDeviation='9'/></filter></defs><rect width='${W}' height='${H}' fill='url(#sk)'/>`;
+        `<filter id='bl'><feGaussianBlur stdDeviation='9'/></filter>` +
+        // concrete on the walls, and wet asphalt that stretches reflections into long streaks
+        `<filter id='cc' x='0' y='0' width='100%' height='100%'><feTurbulence type='fractalNoise' baseFrequency='.035 .6' numOctaves='3' seed='3'/><feColorMatrix values='0 0 0 0 .55  0 0 0 0 .5  0 0 0 0 .8  0 0 0 .22 0'/><feComposite in2='SourceGraphic' operator='in'/></filter>` +
+        `<filter id='wet' x='0' y='0' width='100%' height='100%'><feTurbulence type='fractalNoise' baseFrequency='.003 .22' numOctaves='2' seed='9'/><feColorMatrix values='0 0 0 0 .9  0 0 0 0 .55  0 0 0 0 1  0 0 0 .3 -.08'/><feComposite in2='SourceGraphic' operator='in'/></filter>` +
+        `<radialGradient id='hz' cx='.5' cy='.42' r='.5'><stop offset='0' stop-color='#b46bff' stop-opacity='.35'/><stop offset='.5' stop-color='#ff2e88' stop-opacity='.1'/><stop offset='1' stop-color='#000' stop-opacity='0'/></radialGradient></defs><rect width='${W}' height='${H}' fill='url(#sk)'/>`;
       // far towers at the vanishing point
-      for (let i = 0; i < 14; i++) { const w = 18 + r() * 40, h = 60 + r() * 190, x = vx - 260 + r() * 520; b += `<rect x='${x.toFixed(0)}' y='${(vy - h).toFixed(0)}' width='${w.toFixed(0)}' height='${(h + 6).toFixed(0)}' fill='#0b0a1c'/>`;
+      for (let i = 0; i < 16; i++) { const w = 18 + r() * 40, h = 80 + r() * 300, x = vx - 260 + r() * 520; b += `<rect x='${x.toFixed(0)}' y='${(vy - h).toFixed(0)}' width='${w.toFixed(0)}' height='${(h + 6).toFixed(0)}' fill='#0b0a1c'/>`;
         for (let k = 0; k < h / 9; k++) if (r() < 0.5) b += `<rect x='${(x + 3 + r() * (w - 8)).toFixed(0)}' y='${(vy - h + 4 + k * 9).toFixed(0)}' width='3' height='3' fill='#a9c8ff' opacity='.5'/>`; }
       // both sides of the street: building walls receding to the middle, signs hanging off them
       for (const side of [-1, 1]) {
         for (let d = 0; d < 9; d++) {
           const t0 = d / 9, t1 = (d + 1) / 9, x0 = vx + side * (820 - 560 * Math.pow(t0, 0.7)), x1 = vx + side * (820 - 560 * Math.pow(t1, 0.7));
-          const top0 = -40 + 120 * t0, top1 = -40 + 120 * t1, bot0 = H - 250 * t0, bot1 = H - 250 * t1;
+          const top0 = -60 + 420 * t0, top1 = -60 + 420 * t1, bot0 = H - 380 * t0, bot1 = H - 380 * t1;
           b += `<polygon points='${x0.toFixed(0)},${top0.toFixed(0)} ${x1.toFixed(0)},${top1.toFixed(0)} ${x1.toFixed(0)},${bot1.toFixed(0)} ${x0.toFixed(0)},${bot0.toFixed(0)}' fill='${d % 2 ? "#100c22" : "#171030"}'/>`;
-          { const tm = (t0 + t1) / 2, xm = vx + side * (820 - 560 * Math.pow(tm, 0.7)), ym = H - 250 * tm, c = neon[Math.floor(r() * neon.length)];
+          { const tm = (t0 + t1) / 2, xm = vx + side * (820 - 560 * Math.pow(tm, 0.7)), ym = H - 380 * tm, c = neon[Math.floor(r() * neon.length)];
             b += `<rect x='${(xm - side * 6 - (side > 0 ? 70 : 0) * (1 - tm)).toFixed(0)}' y='${(ym - 70 * (1 - tm)).toFixed(0)}' width='${(70 * (1 - tm)).toFixed(0)}' height='${(60 * (1 - tm)).toFixed(0)}' fill='${c}' opacity='.28' filter='url(#bl)'/>`; }
-          for (let k = 0; k < 6; k++) if (r() < 0.55) { const tt = t0 + (t1 - t0) * r(), xx = vx + side * (820 - 560 * Math.pow(tt, 0.7)), yy = (-40 + 120 * tt) + r() * ((H - 250 * tt) - (-40 + 120 * tt) - 40);
+          for (let k = 0; k < 6; k++) if (r() < 0.55) { const tt = t0 + (t1 - t0) * r(), xx = vx + side * (820 - 560 * Math.pow(tt, 0.7)), yy = (-60 + 420 * tt) + r() * ((H - 380 * tt) - (-60 + 420 * tt) - 40);
             b += `<rect x='${xx.toFixed(0)}' y='${yy.toFixed(0)}' width='${(4 - 3 * tt).toFixed(1)}' height='${(6 - 4 * tt).toFixed(1)}' fill='#ffd38a' opacity='.6'/>`; }
           if (r() < 0.8) { const tt = t0 + 0.3 * (t1 - t0), sc = 1 - 0.8 * Math.pow(tt, 0.8), word = words[Math.floor(r() * words.length)], c = neon[Math.floor(r() * neon.length)];
-            const sx = vx + side * (820 - 560 * Math.pow(tt, 0.7)) - side * 34 * sc, sy = 150 + 120 * tt + r() * 90 * sc, sw = 50 * sc, fs = 32 * sc;
+            const sx = vx + side * (820 - 560 * Math.pow(tt, 0.7)) - side * 34 * sc, sy = 360 + 200 * tt + r() * 140 * sc, sw = 50 * sc, fs = 32 * sc;
             b += `<g filter='url(#gl)'><rect x='${(sx - sw / 2).toFixed(1)}' y='${sy.toFixed(1)}' width='${sw.toFixed(1)}' height='${([...word].length * fs * 1.1 + 12 * sc).toFixed(1)}' rx='${(3 * sc).toFixed(1)}' fill='${c}'/></g>`;
             [...word].forEach((ch, i) => { b += `<text x='${sx.toFixed(1)}' y='${(sy + 6 * sc + (i + 0.85) * fs * 1.1).toFixed(1)}' fill='#fff' font-size='${fs.toFixed(1)}' font-family='sans-serif' font-weight='700' text-anchor='middle'>${ch}</text>`; });
-            b += `<rect x='${(sx - sw).toFixed(1)}' y='${(H - 180 * tt).toFixed(1)}' width='${(sw * 2).toFixed(1)}' height='${(120 * sc).toFixed(1)}' fill='${c}' opacity='.55' filter='url(#bl)'/>`; }
+            b += `<rect x='${(sx - sw * 0.35 + side * -60 * sc).toFixed(1)}' y='${(H - 330 * tt).toFixed(1)}' width='${(sw * 0.7).toFixed(1)}' height='${(260 * sc).toFixed(1)}' fill='${c}' opacity='.5' filter='url(#bl)'/>`; }
         }
       }
+      b += `<rect width='${W}' height='${H}' fill='#fff' filter='url(#cc)' opacity='.55'/>`;
       // the road: wet asphalt, lane marks running to the middle, coloured reflections
       b += `<polygon points='0,${H} ${W},${H} ${vx + 70},${vy + 60} ${vx - 70},${vy + 60}' fill='url(#rd)'/>`;
+      b += `<polygon points='0,${H} ${W},${H} ${vx + 70},${vy + 60} ${vx - 70},${vy + 60}' fill='#fff' filter='url(#wet)'/>`;
+      // traffic far down the street: pairs of tail lights and headlights
+      for (let i = 0; i < 9; i++) { const t = 0.08 + r() * 0.3, y = vy + 64 + (H - vy - 60) * t * t, side = r() < 0.5 ? -1 : 1, x = vx + side * (20 + 260 * t * t) , sz = 1.2 + 5 * t, c = side < 0 ? "#ff2040" : "#fff4d0";
+        b += `<g filter='url(#gl)'><circle cx='${(x - sz * 2.2).toFixed(1)}' cy='${y.toFixed(1)}' r='${sz.toFixed(1)}' fill='${c}'/><circle cx='${(x + sz * 2.2).toFixed(1)}' cy='${y.toFixed(1)}' r='${sz.toFixed(1)}' fill='${c}'/></g>`; }
+      // overhead power lines sagging across the street, and red paper lanterns along the shopfronts
+      for (let k = 0; k < 5; k++) { const y0 = 120 + k * 34, sag = 60 + k * 14; b += `<path d='M0 ${y0} Q${vx} ${y0 + sag + 60} ${W} ${y0 + 8}' stroke='#05050c' stroke-width='${(2.4 - k * 0.3).toFixed(1)}' fill='none'/>`; }
+      for (const side of [-1, 1]) for (let k = 0; k < 6; k++) { const t = k / 7, x = vx + side * (760 - 520 * Math.pow(t, 0.7)), y = H - 330 - 250 * t, s2 = 1 - 0.75 * t;
+        b += `<g filter='url(#gl)'><ellipse cx='${x.toFixed(0)}' cy='${y.toFixed(0)}' rx='${(14 * s2).toFixed(1)}' ry='${(18 * s2).toFixed(1)}' fill='#ff3b2f'/></g><rect x='${(x - 10 * s2).toFixed(1)}' y='${(y - 20 * s2).toFixed(1)}' width='${(20 * s2).toFixed(1)}' height='${(3 * s2).toFixed(1)}' fill='#1a0a0a'/>`; }
+      b += `<rect width='${W}' height='${H}' fill='url(#hz)'/>`;
       for (let k = 0; k < 7; k++) { const t0 = Math.pow(k / 7, 1.6), t1 = Math.pow((k + 0.45) / 7, 1.6), y0 = vy + 60 + (H - vy - 60) * t0, y1 = vy + 60 + (H - vy - 60) * t1;
         for (const lx of [-0.34, 0.34]) b += `<polygon points='${(vx + lx * 1600 * t0 - 2 - 6 * t0).toFixed(1)},${y0.toFixed(1)} ${(vx + lx * 1600 * t0 + 2 + 6 * t0).toFixed(1)},${y0.toFixed(1)} ${(vx + lx * 1600 * t1 + 2 + 6 * t1).toFixed(1)},${y1.toFixed(1)} ${(vx + lx * 1600 * t1 - 2 - 6 * t1).toFixed(1)},${y1.toFixed(1)}' fill='${lx < 0 ? "#e8e8f0" : "#ffb020"}' opacity='.75'/>`; }
-      b += `<rect x='${vx - 560}' y='${H - 150}' width='320' height='150' fill='#ff2e88' opacity='.34' filter='url(#bl)'/><rect x='${vx + 230}' y='${H - 170}' width='340' height='170' fill='#00e5ff' opacity='.28' filter='url(#bl)'/><rect x='${vx - 60}' y='${vy + 70}' width='120' height='120' fill='#b46bff' opacity='.25' filter='url(#bl)'/>`;
+      b += `<rect x='${vx - 40}' y='${vy + 70}' width='80' height='${H - vy - 70}' fill='#b46bff' opacity='.22' filter='url(#bl)'/>`;
       return enc(svg(W, H, b));
     },
     carRear() { // a wide-body coupe from behind: big wing, full-width tail light, tyre smoke, its reflection in the wet road
@@ -282,7 +299,7 @@ const HxTheme = (() => {
       under: layer("height:60vh;opacity:.5;filter:blur(30px);background:radial-gradient(60% 40% at 30% 30%,rgba(163,190,140,.55),transparent 70%),radial-gradient(50% 35% at 65% 20%,rgba(136,192,208,.5),transparent 70%),radial-gradient(40% 30% at 85% 40%,rgba(180,142,173,.45),transparent 70%);animation:hxt-sway 30s ease-in-out infinite alternate;will-change:transform;"),
       over: () => layer(`opacity:.55;background:${art.snow()} 0 0/400px 50% repeat;` + drift("down")),
       scene: { line: "#81a1c1", acc: "#88c0d0", text: "#eceff4", soft: "#7b8598", bg: "#242933", glow: 0.7 } },
-    { id: "tokyo", name: "Tokyo Midnight", tag: "A neon side street after midnight: wet asphalt, rain and a wide-body car sliding out",
+    { id: "tokyo", name: "Tokyo Midnight", tag: "A neon side street after midnight: signs, lanterns, power lines, rain on wet asphalt",
       prev: "linear-gradient(0deg,#ff2e8855 0 3%,#07080f 3% 30%,transparent 30%),linear-gradient(180deg,#0b0c1d,#1a0f2e)", dot: ["#ff2e88", "#00e5ff", "#ffa63d"],
       v: { bg: "#06060e", panel: "rgba(10,10,24,.5)", panel2: "rgba(255,46,136,.1)", edge: "rgba(0,229,255,.26)", edge2: "rgba(255,46,136,.7)", text: "#eef1ff", muted: "#a8b0d6", dim: "#5c638c",
         cyan: "#00e5ff", green: "#7dff9b", amber: "#ffa63d", red: "#ff3b5c", violet: "#b46bff", blue: "#4d8bff", pink: "#ff2e88", orange: "#ff7a1f", onAcc: "#07070f",
@@ -290,14 +307,14 @@ const HxTheme = (() => {
         btn: "linear-gradient(90deg,#ff2e88,#b46bff)" },
       wall: "#06060e",
       // the street fills the page behind everything
-      under: () => layer(`background:linear-gradient(to bottom,rgba(6,6,14,.15),rgba(6,6,14,0) 40%),${art.street()} center bottom/100% 100% no-repeat;opacity:1;`),
+      under: () => layer(`background:linear-gradient(to bottom,rgba(6,6,14,.15),rgba(6,6,14,0) 40%),${art.street()} center bottom/cover no-repeat;opacity:1;`),
       // rain over the page
       over: layer("opacity:.18;background:repeating-linear-gradient(100deg,transparent 0 22px,rgba(160,220,255,.7) 22px 23px,transparent 23px 61px) 0 0/100% 50%;height:200vh;animation:hxt-down 2.2s linear infinite;will-change:transform;"),
       css: () => "body.hxt h1{font-style:italic;text-shadow:0 0 6px #ff2e88,0 0 18px rgba(255,46,136,.7),0 0 40px rgba(0,229,255,.35);animation:hxt-flicker 5s steps(1) infinite}" +
         "body.hxt .card,body.hxt .tile{border-top:2px solid #ff2e88;box-shadow:inset 0 1px 0 rgba(0,229,255,.25),0 0 0 1px rgba(0,229,255,.12),0 18px 40px rgba(0,0,0,.6),0 -6px 24px -12px rgba(255,46,136,.6)}" +
         "body.hxt .card h3{font-style:italic}body.hxt .tile .v{color:#fff;text-shadow:0 0 12px rgba(0,229,255,.6)}" +
-        // the car, from behind, in the middle of the road; it sways like it's holding a slide
-        `html[data-hx-theme="tokyo"]::after{content:'';position:fixed;left:50%;bottom:1vh;width:min(52vw,560px);aspect-ratio:600/340;margin-left:calc(min(52vw,560px) / -2);pointer-events:none;z-index:-1;background:${art.carRear()} center/contain no-repeat;animation:hxt-slide 7s ease-in-out infinite alternate;transform-origin:50% 90%}`,
+        // film grain over the whole page, so the city reads like a night photo
+        `html[data-hx-theme="tokyo"]::after{content:'';position:fixed;inset:0;pointer-events:none;z-index:-1;background:${art.grain(0.12)} 0 0/240px 240px repeat;mix-blend-mode:overlay}`,
       scene: { line: "#2a1f4a", acc: "#ff2e88", text: "#eef1ff", soft: "#5c638c", bg: "#06060e", glow: 1 } },
     { id: "catppuccin", name: "Catppuccin Mocha", tag: "Soft pastels on warm dark: the cosy one",
       prev: "radial-gradient(circle at 25% 30%,#cba6f799,transparent 45%),radial-gradient(circle at 75% 70%,#f5c2e799,transparent 45%),#1e1e2e", dot: ["#cba6f7", "#f5c2e7", "#a6e3a1"],
