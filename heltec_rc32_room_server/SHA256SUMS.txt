@@ -1,0 +1,2 @@
+ed042f4a55c176fad3de308b384ee8e48d5a9c59f9aaffe822a61a9ea733d566  heltec_rc32_room_server.factory.bin
+b92435a1d9d573cfe90cb0df7f1bbe88063d98e1977448cde92bbe9c92436036  heltec_rc32_room_server.update.bin

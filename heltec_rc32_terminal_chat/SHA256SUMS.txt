@@ -1,0 +1,2 @@
+ce0f54e075e76ae59761dda108f88563498ada8e5c75cc44211a599474b4ae8c  heltec_rc32_terminal_chat.factory.bin
+d1101e6b22005fe3d2a1295fc7d38a86fb7f359c895caad4ecfd0f763cd7148d  heltec_rc32_terminal_chat.update.bin
