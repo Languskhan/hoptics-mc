@@ -512,13 +512,15 @@ void Dashboard::buildHeader()
     lv_obj_set_style_border_width(hdr, 1, 0);
     lv_obj_set_style_border_color(hdr, lv_color_mix(CYAN, LINE, 90), 0);
     lv_obj_remove_flag(hdr, LV_OBJ_FLAG_SCROLLABLE);
-    // left: the name, the pages, who has the keys, then the Zero's health (cut off before the right side)
+    // one row: the name, the pages, who has the keys, the Zero's health (it takes what's left and ends in "..."),
+    // then the node's name, battery and clock on the right
     lv_obj_t *row = lv_obj_create(hdr);
     lv_obj_remove_style_all(row);
-    lv_obj_set_size(row, W * 66 / 100, px(40));
+    lv_obj_set_size(row, W, px(40));
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_left(row, px(14), 0);
+    lv_obj_set_style_pad_right(row, px(14), 0);
     lv_obj_set_style_pad_column(row, px(8), 0);
     lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_t *dot = lv_obj_create(row);
@@ -536,9 +538,10 @@ void Dashboard::buildHeader()
     setOn(keysChip, keys);
     hdrLinks = mkLabel(row, fSmall, MUTED, "");
     lv_obj_set_flex_grow(hdrLinks, 1);
-    lv_label_set_long_mode(hdrLinks, LV_LABEL_LONG_CLIP);
-    hdrRight = mkLabel(hdr, fBody, TEXT, "");
-    lv_obj_align(hdrRight, LV_ALIGN_RIGHT_MID, -px(14), 0);
+    lv_obj_set_style_min_width(hdrLinks, 0, 0);
+    lv_label_set_long_mode(hdrLinks, LV_LABEL_LONG_DOT);
+    hdrRight = mkLabel(row, fBody, TEXT, "");
+    lv_obj_set_style_pad_left(hdrRight, px(10), 0);
 }
 
 // the Deck: what can be opened from it. Tiles about nodes open Nodes, rows open their node, the rate charts pick a

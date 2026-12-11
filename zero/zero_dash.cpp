@@ -812,11 +812,11 @@ void Dashboard::render()
     char clock[16];
     strftime(clock, sizeof(clock), "%H:%M:%S", &lt);
     if (bat > 100)
-        snprintf(b, sizeof(b), "%s   charging   %s", model.nodeName(), clock);
+        snprintf(b, sizeof(b), "%.24s   charging   %s", model.nodeName(), clock);
     else if (bat >= 0)
-        snprintf(b, sizeof(b), "%s   %d%%   %s", model.nodeName(), bat, clock);
+        snprintf(b, sizeof(b), "%.24s   %d%%   %s", model.nodeName(), bat, clock);
     else
-        snprintf(b, sizeof(b), "%s   %s", model.nodeName(), clock);
+        snprintf(b, sizeof(b), "%.24s   %s", model.nodeName(), clock);
     setText(hdrRight, b);
     notices(now);
 
