@@ -166,6 +166,14 @@ class Model
     virtual bool gpsFix(int32_t &lat, int32_t &lon) const = 0;
     virtual int gpsSatellites(bool &on, bool &fix) const { (void)on, (void)fix; return -1; } // -1: no GPS on this board
     virtual bool gpsCanSleep() const { return false; } // the GPS's power can be cut between fixes (ui pref "gps_sleep")
+    // the city locator (boards with a GPS and a card): the place the GPS fix is inside, steadied ("" outside every
+    // place, or not known yet), and a line on how it is doing. cityInfo() false: no city locator on this board
+    virtual const char *cityName() const { return ""; }
+    virtual bool cityInfo(char *out, size_t n) const
+    {
+        (void)out, (void)n;
+        return false;
+    }
 
     // radio and mesh
     virtual Radio radio() const = 0;

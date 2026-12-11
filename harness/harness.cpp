@@ -158,6 +158,12 @@ class Fake : public hx::Model
         la = 38691000, lo = -121234000;
         return true;
     }
+    const char *cityName() const override { return "Orangevale"; } // the city locator, as on a T-Deck with cities.bin
+    bool cityInfo(char *out, size_t n) const override
+    {
+        snprintf(out, n, "%s", cityName());
+        return true;
+    }
     hx::Radio radio() const override { return rad; }
     hx::Stats stats() const override
     {

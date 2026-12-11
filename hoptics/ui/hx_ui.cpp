@@ -923,7 +923,8 @@ void App::refreshHome(void)
 // ================================================================= status bar
 void App::refreshStatus(void)
 {
-    setText(stName, m.nodeName());
+    const char *place = m.cityName(); // inside a city or town (city locator): its name in place of the node's
+    setText(stName, place && place[0] ? place : m.nodeName());
     char b[64];
     size_t n = 0;
     b[0] = 0;
@@ -5022,6 +5023,11 @@ void App::renderStat(void)
         else
             snprintf(v, sizeof(v), "not known yet");
         kv(nc, "Position", v, C_TEXT);
+        {
+            char pl[96]; // a place name can be up to 63 bytes
+            if (m.cityInfo(pl, sizeof(pl)))
+                kv(nc, "Place", pl, m.cityName()[0] ? C_GREEN : C_TEXT);
+        }
         stop(nc);
         break;
     }
@@ -5813,6 +5819,15 @@ void App::webJson(std::string &o, uint32_t contactsHave, uint32_t packetsHave, u
     int32_t lat, lon;
     if (m.gpsFix(lat, lon))
         jsf(o, ",\"lat\":%.6f,\"lon\":%.6f", lat / 1e6, lon / 1e6);
+    {
+        char ci[96];
+        if (m.cityInfo(ci, sizeof(ci))) { // the page shows the place, or how the city locator is doing
+            o += ",\"city\":";
+            jsStr(o, m.cityName());
+            o += ",\"cityInfo\":";
+            jsStr(o, ci);
+        }
+    }
     jsf(o, ",\"batt\":{\"mv\":%u,\"pct\":%d}}", (unsigned)m.batteryMv(), m.batteryPercent());
     int32_t hashMode = -1;
     if (!m.getSetting("hash_mode", hashMode))

@@ -87,6 +87,12 @@ On the Heltec kits, the user button is Back.
 - **Web page → Device → Offline map tiles**: send a folder of `zoom/x/y.png` tiles (for example from Mobile
   Atlas Creator, from a tile source that allows keeping tiles offline) and check the radio's map shows them
   with Wi-Fi off.
+- **City locator** (T-Deck Plus, ThinkNode M9, V4-R8 Kit V2, with GPS on): put your state's file, renamed
+  `cities.bin`, in the card's top folder (or upload it on Web page → Files), restart and go outside. Within about a
+  minute of a fix: a "Now in ..." pop-up and the place in the status bar; Home → this radio shows **Place**, and the
+  web page's Overview shows it too. Walk or drive across a boundary: the name changes about 20 s later, and goes back
+  to the node's name outside every place. Things to try: no card ("Needs a microSD card"), no file ("Put cities.bin
+  on the card"), a file that isn't one (a renamed photo: "isn't a city file", and nothing else breaks).
 - **microSD card** (T-Deck Plus, ThinkNode M9, V4-R8 Kit V2; FAT32, put in with the radio off): the start-up log
   says `sd: card mounted`. Then:
   - **Web page → Files**: open folders, make one, upload a few files (and one big one, tens of MB), download one
