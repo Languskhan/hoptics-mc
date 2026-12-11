@@ -7,26 +7,29 @@
 #include <Arduino.h>
 #include <vector>
 #include <MeshCore.h>
+#include <helpers/BaseChatMesh.h>
 #include <helpers/MultiSerialInterface.h>
 #include <helpers/SensorManager.h>
 #include <helpers/ui/DisplayDriver.h>
 
-#include "AbstractUITask.h" // MeshCore companion_radio (on the include path)
-#include "NodePrefs.h"
+#include <helpers/ui/AbstractUITask.h>   // MeshCore 1.19 moved these out of companion_radio
+#include <helpers/CompanionNodePrefs.h>
 #include "hx_hal.h"
 #include "hx_ui.h"
 
 class UITask : public AbstractUITask, public hx::Model
 {
   public:
-    UITask(mesh::MainBoard *board, MultiSerialInterface *serial);
-    void begin(DisplayDriver *display, SensorManager *sensors, NodePrefs *node_prefs);
+    // built by the board's target.cpp, as MeshCore's own UITask is; begin() gets the rest from main.cpp
+    UITask(mesh::MainBoard *board, DisplayDriver *display = nullptr);
+    void begin(DisplayDriver *display, SensorManager *sensors, NodePrefs *node_prefs, MultiSerialInterface *serial,
+               BaseChatMesh *mesh, uint32_t ble_pin, const char *ver, const char *build_date);
 
     // AbstractUITask
     void notify(UIEventType t = UIEventType::none) override {}
     void loop() override;
 
-    // MyMesh::Listener
+    // MeshEventListener
     void onMessageRecv(mesh::Packet *pkt, const ContactInfo &from, uint8_t txt_type, uint32_t sender_timestamp, const char *text) override;
     void onChannelMessageRecv(mesh::Packet *pkt, ChannelDetails &channel_details, const char *text) override;
     void onQueueSizeChanged(int msgcount) override {}
@@ -43,7 +46,7 @@ class UITask : public AbstractUITask, public hx::Model
     uint32_t now() const override;
     int batteryPercent() const override;
     uint16_t batteryMv() const override;
-    bool appConnected() const override { return hasConnection(); }
+    bool appConnected() const override { return _interfaceManager && hasConnection(); }   // set in begin()
     bool gpsFix(int32_t &lat, int32_t &lon) const override;
     int gpsSatellites(bool &on, bool &fix) const override;
     bool gpsCanSleep() const override;

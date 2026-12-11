@@ -5,12 +5,21 @@ on:
   push:
     branches: [main, beta]   # main publishes to m7-builds (stable), beta to m7-beta
     paths: ['m7/**', '.github/workflows/m7.yml']
+  pull_request:             # compile and test only: nothing is published from a pull request
+    paths: ['m7/**', '.github/workflows/m7.yml']
   workflow_dispatch:
 
 permissions:
   contents: write # publish the images to the m7-builds / m7-beta branch
 
 jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Parser tests (ASan/UBSan)
+        run: bash m7/harness/run.sh
+
   build:
     name: ${{ matrix.env }}
     runs-on: ubuntu-latest
@@ -82,8 +91,8 @@ jobs:
 
   # the images, on a branch of their own (replaced on every build), so they can be fetched with git
   publish:
-    needs: build
-    if: always()
+    needs: [test, build]
+    if: always() && github.event_name != 'pull_request' && needs.test.result == 'success'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4

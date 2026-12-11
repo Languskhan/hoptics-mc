@@ -147,7 +147,7 @@ class Fake : public hx::Model
         for (int i = 0; i < 32; i++)
             out[i] = (uint8_t)(i * 37 + 11);
     }
-    const char *firmwareVersion() const override { return "0.1.0 (MeshCore 1.18)"; }
+    const char *firmwareVersion() const override { return "0.3.0-beta (MeshCore v1.19.0)"; }
     const char *boardName() const override { return WD > HT ? "LilyGO T-Deck Plus" : "Heltec V4 + touch kit"; }
     uint32_t now() const override { return NOW; }
     int batteryPercent() const override { return 82; }
