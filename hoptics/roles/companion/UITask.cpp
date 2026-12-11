@@ -527,7 +527,7 @@ void UITask::decode(const uint8_t *raw, int len, hx::Packet &p) const
             ChannelDetails d;
             for (int c = 0; c < MAX_GROUP_CHANNELS; c++)
                 if (the_mesh.getChannel(c, d) && d.name[0] && d.channel.hash[0] == pay[0]) {
-                    snprintf(p.from, sizeof(p.from), "#%s", d.name);
+                    snprintf(p.from, sizeof(p.from), "%s%s", d.name[0] == '#' ? "" : "#", d.name); // #hashtag channels already start with #
                     break;
                 }
         }
