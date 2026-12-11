@@ -1,0 +1,2 @@
+32eb44f60db0bd70dbc3cd05c2d9946965d690362f00af0bac1664497c805eaa  hoptics-mc-heltec-v4-r8-companion-0.3.1-beta.factory.bin
+ea409e3882172f47e1757d5f8edc7a33166ef71e1097a70160c28c5cab259aef  hoptics-mc-heltec-v4-r8-companion-0.3.1-beta.update.bin
