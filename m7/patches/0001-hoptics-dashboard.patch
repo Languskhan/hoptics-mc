@@ -1283,7 +1283,7 @@ index 5932312..ee152b6 100644
 +[hoptics_m7]
 +build_flags =
 +  -D HOPTICS_M7
-+  -D HOPTICS_M7_VERSION='"0.6.1"'
++  -D HOPTICS_M7_VERSION='"0.6.2"'
 +  -D ENABLE_ADVERT_ON_BOOT=1
 +  -D MQTT_SELFHEAL_ALL_DOWN_MS=1800000UL ; every broker down 30 min with the internet up: one bounded restart (base: 2 h)
 +
