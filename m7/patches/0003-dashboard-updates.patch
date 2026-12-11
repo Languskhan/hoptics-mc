@@ -71,10 +71,10 @@ index 680dac3..2492364 100644
  }
  
 diff --git a/variants/heltec_rc32/platformio.ini b/variants/heltec_rc32/platformio.ini
-index 92610f0..cb5a3fa 100644
+index 92610f0..df4d9dc 100644
 --- a/variants/heltec_rc32/platformio.ini
 +++ b/variants/heltec_rc32/platformio.ini
-@@ -536,3 +536,46 @@ lib_deps =
+@@ -536,3 +536,49 @@ lib_deps =
    JChristensen/Timezone
    paulstoffregen/Time@1.6.1
    0neblock/SNMP_Agent
@@ -97,6 +97,9 @@ index 92610f0..cb5a3fa 100644
 +  +<helpers/esp32/HopticsSafety.cpp>
 +  +<helpers/esp32/HopticsDm.cpp>
 +  +<helpers/esp32/HopticsHA.cpp>
++  +<helpers/esp32/HopticsFilter.cpp>
++  +<helpers/esp32/HopticsTls.cpp>
++  +<helpers/esp32/HopticsLink.cpp>
 +
 +[env:Hoptics_RC32_repeater_observer]
 +extends = env:heltec_rc32_repeater_observer_mqtt
@@ -122,10 +125,10 @@ index 92610f0..cb5a3fa 100644
 +  ${env:heltec_rc32_room_server_observer_mqtt.build_src_filter}
 +  ${hoptics_rc32.hoptics_src}
 diff --git a/variants/heltec_v4/platformio.ini b/variants/heltec_v4/platformio.ini
-index b9b34b4..3f3aae2 100644
+index b9b34b4..41dd45c 100644
 --- a/variants/heltec_v4/platformio.ini
 +++ b/variants/heltec_v4/platformio.ini
-@@ -719,3 +719,47 @@ build_flags =
+@@ -719,3 +719,50 @@ build_flags =
    -DARDUINO_USB_MODE=1
  build_src_filter = ${Heltec_lora32_v4.build_src_filter}
    +<../examples/kiss_modem/>
@@ -149,6 +152,9 @@ index b9b34b4..3f3aae2 100644
 +  +<helpers/esp32/HopticsSafety.cpp>
 +  +<helpers/esp32/HopticsDm.cpp>
 +  +<helpers/esp32/HopticsHA.cpp>
++  +<helpers/esp32/HopticsFilter.cpp>
++  +<helpers/esp32/HopticsTls.cpp>
++  +<helpers/esp32/HopticsLink.cpp>
 +
 +[env:Hoptics_V4_repeater_observer]
 +extends = env:heltec_v4_repeater_observer_mqtt
@@ -174,10 +180,10 @@ index b9b34b4..3f3aae2 100644
 +  ${env:heltec_v4_room_server_observer_mqtt.build_src_filter}
 +  ${hoptics_v4.hoptics_src}
 diff --git a/variants/heltec_v4_r8/platformio.ini b/variants/heltec_v4_r8/platformio.ini
-index a40ee75..b6e0320 100644
+index a40ee75..60e2920 100644
 --- a/variants/heltec_v4_r8/platformio.ini
 +++ b/variants/heltec_v4_r8/platformio.ini
-@@ -584,3 +584,47 @@ build_src_filter = ${Heltec_v4_r8.build_src_filter}
+@@ -584,3 +584,50 @@ build_src_filter = ${Heltec_v4_r8.build_src_filter}
  extends = heltec_v4_r8_tft
  build_src_filter = ${heltec_v4_r8_tft.build_src_filter}
    +<../examples/kiss_modem/>
@@ -201,6 +207,9 @@ index a40ee75..b6e0320 100644
 +  +<helpers/esp32/HopticsSafety.cpp>
 +  +<helpers/esp32/HopticsDm.cpp>
 +  +<helpers/esp32/HopticsHA.cpp>
++  +<helpers/esp32/HopticsFilter.cpp>
++  +<helpers/esp32/HopticsTls.cpp>
++  +<helpers/esp32/HopticsLink.cpp>
 +
 +[env:Hoptics_V4R8_repeater_observer]
 +extends = env:heltec_v4_r8_repeater_observer_mqtt
@@ -226,10 +235,10 @@ index a40ee75..b6e0320 100644
 +  ${env:heltec_v4_r8_room_server_observer_mqtt.build_src_filter}
 +  ${hoptics_v4_r8.hoptics_src}
 diff --git a/variants/station_g2/platformio.ini b/variants/station_g2/platformio.ini
-index 86a7482..81351fd 100644
+index 86a7482..8dfe1c6 100644
 --- a/variants/station_g2/platformio.ini
 +++ b/variants/station_g2/platformio.ini
-@@ -364,3 +364,47 @@ lib_deps =
+@@ -364,3 +364,50 @@ lib_deps =
    JChristensen/Timezone
    paulstoffregen/Time@1.6.1
    0neblock/SNMP_Agent
@@ -253,6 +262,9 @@ index 86a7482..81351fd 100644
 +  +<helpers/esp32/HopticsSafety.cpp>
 +  +<helpers/esp32/HopticsDm.cpp>
 +  +<helpers/esp32/HopticsHA.cpp>
++  +<helpers/esp32/HopticsFilter.cpp>
++  +<helpers/esp32/HopticsTls.cpp>
++  +<helpers/esp32/HopticsLink.cpp>
 +
 +[env:Hoptics_G2_repeater_observer]
 +extends = env:Station_G2_repeater_observer_mqtt
