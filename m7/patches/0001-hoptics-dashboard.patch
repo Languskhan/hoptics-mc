@@ -1,5 +1,5 @@
 diff --git a/examples/simple_repeater/MyMesh.cpp b/examples/simple_repeater/MyMesh.cpp
-index 1324da0..fbaa167 100644
+index e6378ff..d675e0d 100644
 --- a/examples/simple_repeater/MyMesh.cpp
 +++ b/examples/simple_repeater/MyMesh.cpp
 @@ -1,4 +1,8 @@
@@ -11,7 +11,7 @@ index 1324da0..fbaa167 100644
  #include <algorithm>
  #include <climits>
  #include <stdlib.h>  // for qsort()
-@@ -586,6 +590,9 @@ void MyMesh::logRxRaw(float snr, float rssi, const uint8_t raw[], int len) {
+@@ -662,6 +666,9 @@ void MyMesh::logRxRaw(float snr, float rssi, const uint8_t raw[], int len) {
  }
  
  void MyMesh::logRx(mesh::Packet *pkt, int len, float score) {
@@ -21,7 +21,7 @@ index 1324da0..fbaa167 100644
  #ifdef DISPLAY_ACTIVITY_DASHBOARD
    // Valid parsed RF packet: the only event the dashboard's window counts.
    _activity.recordPacket(millis(), (uint16_t)len, _radio->getEstAirtimeFor(len),
-@@ -621,6 +628,9 @@ void MyMesh::logRx(mesh::Packet *pkt, int len, float score) {
+@@ -697,6 +704,9 @@ void MyMesh::logRx(mesh::Packet *pkt, int len, float score) {
  }
  
  void MyMesh::logTx(mesh::Packet *pkt, int len) {
@@ -31,7 +31,7 @@ index 1324da0..fbaa167 100644
  #if defined(WITH_MQTT_NEIGHBORS)
    if (neighbor_discover_active && pkt == neighbor_discover_request
        && neighbor_discover_next < neighbor_discover_count) {
-@@ -822,6 +832,15 @@ static bool isShare(const mesh::Packet *packet) {
+@@ -898,6 +908,15 @@ static bool isShare(const mesh::Packet *packet) {
  void MyMesh::onAdvertRecv(mesh::Packet *packet, const mesh::Identity &id, uint32_t timestamp,
                            const uint8_t *app_data, size_t app_data_len) {
    mesh::Mesh::onAdvertRecv(packet, id, timestamp, app_data, app_data_len); // chain to super impl
@@ -47,7 +47,7 @@ index 1324da0..fbaa167 100644
  
    // if this a zero hop advert (and not via 'Share'), add it to neighbours
    if (packet->getPathHashCount() == 0 && !isShare(packet)) {
-@@ -1870,6 +1889,10 @@ void MyMesh::loop() {
+@@ -1904,6 +1923,10 @@ void MyMesh::loop() {
    }
  #endif
  
@@ -58,7 +58,7 @@ index 1324da0..fbaa167 100644
  #ifdef WITH_WEBCONFIG
    if (_webconfig) {
      _webconfig->tick(millis());
-@@ -2459,3 +2482,170 @@ bool MyMesh::hasPendingWork() const {
+@@ -2536,3 +2559,170 @@ bool MyMesh::hasPendingWork() const {
  #endif
    return _mgr->getOutboundCount(0xFFFFFFFF) > 0;
  }
@@ -230,10 +230,10 @@ index 1324da0..fbaa167 100644
 +}
 +#endif
 diff --git a/examples/simple_repeater/MyMesh.h b/examples/simple_repeater/MyMesh.h
-index 782a2f4..d225588 100644
+index bfadda5..426b6fd 100644
 --- a/examples/simple_repeater/MyMesh.h
 +++ b/examples/simple_repeater/MyMesh.h
-@@ -260,6 +260,9 @@ protected:
+@@ -238,6 +238,9 @@ protected:
    void logRxRaw(float snr, float rssi, const uint8_t raw[], int len) override;
  
    void logRx(mesh::Packet* pkt, int len, float score) override;
@@ -244,11 +244,12 @@ index 782a2f4..d225588 100644
    void logTxFail(mesh::Packet* pkt, int len) override;
    int calcRxDelay(float score, uint32_t air_time) const override;
 diff --git a/examples/simple_room_server/MyMesh.cpp b/examples/simple_room_server/MyMesh.cpp
-index 022603f..3b4299d 100644
+index 45268b9..c5b80ac 100644
 --- a/examples/simple_room_server/MyMesh.cpp
 +++ b/examples/simple_room_server/MyMesh.cpp
-@@ -1,4 +1,8 @@
+@@ -1,5 +1,9 @@
  #include "MyMesh.h"
+ #include <helpers/UTF8Helpers.h>
 +#ifdef HOPTICS_M7
 +#include <helpers/esp32/HopticsData.h>
 +#include <helpers/esp32/HttpPort80Lease.h>
@@ -256,7 +257,7 @@ index 022603f..3b4299d 100644
  #include <algorithm>
  #include <climits>
  #include <helpers/RxReservePacketManager.h>
-@@ -250,6 +254,9 @@ void MyMesh::logRxRaw(float snr, float rssi, const uint8_t raw[], int len) {
+@@ -251,6 +255,9 @@ void MyMesh::logRxRaw(float snr, float rssi, const uint8_t raw[], int len) {
  }
  
  void MyMesh::logRx(mesh::Packet *pkt, int len, float score) {
@@ -266,7 +267,7 @@ index 022603f..3b4299d 100644
  #ifdef DISPLAY_ACTIVITY_DASHBOARD
    // Valid parsed RF packet: the only event the dashboard's window counts.
    _activity.recordPacket(millis(), (uint16_t)len, _radio->getEstAirtimeFor(len),
-@@ -279,6 +286,9 @@ void MyMesh::logRx(mesh::Packet *pkt, int len, float score) {
+@@ -280,6 +287,9 @@ void MyMesh::logRx(mesh::Packet *pkt, int len, float score) {
    }
  }
  void MyMesh::logTx(mesh::Packet *pkt, int len) {
@@ -276,7 +277,7 @@ index 022603f..3b4299d 100644
  #if defined(WITH_MQTT_NEIGHBORS)
    if (neighbor_discover_active && pkt == neighbor_discover_request
        && neighbor_discover_next < neighbor_discover_count) {
-@@ -777,6 +787,15 @@ static bool isShare(const mesh::Packet *packet) {
+@@ -787,6 +797,15 @@ static bool isShare(const mesh::Packet *packet) {
  void MyMesh::onAdvertRecv(mesh::Packet *packet, const mesh::Identity &id, uint32_t timestamp,
                            const uint8_t *app_data, size_t app_data_len) {
    mesh::Mesh::onAdvertRecv(packet, id, timestamp, app_data, app_data_len); // chain to super impl
@@ -292,7 +293,7 @@ index 022603f..3b4299d 100644
  
    // if this a zero hop advert (and not via 'Share'), add it to neighbours
    if (packet->getPathHashCount() == 0 && !isShare(packet)) {
-@@ -1633,6 +1652,10 @@ void MyMesh::loop() {
+@@ -1643,6 +1662,10 @@ void MyMesh::loop() {
      MESH_DEBUG_PRINTLN("Radio params restored");
    }
  
@@ -303,7 +304,7 @@ index 022603f..3b4299d 100644
  #ifdef WITH_WEBCONFIG
    if (_webconfig) {
      _webconfig->tick(millis());
-@@ -2224,3 +2247,192 @@ bool MyMesh::startNeighborDiscover(char* reply, bool periodic) {
+@@ -2234,3 +2257,192 @@ bool MyMesh::startNeighborDiscover(char* reply, bool periodic) {
    return true;
  }
  #endif // WITH_MQTT_NEIGHBORS
@@ -497,7 +498,7 @@ index 022603f..3b4299d 100644
 +}
 +#endif
 diff --git a/examples/simple_room_server/MyMesh.h b/examples/simple_room_server/MyMesh.h
-index cc8600b..d3c67b3 100644
+index 4d5b118..6913028 100644
 --- a/examples/simple_room_server/MyMesh.h
 +++ b/examples/simple_room_server/MyMesh.h
 @@ -242,6 +242,9 @@ protected:
@@ -511,10 +512,10 @@ index cc8600b..d3c67b3 100644
    void logTxFail(mesh::Packet* pkt, int len) override;
  
 diff --git a/src/helpers/bridges/MQTTBridge.h b/src/helpers/bridges/MQTTBridge.h
-index 2ce010d..4f4cab2 100644
+index c0c8d59..cda5e13 100644
 --- a/src/helpers/bridges/MQTTBridge.h
 +++ b/src/helpers/bridges/MQTTBridge.h
-@@ -719,6 +719,27 @@ private:
+@@ -718,6 +718,27 @@ private:
  public:
    MQTTBridge(NodePrefs *prefs, MQTTPrefs *obs, mesh::PacketManager *mgr, mesh::RTCClock *rtc, mesh::LocalIdentity *identity);
  
@@ -543,7 +544,7 @@ index 2ce010d..4f4cab2 100644
    void end() override;
    void loop() override;
 diff --git a/src/helpers/esp32/WebConfigServer.cpp b/src/helpers/esp32/WebConfigServer.cpp
-index 167e5cd..654eefb 100644
+index 167e5cd..b3012ad 100644
 --- a/src/helpers/esp32/WebConfigServer.cpp
 +++ b/src/helpers/esp32/WebConfigServer.cpp
 @@ -11,6 +11,7 @@
@@ -710,14 +711,13 @@ index 167e5cd..654eefb 100644
    uint32_t until = millis() + 15000;
    if (until == 0) until = 1;
    _stats_wanted_until = until;  // tick() refreshes the snapshot while polled
-@@ -1631,3 +1739,536 @@ void WebConfigServer::handleNotFound(AsyncWebServerRequest* req) {
+@@ -1631,3 +1739,517 @@ void WebConfigServer::handleNotFound(AsyncWebServerRequest* req) {
  }
  
  #endif  // ESP_PLATFORM && WITH_MQTT_BRIDGE
 +
 +#ifdef HOPTICS_M7
 +#include "HopticsData.h"
-+#include "HopticsTag.h"
 +#include "HopticsPage.h"  // HX_PAGE_GZ / HX_PAGE_GZ_LEN: the dashboard, gzipped at build time
 +#include <Update.h>
 +
@@ -796,7 +796,6 @@ index 167e5cd..654eefb 100644
 +static AsyncWebServerRequest* volatile s_hx_up_req = nullptr;  // the one upload allowed at a time
 +static volatile bool s_hx_up_ok = false;
 +static char s_hx_up_err[64] = "";
-+static hx::BoardTagScan s_hx_tag;  // which board the upload is for (HopticsTag.h)
 +
 +static void hxSecurityHeaders(AsyncWebServerResponse* res) {
 +  res->addHeader("X-Frame-Options", "DENY");
@@ -805,8 +804,7 @@ index 167e5cd..654eefb 100644
 +}
 +
 +// Firmware update from the dashboard. Only the signed-in admin, from this page, one upload at a time; the image
-+// must be an ESP32-S3 app and, where HX_REQUIRE_BOARD_TAG is set, carry this board's own tag (HopticsTag.h); an
-+// image tagged for another board is refused everywhere. It is streamed into the spare slot and the node restarts on it only if the whole
++// must be an ESP32-S3 app. It is streamed into the spare slot and the node restarts on it only if the whole
 +// file arrived and its checksum verified (Update.end); otherwise the running firmware is untouched.
 +void WebConfigServer::hxUpload(AsyncWebServerRequest* req, size_t index, uint8_t* data, size_t len, bool final) {
 +  if (index == 0) {
@@ -821,7 +819,6 @@ index 167e5cd..654eefb 100644
 +    if (Update.isRunning()) Update.abort();
 +    s_hx_up_req = req;
 +    s_hx_up_err[0] = 0;
-+    s_hx_tag = hx::BoardTagScan();
 +    s_hx_up_ok = Update.begin(UPDATE_SIZE_UNKNOWN, U_FLASH);
 +    if (!s_hx_up_ok) { snprintf(s_hx_up_err, sizeof(s_hx_up_err), "can't start: %s", Update.errorString()); return; }
 +    req->onDisconnect([req]() {  // dropped mid-way: discard what arrived
@@ -834,30 +831,15 @@ index 167e5cd..654eefb 100644
 +  }
 +  if (req != s_hx_up_req || !s_hx_up_ok) return;
 +  _last_activity = millis();
-+  s_hx_tag.feed(data, len, HX_BOARD_ID);
 +  if (len && Update.write(data, len) != len) {
 +    snprintf(s_hx_up_err, sizeof(s_hx_up_err), "write failed: %s", Update.errorString());
 +    Update.abort();
 +    s_hx_up_ok = false;
 +    return;
 +  }
-+  if (final) {
-+    // judged before Update.end(), which would make the new image the one to start
-+#ifdef HX_REQUIRE_BOARD_TAG
-+    const bool boardOk = s_hx_tag.ok();
-+#else
-+    const bool boardOk = !s_hx_tag.other;
-+#endif
-+    if (!boardOk) {
-+      strcpy(s_hx_up_err, s_hx_tag.other ? "that firmware is for another board" : "not a firmware for this board");
-+      Update.abort();
-+      s_hx_up_ok = false;
-+      return;
-+    }
-+    if (!Update.end(true)) {
-+      snprintf(s_hx_up_err, sizeof(s_hx_up_err), "not a valid image: %s", Update.errorString());
-+      s_hx_up_ok = false;
-+    }
++  if (final && !Update.end(true)) {
++    snprintf(s_hx_up_err, sizeof(s_hx_up_err), "not a valid image: %s", Update.errorString());
++    s_hx_up_ok = false;
 +  }
 +}
 +
@@ -914,7 +896,7 @@ index 167e5cd..654eefb 100644
 +}
 +
 +// Send a channel message: key (32 hex chars, the channel's 16-byte key) and text (1-140 bytes, no control
-+// characters). Signed-in admin from this page only; one at a time, 5 s apart.
++// characters but newline, for app-style replies). Signed-in admin from this page only; one at a time, 5 s apart.
 +void WebConfigServer::handleHxChat(AsyncWebServerRequest* req) {
 +  if (_mode != MODE_LAN) { req->send(503); return; }
 +  if (!checkAuth(req)) { req->send(401, "application/json", "{\"error\":\"auth\"}"); return; }
@@ -930,7 +912,7 @@ index 167e5cd..654eefb 100644
 +    key[i] = (uint8_t)(a << 4 | b);
 +  }
 +  for (size_t i = 0; i < t.length(); i++) {
-+    if ((uint8_t)t[i] < 0x20) { req->send(400, "application/json", "{\"error\":\"no control characters\"}"); return; }
++    if ((uint8_t)t[i] < 0x20 && t[i] != '\n') { req->send(400, "application/json", "{\"error\":\"no control characters\"}"); return; }
 +  }
 +  if (!hx::queueChannelMsg(key, t.c_str())) { req->send(429, "application/json", "{\"error\":\"wait a few seconds between messages\"}"); return; }
 +  req->send(200, "application/json", "{\"ok\":true}");
@@ -1288,218 +1270,11 @@ index bdd3e27..f636f3d 100644
  };
  
  #endif  // ESP_PLATFORM && WITH_MQTT_BRIDGE
-diff --git a/variants/heltec_rc32/platformio.ini b/variants/heltec_rc32/platformio.ini
-index 0823abd..a695b58 100644
---- a/variants/heltec_rc32/platformio.ini
-+++ b/variants/heltec_rc32/platformio.ini
-@@ -513,3 +513,46 @@ lib_deps =
-   JChristensen/Timezone
-   paulstoffregen/Time@1.6.1
-   0neblock/SNMP_Agent
-+
-+; ---------------------------------------------------------------- Hoptics dashboard builds (as on the ThinkNode M7)
-+; The RC32 with the Hoptics dashboard: observer / repeater and room server. The screen is optional (the base envs
-+; draw on it when it is there). Every image carries HXBOARD:rc32 and the dashboard takes no other.
-+[hoptics_rc32]
-+build_flags =
-+  ${hoptics_m7.build_flags}
-+  -D HX_BOARD_ID='"rc32"'
-+  -D HX_BRAND='"Hoptics RC32"'
-+  -D HX_MODEL='"Heltec RC32"'
-+  -D HX_REQUIRE_BOARD_TAG
-+  -Wl,-u,hxBoardTag
-+hoptics_src =
-+  +<helpers/esp32/HopticsData.cpp>
-+  +<helpers/esp32/HopticsRegion.cpp>
-+  +<helpers/esp32/HopticsAlerts.cpp>
-+  +<helpers/esp32/HopticsSafety.cpp>
-+  +<helpers/esp32/HopticsDm.cpp>
-+  +<helpers/esp32/HopticsHA.cpp>
-+
-+[env:Hoptics_RC32_repeater_observer]
-+extends = env:heltec_rc32_repeater_observer_mqtt
-+build_flags =
-+  ${env:heltec_rc32_repeater_observer_mqtt.build_flags}
-+  ${hoptics_rc32.build_flags}
-+  -D HOPTICS_M7_ROLE='"repeater"'
-+  -UADVERT_NAME
-+  -D ADVERT_NAME='"Hoptics RC32"'
-+build_src_filter =
-+  ${env:heltec_rc32_repeater_observer_mqtt.build_src_filter}
-+  ${hoptics_rc32.hoptics_src}
-+
-+[env:Hoptics_RC32_room_observer]
-+extends = env:heltec_rc32_room_server_observer_mqtt
-+build_flags =
-+  ${env:heltec_rc32_room_server_observer_mqtt.build_flags}
-+  ${hoptics_rc32.build_flags}
-+  -D HOPTICS_M7_ROLE='"room"'
-+  -UADVERT_NAME
-+  -D ADVERT_NAME='"Hoptics RC32 Room"'
-+build_src_filter =
-+  ${env:heltec_rc32_room_server_observer_mqtt.build_src_filter}
-+  ${hoptics_rc32.hoptics_src}
-diff --git a/variants/heltec_v4/platformio.ini b/variants/heltec_v4/platformio.ini
-index 6f12c6e..24b8bee 100644
---- a/variants/heltec_v4/platformio.ini
-+++ b/variants/heltec_v4/platformio.ini
-@@ -688,3 +688,47 @@ build_flags =
-   -DARDUINO_USB_MODE=1
- build_src_filter = ${Heltec_lora32_v4.build_src_filter}
-   +<../examples/kiss_modem/>
-+
-+; ---------------------------------------------------------------- Hoptics dashboard builds (as on the ThinkNode M7)
-+; The bare Heltec V4 with the Hoptics dashboard: observer / repeater and room server, on Wi-Fi. The 0.96" screen is
-+; optional (the base envs draw on it when it is there). Every image carries HXBOARD:v4bare, the same id as the
-+; Hoptics-MC Lite companion for this board, so the dashboard and the Lite page can switch between each other.
-+[hoptics_v4]
-+build_flags =
-+  ${hoptics_m7.build_flags}
-+  -D HX_BOARD_ID='"v4bare"'
-+  -D HX_BRAND='"Hoptics V4"'
-+  -D HX_MODEL='"Heltec V4"'
-+  -D HX_REQUIRE_BOARD_TAG
-+  -Wl,-u,hxBoardTag
-+hoptics_src =
-+  +<helpers/esp32/HopticsData.cpp>
-+  +<helpers/esp32/HopticsRegion.cpp>
-+  +<helpers/esp32/HopticsAlerts.cpp>
-+  +<helpers/esp32/HopticsSafety.cpp>
-+  +<helpers/esp32/HopticsDm.cpp>
-+  +<helpers/esp32/HopticsHA.cpp>
-+
-+[env:Hoptics_V4_repeater_observer]
-+extends = env:heltec_v4_repeater_observer_mqtt
-+build_flags =
-+  ${env:heltec_v4_repeater_observer_mqtt.build_flags}
-+  ${hoptics_v4.build_flags}
-+  -D HOPTICS_M7_ROLE='"repeater"'
-+  -UADVERT_NAME
-+  -D ADVERT_NAME='"Hoptics V4"'
-+build_src_filter =
-+  ${env:heltec_v4_repeater_observer_mqtt.build_src_filter}
-+  ${hoptics_v4.hoptics_src}
-+
-+[env:Hoptics_V4_room_observer]
-+extends = env:heltec_v4_room_server_observer_mqtt
-+build_flags =
-+  ${env:heltec_v4_room_server_observer_mqtt.build_flags}
-+  ${hoptics_v4.build_flags}
-+  -D HOPTICS_M7_ROLE='"room"'
-+  -UADVERT_NAME
-+  -D ADVERT_NAME='"Hoptics V4 Room"'
-+build_src_filter =
-+  ${env:heltec_v4_room_server_observer_mqtt.build_src_filter}
-+  ${hoptics_v4.hoptics_src}
-diff --git a/variants/heltec_v4_r8/platformio.ini b/variants/heltec_v4_r8/platformio.ini
-index a8500d2..988d0c9 100644
---- a/variants/heltec_v4_r8/platformio.ini
-+++ b/variants/heltec_v4_r8/platformio.ini
-@@ -559,3 +559,47 @@ build_src_filter = ${Heltec_v4_r8.build_src_filter}
- extends = heltec_v4_r8_tft
- build_src_filter = ${heltec_v4_r8_tft.build_src_filter}
-   +<../examples/kiss_modem/>
-+
-+; ---------------------------------------------------------------- Hoptics dashboard builds (as on the ThinkNode M7)
-+; The bare Heltec V4-R8 with the Hoptics dashboard: observer / repeater and room server, on Wi-Fi. The 0.96" screen is
-+; optional (the base envs draw on it when it is there). Every image carries HXBOARD:v4r8bare, the same id as the
-+; Hoptics-MC Lite companion for this board, so the dashboard and the Lite page can switch between each other.
-+[hoptics_v4_r8]
-+build_flags =
-+  ${hoptics_m7.build_flags}
-+  -D HX_BOARD_ID='"v4r8bare"'
-+  -D HX_BRAND='"Hoptics V4-R8"'
-+  -D HX_MODEL='"Heltec V4-R8"'
-+  -D HX_REQUIRE_BOARD_TAG
-+  -Wl,-u,hxBoardTag
-+hoptics_src =
-+  +<helpers/esp32/HopticsData.cpp>
-+  +<helpers/esp32/HopticsRegion.cpp>
-+  +<helpers/esp32/HopticsAlerts.cpp>
-+  +<helpers/esp32/HopticsSafety.cpp>
-+  +<helpers/esp32/HopticsDm.cpp>
-+  +<helpers/esp32/HopticsHA.cpp>
-+
-+[env:Hoptics_V4R8_repeater_observer]
-+extends = env:heltec_v4_r8_repeater_observer_mqtt
-+build_flags =
-+  ${env:heltec_v4_r8_repeater_observer_mqtt.build_flags}
-+  ${hoptics_v4_r8.build_flags}
-+  -D HOPTICS_M7_ROLE='"repeater"'
-+  -UADVERT_NAME
-+  -D ADVERT_NAME='"Hoptics V4-R8"'
-+build_src_filter =
-+  ${env:heltec_v4_r8_repeater_observer_mqtt.build_src_filter}
-+  ${hoptics_v4_r8.hoptics_src}
-+
-+[env:Hoptics_V4R8_room_observer]
-+extends = env:heltec_v4_r8_room_server_observer_mqtt
-+build_flags =
-+  ${env:heltec_v4_r8_room_server_observer_mqtt.build_flags}
-+  ${hoptics_v4_r8.build_flags}
-+  -D HOPTICS_M7_ROLE='"room"'
-+  -UADVERT_NAME
-+  -D ADVERT_NAME='"Hoptics V4-R8 Room"'
-+build_src_filter =
-+  ${env:heltec_v4_r8_room_server_observer_mqtt.build_src_filter}
-+  ${hoptics_v4_r8.hoptics_src}
-diff --git a/variants/station_g2/platformio.ini b/variants/station_g2/platformio.ini
-index 3d86c95..62f4153 100644
---- a/variants/station_g2/platformio.ini
-+++ b/variants/station_g2/platformio.ini
-@@ -343,3 +343,47 @@ lib_deps =
-   JChristensen/Timezone
-   paulstoffregen/Time@1.6.1
-   0neblock/SNMP_Agent
-+
-+; ---------------------------------------------------------------- Hoptics dashboard builds (as on the ThinkNode M7)
-+; The Station G2 with the Hoptics dashboard: observer / repeater and room server, on Wi-Fi. Every image carries
-+; HXBOARD:stationg2 and the dashboard takes no other. TX power: the build caps it at MAX_LORA_TX_POWER (19) for the PA
-+; (tools/tx_cap.py in the Hoptics repo adds the cap to the radio driver before the build).
-+[hoptics_g2]
-+build_flags =
-+  ${hoptics_m7.build_flags}
-+  -D HX_BOARD_ID='"stationg2"'
-+  -D HX_BRAND='"Hoptics G2"'
-+  -D HX_MODEL='"Station G2"'
-+  -D HX_REQUIRE_BOARD_TAG
-+  -Wl,-u,hxBoardTag
-+hoptics_src =
-+  +<helpers/esp32/HopticsData.cpp>
-+  +<helpers/esp32/HopticsRegion.cpp>
-+  +<helpers/esp32/HopticsAlerts.cpp>
-+  +<helpers/esp32/HopticsSafety.cpp>
-+  +<helpers/esp32/HopticsDm.cpp>
-+  +<helpers/esp32/HopticsHA.cpp>
-+
-+[env:Hoptics_G2_repeater_observer]
-+extends = env:Station_G2_repeater_observer_mqtt
-+build_flags =
-+  ${env:Station_G2_repeater_observer_mqtt.build_flags}
-+  ${hoptics_g2.build_flags}
-+  -D HOPTICS_M7_ROLE='"repeater"'
-+  -UADVERT_NAME
-+  -D ADVERT_NAME='"Hoptics G2"'
-+build_src_filter =
-+  ${env:Station_G2_repeater_observer_mqtt.build_src_filter}
-+  ${hoptics_g2.hoptics_src}
-+
-+[env:Hoptics_G2_room_observer]
-+extends = env:Station_G2_room_server_observer_mqtt
-+build_flags =
-+  ${env:Station_G2_room_server_observer_mqtt.build_flags}
-+  ${hoptics_g2.build_flags}
-+  -D HOPTICS_M7_ROLE='"room"'
-+  -UADVERT_NAME
-+  -D ADVERT_NAME='"Hoptics G2 Room"'
-+build_src_filter =
-+  ${env:Station_G2_room_server_observer_mqtt.build_src_filter}
-+  ${hoptics_g2.hoptics_src}
 diff --git a/variants/thinknode_m7/platformio.ini b/variants/thinknode_m7/platformio.ini
-index 3e035a9..30fd37a 100644
+index 5932312..ee152b6 100644
 --- a/variants/thinknode_m7/platformio.ini
 +++ b/variants/thinknode_m7/platformio.ini
-@@ -290,3 +290,46 @@ lib_deps =
+@@ -298,3 +298,46 @@ lib_deps =
    JChristensen/Timezone
    paulstoffregen/Time@1.6.1
    0neblock/SNMP_Agent
@@ -1508,7 +1283,7 @@ index 3e035a9..30fd37a 100644
 +[hoptics_m7]
 +build_flags =
 +  -D HOPTICS_M7
-+  -D HOPTICS_M7_VERSION='"0.5.6"'
++  -D HOPTICS_M7_VERSION='"0.6.2"'
 +  -D ENABLE_ADVERT_ON_BOOT=1
 +  -D MQTT_SELFHEAL_ALL_DOWN_MS=1800000UL ; every broker down 30 min with the internet up: one bounded restart (base: 2 h)
 +

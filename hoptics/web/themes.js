@@ -87,7 +87,7 @@ const HxTheme = (() => {
       under: layer("background:repeating-linear-gradient(0deg,rgba(0,240,255,.03) 0 1px,transparent 1px 3px);"),
       over: floor("rgba(0,240,255,.55)", ".22"),
       css: "body.hxt .card,body.hxt .tile,body.hxt header,body.hxt nav{box-shadow:0 0 0 1px rgba(0,240,255,.22),0 0 26px rgba(0,240,255,.12),inset 0 0 22px rgba(0,240,255,.05)}" +
-        "body.hxt h1{text-shadow:0 0 12px rgba(0,240,255,.7)}body.hxt nav button.on{box-shadow:inset 0 -2px 0 #ff7a00,0 0 14px rgba(255,122,0,.25)}body.hxt .tile .v{text-shadow:0 0 14px rgba(0,240,255,.45)}",
+        "body.hxt h1{filter:drop-shadow(0 0 8px rgba(0,240,255,.6))}body.hxt nav button.on{box-shadow:inset 0 -2px 0 #ff7a00,0 0 14px rgba(255,122,0,.25)}body.hxt .tile .v{filter:drop-shadow(0 0 7px rgba(0,240,255,.45))}",
       scene: { line: "#00f0ff", acc: "#ff7a00", text: "#dffcff", soft: "#4f7d88", bg: "#020509", glow: 1 } },
     { id: "outrun", name: "Outrun", tag: "Synthwave sunset: hot pink, chrome cyan, the retro sun",
       prev: "linear-gradient(#fede5d,#ff7edb 50%,#2b0a4a 51%,#12002b)", dot: ["#ff7edb", "#36f9f6", "#fede5d"],
@@ -112,10 +112,10 @@ const HxTheme = (() => {
       wall: "radial-gradient(120% 60% at 50% 118%,rgba(255,70,0,.4),rgba(130,0,0,.28) 38%,transparent 66%),radial-gradient(80% 50% at 50% -12%,rgba(100,0,0,.5),transparent 70%),#070303",
       under: () => layer(`left:50%;right:auto;top:50%;height:auto;width:min(88vmin,760px);aspect-ratio:1;margin:calc(min(88vmin,760px) / -2) 0 0 calc(min(88vmin,760px) / -2);opacity:.16;background:${art.sigil()} center/contain no-repeat;animation:hxt-turn 240s linear infinite;`),
       over: () => layer(`opacity:.7;background:${art.embers()} 0 0/400px 50% repeat;` + drift("up")),
-      css: () => "body.hxt h1{text-shadow:0 0 18px rgba(255,40,40,.65),0 2px 0 #000}body.hxt .card h3{font-size:19px;color:#f2e6d2;text-shadow:0 0 10px rgba(255,40,40,.35)}" +
+      css: () => "body.hxt h1{filter:drop-shadow(0 0 9px rgba(255,40,40,.6)) drop-shadow(0 2px 0 #000)}body.hxt .card h3{font-size:19px;color:#f2e6d2;text-shadow:0 0 10px rgba(255,40,40,.35)}" +
         "body.hxt .card,body.hxt .tile{border-top-color:rgba(255,50,40,.75);box-shadow:inset 0 1px 0 rgba(255,80,60,.25),inset 0 -40px 60px -40px rgba(255,40,0,.18),0 18px 40px rgba(0,0,0,.6)}" +
         `body.hxt header::after{content:'';position:absolute;left:24px;right:24px;bottom:-9px;height:9px;pointer-events:none;background:${art.thorns("rgba(200,20,30,.85)")} 0 0/28px 9px repeat-x}` +
-        "body.hxt .tile .v{color:#fff0e0;text-shadow:0 0 16px rgba(255,60,20,.45)}",
+        "body.hxt .tile .v{color:#fff0e0;filter:drop-shadow(0 0 8px rgba(255,60,20,.45))}",
       scene: { line: "#8a1016", acc: "#ff3b1f", text: "#efe3d0", soft: "#7d6151", bg: "#070303", glow: 1 } },
     { id: "geometry", name: "Geometry", tag: "Bauhaus shapes, bold blocks, flat colour and hard shadows",
       prev: "radial-gradient(circle at 75% 30%,#f5c518 0 22%,transparent 23%),linear-gradient(135deg,transparent 60%,#2ec4b6 60%),#101418", dot: ["#f5c518", "#2ec4b6", "#ff595e"],
@@ -138,7 +138,7 @@ const HxTheme = (() => {
       wall: "radial-gradient(ellipse at center,#031a08 0%,#000500 75%)",
       under: () => layer(`opacity:.22;background:${art.rain()} 0 0/400px 50% repeat;` + drift("down")),
       over: layer("background:repeating-linear-gradient(0deg,rgba(0,0,0,.28) 0 1px,transparent 1px 3px),radial-gradient(ellipse at center,transparent 55%,rgba(0,0,0,.6));"),
-      css: "body.hxt{text-shadow:0 0 6px rgba(51,255,102,.28)}body.hxt .card h3::before{content:'> ';color:var(--cyan)}body.hxt .tile .v{text-shadow:0 0 12px rgba(51,255,102,.6)}",
+      css: "body.hxt{text-shadow:0 0 6px rgba(51,255,102,.28)}body.hxt .card h3::before{content:'> ';color:var(--cyan)}body.hxt .tile .v{filter:drop-shadow(0 0 6px rgba(51,255,102,.55))}",
       scene: { line: "#1f9e3f", acc: "#33ff66", text: "#b6ffc4", soft: "#2f7a45", bg: "#000500", glow: 1 } },
     { id: "prism", name: "Prism", tag: "Colourful: aurora gradients and rainbow-edged glass",
       prev: "radial-gradient(circle at 20% 20%,#f472b6,transparent 50%),radial-gradient(circle at 80% 30%,#22d3ee,transparent 50%),radial-gradient(circle at 50% 90%,#facc15,transparent 50%),#0b0820", dot: ["#f472b6", "#22d3ee", "#facc15"],
@@ -177,7 +177,7 @@ const HxTheme = (() => {
       wall: "radial-gradient(70vmax 50vmax at 50% 110%,rgba(187,154,247,.18),transparent 60%),linear-gradient(180deg,#1a1b26,#16161e)",
       under: layer("opacity:.12;background:repeating-linear-gradient(105deg,transparent 0 22px,rgba(125,207,255,.5) 22px 23px,transparent 23px 61px) 0 0/100% 50%;height:200vh;animation:hxt-down 6s linear infinite;will-change:transform;"),
       over: () => layer(`top:auto;bottom:0;height:min(32vh,300px);opacity:.82;background:${art.skyline()} bottom center/auto 100% repeat-x;-webkit-mask-image:linear-gradient(to top,#000 60%,transparent);mask-image:linear-gradient(to top,#000 60%,transparent);`),
-      css: "body.hxt h1{text-shadow:0 0 14px rgba(187,154,247,.5)}",
+      css: "body.hxt h1{filter:drop-shadow(0 0 8px rgba(187,154,247,.5))}",
       scene: { line: "#3b4261", acc: "#bb9af7", text: "#c0caf5", soft: "#565f89", bg: "#16161e", glow: 0.9 } },
     { id: "catppuccin", name: "Catppuccin Mocha", tag: "Soft pastels on warm dark: the cosy one",
       prev: "radial-gradient(circle at 25% 30%,#cba6f799,transparent 45%),radial-gradient(circle at 75% 70%,#f5c2e799,transparent 45%),#1e1e2e", dot: ["#cba6f7", "#f5c2e7", "#a6e3a1"],

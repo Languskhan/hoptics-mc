@@ -12,28 +12,26 @@
 :root{--text:#eef3f8;--dim:#9aa7b4;--faint:rgba(255,255,255,.08);--glass:rgba(16,24,34,.52);--glass2:rgba(24,34,46,.62);--edge:rgba(255,255,255,.12);
 --cyan:#3fd6e0;--green:#46e08a;--violet:#a78bfa;--blue:#5b9dff;--amber:#f4b740;--orange:#f0883e;--red:#ff6b6b;--pink:#f778ba;
 --wall:#071016 radial-gradient(130vmax 100vmax at 50% 42%,#0f2a33,#0a1820 42%,#060c11 75%) fixed;--pop:rgba(10,16,24,.88);--th:rgba(14,21,30,.9);--opt:#0e1620;
---radius:18px;--blur:26px;--sky:.85;--hi:rgba(255,255,255,.08);--hi2:rgba(255,255,255,.12);--btn:linear-gradient(180deg,#4fe0ea,#25b6c4);--onbtn:#02161a;
---font:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI Variable","Segoe UI",Inter,Roboto,sans-serif;--hfont:inherit;--hcase:none;--htrack:.2px;
---shadow:0 14px 44px rgba(0,0,0,.38),inset 0 1px 0 rgba(255,255,255,.14),inset 0 0 0 .5px rgba(255,255,255,.04);
+--radius:20px;--blur:30px;--sky:.85;--hi:rgba(255,255,255,.08);--hi2:rgba(255,255,255,.14);--btn:linear-gradient(180deg,#6ae9f1,#22b2c2);--onbtn:#02161a;
+--font:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI Variable","Segoe UI",Inter,Roboto,sans-serif;--hfont:-apple-system,BlinkMacSystemFont,"SF Pro Display","Segoe UI Variable Display","Segoe UI",Inter,Roboto,sans-serif;--hcase:none;--htrack:-.1px;
+--shadow:inset 0 1px 0 rgba(255,255,255,.14),inset 0 -1px 0 rgba(0,0,0,.22),0 22px 50px -18px rgba(0,0,0,.6),0 2px 8px rgba(0,0,0,.22);
 --hc-ink2:#c9d3dc;--hc-ink3:#7d8a97;--hc-grid:rgba(255,255,255,.07);--hc-pop:rgba(10,16,24,.92);--hc-edge:rgba(255,255,255,.18);--hc-hi:rgba(255,255,255,.07);--hc-bg:#071016}
 *{box-sizing:border-box}html,body{margin:0;min-height:100%}
 body{color:var(--text);font:14px/1.45 var(--font);
 -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;background:var(--wall);background-attachment:fixed}
 #sky{position:fixed;inset:0;width:100vw;height:100vh;z-index:-1;display:block;pointer-events:none;opacity:var(--sky)}
-.hmark{width:64px;height:26px;flex:none}
 .mtx a{color:var(--cyan);text-decoration:underline;text-underline-offset:2px}
 .hxpics{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;white-space:normal}
 .hxpic{display:block;line-height:0;border-radius:10px;overflow:hidden;border:1px solid var(--edge)}
 .hxpic img{display:block;max-width:min(260px,100%);max-height:220px;width:auto;height:auto}
-.glass{background:var(--glass);-webkit-backdrop-filter:blur(var(--blur)) saturate(190%);backdrop-filter:blur(var(--blur)) saturate(190%);
-border:1px solid var(--edge);border-radius:var(--radius);box-shadow:var(--shadow)}
-.hxh{display:flex;align-items:center;gap:10px;flex-wrap:wrap}h1,h3,#login h2{font-family:var(--hfont);text-transform:var(--hcase);letter-spacing:var(--htrack)}.hxtp-b{padding:6px 9px!important}
+.glass{background:var(--glass);-webkit-backdrop-filter:blur(26px) saturate(190%);backdrop-filter:blur(26px) saturate(190%);
+border:1px solid var(--edge);border-radius:18px;box-shadow:0 14px 44px rgba(0,0,0,.38),inset 0 1px 0 rgba(255,255,255,.14),inset 0 0 0 .5px rgba(255,255,255,.04)}
 header{position:sticky;top:0;z-index:20;margin:12px;padding:12px 18px;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
-.logo{width:30px;height:30px}h1{font-size:18px;font-weight:650;margin:0}
+.logo{width:30px;height:30px}h1{font-size:18px;font-weight:650;margin:0;letter-spacing:.2px}
 .sub{color:var(--dim);font-size:12.5px}.sp{flex:1}
-nav{display:flex;gap:4px;padding:4px;margin:0 12px 12px;overflow-x:auto;border-radius:min(14px,var(--radius))}
+nav{display:flex;gap:4px;padding:4px;margin:0 12px 12px;overflow-x:auto;border-radius:14px}
 nav button{border:0;background:transparent;color:var(--dim);padding:8px 14px;border-radius:10px;font:inherit;font-weight:550;cursor:pointer;white-space:nowrap;transition:.15s}
-nav button:hover{color:var(--text)}nav button.on{background:var(--hi2);color:var(--text);box-shadow:inset 0 1px 0 rgba(255,255,255,.1)}
+nav button:hover{color:var(--text)}nav button.on{background:rgba(255,255,255,.12);color:var(--text);box-shadow:inset 0 1px 0 rgba(255,255,255,.1)}
 main{padding:0 12px 30px;max-width:1400px;margin:0 auto}section{display:none;animation:in .25s ease}section.on{display:block}
 @keyframes in{from{opacity:0;transform:translateY(4px)}to{opacity:1}}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px;margin-bottom:12px}
@@ -43,13 +41,13 @@ main{padding:0 12px 30px;max-width:1400px;margin:0 auto}section{display:none;ani
 .two{display:grid;grid-template-columns:1fr 1fr;gap:12px}@media(max-width:900px){.two{grid-template-columns:1fr}}
 table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}th,td{text-align:left;padding:7px 10px;border-bottom:1px solid var(--faint);white-space:nowrap}
 th{color:var(--dim);font-weight:550;font-size:12px;position:sticky;top:0;background:var(--th);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
-tbody tr.click{cursor:pointer}tbody tr.click:hover{background:var(--hi)}
+tbody tr.click{cursor:pointer}tbody tr.click:hover{background:rgba(255,255,255,.05)}
 .scroll{max-height:560px;overflow:auto;border-radius:12px}
 .msg{border-radius:12px;padding:10px 14px;margin:8px 0;background:rgba(244,183,64,.12);border:1px solid rgba(244,183,64,.3)}
 .msg.bad{background:rgba(255,107,107,.12);border-color:rgba(255,107,107,.35)}.msg.info{background:rgba(91,157,255,.12);border-color:rgba(91,157,255,.3)}
 .msg.ok{background:rgba(70,224,138,.1);border-color:rgba(70,224,138,.3)}.msg b{display:block}.msg .why{color:#c9d3dc;font-size:13px;margin-top:3px}
 button.b,a.b,select,input{background:var(--hi);color:var(--text);border:1px solid var(--edge);border-radius:10px;padding:7px 12px;font:inherit}
-button.b{cursor:pointer;font-weight:550}a.b{display:inline-block;text-decoration:none;font-weight:550}a.b:hover{background:rgba(255,255,255,.14)}button.b:hover{background:rgba(255,255,255,.14)}button.p{background:var(--btn);color:var(--onbtn);border:0}
+button.b{cursor:pointer;font-weight:550}a.b{display:inline-block;text-decoration:none;font-weight:550}a.b:hover{background:rgba(255,255,255,.14)}button.b:hover{background:rgba(255,255,255,.14)}button.p{background:linear-gradient(180deg,#4fe0ea,#25b6c4);color:#02161a;border:0}
 select option{background:var(--opt)}
 .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
 .chart{position:relative}.chart canvas{width:100%;height:240px;display:block;cursor:crosshair}
@@ -61,7 +59,7 @@ pre{background:rgba(0,0,0,.35);border:1px solid var(--faint);border-radius:12px;
 code,.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12.5px}
 #login{max-width:380px;margin:16vh auto;padding:28px;text-align:center}#login input{width:100%;margin:14px 0}
 .dim{color:var(--dim)}a{color:var(--cyan);text-decoration:none}a:hover{text-decoration:underline}
-.bar{height:8px;background:var(--hi);border-radius:5px;overflow:hidden}.bar i{display:block;height:100%;background:linear-gradient(90deg,var(--cyan),var(--green))}
+.bar{height:8px;background:rgba(255,255,255,.08);border-radius:5px;overflow:hidden}.bar i{display:block;height:100%;background:linear-gradient(90deg,var(--cyan),var(--green))}
 .hb{display:grid;grid-template-columns:minmax(90px,170px) 1fr 50px;gap:8px;align-items:center;margin:5px 0;font-size:13px}
 .hb .t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.hb .n{text-align:right;color:var(--dim);font-variant-numeric:tabular-nums}
 #modal{position:fixed;inset:0;z-index:50;display:none;align-items:flex-start;justify-content:center;padding:5vh 12px;background:rgba(2,6,10,.45);overflow:auto}
@@ -74,6 +72,117 @@ details{margin-top:6px}summary{cursor:pointer;color:var(--cyan);font-size:13px}
 .heat{display:grid;grid-template-columns:repeat(24,1fr);gap:3px}.heat i{height:22px;border-radius:4px;display:block}
 .legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--dim);margin-top:6px}.legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px}
 .leaflet-container{background:#0a1118}.leaflet-tooltip{background:var(--pop);color:var(--text);border:1px solid var(--edge);border-radius:8px}
+/* ---- glass, refined: layered sheen, hairline edges, deeper soft shadows */
+.glass{background:linear-gradient(180deg,rgba(255,255,255,.085),rgba(255,255,255,.025) 38%,rgba(255,255,255,.012)),var(--glass);
+-webkit-backdrop-filter:blur(var(--blur)) saturate(185%);backdrop-filter:blur(var(--blur)) saturate(185%);border:1px solid var(--edge);border-radius:var(--radius);
+box-shadow:var(--shadow)}
+h1,h2,h3,.tile .v,.score{font-family:var(--hfont)}h1,h3{text-transform:var(--hcase);letter-spacing:var(--htrack)}
+.card h3{letter-spacing:var(--htrack)}.hxh{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.hxtp-b{padding:6px 9px!important}
+nav button{border-radius:11px}nav button.on{background:linear-gradient(180deg,var(--hi2),var(--hi));color:var(--text);
+box-shadow:inset 0 1px 0 rgba(255,255,255,.25),inset 0 0 0 1px rgba(255,255,255,.06),0 6px 16px -6px rgba(0,0,0,.5)}
+button.b,a.b{transition:background .15s,transform .1s,box-shadow .15s}button.b:active{transform:scale(.97)}
+button.p{background:var(--btn);color:var(--onbtn);box-shadow:inset 0 1px 0 rgba(255,255,255,.45),0 6px 18px -6px rgba(63,214,224,.6)}
+input:focus,select:focus{outline:none;border-color:rgba(63,214,224,.55);box-shadow:0 0 0 3px rgba(63,214,224,.18)}
+.tile{position:relative;overflow:hidden;transition:transform .2s ease,box-shadow .2s ease}.tile:hover{transform:translateY(-2px)}
+.tile .v{letter-spacing:-.5px;background:linear-gradient(180deg,#fff,#b6c3d0);-webkit-background-clip:text;background-clip:text;color:transparent}
+.tile .s{position:relative;z-index:1}.spark{display:block;width:calc(100% + 32px);height:30px;margin:8px -16px -14px}
+body.hxt .tile .v{background:linear-gradient(180deg,var(--text),var(--dim));-webkit-background-clip:text;background-clip:text}
+body.hxt .hxart [fill="#3fd6e0"]{fill:var(--cyan)}body.hxt .hxart [stroke="#3fd6e0"]{stroke:var(--cyan)}body.hxt .hxart stop{stop-color:var(--cyan)}
+body.hxt .hxpk{filter:drop-shadow(0 0 5px var(--cyan))}body.hxt .wm{background:linear-gradient(90deg,var(--cyan),var(--violet));-webkit-background-clip:text;background-clip:text}
+.gh{margin:4px 2px 8px;font-size:12px;font-weight:650;letter-spacing:.6px;text-transform:uppercase;color:var(--dim)}
+/* ---- header: the node, live */
+header{padding:14px 18px 10px 8px}
+#name{font-size:22px;font-weight:680;letter-spacing:-.3px;background:linear-gradient(100deg,#fff 30%,#9eeaf0 70%,#c6b6ff);-webkit-background-clip:text;background-clip:text;color:transparent}
+.eyebrow{display:flex;align-items:center;gap:7px;font-size:11.5px;font-weight:600;letter-spacing:.5px;text-transform:uppercase;color:var(--dim)}
+.live{width:8px;height:8px;border-radius:50%;background:#7c8794}.live.on{background:#46e08a;box-shadow:0 0 0 0 rgba(70,224,138,.6);animation:pulse 2.4s infinite}
+@keyframes pulse{70%{box-shadow:0 0 0 7px rgba(70,224,138,0)}100%{box-shadow:0 0 0 0 rgba(70,224,138,0)}}
+/* ---- Hoptics branding: wordmark, firmware (MC), device, and the role this node runs */
+.brandcol{min-width:0}.brand{display:flex;align-items:center;gap:8px;margin-bottom:1px}
+.wm{font:800 12px/1 -apple-system,BlinkMacSystemFont,"SF Pro Display","Segoe UI",sans-serif;letter-spacing:3.2px;background:linear-gradient(90deg,#3fd6e0,#a78bfa);-webkit-background-clip:text;background-clip:text;color:transparent}
+.fw{font:800 10px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:1px;padding:3px 6px;border-radius:5px;color:#04161a;background:linear-gradient(180deg,#6ae9f1,#25b6c4);box-shadow:0 0 12px rgba(63,214,224,.35)}
+.dev{font-size:11px;font-weight:600;letter-spacing:.8px;text-transform:uppercase;color:var(--dim)}
+.eyebrow{flex-wrap:wrap;margin-top:3px;text-transform:none;letter-spacing:.2px;font-size:12.5px}.eyebrow .sub{font-weight:500}
+.rolepill{font-size:11.5px;font-weight:700;letter-spacing:.3px;padding:3px 9px;border-radius:999px;color:#eafcff;background:linear-gradient(90deg,rgba(63,214,224,.32),rgba(70,224,138,.28));box-shadow:inset 0 0 0 1px rgba(120,230,220,.35)}
+.rolepill[data-r=observer]{background:linear-gradient(90deg,rgba(167,139,250,.35),rgba(91,157,255,.28));box-shadow:inset 0 0 0 1px rgba(167,139,250,.45)}
+.rolepill[data-r=room]{background:linear-gradient(90deg,rgba(244,183,64,.32),rgba(240,136,62,.26));box-shadow:inset 0 0 0 1px rgba(244,183,64,.45)}
+.hxart{position:absolute;inset:0;width:100%;height:100%;z-index:0;pointer-events:none;
+-webkit-mask-image:linear-gradient(90deg,rgba(0,0,0,.75),rgba(0,0,0,.6) 30%,#000 55%,rgba(0,0,0,.7));mask-image:linear-gradient(90deg,rgba(0,0,0,.75),rgba(0,0,0,.6) 30%,#000 55%,rgba(0,0,0,.7))}
+.brandcol .brand,.brandcol .eyebrow{text-shadow:0 1px 8px rgba(5,12,18,.95)}#name{filter:drop-shadow(0 1px 8px rgba(5,12,18,.9))}
+.hxpk{filter:drop-shadow(0 0 5px #3fd6e0)}@media(max-width:640px){.hxart{opacity:.4}.dev{display:none}}@media(prefers-reduced-motion:reduce){.hxpk{display:none}}
+header{overflow:hidden}header>*:not(.hxart){position:relative;z-index:1}
+
+/* ---- the ThinkNode M7, a CSS model (75 x 75 x 30 mm matte black, LoRa and WLAN/BT antennas up), turning on its axis */
+.m7wrap[hidden]{display:none}
+.m7wrap{width:80px;height:104px;perspective:520px;flex:none;position:relative;cursor:default}
+.m7wrap::after{content:"";position:absolute;left:16px;right:16px;bottom:2px;height:8px;border-radius:50%;background:radial-gradient(rgba(0,0,0,.6),transparent 70%)}
+.m7{position:absolute;left:20px;top:54px;width:40px;height:40px;transform-style:preserve-3d;animation:m7spin 16s linear infinite}
+.m7wrap:hover .m7{animation-play-state:paused}
+@keyframes m7spin{from{transform:rotateX(-10deg) rotateY(0)}to{transform:rotateX(-10deg) rotateY(360deg)}}
+@media(prefers-reduced-motion:reduce){.m7{animation:none;transform:rotateX(-10deg) rotateY(-28deg)}.live.on{animation:none}}
+.m7 i{position:absolute;display:block;box-sizing:border-box}
+.m7 .fa,.m7 .ba{width:40px;height:40px;border-radius:7px;background:linear-gradient(150deg,#3a4048,#202429 55%,#15181b);border:1px solid rgba(255,255,255,.14)}
+.m7 .fa{transform:translateZ(8px)}.m7 .ba{transform:rotateY(180deg) translateZ(8px);background:#16191c}
+.m7 .ba::after{content:"";position:absolute;inset:7px;border-radius:50%;background:radial-gradient(#2b3036,#1b1e22);border:1px solid rgba(255,255,255,.08)}
+.m7 .le,.m7 .ri{width:16px;height:40px;left:12px;border-radius:4px;background:linear-gradient(180deg,#2a2f35,#14171a)}
+.m7 .le{transform:rotateY(-90deg) translateZ(20px)}.m7 .ri{transform:rotateY(90deg) translateZ(20px)}
+.m7 .to,.m7 .bo{width:40px;height:16px;top:12px;border-radius:4px;background:linear-gradient(90deg,#33393f,#1d2125)}
+.m7 .to{transform:rotateX(90deg) translateZ(20px)}.m7 .bo{transform:rotateX(-90deg) translateZ(20px);background:#121417}
+.m7 .m7t{position:absolute;left:4px;bottom:3px;font:700 8px/1 -apple-system,"Segoe UI",sans-serif;color:#e9edf1;letter-spacing:-.2px}
+.m7 .leds{position:absolute;right:5px;top:13px;display:flex;flex-direction:column;gap:3px}
+.m7 .leds b{display:block;width:6px;height:2.5px;border-radius:1px;border:.5px solid rgba(255,255,255,.35)}
+.m7 .leds b:nth-child(1){background:#ff4d4d;box-shadow:0 0 4px #ff4d4d}.m7 .leds b:nth-child(2){background:#8b7bff;box-shadow:0 0 4px #8b7bff}
+.m7 .leds b:nth-child(3){background:#46e08a;box-shadow:0 0 4px #46e08a}
+.m7wrap.off .leds b:nth-child(3){background:#333;box-shadow:none}
+.m7 .rj{position:absolute;left:23px;top:5px;width:9px;height:7px;border-radius:1px;background:#050607;box-shadow:inset 0 1px 0 #2c333a}
+.m7 .uc{position:absolute;left:12px;top:7px;width:6px;height:2.5px;border-radius:2px;background:#050607;box-shadow:0 0 0 .5px #555}
+.m7 .an{width:4.5px;height:50px;top:-56px;border-radius:2px 2px 1px 1px;background:linear-gradient(90deg,#0c0e10,#30363c,#0c0e10)}
+.m7 .an.x{transform:rotateY(90deg)}.m7 .a1{left:6.75px}.m7 .a2{left:29.25px}
+.m7 .kn{width:5px;height:6px;top:-7px;border-radius:2px;background:linear-gradient(90deg,#0d0f11,#3a4148,#0d0f11)}
+.m7 .kn.x{transform:rotateY(90deg)}.m7 .k1{left:6.25px}.m7 .k2{left:28.75px}
+.m7 .sma{width:6px;height:2px;top:-1.5px;border-radius:1px;background:linear-gradient(90deg,#8a6d22,#e3c36a,#8a6d22)}.m7 .s1{left:6px}.m7 .s2{left:28.5px}
+/* ---- control strip: alert lamps, live ticker, clock */
+#ctrl{display:flex;align-items:center;gap:12px;margin:0 12px 12px;padding:7px 10px;border-radius:14px;overflow:hidden}
+#ctrl .panel{display:flex;gap:4px;flex:none;padding:3px;border-radius:10px;background:rgba(0,0,0,.28);box-shadow:inset 0 1px 3px rgba(0,0,0,.5)}
+.lamp{display:flex;align-items:center;gap:5px;border:0;background:transparent;color:var(--dim);font:600 10.5px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.6px;padding:5px 7px;border-radius:7px;cursor:pointer}
+.lamp:hover{background:rgba(255,255,255,.06);color:var(--text)}
+.lamp i{width:9px;height:9px;border-radius:50%;background:color-mix(in srgb,var(--c) 22%,#0b1117);box-shadow:inset 0 1px 1px rgba(255,255,255,.15),inset 0 -1px 2px rgba(0,0,0,.6);transition:background .35s,box-shadow .35s}
+.lamp.on i{background:var(--c);box-shadow:0 0 6px var(--c),0 0 14px var(--c),inset 0 1px 1px rgba(255,255,255,.6);transition:none}
+.lamp.on{color:var(--text)}.lamp.latch i{animation:blink 1s steps(2,jump-none) infinite}.lamp.latch{color:var(--text)}
+@keyframes blink{0%{background:var(--c);box-shadow:0 0 6px var(--c),0 0 14px var(--c)}100%{background:color-mix(in srgb,var(--c) 30%,#0b1117);box-shadow:none}}
+.onair{flex:none;font:700 11px/1 -apple-system,"Segoe UI",sans-serif;letter-spacing:1px;padding:5px 9px;border-radius:6px;color:#fff;background:linear-gradient(180deg,#ff5f5f,#d62f3a);box-shadow:0 0 14px rgba(255,80,80,.45)}
+.onair.off{background:#3a4450;box-shadow:none;color:var(--dim)}
+.ticker{flex:1;min-width:0;overflow:hidden;position:relative;height:24px;-webkit-mask-image:linear-gradient(90deg,transparent,#000 4%,#000 96%,transparent);mask-image:linear-gradient(90deg,transparent,#000 4%,#000 96%,transparent)}
+#tick{position:absolute;left:0;top:0;height:24px;display:flex;align-items:center;white-space:nowrap;will-change:transform}
+.ti{display:inline-flex;align-items:center;gap:7px;margin-right:30px;font-size:13px;color:#d6dee6}.ti::after{content:"◆";margin-left:30px;color:rgba(63,214,224,.35);font-size:9px}
+.ti b{font:700 10.5px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.6px;padding:4px 6px;border-radius:5px;color:#061015;background:var(--c,#3fd6e0)}
+.clock{flex:none;font-size:13px;color:#9eeaf0;letter-spacing:.5px;text-shadow:0 0 8px rgba(63,214,224,.5)}
+@media(max-width:900px){.clock{display:none}.lamp{padding:5px 4px}}
+@media(max-width:640px){#ctrl{flex-wrap:wrap}.ticker{flex-basis:100%}.onair{display:none}}
+/* ---- chat: bubbles, replies, mentions */
+.bub{max-width:75%;padding:8px 13px 9px;border-radius:18px;position:relative;background:rgba(255,255,255,.075);border:1px solid rgba(255,255,255,.07);box-shadow:inset 0 1px 0 rgba(255,255,255,.05)}
+.bub.them{align-self:flex-start;border-bottom-left-radius:6px}
+.bub.me{align-self:flex-end;border-bottom-right-radius:6px;background:linear-gradient(155deg,rgba(63,214,224,.36),rgba(91,157,255,.28));border-color:rgba(130,225,240,.22)}
+.bub.ping{border-color:rgba(244,183,64,.75);box-shadow:0 0 0 1px rgba(244,183,64,.25),0 0 22px -4px rgba(244,183,64,.35)}
+.bub .meta{font-size:11.5px;color:var(--dim);margin-bottom:2px}.bub .meta b{color:var(--text);cursor:pointer}
+.bub .txt{white-space:pre-wrap;word-break:break-word}
+.rbtn{position:absolute;top:50%;right:-38px;transform:translateY(-50%) scale(.9);width:30px;height:30px;border-radius:50%;border:1px solid var(--edge);
+background:rgba(30,42,54,.85);color:var(--text);cursor:pointer;opacity:0;transition:opacity .15s,transform .15s;font-size:15px;line-height:1;padding:0}
+.bub.me .rbtn{right:auto;left:-38px}.bub:hover .rbtn,.rbtn:focus-visible{opacity:1;transform:translateY(-50%) scale(1)}.rbtn:hover{background:rgba(63,214,224,.3)}
+@media(hover:none){.rbtn{opacity:.8;transform:translateY(-50%) scale(1)}}
+.quote{display:block;border-left:3px solid var(--cyan);background:rgba(0,0,0,.2);border-radius:8px;padding:3px 8px;margin:3px 0 5px;font-size:12.5px;color:#c9d3dc;cursor:pointer}
+.quote b{color:#7ee8f0;font-weight:600}
+.mention{color:#8ff0f6;background:rgba(63,214,224,.16);border-radius:6px;padding:0 4px;font-weight:600}
+.flash{animation:flash 1.4s ease}@keyframes flash{0%,40%{box-shadow:0 0 0 2px var(--cyan),0 0 24px rgba(63,214,224,.5)}}
+.replybar{display:flex;align-items:center;gap:10px;margin-top:10px;padding:7px 8px 7px 12px;border-radius:12px;border-left:3px solid var(--cyan);background:rgba(63,214,224,.09)}
+.replybar .q{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dim);font-size:13px}
+#chatlog{padding:4px 44px!important}
+.meshbox{position:relative;border-radius:16px;overflow:hidden;background:radial-gradient(120% 90% at 50% 60%,rgba(15,42,51,.55),rgba(6,12,17,.35));border:1px solid rgba(255,255,255,.06)}
+#chatsky{position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none}#chatlog{position:relative;z-index:1}
+.bub{-webkit-backdrop-filter:blur(8px) saturate(150%);backdrop-filter:blur(8px) saturate(150%)}.bub.them{background:rgba(22,32,44,.72)}
+.hops{display:inline-flex;align-items:center;vertical-align:middle;margin:0 7px 1px 3px}.hops i{width:5px;height:5px;border-radius:50%;background:var(--cyan);box-shadow:0 0 5px var(--cyan)}
+.hops i+i{margin-left:6px;position:relative}.hops i+i::before{content:"";position:absolute;right:5px;top:2px;width:6px;height:1px;background:rgba(63,214,224,.55)}
+.hops i:first-child{background:#a78bfa;box-shadow:0 0 5px #a78bfa}.hops i:last-child{background:#46e08a;box-shadow:0 0 5px #46e08a}
+@media(max-width:640px){header{position:relative}.m7wrap{zoom:.8}header>div:nth-child(2){flex:1 1 180px;min-width:0}#name{font-size:18px}#chatlog{padding:4px 40px!important}}
 </style>
 </head>
 <body>
@@ -95,12 +204,245 @@ details{margin-top:6px}summary{cursor:pointer;color:var(--cyan);font-size:13px}
 </defs></svg>
 <div id="app" hidden>
 <header class="glass">
-  <svg class="logo"><use href="#mark"/></svg>
-  <div><h1 id="name">Hoptics</h1><div class="sub" id="hsub"></div></div>
-  <canvas class="hmark" id="hmark" aria-hidden="true"></canvas>
+  <div class="m7wrap" id="m7wrap" title="ThinkNode M7" aria-hidden="true"><div class="m7">
+    <i class="fa"><span class="leds"><b></b><b></b><b></b></span><span class="m7t">M7</span></i><i class="ba"></i><i class="le"></i><i class="ri"></i><i class="to"></i>
+    <i class="bo"><span class="uc"></span><span class="rj"></span></i>
+    <i class="sma s1"></i><i class="sma s2"></i><i class="kn k1"></i><i class="kn k1 x"></i><i class="kn k2"></i><i class="kn k2 x"></i>
+    <i class="an a1"></i><i class="an a1 x"></i><i class="an a2"></i><i class="an a2 x"></i></div></div>
+  <div class="brandcol"><div class="brand"><span class="wm">HOPTICS</span><span class="fw">MC</span><span class="dev" id="hdev">ThinkNode M7</span></div>
+    <h1 id="name">Hoptics M7</h1>
+    <div class="eyebrow"><span class="live" id="live"></span><span id="hlive">Connecting</span><span class="rolepill" id="hrole" data-r="">…</span><span class="sub" id="hsub"></span></div></div>
+  <svg class="hxart" viewBox="0 0 1400 180" preserveAspectRatio="xMaxYMid slice" aria-hidden="true">
+<defs><linearGradient id="hxg" x1="0" x2="1"><stop offset="0" stop-color="#3fd6e0" stop-opacity=".3"/><stop offset=".45" stop-color="#3fd6e0" stop-opacity=".32"/><stop offset="1" stop-color="#a78bfa" stop-opacity=".42"/></linearGradient><radialGradient id="hxn"><stop offset="0" stop-color="#fff"/><stop offset=".4" stop-color="#9eeaf0"/><stop offset="1" stop-color="#3fd6e0" stop-opacity="0"/></radialGradient></defs>
+<path d="M944.8 69.6L1012.2 97.4L943.6 103.7z" fill="#46e08a" fill-opacity="0.055"/>
+<path d="M943.9 149.4L1038.3 142.5L1013.8 180.0z" fill="#a78bfa" fill-opacity="0.062"/>
+<path d="M1144.0 107.5L1165.5 140.2L1101.0 157.7z" fill="#3fd6e0" fill-opacity="0.049"/>
+<path d="M1212.5 0.0L1220.7 38.0L1125.2 40.7z" fill="#a78bfa" fill-opacity="0.064"/>
+<path d="M746.1 104.2L806.4 118.5L820.9 130.8z" fill="#a78bfa" fill-opacity="0.052"/>
+<path d="M1101.0 157.7L1155.3 180.0L1101.5 180.0z" fill="#46e08a" fill-opacity="0.033"/>
+<path d="M629.3 95.5L678.0 98.2L714.0 150.7z" fill="#3fd6e0" fill-opacity="0.053"/>
+<path d="M1102.0 62.2L1097.2 121.8L1012.2 97.4z" fill="#5b9dff" fill-opacity="0.05"/>
+<path d="M1144.0 107.5L1190.9 96.9L1196.8 136.4z" fill="#46e08a" fill-opacity="0.056"/>
+<path d="M78.6 84.5L83.6 113.3L0.0 109.9z" fill="#3fd6e0" fill-opacity="0.06"/>
+<path d="M1212.5 0.0L1289.2 30.8L1220.7 38.0z" fill="#3fd6e0" fill-opacity="0.065"/>
+<path d="M272.1 115.8L334.7 116.3L307.7 140.3z" fill="#5b9dff" fill-opacity="0.036"/>
+<path d="M1038.3 142.5L1101.0 157.7L1013.8 180.0z" fill="#3fd6e0" fill-opacity="0.027"/>
+<path d="M1087.4 0.0L1066.5 35.7L1014.6 43.2z" fill="#3fd6e0" fill-opacity="0.048"/>
+<path d="M197.6 0.0L182.5 44.9L111.6 25.3z" fill="#3fd6e0" fill-opacity="0.059"/>
+<path d="M55.9 0.0L111.6 25.3L79.4 30.1z" fill="#a78bfa" fill-opacity="0.045"/>
+<path d="M307.7 140.3L325.2 180.0L236.3 180.0z" fill="#46e08a" fill-opacity="0.056"/>
+<path d="M1097.2 121.8L1144.0 107.5L1101.0 157.7z" fill="#46e08a" fill-opacity="0.048"/>
+<path d="M824.0 0.0L905.3 0.0L901.0 30.1z" fill="#a78bfa" fill-opacity="0.048"/>
+<path d="M83.6 113.3L128.0 111.3L64.9 134.1z" fill="#5b9dff" fill-opacity="0.056"/>
+<path d="M446.9 151.8L520.1 180.0L457.9 180.0z" fill="#a78bfa" fill-opacity="0.067"/>
+<path d="M1087.4 0.0L1125.2 40.7L1066.5 35.7z" fill="#a78bfa" fill-opacity="0.063"/>
+<path d="M695.2 82.4L746.1 104.2L678.0 98.2z" fill="#46e08a" fill-opacity="0.044"/>
+<path d="M111.6 25.3L171.6 77.6L126.1 76.6z" fill="#3fd6e0" fill-opacity="0.045"/>
+<path d="M324.3 32.4L383.9 23.8L332.3 66.0z" fill="#46e08a" fill-opacity="0.055"/>
+<path d="M197.6 0.0L240.5 38.3L182.5 44.9z" fill="#5b9dff" fill-opacity="0.028"/>
+<path d="M634.3 30.4L713.0 41.6L695.2 82.4z" fill="#a78bfa" fill-opacity="0.06"/>
+<path d="M586.4 157.6L622.2 180.0L571.8 180.0z" fill="#5b9dff" fill-opacity="0.067"/>
+<path d="M975.7 25.3L1014.6 43.2L944.8 69.6z" fill="#a78bfa" fill-opacity="0.031"/>
+<path d="M1276.6 65.4L1314.5 69.7L1265.8 101.4z" fill="#a78bfa" fill-opacity="0.069"/>
+<path d="M517.0 34.0L553.3 79.5L494.5 61.3z" fill="#3fd6e0" fill-opacity="0.059"/>
+<path d="M559.9 98.5L629.3 95.5L586.4 157.6z" fill="#46e08a" fill-opacity="0.043"/>
+<path d="M1289.2 30.8L1276.6 65.4L1197.4 71.6z" fill="#a78bfa" fill-opacity="0.032"/>
+<path d="M713.0 41.6L752.4 38.1L695.2 82.4z" fill="#46e08a" fill-opacity="0.032"/>
+<path d="M272.1 115.8L270.5 149.5L192.1 157.4z" fill="#46e08a" fill-opacity="0.07"/>
+<path d="M553.3 79.5L629.3 95.5L559.9 98.5z" fill="#a78bfa" fill-opacity="0.04"/>
+<path d="M1341.8 155.2L1400.0 153.5L1400.0 180.0z" fill="#3fd6e0" fill-opacity="0.041"/>
+<path d="M426.0 0.0L517.0 34.0L426.1 27.8z" fill="#3fd6e0" fill-opacity="0.057"/>
+<path d="M78.6 84.5L126.1 76.6L128.0 111.3z" fill="#46e08a" fill-opacity="0.04"/>
+<path d="M944.8 69.6L943.6 103.7L895.9 98.2z" fill="#3fd6e0" fill-opacity="0.045"/>
+<path stroke="url(#hxg)" stroke-width="1" fill="none" d="M0.0 0.0L0.0 23.3M0.0 0.0L55.9 0.0M0.0 23.3L0.0 70.8M0.0 23.3L55.9 0.0M0.0 23.3L79.4 30.1M0.0 23.3L78.6 84.5M0.0 70.8L0.0 109.9M0.0 70.8L78.6 84.5M0.0 109.9L0.0 156.6M0.0 109.9L78.6 84.5M0.0 109.9L83.6 113.3M0.0 109.9L64.9 134.1M0.0 156.6L0.0 180.0M0.0 156.6L64.9 134.1M0.0 180.0L64.9 134.1M0.0 180.0L62.7 180.0M55.9 0.0L79.4 30.1M55.9 0.0L111.9 0.0M55.9 0.0L111.6 25.3M79.4 30.1L78.6 84.5M79.4 30.1L111.6 25.3M78.6 84.5L83.6 113.3M78.6 84.5L111.6 25.3M78.6 84.5L126.1 76.6M78.6 84.5L128.0 111.3M83.6 113.3L64.9 134.1M83.6 113.3L128.0 111.3M64.9 134.1L62.7 180.0M64.9 134.1L128.0 111.3M64.9 134.1L129.2 130.8M64.9 134.1L134.0 180.0M62.7 180.0L134.0 180.0M111.9 0.0L111.6 25.3M111.9 0.0L197.6 0.0M111.6 25.3L126.1 76.6M111.6 25.3L197.6 0.0M111.6 25.3L182.5 44.9M111.6 25.3L171.6 77.6M126.1 76.6L128.0 111.3M126.1 76.6L171.6 77.6M128.0 111.3L129.2 130.8M128.0 111.3L171.6 77.6M128.0 111.3L198.7 95.5M128.0 111.3L192.1 157.4M129.2 130.8L134.0 180.0M129.2 130.8L192.1 157.4M134.0 180.0L192.1 157.4M134.0 180.0L204.1 180.0M197.6 0.0L182.5 44.9M197.6 0.0L235.7 0.0M197.6 0.0L240.5 38.3M182.5 44.9L171.6 77.6M182.5 44.9L240.5 38.3M171.6 77.6L198.7 95.5M171.6 77.6L240.5 38.3M171.6 77.6L261.0 85.8M171.6 77.6L272.1 115.8M198.7 95.5L192.1 157.4M198.7 95.5L272.1 115.8M192.1 157.4L204.1 180.0M192.1 157.4L272.1 115.8M192.1 157.4L270.5 149.5M192.1 157.4L236.3 180.0M204.1 180.0L236.3 180.0M235.7 0.0L240.5 38.3M235.7 0.0L319.8 0.0M240.5 38.3L261.0 85.8M240.5 38.3L319.8 0.0M240.5 38.3L324.3 32.4M240.5 38.3L332.3 66.0M261.0 85.8L272.1 115.8M261.0 85.8L332.3 66.0M272.1 115.8L270.5 149.5M272.1 115.8L332.3 66.0M272.1 115.8L334.7 116.3M272.1 115.8L307.7 140.3M270.5 149.5L236.3 180.0M270.5 149.5L307.7 140.3M236.3 180.0L307.7 140.3M236.3 180.0L325.2 180.0M319.8 0.0L324.3 32.4M319.8 0.0L375.9 0.0M319.8 0.0L383.9 23.8M324.3 32.4L332.3 66.0M324.3 32.4L383.9 23.8M332.3 66.0L334.7 116.3M332.3 66.0L383.9 23.8M332.3 66.0L376.8 76.7M332.3 66.0L377.1 105.2M334.7 116.3L307.7 140.3M334.7 116.3L377.1 105.2M307.7 140.3L325.2 180.0M307.7 140.3L377.1 105.2M307.7 140.3L367.2 151.6M307.7 140.3L399.8 180.0M325.2 180.0L399.8 180.0M375.9 0.0L383.9 23.8M375.9 0.0L426.0 0.0M383.9 23.8L376.8 76.7M383.9 23.8L426.0 0.0M383.9 23.8L426.1 27.8M383.9 23.8L424.4 70.9M376.8 76.7L377.1 105.2M376.8 76.7L424.4 70.9M377.1 105.2L367.2 151.6M377.1 105.2L424.4 70.9M377.1 105.2L428.0 111.8M377.1 105.2L446.9 151.8M367.2 151.6L399.8 180.0M367.2 151.6L446.9 151.8M399.8 180.0L446.9 151.8M399.8 180.0L457.9 180.0M426.0 0.0L426.1 27.8M426.0 0.0L509.4 0.0M426.0 0.0L517.0 34.0M426.1 27.8L424.4 70.9M426.1 27.8L517.0 34.0M424.4 70.9L428.0 111.8M424.4 70.9L517.0 34.0M424.4 70.9L494.5 61.3M424.4 70.9L489.8 95.9M428.0 111.8L446.9 151.8M428.0 111.8L489.8 95.9M446.9 151.8L457.9 180.0M446.9 151.8L489.8 95.9M446.9 151.8L501.6 136.2M446.9 151.8L520.1 180.0M457.9 180.0L520.1 180.0M509.4 0.0L517.0 34.0M509.4 0.0L552.4 0.0M517.0 34.0L494.5 61.3M517.0 34.0L552.4 0.0M517.0 34.0L564.5 38.4M517.0 34.0L553.3 79.5M494.5 61.3L489.8 95.9M494.5 61.3L553.3 79.5M489.8 95.9L501.6 136.2M489.8 95.9L553.3 79.5M489.8 95.9L559.9 98.5M489.8 95.9L586.4 157.6M501.6 136.2L520.1 180.0M501.6 136.2L586.4 157.6M520.1 180.0L586.4 157.6M520.1 180.0L571.8 180.0M552.4 0.0L564.5 38.4M552.4 0.0L633.4 0.0M552.4 0.0L634.3 30.4M564.5 38.4L553.3 79.5M564.5 38.4L634.3 30.4M553.3 79.5L559.9 98.5M553.3 79.5L634.3 30.4M553.3 79.5L620.1 64.9M553.3 79.5L629.3 95.5M559.9 98.5L586.4 157.6M559.9 98.5L629.3 95.5M586.4 157.6L571.8 180.0M586.4 157.6L629.3 95.5M586.4 157.6L651.9 152.6M586.4 157.6L622.2 180.0M571.8 180.0L622.2 180.0M633.4 0.0L634.3 30.4M633.4 0.0L681.1 0.0M634.3 30.4L620.1 64.9M634.3 30.4L681.1 0.0M634.3 30.4L713.0 41.6M634.3 30.4L695.2 82.4M620.1 64.9L629.3 95.5M620.1 64.9L695.2 82.4M629.3 95.5L651.9 152.6M629.3 95.5L695.2 82.4M629.3 95.5L678.0 98.2M629.3 95.5L714.0 150.7M651.9 152.6L622.2 180.0M651.9 152.6L714.0 150.7M622.2 180.0L714.0 150.7M622.2 180.0L712.7 180.0M681.1 0.0L713.0 41.6M681.1 0.0L745.6 0.0M681.1 0.0L752.4 38.1M713.0 41.6L695.2 82.4M713.0 41.6L752.4 38.1M695.2 82.4L678.0 98.2M695.2 82.4L752.4 38.1M695.2 82.4L745.2 70.6M695.2 82.4L746.1 104.2M678.0 98.2L714.0 150.7M678.0 98.2L746.1 104.2M714.0 150.7L712.7 180.0M714.0 150.7L746.1 104.2M714.0 150.7L751.6 144.5M714.0 150.7L756.3 180.0M712.7 180.0L756.3 180.0M745.6 0.0L752.4 38.1M745.6 0.0L824.0 0.0M752.4 38.1L745.2 70.6M752.4 38.1L824.0 0.0M752.4 38.1L828.4 46.5M752.4 38.1L829.4 82.7M745.2 70.6L746.1 104.2M745.2 70.6L829.4 82.7M746.1 104.2L751.6 144.5M746.1 104.2L829.4 82.7M746.1 104.2L806.4 118.5M746.1 104.2L820.9 130.8M751.6 144.5L756.3 180.0M751.6 144.5L820.9 130.8M756.3 180.0L820.9 130.8M756.3 180.0L840.5 180.0M824.0 0.0L828.4 46.5M824.0 0.0L905.3 0.0M824.0 0.0L901.0 30.1M828.4 46.5L829.4 82.7M828.4 46.5L901.0 30.1M829.4 82.7L806.4 118.5M829.4 82.7L901.0 30.1M829.4 82.7L905.0 82.2M829.4 82.7L895.9 98.2M806.4 118.5L820.9 130.8M806.4 118.5L895.9 98.2M820.9 130.8L840.5 180.0M820.9 130.8L895.9 98.2M820.9 130.8L870.1 137.8M820.9 130.8L911.7 180.0M840.5 180.0L911.7 180.0M905.3 0.0L901.0 30.1M905.3 0.0L938.0 0.0M901.0 30.1L905.0 82.2M901.0 30.1L938.0 0.0M901.0 30.1L975.7 25.3M901.0 30.1L944.8 69.6M905.0 82.2L895.9 98.2M905.0 82.2L944.8 69.6M895.9 98.2L870.1 137.8M895.9 98.2L944.8 69.6M895.9 98.2L943.6 103.7M895.9 98.2L943.9 149.4M870.1 137.8L911.7 180.0M870.1 137.8L943.9 149.4M911.7 180.0L943.9 149.4M911.7 180.0L950.0 180.0M938.0 0.0L975.7 25.3M938.0 0.0L1006.0 0.0M938.0 0.0L1014.6 43.2M975.7 25.3L944.8 69.6M975.7 25.3L1014.6 43.2M944.8 69.6L943.6 103.7M944.8 69.6L1014.6 43.2M944.8 69.6L1012.0 82.8M944.8 69.6L1012.2 97.4M943.6 103.7L943.9 149.4M943.6 103.7L1012.2 97.4M943.9 149.4L950.0 180.0M943.9 149.4L1012.2 97.4M943.9 149.4L1038.3 142.5M943.9 149.4L1013.8 180.0M950.0 180.0L1013.8 180.0M1006.0 0.0L1014.6 43.2M1006.0 0.0L1087.4 0.0M1014.6 43.2L1012.0 82.8M1014.6 43.2L1087.4 0.0M1014.6 43.2L1066.5 35.7M1014.6 43.2L1102.0 62.2M1012.0 82.8L1012.2 97.4M1012.0 82.8L1102.0 62.2M1012.2 97.4L1038.3 142.5M1012.2 97.4L1102.0 62.2M1012.2 97.4L1097.2 121.8M1012.2 97.4L1101.0 157.7M1038.3 142.5L1013.8 180.0M1038.3 142.5L1101.0 157.7M1013.8 180.0L1101.0 157.7M1013.8 180.0L1101.5 180.0M1087.4 0.0L1066.5 35.7M1087.4 0.0L1165.2 0.0M1087.4 0.0L1125.2 40.7M1066.5 35.7L1102.0 62.2M1066.5 35.7L1125.2 40.7M1102.0 62.2L1097.2 121.8M1102.0 62.2L1125.2 40.7M1102.0 62.2L1131.2 64.5M1102.0 62.2L1144.0 107.5M1097.2 121.8L1101.0 157.7M1097.2 121.8L1144.0 107.5M1101.0 157.7L1101.5 180.0M1101.0 157.7L1144.0 107.5M1101.0 157.7L1165.5 140.2M1101.0 157.7L1155.3 180.0M1101.5 180.0L1155.3 180.0M1165.2 0.0L1125.2 40.7M1165.2 0.0L1212.5 0.0M1125.2 40.7L1131.2 64.5M1125.2 40.7L1212.5 0.0M1125.2 40.7L1220.7 38.0M1125.2 40.7L1197.4 71.6M1131.2 64.5L1144.0 107.5M1131.2 64.5L1197.4 71.6M1144.0 107.5L1165.5 140.2M1144.0 107.5L1197.4 71.6M1144.0 107.5L1190.9 96.9M1144.0 107.5L1196.8 136.4M1165.5 140.2L1155.3 180.0M1165.5 140.2L1196.8 136.4M1155.3 180.0L1196.8 136.4M1155.3 180.0L1194.6 180.0M1212.5 0.0L1220.7 38.0M1212.5 0.0L1268.2 0.0M1212.5 0.0L1289.2 30.8M1220.7 38.0L1197.4 71.6M1220.7 38.0L1289.2 30.8M1197.4 71.6L1190.9 96.9M1197.4 71.6L1289.2 30.8M1197.4 71.6L1276.6 65.4M1197.4 71.6L1265.8 101.4M1190.9 96.9L1196.8 136.4M1190.9 96.9L1265.8 101.4M1196.8 136.4L1194.6 180.0M1196.8 136.4L1265.8 101.4M1196.8 136.4L1259.4 135.7M1196.8 136.4L1256.3 180.0M1194.6 180.0L1256.3 180.0M1268.2 0.0L1289.2 30.8M1268.2 0.0L1357.3 0.0M1289.2 30.8L1276.6 65.4M1289.2 30.8L1357.3 0.0M1289.2 30.8L1345.0 38.6M1289.2 30.8L1314.5 69.7M1276.6 65.4L1265.8 101.4M1276.6 65.4L1314.5 69.7M1265.8 101.4L1259.4 135.7M1265.8 101.4L1314.5 69.7M1265.8 101.4L1350.8 98.5M1265.8 101.4L1341.8 155.2M1259.4 135.7L1256.3 180.0M1259.4 135.7L1341.8 155.2M1256.3 180.0L1341.8 155.2M1256.3 180.0L1321.0 180.0M1357.3 0.0L1345.0 38.6M1357.3 0.0L1400.0 0.0M1357.3 0.0L1400.0 38.2M1345.0 38.6L1314.5 69.7M1345.0 38.6L1400.0 38.2M1314.5 69.7L1350.8 98.5M1314.5 69.7L1400.0 38.2M1314.5 69.7L1400.0 68.3M1314.5 69.7L1400.0 94.6M1350.8 98.5L1341.8 155.2M1350.8 98.5L1400.0 94.6M1341.8 155.2L1321.0 180.0M1341.8 155.2L1400.0 94.6M1341.8 155.2L1400.0 153.5M1341.8 155.2L1400.0 180.0M1321.0 180.0L1400.0 180.0M1400.0 0.0L1400.0 38.2M1400.0 38.2L1400.0 68.3M1400.0 68.3L1400.0 94.6M1400.0 94.6L1400.0 153.5M1400.0 153.5L1400.0 180.0"/>
+<circle cx="0.0" cy="0.0" r="1.5" fill="#a78bfa" fill-opacity="0.55"/>
+<circle cx="0.0" cy="23.3" r="1.5" fill="#3fd6e0" fill-opacity="0.55"/>
+<circle cx="0.0" cy="70.8" r="2.6" fill="#46e08a" fill-opacity="0.55"/>
+<circle cx="0.0" cy="70.8" r="7" fill="none" stroke="#46e08a" stroke-opacity="0.12"/>
+<circle cx="0.0" cy="109.9" r="1.5" fill="#3fd6e0" fill-opacity="0.55"/>
+<circle cx="0.0" cy="156.6" r="2.6" fill="#a78bfa" fill-opacity="0.55"/>
+<circle cx="0.0" cy="156.6" r="7" fill="none" stroke="#a78bfa" stroke-opacity="0.12"/>
+<circle cx="0.0" cy="180.0" r="2.6" fill="#46e08a" fill-opacity="0.55"/>
+<circle cx="0.0" cy="180.0" r="7" fill="none" stroke="#46e08a" stroke-opacity="0.12"/>
+<circle cx="55.9" cy="0.0" r="1.5" fill="#46e08a" fill-opacity="0.57"/>
+<circle cx="79.4" cy="30.1" r="1.5" fill="#a78bfa" fill-opacity="0.57"/>
+<circle cx="78.6" cy="84.5" r="1.5" fill="#5b9dff" fill-opacity="0.57"/>
+<circle cx="83.6" cy="113.3" r="1.5" fill="#3fd6e0" fill-opacity="0.57"/>
+<circle cx="64.9" cy="134.1" r="1.5" fill="#46e08a" fill-opacity="0.57"/>
+<circle cx="62.7" cy="180.0" r="1.5" fill="#3fd6e0" fill-opacity="0.57"/>
+<circle cx="111.9" cy="0.0" r="1.5" fill="#3fd6e0" fill-opacity="0.58"/>
+<circle cx="111.6" cy="25.3" r="1.5" fill="#a78bfa" fill-opacity="0.58"/>
+<circle cx="126.1" cy="76.6" r="2.6" fill="#46e08a" fill-opacity="0.59"/>
+<circle cx="126.1" cy="76.6" r="7" fill="none" stroke="#46e08a" stroke-opacity="0.13"/>
+<circle cx="128.0" cy="111.3" r="2.6" fill="#3fd6e0" fill-opacity="0.59"/>
+<circle cx="128.0" cy="111.3" r="7" fill="none" stroke="#3fd6e0" stroke-opacity="0.13"/>
+<circle cx="129.2" cy="130.8" r="1.5" fill="#a78bfa" fill-opacity="0.59"/>
+<circle cx="134.0" cy="180.0" r="1.5" fill="#5b9dff" fill-opacity="0.59"/>
+<circle cx="197.6" cy="0.0" r="1.5" fill="#a78bfa" fill-opacity="0.61"/>
+<circle cx="182.5" cy="44.9" r="1.5" fill="#3fd6e0" fill-opacity="0.6"/>
+<circle cx="171.6" cy="77.6" r="1.5" fill="#46e08a" fill-opacity="0.6"/>
+<circle cx="198.7" cy="95.5" r="1.5" fill="#46e08a" fill-opacity="0.61"/>
+<circle cx="192.1" cy="157.4" r="1.5" fill="#46e08a" fill-opacity="0.6"/>
+<circle cx="204.1" cy="180.0" r="1.5" fill="#a78bfa" fill-opacity="0.61"/>
+<circle cx="235.7" cy="0.0" r="1.5" fill="#46e08a" fill-opacity="0.62"/>
+<circle cx="240.5" cy="38.3" r="1.5" fill="#46e08a" fill-opacity="0.62"/>
+<circle cx="261.0" cy="85.8" r="1.5" fill="#3fd6e0" fill-opacity="0.62"/>
+<circle cx="272.1" cy="115.8" r="1.5" fill="#3fd6e0" fill-opacity="0.63"/>
+<circle cx="270.5" cy="149.5" r="2.6" fill="#46e08a" fill-opacity="0.63"/>
+<circle cx="270.5" cy="149.5" r="7" fill="none" stroke="#46e08a" stroke-opacity="0.15"/>
+<circle cx="236.3" cy="180.0" r="1.5" fill="#46e08a" fill-opacity="0.62"/>
+<circle cx="319.8" cy="0.0" r="1.5" fill="#3fd6e0" fill-opacity="0.64"/>
+<circle cx="324.3" cy="32.4" r="1.5" fill="#5b9dff" fill-opacity="0.64"/>
+<circle cx="332.3" cy="66.0" r="1.5" fill="#5b9dff" fill-opacity="0.64"/>
+<circle cx="334.7" cy="116.3" r="1.5" fill="#a78bfa" fill-opacity="0.65"/>
+<circle cx="307.7" cy="140.3" r="1.5" fill="#46e08a" fill-opacity="0.64"/>
+<circle cx="325.2" cy="180.0" r="1.5" fill="#46e08a" fill-opacity="0.64"/>
+<circle cx="375.9" cy="0.0" r="1.5" fill="#a78bfa" fill-opacity="0.66"/>
+<circle cx="383.9" cy="23.8" r="1.5" fill="#46e08a" fill-opacity="0.66"/>
+<circle cx="376.8" cy="76.7" r="2.6" fill="#a78bfa" fill-opacity="0.66"/>
+<circle cx="376.8" cy="76.7" r="7" fill="none" stroke="#a78bfa" stroke-opacity="0.16"/>
+<circle cx="377.1" cy="105.2" r="1.5" fill="#3fd6e0" fill-opacity="0.66"/>
+<circle cx="367.2" cy="151.6" r="2.6" fill="#5b9dff" fill-opacity="0.65"/>
+<circle cx="367.2" cy="151.6" r="7" fill="none" stroke="#5b9dff" stroke-opacity="0.16"/>
+<circle cx="399.8" cy="180.0" r="1.5" fill="#a78bfa" fill-opacity="0.66"/>
+<circle cx="426.0" cy="0.0" r="1.5" fill="#a78bfa" fill-opacity="0.67"/>
+<circle cx="426.1" cy="27.8" r="2.6" fill="#46e08a" fill-opacity="0.67"/>
+<circle cx="426.1" cy="27.8" r="7" fill="none" stroke="#46e08a" stroke-opacity="0.17"/>
+<circle cx="424.4" cy="70.9" r="1.5" fill="#5b9dff" fill-opacity="0.67"/>
+<circle cx="428.0" cy="111.8" r="2.6" fill="#a78bfa" fill-opacity="0.67"/>
+<circle cx="428.0" cy="111.8" r="7" fill="none" stroke="#a78bfa" stroke-opacity="0.17"/>
+<circle cx="446.9" cy="151.8" r="1.5" fill="#a78bfa" fill-opacity="0.68"/>
+<circle cx="457.9" cy="180.0" r="1.5" fill="#a78bfa" fill-opacity="0.68"/>
+<circle cx="509.4" cy="0.0" r="1.5" fill="#46e08a" fill-opacity="0.7"/>
+<circle cx="517.0" cy="34.0" r="2.6" fill="#5b9dff" fill-opacity="0.7"/>
+<circle cx="517.0" cy="34.0" r="7" fill="none" stroke="#5b9dff" stroke-opacity="0.18"/>
+<circle cx="494.5" cy="61.3" r="2.6" fill="#a78bfa" fill-opacity="0.69"/>
+<circle cx="494.5" cy="61.3" r="7" fill="none" stroke="#a78bfa" stroke-opacity="0.17"/>
+<circle cx="489.8" cy="95.9" r="1.5" fill="#46e08a" fill-opacity="0.69"/>
+<circle cx="501.6" cy="136.2" r="1.5" fill="#3fd6e0" fill-opacity="0.69"/>
+<circle cx="520.1" cy="180.0" r="2.6" fill="#3fd6e0" fill-opacity="0.7"/>
+<circle cx="520.1" cy="180.0" r="7" fill="none" stroke="#3fd6e0" stroke-opacity="0.18"/>
+<circle cx="552.4" cy="0.0" r="2.6" fill="#3fd6e0" fill-opacity="0.71"/>
+<circle cx="552.4" cy="0.0" r="7" fill="none" stroke="#3fd6e0" stroke-opacity="0.18"/>
+<circle cx="564.5" cy="38.4" r="1.5" fill="#a78bfa" fill-opacity="0.71"/>
+<circle cx="553.3" cy="79.5" r="1.5" fill="#46e08a" fill-opacity="0.71"/>
+<circle cx="559.9" cy="98.5" r="2.6" fill="#46e08a" fill-opacity="0.71"/>
+<circle cx="559.9" cy="98.5" r="7" fill="none" stroke="#46e08a" stroke-opacity="0.18"/>
+<circle cx="586.4" cy="157.6" r="1.5" fill="#5b9dff" fill-opacity="0.72"/>
+<circle cx="571.8" cy="180.0" r="1.5" fill="#5b9dff" fill-opacity="0.71"/>
+<circle cx="633.4" cy="0.0" r="2.6" fill="#46e08a" fill-opacity="0.73"/>
+<circle cx="633.4" cy="0.0" r="7" fill="none" stroke="#46e08a" stroke-opacity="0.19"/>
+<circle cx="634.3" cy="30.4" r="2.6" fill="#5b9dff" fill-opacity="0.73"/>
+<circle cx="634.3" cy="30.4" r="7" fill="none" stroke="#5b9dff" stroke-opacity="0.19"/>
+<circle cx="620.1" cy="64.9" r="1.5" fill="#46e08a" fill-opacity="0.73"/>
+<circle cx="629.3" cy="95.5" r="1.5" fill="#3fd6e0" fill-opacity="0.73"/>
+<circle cx="651.9" cy="152.6" r="1.5" fill="#46e08a" fill-opacity="0.74"/>
+<circle cx="622.2" cy="180.0" r="2.6" fill="#3fd6e0" fill-opacity="0.73"/>
+<circle cx="622.2" cy="180.0" r="7" fill="none" stroke="#3fd6e0" stroke-opacity="0.19"/>
+<circle cx="681.1" cy="0.0" r="2.6" fill="#a78bfa" fill-opacity="0.74"/>
+<circle cx="681.1" cy="0.0" r="7" fill="none" stroke="#a78bfa" stroke-opacity="0.19"/>
+<circle cx="713.0" cy="41.6" r="1.5" fill="#5b9dff" fill-opacity="0.75"/>
+<circle cx="695.2" cy="82.4" r="1.5" fill="#3fd6e0" fill-opacity="0.75"/>
+<circle cx="678.0" cy="98.2" r="1.5" fill="#46e08a" fill-opacity="0.74"/>
+<circle cx="714.0" cy="150.7" r="1.5" fill="#3fd6e0" fill-opacity="0.75"/>
+<circle cx="712.7" cy="180.0" r="1.5" fill="#3fd6e0" fill-opacity="0.75"/>
+<circle cx="745.6" cy="0.0" r="1.5" fill="#3fd6e0" fill-opacity="0.76"/>
+<circle cx="752.4" cy="38.1" r="1.5" fill="#3fd6e0" fill-opacity="0.76"/>
+<circle cx="745.2" cy="70.6" r="1.5" fill="#5b9dff" fill-opacity="0.76"/>
+<circle cx="746.1" cy="104.2" r="1.5" fill="#3fd6e0" fill-opacity="0.76"/>
+<circle cx="751.6" cy="144.5" r="1.5" fill="#46e08a" fill-opacity="0.76"/>
+<circle cx="756.3" cy="180.0" r="1.5" fill="#46e08a" fill-opacity="0.77"/>
+<circle cx="824.0" cy="0.0" r="1.5" fill="#5b9dff" fill-opacity="0.79"/>
+<circle cx="828.4" cy="46.5" r="1.5" fill="#5b9dff" fill-opacity="0.79"/>
+<circle cx="829.4" cy="82.7" r="2.6" fill="#a78bfa" fill-opacity="0.79"/>
+<circle cx="829.4" cy="82.7" r="7" fill="none" stroke="#a78bfa" stroke-opacity="0.21"/>
+<circle cx="806.4" cy="118.5" r="1.5" fill="#46e08a" fill-opacity="0.78"/>
+<circle cx="820.9" cy="130.8" r="2.6" fill="#46e08a" fill-opacity="0.78"/>
+<circle cx="820.9" cy="130.8" r="7" fill="none" stroke="#46e08a" stroke-opacity="0.21"/>
+<circle cx="840.5" cy="180.0" r="1.5" fill="#a78bfa" fill-opacity="0.79"/>
+<circle cx="905.3" cy="0.0" r="1.5" fill="#46e08a" fill-opacity="0.81"/>
+<circle cx="901.0" cy="30.1" r="2.6" fill="#3fd6e0" fill-opacity="0.81"/>
+<circle cx="901.0" cy="30.1" r="7" fill="none" stroke="#3fd6e0" stroke-opacity="0.22"/>
+<circle cx="905.0" cy="82.2" r="1.5" fill="#3fd6e0" fill-opacity="0.81"/>
+<circle cx="895.9" cy="98.2" r="1.5" fill="#5b9dff" fill-opacity="0.81"/>
+<circle cx="870.1" cy="137.8" r="1.5" fill="#a78bfa" fill-opacity="0.8"/>
+<circle cx="911.7" cy="180.0" r="1.5" fill="#5b9dff" fill-opacity="0.81"/>
+<circle cx="938.0" cy="0.0" r="1.5" fill="#46e08a" fill-opacity="0.82"/>
+<circle cx="975.7" cy="25.3" r="1.5" fill="#3fd6e0" fill-opacity="0.83"/>
+<circle cx="944.8" cy="69.6" r="1.5" fill="#3fd6e0" fill-opacity="0.82"/>
+<circle cx="943.6" cy="103.7" r="1.5" fill="#3fd6e0" fill-opacity="0.82"/>
+<circle cx="943.9" cy="149.4" r="1.5" fill="#5b9dff" fill-opacity="0.82"/>
+<circle cx="950.0" cy="180.0" r="1.5" fill="#5b9dff" fill-opacity="0.82"/>
+<circle cx="1006.0" cy="0.0" r="1.5" fill="#46e08a" fill-opacity="0.84"/>
+<circle cx="1014.6" cy="43.2" r="2.6" fill="#3fd6e0" fill-opacity="0.84"/>
+<circle cx="1014.6" cy="43.2" r="7" fill="none" stroke="#3fd6e0" stroke-opacity="0.23"/>
+<circle cx="1012.0" cy="82.8" r="2.6" fill="#a78bfa" fill-opacity="0.84"/>
+<circle cx="1012.0" cy="82.8" r="7" fill="none" stroke="#a78bfa" stroke-opacity="0.23"/>
+<circle cx="1012.2" cy="97.4" r="1.5" fill="#46e08a" fill-opacity="0.84"/>
+<circle cx="1038.3" cy="142.5" r="1.5" fill="#a78bfa" fill-opacity="0.85"/>
+<circle cx="1013.8" cy="180.0" r="1.5" fill="#a78bfa" fill-opacity="0.84"/>
+<circle cx="1087.4" cy="0.0" r="1.5" fill="#5b9dff" fill-opacity="0.86"/>
+<circle cx="1066.5" cy="35.7" r="1.5" fill="#46e08a" fill-opacity="0.85"/>
+<circle cx="1102.0" cy="62.2" r="2.6" fill="#5b9dff" fill-opacity="0.86"/>
+<circle cx="1102.0" cy="62.2" r="7" fill="none" stroke="#5b9dff" stroke-opacity="0.24"/>
+<circle cx="1097.2" cy="121.8" r="1.5" fill="#5b9dff" fill-opacity="0.86"/>
+<circle cx="1101.0" cy="157.7" r="1.5" fill="#46e08a" fill-opacity="0.86"/>
+<circle cx="1101.5" cy="180.0" r="1.5" fill="#5b9dff" fill-opacity="0.86"/>
+<circle cx="1165.2" cy="0.0" r="1.5" fill="#a78bfa" fill-opacity="0.88"/>
+<circle cx="1125.2" cy="40.7" r="2.6" fill="#a78bfa" fill-opacity="0.87"/>
+<circle cx="1125.2" cy="40.7" r="7" fill="none" stroke="#a78bfa" stroke-opacity="0.24"/>
+<circle cx="1131.2" cy="64.5" r="1.5" fill="#3fd6e0" fill-opacity="0.87"/>
+<circle cx="1144.0" cy="107.5" r="1.5" fill="#46e08a" fill-opacity="0.88"/>
+<circle cx="1165.5" cy="140.2" r="1.5" fill="#a78bfa" fill-opacity="0.88"/>
+<circle cx="1155.3" cy="180.0" r="1.5" fill="#3fd6e0" fill-opacity="0.88"/>
+<circle cx="1212.5" cy="0.0" r="1.5" fill="#3fd6e0" fill-opacity="0.9"/>
+<circle cx="1220.7" cy="38.0" r="1.5" fill="#5b9dff" fill-opacity="0.9"/>
+<circle cx="1197.4" cy="71.6" r="1.5" fill="#3fd6e0" fill-opacity="0.89"/>
+<circle cx="1190.9" cy="96.9" r="1.5" fill="#3fd6e0" fill-opacity="0.89"/>
+<circle cx="1196.8" cy="136.4" r="1.5" fill="#a78bfa" fill-opacity="0.89"/>
+<circle cx="1194.6" cy="180.0" r="1.5" fill="#46e08a" fill-opacity="0.89"/>
+<circle cx="1268.2" cy="0.0" r="1.5" fill="#a78bfa" fill-opacity="0.91"/>
+<circle cx="1289.2" cy="30.8" r="1.5" fill="#a78bfa" fill-opacity="0.92"/>
+<circle cx="1276.6" cy="65.4" r="1.5" fill="#a78bfa" fill-opacity="0.91"/>
+<circle cx="1265.8" cy="101.4" r="1.5" fill="#5b9dff" fill-opacity="0.91"/>
+<circle cx="1259.4" cy="135.7" r="1.5" fill="#5b9dff" fill-opacity="0.91"/>
+<circle cx="1256.3" cy="180.0" r="1.5" fill="#46e08a" fill-opacity="0.91"/>
+<circle cx="1357.3" cy="0.0" r="1.5" fill="#3fd6e0" fill-opacity="0.94"/>
+<circle cx="1345.0" cy="38.6" r="1.5" fill="#5b9dff" fill-opacity="0.93"/>
+<circle cx="1314.5" cy="69.7" r="1.5" fill="#46e08a" fill-opacity="0.93"/>
+<circle cx="1350.8" cy="98.5" r="1.5" fill="#a78bfa" fill-opacity="0.94"/>
+<circle cx="1341.8" cy="155.2" r="1.5" fill="#46e08a" fill-opacity="0.93"/>
+<circle cx="1321.0" cy="180.0" r="1.5" fill="#5b9dff" fill-opacity="0.93"/>
+<circle cx="1400.0" cy="0.0" r="1.5" fill="#a78bfa" fill-opacity="0.95"/>
+<circle cx="1400.0" cy="38.2" r="1.5" fill="#a78bfa" fill-opacity="0.95"/>
+<circle cx="1400.0" cy="68.3" r="1.5" fill="#46e08a" fill-opacity="0.95"/>
+<circle cx="1400.0" cy="94.6" r="1.5" fill="#5b9dff" fill-opacity="0.95"/>
+<circle cx="1400.0" cy="153.5" r="2.6" fill="#46e08a" fill-opacity="0.95"/>
+<circle cx="1400.0" cy="153.5" r="7" fill="none" stroke="#46e08a" stroke-opacity="0.27"/>
+<circle cx="1400.0" cy="180.0" r="2.6" fill="#5b9dff" fill-opacity="0.95"/>
+<circle cx="1400.0" cy="180.0" r="7" fill="none" stroke="#5b9dff" stroke-opacity="0.27"/>
+<g transform="translate(919.2 29.200000000000003) scale(3.8)" opacity=".3"><circle cx="16" cy="16" r="14" fill="none" stroke="url(#lg)" stroke-width="1.2"/><path d="M8 20l5-8 5 6 6-9" fill="none" stroke="url(#lg)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="8" cy="20" r="1.6" fill="#3fd6e0"/><circle cx="13" cy="12" r="1.6" fill="#46e08a"/><circle cx="18" cy="18" r="1.6" fill="#5b9dff"/><circle cx="24" cy="9" r="1.6" fill="#a78bfa"/></g>
+<circle class="hxpk" r="3" fill="#9eeaf0"><animateMotion dur="7s" begin="0.0s" repeatCount="indefinite" path="M553.3 79.5L620.1 64.9L634.3 30.4L713.0 41.6L752.4 38.1L828.4 46.5L901.0 30.1L938.0 0.0L1014.6 43.2L1066.5 35.7"/></circle>
+<circle class="hxpk" r="3" fill="#c6b6ff"><animateMotion dur="9s" begin="1.7s" repeatCount="indefinite" path="M714.0 150.7L678.0 98.2L695.2 82.4L746.1 104.2L829.4 82.7L828.4 46.5L824.0 0.0L905.3 0.0L938.0 0.0L975.7 25.3"/></circle>
+<circle class="hxpk" r="3" fill="#8ff0b8"><animateMotion dur="8s" begin="3.4s" repeatCount="indefinite" path="M828.4 46.5L901.0 30.1L905.3 0.0L938.0 0.0L1006.0 0.0L1087.4 0.0L1066.5 35.7L1102.0 62.2L1144.0 107.5L1131.2 64.5"/></circle>
+<circle class="hxpk" r="3" fill="#9eeaf0"><animateMotion dur="11s" begin="5.1s" repeatCount="indefinite" path="M629.3 95.5L651.9 152.6L714.0 150.7L751.6 144.5L820.9 130.8L806.4 118.5L829.4 82.7L895.9 98.2L943.9 149.4L943.6 103.7"/></circle>
+</svg>
   <span class="sp"></span><span class="sub" id="hnet"></span><button class="b" id="themeb" type="button"></button><span class="pill viewer-only" id="vbadge">View only</span><button class="b viewer-only" id="vout">Sign out</button><a class="b admin-only" href="/" style="padding:6px 12px;border-radius:10px;background:rgba(255,255,255,.08);color:var(--text)">Settings</a>
 </header>
 <nav id="tabs" class="glass"></nav>
+<div id="ctrl" class="glass">
+  <div class="panel" id="leds">
+    <button class="lamp" data-l="rx" data-go="packets" style="--c:#46e08a" title="A packet was heard"><i></i>RX</button>
+    <button class="lamp" data-l="tx" data-go="packets" style="--c:#f4b740" title="This node sent a packet"><i></i>TX</button>
+    <button class="lamp" data-l="adv" data-go="nbrs" style="--c:#a78bfa" title="An advert was heard"><i></i>ADV</button>
+    <button class="lamp" data-l="msg" data-go="chat" style="--c:#3fd6e0" title="A channel message came in"><i></i>MSG</button>
+    <button class="lamp admin-only" data-l="dm" data-go="chat" style="--c:#f778ba" title="A direct message came in"><i></i>DM</button>
+    <button class="lamp" data-l="mq" data-go="mqtt" style="--c:#5b9dff" title="Uploaded to an MQTT server"><i></i>MQTT</button>
+    <button class="lamp" data-l="al" data-go="chat" style="--c:#ff5b5b" title="Someone mentioned this node, or an upload failed"><i></i>ALERT</button></div>
+  <div class="onair" id="onair">MESH LIVE</div>
+  <div class="ticker" id="ticker"><div id="tick"></div></div>
+  <div class="clock mono" id="clock"></div>
+</div>
 <main>
 <section id="t-overview">
   <div class="two">
@@ -110,7 +452,8 @@ details{margin-top:6px}summary{cursor:pointer;color:var(--cyan);font-size:13px}
     </div>
     <div class="card glass"><h3>Health over time</h3><div class="chart"><canvas id="g-health" style="height:120px"></canvas><div class="tip"></div></div></div>
   </div>
-  <div class="grid" id="tiles"></div>
+  <div class="gh">Radio</div><div class="grid" id="tiles"></div>
+  <div class="gh">Node and mesh</div><div class="grid" id="tiles2"></div>
   <div class="card glass"><h3>Mesh check for this spot</h3><div id="warns"><span class="dim">Collecting data...</span></div></div>
   <div class="card glass"><h3>This node elsewhere</h3><div class="row" id="nlinks"><span class="dim">Loading…</span></div></div>
 </section>
@@ -128,6 +471,10 @@ details{margin-top:6px}summary{cursor:pointer;color:var(--cyan);font-size:13px}
     <div class="card glass"><h3>MQTT uploads per 5 minutes</h3><div class="chart"><canvas id="g-mq"></canvas><div class="tip"></div></div></div>
   </div>
   <div class="card glass" id="c-flow"><h3>Where packets went</h3><div id="g-flow"></div></div>
+  <div class="card glass"><div class="row" style="margin-bottom:4px"><h3 style="margin:0">Packet types, recent packets</h3><span class="sp"></span><select id="ptbin"><option value="60">per minute</option><option value="300" selected>per 5 minutes</option><option value="900">per 15 minutes</option></select></div>
+    <div id="ptpick" style="display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12.5px;margin-bottom:6px"></div>
+    <div class="chart"><canvas id="g-pt"></canvas><div class="tip"></div></div>
+    <p class="dim" style="font-size:12px;margin:6px 0 0">From the last packets this page has seen (up to 3,000), heard and sent. Tick the kinds to compare.</p></div>
 </section>
 <section id="t-map">
   <div class="row glass" style="padding:10px 14px;border-radius:14px"><select id="mapsel" title="Map style"></select><label><input type="checkbox" id="showreg" checked> Region nodes</label><span id="areas" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center"></span><span class="dim" id="mapnote"></span><button class="b admin-only" id="locset" style="margin-left:auto">Set this node's location</button></div>
@@ -152,7 +499,7 @@ details{margin-top:6px}summary{cursor:pointer;color:var(--cyan);font-size:13px}
   <div class="card glass admin-only"><h3>Trace route</h3>
     <div class="row"><input id="trpath" maxlength="64" placeholder="Repeater IDs, e.g. a1 or a1,b2" style="flex:1" class="mono"><label><input type="checkbox" id="trback" checked> and back</label><button class="b p" id="trgo">Trace</button></div>
     <div id="trout" style="margin-top:8px"><span class="dim" style="font-size:12px">Sends a trace out through the repeaters you list; each one adds the signal it heard. "And back" returns it the same way so you see both directions. Or press Trace on a neighbour below.</span></div></div>
-  <div class="card glass" id="c-nbrs"><h3>Neighbours</h3><div class="scroll"><table><thead><tr><th>Name</th><th>ID</th><th>SNR (dB)</th><th>Signal</th><th>Distance</th><th>Last heard</th><th></th></tr></thead><tbody id="nbody"></tbody></table></div></div>
+  <div class="card glass" id="c-nbrs"><div class="row" style="margin-bottom:8px"><h3 style="margin:0">Neighbours</h3><span class="sp"></span><input id="nbfilter" maxlength="30" placeholder="Filter by name or ID" style="width:200px"><select id="nbsig"><option value="">Any signal</option><option value="5">Strong only</option><option value="0">Good or better</option></select></div><div class="scroll"><table><thead><tr><th>Name</th><th>ID</th><th>SNR (dB)</th><th>Signal</th><th>Distance</th><th>Last heard</th><th></th></tr></thead><tbody id="nbody"></tbody></table></div></div>
   <div class="card glass"><h3>All nodes heard (adverts)</h3><div class="scroll"><table><thead><tr><th>Name</th><th>Type</th><th>ID</th><th>Hops</th><th>SNR (dB)</th><th>Distance</th><th>Seen</th></tr></thead><tbody id="allbody"></tbody></table></div></div>
 </section>
 <section id="t-packets">
@@ -166,9 +513,11 @@ details{margin-top:6px}summary{cursor:pointer;color:var(--cyan);font-size:13px}
 </section>
 <section id="t-chat">
   <div class="card glass"><div class="row"><select id="chsel"></select><span class="dim">Channels you can read: Public, plus hashtags added in Insights.</span></div>
-    <div id="chatlog" class="scroll" style="height:460px;display:flex;flex-direction:column;gap:6px;padding:4px"></div>
+    <div class="meshbox"><canvas id="chatsky" aria-hidden="true"></canvas>
+    <div id="chatlog" class="scroll" style="height:460px;display:flex;flex-direction:column;gap:6px;padding:4px"></div></div>
     <div id="chatat" class="glass" hidden style="margin-top:8px;padding:6px;border-radius:12px;display:flex;flex-wrap:wrap;gap:6px"></div>
-    <div class="row admin-only" style="margin-top:10px"><input id="chatin" maxlength="140" placeholder="Message as this node. Type @ to mention someone" style="flex:1"><button class="b p" id="chatsend">Send</button></div>
+    <div class="replybar admin-only" id="chatreply" hidden><span>↩ Replying to <b id="rpname"></b></span><span class="q" id="rpq"></span><button class="b" id="rpx" title="Cancel reply" style="padding:4px 10px">✕</button></div>
+    <div class="row admin-only" style="margin-top:10px"><input id="chatin" maxlength="140" placeholder="Message as this node. Type @ to mention someone" style="flex:1"><span class="dim mono" id="chatleft" style="min-width:34px;text-align:right" title="Bytes left">140</span><button class="b p" id="chatsend">Send</button></div>
     <p class="dim admin-only" style="font-size:12px" id="chatnote">Messages go out under this node's name. Each one is a flood that every repeater resends, so keep it to what's needed.</p></div>
   <div class="card glass admin-only"><h3>Direct messages</h3>
     <div id="dmoff"><p class="dim" style="margin-top:0">Gives this node a second identity, a chat contact like a phone running MeshCore. People add it from its advert and message it; you read and reply here. The repeater keeps working exactly as before. Off by default.</p>
@@ -209,6 +558,34 @@ details{margin-top:6px}summary{cursor:pointer;color:var(--cyan);font-size:13px}
 <section id="t-mqtt">
   <div class="card glass"><h3>Servers this node uploads to</h3><table><thead><tr><th>Slot</th><th>Server</th><th>State</th><th>Uploads</th><th>Errors</th><th>Success</th></tr></thead><tbody id="mbody"></tbody></table>
   <p class="dim">Add or change servers on the <a href="/">Settings</a> page (up to 6).</p></div>
+  <div class="card glass admin-only"><h3>Per-server options</h3>
+    <p class="dim" style="margin-top:0">Pick which kinds of packet each server receives (an analyzer usually wants them all; your own Home Assistant may want only adverts), how often this node posts its status, and the area code analyzers file it under.</p>
+    <div class="row"><select id="mqslot"></select><span class="dim" id="mqslotnote"></span></div>
+    <div id="mqtypes" style="display:flex;flex-wrap:wrap;gap:6px 14px;margin:6px 0 10px;font-size:13px"></div>
+    <div class="row"><button class="b" id="mqall">All</button><button class="b" id="mqsave">Save for this server</button><span id="mqmsg" class="dim" style="font-size:13px"></span></div>
+    <div class="row" style="margin-top:10px"><label>Status every <input type="number" id="mqint" min="1" max="60" style="width:70px"> minutes</label><label>Area code (IATA) <input id="mqiata" maxlength="8" style="width:90px" class="mono" placeholder="SMF"></label><button class="b" id="mqsave2">Apply</button><span id="mqmsg2" class="dim" style="font-size:13px"></span></div>
+    <p class="dim" style="font-size:12px;margin-bottom:0">Changing the status interval or area code reconnects the servers.</p></div>
+  <div class="card glass admin-only" id="lkcard"><h3>Mesh link <span class="pill bad" style="vertical-align:2px">Advanced</span></h3>
+    <div class="msg bad"><b>This can flood your mesh.</b><div class="why">A link carries packets from another mesh, maybe in another city, onto your radio channel, and yours onto theirs. Every packet it brings in uses airtime that local people need, and every repeater that hears it repeats it. Only set this up with another mesh's owner, on a server you both control, for a reason both meshes agreed on.</div></div>
+    <p class="dim">How it works: the two owners share a private MQTT server (one you run, not an analyzer or public broker) and the same 64-character link key. This node sends the kinds of packet you pick that it hears close by; the other node puts them on its air, and the other way round. Every frame is signed with the key and carries the sender's ID, so nobody else on the server can inject packets; old or repeated frames are dropped, and only the first node to link with you is accepted.</p>
+    <div id="lklaw" class="msg info" style="margin:8px 0"><b>Airtime limits here</b><div class="why">Reading…</div></div>
+    <div class="row"><span id="lkstate" class="pill">…</span><span id="lkpeer" class="dim" style="font-size:12.5px"></span></div>
+    <div id="lkwarn"></div>
+    <div id="lkstats" class="dim mono" style="font-size:12px;margin:6px 0;white-space:pre-wrap"></div>
+    <b>Private server</b>
+    <div style="display:grid;grid-template-columns:2fr 90px 1fr 1fr;gap:8px;margin:6px 0 4px">
+      <input id="lkhost" maxlength="63" placeholder="mqtt.your-domain.org" autocomplete="off" class="mono">
+      <input id="lkport" type="number" min="1" max="65535" value="8883">
+      <input id="lkuser" maxlength="48" placeholder="Username" autocomplete="off">
+      <input id="lkpass" type="password" maxlength="64" placeholder="Password (8+)" autocomplete="new-password"></div>
+    <p class="dim" style="font-size:12px;margin:0 0 10px">Always encrypted (mqtts), and the server's certificate must check out, so use a real certificate (Let's Encrypt is fine). The password is kept on the node and never shown again.</p>
+    <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px">
+      <label>Link's share of airtime <input type="number" id="lkshare" min="0.1" max="10" step="0.1" value="1" style="width:80px"> %</label>
+      <label>Only packets heard within <select id="lkhops"><option value="0" selected>0 hops (direct)</option><option value="1">1 hop</option><option value="2">2 hops</option><option value="3">3 hops</option></select></label></div>
+    <p class="dim" style="font-size:12px;margin:4px 0 8px">The share is time this node may spend putting link traffic on the air, over the last hour. Remember every repeater that hears it repeats it, so the mesh as a whole carries several times this.</p>
+    <div class="row"><b>Carry</b><label><input type="checkbox" id="lkt5" checked> Channel messages</label><label><input type="checkbox" id="lkt2"> Direct messages (with their acks and paths)</label><label><input type="checkbox" id="lkt4"> Adverts</label></div>
+    <div class="row"><input id="lkkey" maxlength="64" placeholder="Link key: 64 hex characters, the same on both ends (blank keeps the saved one)" style="flex:1" class="mono" autocomplete="off"><button class="b" id="lkgen">Make a key</button></div>
+    <div class="row"><button class="b" id="lkon">Turn on… (for 24 hours)</button><button class="b" id="lkoff">Turn off</button><button class="b" id="lkrepair" title="Forget the paired node, so the next one with the key can link">Pair again</button><span id="lkmsg" class="dim" style="font-size:13px"></span></div></div>
   <div class="card glass"><h3>Regional feed</h3>
     <div class="row"><span class="dim" id="fdnote">What every observer in your area uploaded, from your regional analyzer.</span><span class="sp"></span><label><input type="checkbox" id="fdmine"> Only packets this node also heard</label></div>
     <div class="scroll" style="max-height:480px;margin-top:8px"><table><thead><tr><th>Time</th><th>Heard by</th><th>Area</th><th>Type</th><th>Route</th><th>SNR</th><th>RSSI</th><th>Observers</th><th>Hops</th><th>Here</th></tr></thead><tbody id="fdbody"></tbody></table></div></div>
@@ -255,6 +632,56 @@ details{margin-top:6px}summary{cursor:pointer;color:var(--cyan);font-size:13px}
     <div class="row"><select id="g2tx"></select><button class="b" id="g2set">Save</button><span class="dim" id="g2msg">Loading...</span></div>
     <p class="dim" id="g2say" style="margin:0 0 8px"></p>
     <p class="dim" style="margin:0">The setting is what the radio feeds the amplifier, not the output; the outputs are B&amp;Q's own measurements (&plusmn;2 dB). The amplifier only works from a 15 V USB-C PD charger (20 W or more, with a C-to-C cable) or 9-19 V DC: on an ordinary 5 V USB port it is off and only the red LED is lit (red, green and blue lit = powered). Sending at setting 17 draws about 0.85 A at 14 V. Never send without the antenna on.</p></div>
+  <div class="card glass" id="regcard"><h3>Regions (scopes)</h3>
+    <p class="dim" style="margin-top:0">A <b>region</b> is a name for part of the mesh, like your county or city. Phones can send a channel message <i>scoped</i> to a region, and only repeaters that carry that region pass it on, so a local chat stays local instead of crossing the whole state. Messages with no scope (most of today's traffic) belong to <b>*</b>, the wildcard. Regions can sit inside each other (a city inside a county).</p>
+    <div class="two">
+      <div><div class="row" style="justify-content:space-between"><b>This repeater's regions</b><button class="b" id="rgread">Refresh</button></div>
+        <pre id="rgtree" style="min-height:90px">Loading…</pre>
+        <div class="dim" style="font-size:12px;margin-top:6px"><b>F</b> = floods allowed (passed on) · <b>^</b> = home region · no F = carried but not passed on</div>
+        <div class="row" style="margin-top:8px"><span>Default scope <b id="rgdef">…</b></span><span class="dim">· home <b id="rghome">…</b></span></div></div>
+      <div><b>Change</b>
+        <div class="row" style="margin-top:8px"><input id="rgname" maxlength="30" placeholder="Region name, e.g. sac-county" style="flex:1"><input id="rgparent" maxlength="30" placeholder="Inside (optional)" style="width:150px"></div>
+        <div class="row" style="flex-wrap:wrap;gap:6px"><button class="b" data-rg="put">Add</button><button class="b" data-rg="allowf">Pass on floods</button><button class="b" data-rg="denyf">Stop passing on</button><button class="b" data-rg="home">Make home</button><button class="b" data-rg="default">Make default scope</button><button class="b" data-rg="nodefault">Clear default scope</button><button class="b" data-rg="remove">Remove</button></div>
+        <div id="rgmsg" class="dim" style="font-size:13px;min-height:18px"></div>
+        <details><summary>What each button does</summary><div class="dim" style="font-size:12.5px;line-height:1.55;margin-top:6px">
+          <b>Add</b> creates the region (inside another one if you fill that in) with floods passed on.<br>
+          <b>Pass on / Stop passing on</b>: whether this repeater resends floods scoped to that region. Stopping <b>*</b> means unscoped messages, almost everything on most meshes today, are no longer repeated here: only do that if your whole area has moved to regions.<br>
+          <b>Home</b>: the region this node belongs to.<br>
+          <b>Default scope</b>: the region this repeater puts on what it sends itself (its adverts; a room server's posts too). Needs MeshCore 1.15 or newer nodes around it to mean anything.<br>
+          <b>Remove</b> deletes a region with nothing inside it. Changes are saved as you make them.</div></details>
+      </div></div>
+    <div style="margin-top:12px"><div class="row"><b>What the neighbours carry</b><span class="sp"></span><button class="b" id="rgdisc">Ask neighbours</button></div>
+      <p class="dim" style="margin:4px 0 8px;font-size:12.5px">Asks each repeater heard directly which regions it carries (one short direct request each, not a flood). Use the same names as your neighbours so scoped messages make it through.</p>
+      <div id="rgnb" class="dim">Not asked yet.</div></div></div>
+  <div class="card glass" id="fwdcard"><h3>Forward rules</h3>
+    <p class="dim" style="margin-top:0">Extra rules this repeater checks before it resends a <b>flood</b> packet. Direct-routed packets are never held back by these: someone picked this node as their route. All are off until you set them. Too strict and messages stop getting through, so change one thing at a time and watch the numbers below.</p>
+    <div class="two">
+      <div>
+        <b>Airtime reserve</b><p class="dim" style="margin:4px 0;font-size:12.5px">Stop repeating floods while this node has spent more than this share of the last minute transmitting. Keeps one busy repeater from hogging the channel. 0 = off; 10 % is a reasonable ceiling for a busy spot.</p>
+        <div class="row"><input type="range" id="fwres" min="0" max="50" step="1" style="flex:1"><b id="fwresv" style="min-width:52px;text-align:right">off</b></div>
+        <b>Path ID sizes to repeat</b><p class="dim" style="margin:4px 0;font-size:12.5px">Floods carry 1, 2 or 3-byte repeater IDs in their path. Nodes older than MeshCore 1.14 may mishandle the longer ones; untick a size to stop repeating it. Keep all three unless your mesh agreed otherwise.</p>
+        <div class="row"><label><input type="checkbox" id="fwh1"> 1 byte</label><label><input type="checkbox" id="fwh2"> 2 bytes</label><label><input type="checkbox" id="fwh3"> 3 bytes</label></div>
+        <b>Block list</b><p class="dim" style="margin:4px 0;font-size:12.5px">Repeater IDs (as shown on the Neighbours tab, 2 to 6 hex characters, commas between) whose floods this node won't pass on, and whose adverts it won't repeat. For a misbehaving node that floods the mesh. 16 at most.</p>
+        <div class="row"><input id="fwblock" maxlength="150" placeholder="e.g. a1, 3f9c" style="flex:1" class="mono"></div>
+      </div>
+      <div>
+        <b>Caps per kind of packet</b><p class="dim" style="margin:4px 0;font-size:12.5px">At most this many floods of a kind passed on each minute (0 = no cap). Adverts are the usual one to cap: they repeat across the whole mesh.</p>
+        <div id="fwcaps" style="display:grid;grid-template-columns:1fr 70px;gap:4px 10px;align-items:center;font-size:13px"></div>
+      </div></div>
+    <div class="row" style="margin-top:10px"><button class="b p" id="fwsave">Save rules</button><span id="fwmsg" class="dim" style="font-size:13px"></span></div>
+    <div id="fwstats" class="dim" style="font-size:12.5px"></div>
+    <details style="margin-top:10px"><summary>Hop limits and loop detection (MeshCore's own)</summary>
+      <p class="dim" style="font-size:12.5px">Floods that have already crossed this many repeaters are not passed on. Lower numbers keep traffic local; too low and far nodes can't reach each other. MeshCore's defaults are 64.</p>
+      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px">
+        <label>Any flood <input type="number" id="hlmax" min="1" max="64" style="width:70px"></label>
+        <label>Unscoped floods <input type="number" id="hlun" min="1" max="64" style="width:70px"></label>
+        <label>Adverts <input type="number" id="hladv" min="1" max="64" style="width:70px"></label>
+        <label>Loop detection <select id="hlloop"><option>off</option><option>minimal</option><option>moderate</option><option>strict</option></select></label></div>
+      <div class="row" style="margin-top:8px"><button class="b" id="hlsave">Apply</button><span id="hlmsg" class="dim" style="font-size:13px"></span></div></details></div>
+  <div class="card glass" id="tlscard"><h3>Secure web page (HTTPS)</h3>
+    <p class="dim" style="margin-top:0">Encrypts this page, so your password, the sign-in cookie and settings can't be read by anything else on your network. The node makes its own certificate, so the browser warns the first time: check the fingerprint below matches, then accept it (or download the certificate and trust it on your phone or computer). Plain <code>http://</code> then forwards to <code>https://</code>. Needs a restart to switch.</p>
+    <div class="row"><span id="tlsstate" class="pill">…</span><button class="b" id="tlson">Turn on</button><button class="b" id="tlsoff">Turn off</button><a class="b" id="tlscert" href="/api/hx/cert" hidden>Download certificate</a></div>
+    <div id="tlsinfo" class="dim mono" style="font-size:12px;margin-top:8px;word-break:break-all"></div></div>
   <div class="card glass"><h3>Role</h3><div id="rolecard"><span class="dim">Loading...</span></div></div>
   <div class="card glass"><h3>Updates</h3><div class="row"><select id="chan"><option value="stable">Stable</option><option value="beta">Beta</option></select><button class="b" id="chk">Check for updates</button><span class="dim" id="chkmsg"></span></div></div>
   <div class="card glass"><h3>Alerts (Discord or ntfy)</h3><div id="alertcard"><span class="dim">Loading...</span></div></div>
@@ -400,297 +827,89 @@ function dur(s){const d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.fl
 const fmtT=t=>new Date(t*1000).toLocaleString([],{month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"});
 async function api(path,opt){const r=await fetch(path,opt);if(r.status===401){if(!S.viewer)showLogin();throw new Error("auth")}if(!r.ok)throw new Error(path+" "+r.status);return r.json()}
 
-// ================================================================ background and header art: hills and radios passing packets, as on the Hoptics site
-// ---- Hoptics scene: the background and header art. A 3D model of the Sacramento Valley with radios on its towns
-// and hilltops passing packets along, hop by hop, in the Hoptics wireframe style. All made-up; nothing is fetched. It draws at most
-// 30 times a second, stops while the tab is hidden, and holds still for people who ask for reduced motion.
-const HxScene = (() => {
-  "use strict";
-  const still = matchMedia("(prefers-reduced-motion: reduce)");
-  const jobs = new Set();
-  let raf = 0, last = 0;
-  const tick = (now) => {
-    raf = 0;
-    if (document.hidden || still.matches || !jobs.size) return;
-    if (now - last >= 33) { last = now; for (const j of jobs) if (!j.paused) j.frame(now); }
-    raf = requestAnimationFrame(tick);
-  };
-  const run = () => { if (!raf && !document.hidden && !still.matches && jobs.size) raf = requestAnimationFrame(tick); };
-  const redrawAll = () => { for (const j of jobs) j.frame(performance.now()); };
-  document.addEventListener("visibilitychange", run);
-  still.addEventListener("change", () => { redrawAll(); run(); });
-  let rz = 0;
-  addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(() => { for (const j of jobs) j.resize(); redrawAll(); }, 150); });
-
-  // seeded random, so the hills are the same on every visit
-  const seeded = (s) => () => ((s = (s * 16807) % 2147483647) - 1) / 2147483646;
-  const height = (x, z) => {
-    const r1 = Math.exp(-((x - .35) ** 2) / .05 - ((z - .55) ** 2) / .08);
-    const r2 = .8 * Math.exp(-((x + .5) ** 2) / .07 - ((z - .72) ** 2) / .05);
-    const r3 = .6 * Math.exp(-((x - 1.0) ** 2) / .04 - ((z - .3) ** 2) / .05);
-    const r4 = .5 * Math.exp(-((x + 1.05) ** 2) / .05 - ((z - .35) ** 2) / .06);
-    const n = .08 * Math.sin(x * 9 + z * 4) * Math.cos(z * 11 - x * 3) + .05 * Math.sin(x * 23 + z * 17);
-    return Math.max(0, r1 + r2 + r3 + r4 + n + .1);
-  };
-  const fit = (cv, w, h) => {
-    const dpr = Math.min(2, devicePixelRatio || 1); // sharp on Retina and phone screens
-    cv.width = Math.max(1, Math.round(w * dpr)); cv.height = Math.max(1, Math.round(h * dpr));
-    return dpr;
-  };
-  const bez = (a, m, b, k) => (1 - k) ** 2 * a + 2 * (1 - k) * k * m + k * k * b;
-  const ease = (u) => 1 - (1 - u) ** 3;
-
-  // the page background: colors() returns { line, acc, text, soft, bg, glow (0..1) } from the page's own theme
-  // ---- the Sacramento Valley in 3D, seen from the south: the Coast Range on the left, the Sutter Buttes in the
-  // middle, the Sierra foothills rising on the right, cut by their river canyons. Real heights
-  // (below), stretched 6x so the hills read. Radios sit on real towns and hilltops.
-  const LAT0 = 38.25, LAT1 = 39.45, LON0 = -122.45, LON1 = -120.35, KX = 86.6, KZ = 111; // km per degree here
-  const RIVERS = { // [lat, lon] down to the mouth, roughly
-    sac: [[39.45, -122.02], [39.21, -122.0], [39.0, -121.93], [38.8, -121.72], [38.68, -121.6], [38.58, -121.51], [38.42, -121.52], [38.25, -121.57]],
-    feather: [[39.45, -121.6], [39.14, -121.6], [38.98, -121.57], [38.79, -121.61]],
-    yuba: [[39.42, -120.8], [39.27, -121.2], [39.18, -121.45], [39.14, -121.59]],
-    bear: [[39.12, -120.75], [39.03, -121.2], [38.94, -121.5], [38.94, -121.58]],
-    american: [[38.72, -121.15], [38.64, -121.27], [38.6, -121.42], [38.6, -121.51]],
-  };
-  const RADIOS = [ // name, lat, lon, repeater? (repeaters stand on high ground), label?
-    ["Sutter Buttes", 39.206, -121.82, 1, 1], ["Mt Vaca", 38.4, -122.105, 1, 1], ["Blue Ridge", 38.75, -122.14, 1, 0],
-    ["Pine Hill", 38.716, -120.985, 1, 1], ["Auburn", 38.9, -121.07, 1, 1], ["Grass Valley", 39.22, -121.06, 1, 1],
-    ["Placerville", 38.73, -120.8, 1, 1], ["Georgetown", 38.91, -120.84, 1, 0], ["Sacramento", 38.58, -121.49, 1, 1],
-    ["Davis", 38.545, -121.74, 0, 1], ["Woodland", 38.68, -121.77, 0, 0], ["Dixon", 38.45, -121.82, 0, 0],
-    ["Vacaville", 38.36, -121.99, 0, 0], ["Elk Grove", 38.41, -121.37, 0, 0], ["Rancho Cordova", 38.59, -121.3, 0, 0],
-    ["Folsom", 38.68, -121.17, 0, 1], ["Orangevale", 38.68, -121.22, 0, 0], ["Citrus Heights", 38.71, -121.28, 0, 0],
-    ["Roseville", 38.75, -121.29, 0, 1], ["Rocklin", 38.79, -121.24, 0, 0], ["Lincoln", 38.89, -121.29, 0, 0],
-    ["Yuba City", 39.14, -121.62, 0, 1], ["Marysville", 39.15, -121.58, 0, 0], ["Natomas", 38.65, -121.52, 0, 0],
-    ["Cameron Park", 38.67, -120.99, 0, 0], ["Wheatland", 39.01, -121.42, 0, 0], ["Colusa", 39.21, -122.01, 0, 0],
-    ["Williams", 39.15, -122.15, 0, 0], ["Galt", 38.26, -121.3, 0, 0], ["Winters", 38.52, -121.97, 0, 0],
-  ];
-  // real heights: a 60 x 40 grid over the area above, south to north, west to east, in metres (Open-Meteo elevation API,
-  // 90 m Copernicus DEM; sampled Dec 2026), two base-64 characters a point
-  const DEM = (() => {
-    const A = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_", s = "AHAUBZAyAMAGDkF9AgB9AQAJAHAIAKAKAJAIAEACAAAAACAAAAAAAAAAAAACAFAJAOAQAVAWAcAjA8A9BsCOBdCnCKCtEgGJH5GJGDJJJdKdMUMwN8O8T9UlAWBJCpBqAoAMBGE0DWA-AfBRAaAMAcATAMAHAEACABAAAAAAAAABAAAAACAEANAJAPASAWAaAoApA1A8BsBjBQBQCECxCqFlEaGCE0GnKBMfM9LsN3OyRxVHB0D9DGBAAXAdBqGyHVBMBBD4CaD3AdAUAQAAAFADABAAAAAAAAAAAAACADAHAHAKANASATAWAnA3BFA9BDA8BYBqCbE2EWGbE4FtIAHcK5M2MpN1Q2RiRoTjFKE8ClAqAUATDnHCCiB1CKGDBGAxAiAXAPALAIAFADACABAAABAAAAABAEAHAKAKAOASAWAbAeAoBMBXBcBFBRCQDGFWFSGLGjIHIiFvMwM4NoNYNYP2TQX3LuGICwAaAXB0EsDfEYCaGvDrBRBWAfAZARAOAKAHAFAEAEADAAABAJADAFAHALAPASARAXAdAiA2AyBDBqBZBeDADWDmG0GqHYH1JrMZGEJZMMM3O_RPUOYGFZFyA3AZDGIbGxFMHpGBI8HfCQBSAjAaAUAQAMAJAIAHAEABAAAAABACAEAJAOASATAXAjAlAnAoBBA6BEBLCKCWDMFHGzHvH5JWLEMKMJMiNWPTQkQtUlTlIPA7AjCVG7G-IGEhEnKmFHCaCxA6AnAdAXAZAQAMALAHAEADAAAAAAADAFAGANAPAYAdAYAkAsA6AyA8BABoC7DcDaE2FVHdI6HyJmMDOjPJPORDR6UVVAXSBUAuAtGMIYJlE1EcFXHcH5CeBxBKAtAdAZAZAaAOALAHAGADABABACACAFAIANAcAXAcApAcAtAtBKA2BSCXCrDaDyFHGYH_I4JpMdOLL1OyRTRQRdUqOEOvBBBsBfCeGaHKE9B_D0EVEUDsBTAwAnAkAcAXATAQAMAJAHAEACAFADAEAHALAOAQAWAkAiAwAgA0AvA5CMCCCvDwEZEoGwH6JjK6L8N4OIQsSETbVNWPUkWSETD_GqDAGMExGHB_B_ChHREDB2AyAoAjAdAYAWARAMANAGAGADACADAHALALATASASAnAvA1AoAvBHBpCICuB5DSC2EeHZI2KmKRK2MMOTO_Q5S4U9WqZOZqHcIrE0FvFQIzDJB_E0FvHpCkBSBBAoAiAdAbATARAOAMAHAEADAEAGARALAOANASAZAkAzA9A-AxBbCdCeEHEhCxEyEYGNHuKGLkMDOUO-RrR5S-VVVVXcZgJMFqGhDcIAEWB_CmGuKqHoCCBtA6AqAjAgAZAUARAPAGAFAFADAFAGAJATANAWAbAaAjAyA6BXBJB-CKExEbFgD_FXEwHTIiJtKDLlMzQgNcRRT3VRW6ZEYaEsDODSChEQB_B_GcLfIcIWB5BhA1AvAlAgAZAUARALAIAGAEAEAJADAFAJASAYAhArAeAoA8BYBxCJCVE1E5GOEgGuIgE7HcJzJLKcJIPHRvTMUzVIX6Z5cND6DTDpFyC4B_DVI_KzGsFfBnBHA2AsAlAiAaAVAUAMAIAIADAGAEAIAHALASAaAeAsA4BHAyBSBpDeC6FkFGGWGlFxJAGEKXGIIwKlKAMaQFTPW3X-ZIZvbgGVGyDYCqETCCEiLaG5FiCEBdA4AxArAnAkAgAaAVAMAQAHABAFABAIAIANASAcAuAuA0BHBTBXBwDdE6F7F3HJGjHPH4ILKBLRMvL7MsOxRyVeVHXXWjZbanFNEWDqFfDxE4FCHZDuBkBGBCAzAwAuApAiAbAWAPALAKAHAFAGAFAEAIARAZAbAzAxA1BABfCECECiDvFTH7GHFqHBIJIWKZKOLAMTN0P0RMTaTuXdYFZJasFgC8FaG8FrDfKxFyBsBSC5BNA6A1A3BEA6AWAUAQAKAIAIAFAOAFAFALAQAYAhAmArA0BGBeCBCECiCrE2F2E-EzFmHUIVKJM7OIPaP9QfTeRiUnVDV8X2ZJFUDwJfJzEbETIsESBdEcCqBkBEBDA-A8AVARAMALAKAIAGAMAIAFAJALARAWAhAlAsA1BCClCNChD8DWCwD-GNGoHeEYF4GcIxKGO-PeRvQeS1Q6PvQ_SBWUFyE2FJHqHHJgIhCACrHbCSByBLA2AzAdALALAJAJAIAOAGAKAGAGAIAMASAXAaAjAhA8ByBpCpClCEF4GPD7GHDiE2HgKdIgMQOcNpOdRMSYVyW3XtXwaMaMIqG-HoH2J7KBF2B1E7GhC0BrBdAzAtALAHAHAHAHAHAFAFAIAHAIAJANARAYAdAnAoBLBzB3CJDUDrFyGVFBEPG4JRJUK4KULaPuRCT0TaV0SPV7XwYcZmZNK-KDKkIXGcLDDaCrHYD4C-BuBaA-AQAJAGAGAIAHAHAGAFAJAMAIALAPASAYAbAhAqBJCODADEDvFRDrG2HBHdIbKCJ9LRMsNtOtR3T-WqXGWYZ_WYXBX6Y2LdMDGVKZF4H5CeIAG9DyCbBnBQAeAQAIAGAGAJAHAFAFAGAIAKAKANAPAUAZAeAjArA7BZBrCjECFlGgHSHdIiI7KNLrMaNwO2TcTfUrU2U2WGYPZNazYDbUL8FkEBFzLuG7GDFNEkDmCCBcA6AmATAIAGALAIAHAGAGAHAKARALARARAUAaAdAkAtA-BaBrCzF0GuHeHiDAJCKkLnLLNcPGP1TpSVTeSvUkRNYHaKbGa1bwGKHpHTECJrDkEZFOETChBqBLAuAXAOAIAHAKAIAGAGAHAIAKAMAOAQATAWAZAcAfAsBICTDeEwGIGkGxH6GaJIDwDvFkLvLWPsSBIbUHS9V5YCTAViXMZvaiGjJUI7IiIkDMDxEGDKBzBPA5AfAMAIAHAHAIAIAIAIAJAJALANAMAPAVAcAZAhAoBEBJCKDZG7GTGbIIIkIyE2JwL2LXHkP5Q0L8J4Q2UET0YqY3Thb1aKa-KBJcIRHkHUDMC1DjCbBPA3ApAVAJAIAIAIAJALAJAQAKAKAOAOANAQAVAVAZAhAlBWB3CJEaDLG1G0ILH-JwJUEsMIOhPpMBLIM8IaTKP7W3UlZBYgblc-eOIHG8F8FgGACqCeBdBBA6AoAZAQAJALAJALAMAJAJAKALANAQAMAQARAWAZAeAmA0BaChEcF0FUHJG-HcJfKMKXKXI1KzOrRnSxKPPTUPVga6SIZ-YhYPgWlJLFGJGBD8DzBmB9BQAxAkAZATANAJAMALAMALAKAKALAMAOAQAUARASAVAZAeAjA1B6CnEZE0G9HmGoHEIuJWKvImM1MlMLRKTpPQT8V_YDa9WsZqb7arVtV3H8GVDDD8CxBQBJAtAnAfAXASAMALANAQALAKAKALAMANAQASAWATAVAXAYAjApBGBPBmDREMFhIDHkKiJTI_MTHsJJNsRTRUT-TTWBRxXgYzcparYwaJgKh8GzIREhCNBWA1AqAgAeAZATAPAMALAOATAMAOANANAPARARASATAWAXAZAcAsAyB7B7DaG0GhHCIkL7KcJILRLCNKNuIfR1SYT7UuXfXcXXW_ded8dacpbWgdGeHiDhIzBVAvAoAeAWATAQAOANANAPANAUBfCQBWAUARASATATAVAaAeAjA1BbCCD_EQGHHSIcK4KSK7MSMhMPNHNDOERiM0OzQsYxZlaRcLe8bofkg6afhjHiJqG4HAA7AoAfAZAVASAPAOAPASARANAcE1ELCSAhASAUAWAVAVAaAeAmAmBgC0DJE1GNHOGyJELOLbN3MnL8NuOhOPQxU3NgUbLqQxO6VWd7T1awf_d8iJG6J-FTGrBUAqAgAaAUARAPAPARARAQATAiBMC9DEAlAUAVAUAfAYAZAcAjBwBCB3CECqFLGaH8KBLZMhNWPbPVOjPASoRTV0UkVGWRaGc-WzUvdDj9cmhwdnJOIxEtDeBbAqAiAbAWARAQAQAZASAPAPASA7BTAeAUAXAWAdAZAaAeAgBLBuCQCeEaFZHkFuIVKzJ-L1MrM-QGPbPUTNS_VLUpXkZCa4a_drdKbCgmcId8fCI-EjC_CgBPAvAjAeAWATARASAUARAQAQAQAUAXAYAWAYAYAYAcAbAiAlBXBnDBETFsHyHQDvIYFEHmLZMWOPPSSlP0STVqXAXwVbYIaCbXd1clgMgrgOhElJINFwCxBnBmAxAsAbAYATARASAcATASASASATAWAYAYAbAaAdAbAaAjA2BJB2CxEmFkJGJ-EYKsJrJeMrJOL4LkO7TWSySDSpXFWKTeXzZ5bgeGghgHd1gJkXG4DbD0BgB2A3AiAaAZAUATATAXAUATATASAUAVAWAZAbAeAdAcAdAhBABlC3DMEwGcHYIuH2L1JlLTLdNBN_OuPYRCQ_OMNePBUSZ7cOZlapcJhhjgiRikmPJIF4CJB9CIAuAhAcAZAVAUAUAWAWAUAUAUAUAWAWAZAcAfApAgAiAyBXB6DaEiGlI5JMI0KuODLSHsJGJgOUTWUpSzWeWNQ8X1bbbdfDgdhri7gGgThtkQmLGJFaCUCNBgArAkAeAZAZAXAWAXAYAWAVAWAWAXAZAaAhAgAjAjAuA1B6CcDPHSEsLENSKVMTK-JMKDJaP7PVNrNBTcUxXfUjZedubgeZfrecgvinjqm-lPi2EvFYC0B8BkAtAoAjAcAcAZAYAaAYAZAXAYAYAZAbAdAhAiAkA7A1BmCdD9FwGeHfJPJ2MhMbMoKGKDNXQKSZTVU1SLVWScQFXTbcdOaZbtjKgCfdjVh4hVlj";
-    const v = new Float32Array(s.length / 2);
-    for (let i = 0; i < v.length; i++) v[i] = A.indexOf(s[2 * i]) * 64 + A.indexOf(s[2 * i + 1]);
-    return v;
-  })(), DC = 60, DR = 40;
-  const hash = (x, y) => { const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return s - Math.floor(s); };
-  const vnoise = (x, y) => {
-    const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi, u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
-    const a = hash(xi, yi), b = hash(xi + 1, yi), c = hash(xi, yi + 1), d = hash(xi + 1, yi + 1);
-    return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
-  };
-  const cr = (p0, p1, p2, p3, t) => p1 + .5 * t * (p2 - p0 + t * (2 * p0 - 5 * p1 + 4 * p2 - p3 + t * (3 * (p1 - p2) + p3 - p0)));
-  const elev = (lat, lon) => { // the real grid, smooth in between (Catmull-Rom), with a little roughness that grows with height
-    const fx = Math.max(0, Math.min(DC - 1.001, (lon - LON0) / (LON1 - LON0) * (DC - 1))), fy = Math.max(0, Math.min(DR - 1.001, (lat - LAT0) / (LAT1 - LAT0) * (DR - 1)));
-    const i = Math.floor(fx), j = Math.floor(fy), u = fx - i, v = fy - j;
-    const g = (x, y) => DEM[Math.max(0, Math.min(DR - 1, y)) * DC + Math.max(0, Math.min(DC - 1, x))];
-    const row = (y) => cr(g(i - 1, y), g(i, y), g(i + 1, y), g(i + 2, y), u);
-    const h = Math.max(0, cr(row(j - 1), row(j), row(j + 1), row(j + 2), v));
-    return h + Math.min(h, 1500) * .035 * (vnoise(lat * 60, lon * 48) - .5);
-  };
-
-  function backdrop(cv, colors) {
-    const ctx = cv.getContext("2d"), NX = 210, NZ = 140;
-    const grid = new Float32Array((NX + 1) * (NZ + 1)), at = (i, j) => grid[j * (NX + 1) + i];
-    for (let j = 0; j <= NZ; j++) for (let i = 0; i <= NX; i++) grid[j * (NX + 1) + i] = elev(LAT0 + (LAT1 - LAT0) * j / NZ, LON0 + (LON1 - LON0) * i / NX);
-    const lerpH = (lat, lon) => { // from the grid, so radios sit exactly on the drawn ground
-      const fi = Math.max(0, Math.min(NX - 1e-6, (lon - LON0) / (LON1 - LON0) * NX)), fj = Math.max(0, Math.min(NZ - 1e-6, (lat - LAT0) / (LAT1 - LAT0) * NZ));
-      const i = Math.floor(fi), j = Math.floor(fj), u = fi - i, v = fj - j;
-      return (at(i, j) * (1 - u) + at(i + 1, j) * u) * (1 - v) + (at(i, j + 1) * (1 - u) + at(i + 1, j + 1) * u) * v;
-    };
-    const XMID = (LON0 + LON1) / 2, XMAX = (LON1 - LON0) / 2 * KX, ZMAX = (LAT1 - LAT0) * KZ, EX = 6, CY = 62, CZ = 70;
-    const nodes = RADIOS.map(([name, lat, lon, rpt, label]) => ({ name, lat, lon, rpt: !!rpt, label: !!label, h: lerpH(lat, lon) }));
-    const near = nodes.map(() => []);
-    nodes.forEach((a, i) => nodes.forEach((b, j) => {
-      if (j <= i) return;
-      const d = Math.hypot((a.lon - b.lon) * KX, (a.lat - b.lat) * KZ), reach = a.rpt && b.rpt ? 62 : a.rpt || b.rpt ? 20 + (a.h + b.h) / 90 : 10;
-      if (d < reach) { near[i].push(j); near[j].push(i); }
-    }));
-    nodes.forEach((n, i) => { // every radio hears at least one repeater
-      if (near[i].some((j) => nodes[j].rpt)) return;
-      let b = -1, bd = 1e9;
-      nodes.forEach((m, j) => { const d = Math.hypot((n.lon - m.lon) * KX, (n.lat - m.lat) * KZ); if (m.rpt && j !== i && d < bd) { bd = d; b = j; } });
-      near[i].push(b); near[b].push(i);
-    });
-
-    let W = 0, H = 0, dpr = 1, col = {}, hills = null, F = 1, FX = 1, HZ = 0;
-    const proj = (lat, lon, hm) => {
-      const x = (lon - XMID) * KX, z = (lat - LAT0) * KZ, d = z + CZ;
-      return [W / 2 + x * FX / d, HZ + (CY - hm / 1000 * EX) * F / d, CZ / d];
-    };
-    const rgb = (c) => { const t = document.createElement("canvas").getContext("2d"); t.fillStyle = c; t.fillRect(0, 0, 1, 1); return [...t.getImageData(0, 0, 1, 1).data].slice(0, 3); };
-    function drawHills() {
-      hills = document.createElement("canvas"); fit(hills, W, H);
-      const t = hills.getContext("2d"); t.scale(dpr, dpr);
-      const bg = rgb(col.bg), ln = rgb(col.line), tx = rgb(col.text), g = .4 + .6 * col.glow, dx = (LON1 - LON0) / NX * KX, dz = (LAT1 - LAT0) / NZ * KZ;
-      const mix = (a, b, k) => a.map((c, n) => c + (b[n] - c) * k);
-      const low = mix(bg, ln, .2), mid = ln, high = mix(ln, tx, .55); // valley floor, foothills, ridge tops
-      const P = new Array((NX + 1) * (NZ + 1)), S = new Float32Array((NX + 1) * (NZ + 1));
-      const L = [-.55, .62, .56]; // light from the north-west, above
-      for (let j = 0; j <= NZ; j++) for (let i = 0; i <= NX; i++) {
-        P[j * (NX + 1) + i] = proj(LAT0 + (LAT1 - LAT0) * j / NZ, LON0 + (LON1 - LON0) * i / NX, at(i, j));
-        const hx = (at(Math.min(NX, i + 1), j) - at(Math.max(0, i - 1), j)) / 2000 * EX / dx, hz = (at(i, Math.min(NZ, j + 1)) - at(i, Math.max(0, j - 1))) / 2000 * EX / dz;
-        S[j * (NX + 1) + i] = Math.max(0, (-hx * L[0] + L[1] - hz * L[2]) / Math.hypot(hx, 1, hz));
-      }
-      for (let j = NZ - 1; j >= 0; j--) { // far to near, so nearer ground covers what's behind it
-        const fade = .4 + .6 * (1 - j / NZ);
-        for (let i = 0; i < NX; i++) {
-          const q = [j * (NX + 1) + i, j * (NX + 1) + i + 1, (j + 1) * (NX + 1) + i + 1, (j + 1) * (NX + 1) + i];
-          const shade = (S[q[0]] + S[q[1]] + S[q[2]] + S[q[3]]) / 4, up = Math.min(1, (at(i, j) + at(i + 1, j + 1)) / 2 / 2000);
-          const base = up < .25 ? mix(low, mid, up / .25 * .55) : mix(mix(low, mid, .55), high, Math.min(1, (up - .25) / .75));
-          const lit = Math.max(.42, Math.min(1.3, .68 + 1.15 * (shade - .62) + .3 * up));
-          const c = mix(bg, base, Math.min(1, lit * fade * g));
-          t.fillStyle = t.strokeStyle = `rgb(${c.map(Math.round).join(",")})`;
-          const a = P[q[0]], b = P[q[1]], cc = P[q[2]], d = P[q[3]];
-          t.beginPath(); t.moveTo(a[0], a[1]); t.lineTo(b[0], b[1]); t.lineTo(cc[0], cc[1]); t.lineTo(d[0], d[1]); t.closePath(); t.fill(); t.lineWidth = .5; t.stroke();
-        }
-      }
-      t.strokeStyle = col.line; // the Hoptics wireframe over the ground
-      for (let j = NZ; j >= 0; j -= 3) {
-        t.globalAlpha = (.06 + .26 * (1 - j / NZ)) * g; t.lineWidth = .4 + .5 * (1 - j / NZ);
-        t.beginPath(); for (let i = 0; i <= NX; i++) { const p = P[j * (NX + 1) + i]; i ? t.lineTo(p[0], p[1]) : t.moveTo(p[0], p[1]); } t.stroke();
-      }
-      t.globalAlpha = .07 * g; t.lineWidth = .5;
-      for (let i = 0; i <= NX; i += 5) { t.beginPath(); for (let j = 0; j <= NZ; j++) { const p = P[j * (NX + 1) + i]; j ? t.lineTo(p[0], p[1]) : t.moveTo(p[0], p[1]); } t.stroke(); }
-      t.strokeStyle = col.acc; t.lineCap = t.lineJoin = "round"; t.shadowColor = col.acc; t.shadowBlur = 6 * col.glow; // rivers, glowing, following the ground
-      for (const r of Object.values(RIVERS)) {
-        t.globalAlpha = .7 * g; t.beginPath();
-        for (let k = 1, first = 1; k < r.length; k++) for (let s = 0; s <= 12; s++) {
-          const la = r[k - 1][0] + (r[k][0] - r[k - 1][0]) * s / 12, lo = r[k - 1][1] + (r[k][1] - r[k - 1][1]) * s / 12;
-          if (la < LAT0 || la > LAT1 || lo < LON0 || lo > LON1) { first = 1; continue; }
-          const p = proj(la, lo, lerpH(la, lo) + 15); t.lineWidth = .5 + 1.2 * p[2];
-          first ? t.moveTo(p[0], p[1]) : t.lineTo(p[0], p[1]); first = 0;
-        }
-        t.stroke();
-      }
-      const lake = proj(38.74, -121.12, 160); // Folsom Lake
-      t.globalAlpha = .35 * g; t.fillStyle = col.acc; t.beginPath(); t.ellipse(lake[0], lake[1], 16 * lake[2], 5 * lake[2], -.4, 0, 7); t.fill();
-      t.shadowBlur = 0; t.globalAlpha = 1;
-    }
-    function resize() {
-      W = cv.clientWidth || innerWidth; H = cv.clientHeight || innerHeight;
-      dpr = fit(cv, W, H); col = colors();
-      const yFar = H * (W < 720 ? .3 : .24), yNear = H * 1.02; // where the far and near edges of the flat valley fall
-      F = (yNear - yFar) / (CY / CZ - CY / (CZ + ZMAX)); HZ = yFar - CY * F / (CZ + ZMAX); FX = (W < 720 ? .95 : .62) * W * CZ / XMAX;
-      drawHills();
-      nodes.forEach((n) => { [n.gx, n.gy, n.p] = proj(n.lat, n.lon, n.h); n.sx = n.gx; n.sy = n.gy - (n.rpt ? 16 : 8) * n.p; });
-    }
-
-    // a packet leaves a radio in town; repeaters pass it on, up to three hops, as MeshCore does
-    const HOP = 650, waves = [];
-    let next = 0, from = 0;
-    function wave(now) {
-      do from = (from + 11) % nodes.length; while (nodes[from].rpt);
-      const at = new Map([[from, { t: 0, by: -1, hop: 0 }]]), q = [from];
-      while (q.length) {
-        const i = q.shift(), me = at.get(i);
-        if (me.hop >= 3 || (i !== from && !nodes[i].rpt)) continue;
-        for (const j of near[i]) if (!at.has(j)) { at.set(j, { t: me.t + HOP + ((j * 97) % 23) * 12, by: i, hop: me.hop + 1 }); q.push(j); }
-      }
-      waves.push({ at, t0: now, end: Math.max(...[...at.values()].map((v) => v.t)) + 1300 });
-    }
-    function frame(now) {
-      if (!W) resize();
-      if (still.matches) { waves.length = 0; wave(0); now = 1600; waves[0].t0 = 0; } // one packet, caught mid-way
-      else if (now >= next) { wave(now); next = now + 2800; }
-      while (waves.length && now - waves[0].t0 > waves[0].end) waves.shift();
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H); ctx.drawImage(hills, 0, 0, W, H);
-      ctx.lineWidth = 1; ctx.strokeStyle = col.soft; // who can hear whom
-      nodes.forEach((a, i) => near[i].forEach((j) => {
-        if (j < i) return; const b = nodes[j];
-        ctx.globalAlpha = .12 * Math.min(a.p, b.p) + .05; ctx.beginPath(); ctx.moveTo(a.sx, a.sy); ctx.lineTo(b.sx, b.sy); ctx.stroke();
-      }));
-      const lit = new Map();
-      for (const w of waves) {
-        const t = now - w.t0, fade = Math.min(1, (w.end - t) / 900);
-        for (const [j, v] of w.at) {
-          if (t >= v.t) lit.set(j, Math.min(lit.get(j) ?? 1e9, t - v.t));
-          if (v.by < 0) continue;
-          const a = nodes[v.by], b = nodes[j], t0 = w.at.get(v.by).t, u = Math.min(1, Math.max(0, (t - t0) / (v.t - t0)));
-          if (u <= 0) continue;
-          const mx = (a.sx + b.sx) / 2, my = Math.min(a.sy, b.sy) - 40 * Math.min(a.p, b.p) - 6, e = ease(u), n = Math.ceil(18 * e);
-          ctx.strokeStyle = col.acc; ctx.lineWidth = 1.5; ctx.globalAlpha = .7 * fade;
-          ctx.beginPath(); ctx.moveTo(a.sx, a.sy);
-          for (let s = 1; s <= n; s++) { const k = Math.min(e, s / 18); ctx.lineTo(bez(a.sx, mx, b.sx, k), bez(a.sy, my, b.sy, k)); }
-          ctx.stroke();
-          if (u < 1) {
-            ctx.globalAlpha = fade; ctx.fillStyle = col.text; ctx.shadowColor = col.acc; ctx.shadowBlur = 14 * col.glow;
-            ctx.beginPath(); ctx.arc(bez(a.sx, mx, b.sx, e), bez(a.sy, my, b.sy, e), 2.8, 0, 7); ctx.fill(); ctx.shadowBlur = 0;
-          }
-        }
-      }
-      const font = (p) => `600 ${Math.round(9 + 4 * p)}px system-ui,-apple-system,"Segoe UI",sans-serif`;
-      nodes.forEach((n, i) => {
-        const age = lit.has(i) ? lit.get(i) : -1, on = age >= 0 && age < 2400, r = (n.rpt ? 4.4 : 2.8) * (.55 + .7 * n.p);
-        ctx.globalAlpha = .5; ctx.strokeStyle = on ? col.acc : col.soft; ctx.lineWidth = 1; // the pin, from the ground up
-        ctx.beginPath(); ctx.moveTo(n.gx, n.gy); ctx.lineTo(n.sx, n.sy); ctx.stroke();
-        ctx.beginPath(); ctx.ellipse(n.gx, n.gy, 4 * n.p + 1, 1.6 * n.p + .5, 0, 0, 7); ctx.stroke();
-        if (age >= 0 && age < 1200) {
-          ctx.strokeStyle = col.acc; ctx.globalAlpha = (1 - age / 1200) * .85; ctx.lineWidth = 1.4;
-          ctx.beginPath(); ctx.ellipse(n.gx, n.gy, r + age / 1200 * 34 * n.p + 2, (r + age / 1200 * 34 * n.p + 2) * .38, 0, 0, 7); ctx.stroke();
-        }
-        ctx.globalAlpha = on ? 1 : .7; ctx.fillStyle = on ? col.acc : col.soft;
-        ctx.shadowColor = col.acc; ctx.shadowBlur = on ? 14 * col.glow : 0;
-        ctx.beginPath();
-        if (n.rpt) { ctx.moveTo(n.sx, n.sy - r * 1.3); ctx.lineTo(n.sx + r, n.sy); ctx.lineTo(n.sx, n.sy + r * 1.3); ctx.lineTo(n.sx - r, n.sy); ctx.closePath(); }
-        else ctx.arc(n.sx, n.sy, r, 0, 7);
-        ctx.fill(); ctx.shadowBlur = 0;
-        if (n.label && n.p > .36) {
-          ctx.globalAlpha = on ? .95 : .55; ctx.fillStyle = on ? col.text : col.soft; ctx.font = font(n.p);
-          ctx.lineJoin = "round"; ctx.lineWidth = 3; ctx.strokeStyle = col.bg; ctx.strokeText(n.name, n.sx + r + 5, n.sy + 3); ctx.fillText(n.name, n.sx + r + 5, n.sy + 3);
-        }
-      });
-      ctx.globalAlpha = 1;
-    }
-    return { frame, resize };
-  }
-
-  // the header mark: a ridge line with four radios, a packet hopping along it and back
-  function badge(cv, colors) {
-    const ctx = cv.getContext("2d");
-    let W = 0, H = 0, dpr = 1, col = {};
-    const ridge = [[0, .78], [.12, .52], [.24, .66], [.38, .3], [.52, .58], [.64, .44], [.78, .2], [.9, .5], [1, .7]];
-    const radios = [1, 3, 5, 6].map((i) => ridge[i]), LEG = 620, PAUSE = 500;
-    const y = (x) => { for (let i = 1; i < ridge.length; i++) if (x <= ridge[i][0]) { const [x0, y0] = ridge[i - 1], [x1, y1] = ridge[i]; return y0 + (y1 - y0) * (x - x0) / (x1 - x0); } return ridge[ridge.length - 1][1]; };
-    function resize() { W = cv.clientWidth || 96; H = cv.clientHeight || 28; dpr = fit(cv, W, H); col = colors(); }
-    function frame(now) {
-      if (!W) resize();
-      if (still.matches) now = LEG * 1.5;
-      const P = (radios.length - 1) * 2, cyc = P * LEG + PAUSE, t = now % cyc, leg = Math.min(P - 1, Math.floor(t / LEG)), u = Math.min(1, (t - leg * LEG) / LEG);
-      const fwd = leg < radios.length - 1, a = fwd ? leg : P - leg, b = fwd ? a + 1 : a - 1;
-      const X = (v) => 3 + v * (W - 6), Y = (v) => 3 + v * (H - 8);
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
-      ctx.strokeStyle = col.line; ctx.lineWidth = 1;
-      for (let k = 0; k < 3; k++) { // three contour lines, the nearest brightest
-        ctx.globalAlpha = .25 + k * .25; ctx.beginPath();
-        for (let i = 0; i <= 40; i++) { const x = i / 40, yy = Y(Math.min(1, y(x) + (2 - k) * .16)); i ? ctx.lineTo(X(x), yy) : ctx.moveTo(X(x), yy); }
-        ctx.stroke();
-      }
-      const A = radios[a], B = radios[b], ax = X(A[0]), ay = Y(A[1]) - 2, bx = X(B[0]), by = Y(B[1]) - 2, mx = (ax + bx) / 2, my = Math.min(ay, by) - H * .28;
-      const e = ease(Math.min(1, u * 1.15));
-      ctx.globalAlpha = .7; ctx.strokeStyle = col.acc; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(ax, ay);
-      for (let s = 1; s <= 12; s++) { const k = Math.min(e, s / 12); ctx.lineTo(bez(ax, mx, bx, k), bez(ay, my, by, k)); }
-      ctx.stroke();
-      radios.forEach(([rx, ry], i) => {
-        const cx = X(rx), cy = Y(ry) - 2, hit = i === b && e >= 1;
-        if (hit) { const g = (u - 1 / 1.15) * 1.15 / (1 - 1 / 1.15); ctx.globalAlpha = Math.max(0, .8 - g * .8); ctx.beginPath(); ctx.arc(cx, cy, 3 + g * 7, 0, 7); ctx.stroke(); }
-        ctx.globalAlpha = 1; ctx.fillStyle = i === a || hit ? col.acc : col.soft; ctx.shadowColor = col.acc; ctx.shadowBlur = i === a || hit ? 8 * col.glow : 0;
-        ctx.beginPath(); ctx.arc(cx, cy, 2.3, 0, 7); ctx.fill(); ctx.shadowBlur = 0;
-      });
-      if (e < 1 && t < P * LEG) { ctx.fillStyle = col.text; ctx.shadowColor = col.acc; ctx.shadowBlur = 8 * col.glow; ctx.beginPath(); ctx.arc(bez(ax, mx, bx, e), bez(ay, my, by, e), 2, 0, 7); ctx.fill(); ctx.shadowBlur = 0; }
-      ctx.globalAlpha = 1;
-    }
-    return { frame, resize };
-  }
-
-  const start = (job) => { jobs.add(job); job.resize(); job.frame(performance.now()); run(); return job; };
-  return {
-    backdrop: (cv, colors) => cv && cv.getContext ? start(backdrop(cv, colors)) : null,
-    badge: (cv, colors) => cv && cv.getContext ? start(badge(cv, colors)) : null,
-    recolor() { for (const j of jobs) j.resize(); redrawAll(); }, // after a day / night switch
-    pause(on) { for (const j of jobs) j.paused = !!on; }, // e.g. while a map fills the screen
-  };
-})();
-
+// ================================================================ mesh graphics: drifting nodes and links, packets hopping along them, LoRa ripples
+// makeMesh(canvas,{bg,me}) draws on a canvas; .ping(hops,colour) sends one packet hop by hop into "me" (this node).
+function makeMesh(cv,o){const c=cv.getContext("2d"),still=matchMedia("(prefers-reduced-motion: reduce)").matches,cols=MC.cols;
+  let W=0,H=0,dpr=1,pts=[],pk=[],rip=[],last=0,idle=0,me=null;
+  function size(){const w=o.bg?innerWidth:cv.clientWidth,h=o.bg?innerHeight:cv.clientHeight;if(w<20||h<20)return false;if(w===W&&h===H)return true;
+    W=w;H=h;dpr=Math.min(devicePixelRatio||1,3);cv.width=W*dpr;cv.height=H*dpr;c.setTransform(dpr,0,0,dpr,0,0);
+    const n=Math.max(14,Math.min(170,Math.round(W*H/(o.bg?16000:9000))));pts=Array.from({length:n},()=>({x:Math.random()*W,y:Math.random()*H,r:.8+Math.random()*1.9,c:cols[Math.random()*4|0],
+      vx:(Math.random()-.5)*.08,vy:(Math.random()-.5)*.08,p:Math.random()*6.28}));
+    me={x:W*(o.me?o.me[0]:.5),y:H*(o.me?o.me[1]:.42),r:3.2,c:MC.acc,fix:1,p:0};pts.push(me);return true}
+  const LINK=o.bg?26000:15000,near=(a,b)=>{const dx=a.x-b.x,dy=a.y-b.y;return dx*dx+dy*dy<LINK};
+  // a route of `hops` repeaters, walking from the far edge toward this node over links that exist right now
+  function route(hops,toMe){hops=Math.max(0,Math.min(12,hops|0));let cur=pts[Math.random()*(pts.length-1)|0];const path=[cur];
+    for(let i=0;i<hops+1&&path.length<14;i++){const tgt=toMe?me:pts[Math.random()*pts.length|0];
+      const nb=pts.filter(q=>q!==cur&&!path.includes(q)&&near(q,cur)).sort((a,b)=>Math.hypot(a.x-tgt.x,a.y-tgt.y)-Math.hypot(b.x-tgt.x,b.y-tgt.y));
+      const nx=nb[Math.min(nb.length-1,Math.random()*2|0)];if(!nx)break;path.push(nx);cur=nx;if(nx===me)break}
+    if(toMe&&path[path.length-1]!==me)path.push(me);return path}
+  function send(hops,col,toMe,bright){if(still||!W||pk.length>40)return;const path=route(hops,toMe);if(path.length<2)return;
+    pk.push({path,i:0,t:0,col:col||MC.acc,a:bright?1:.45,sp:bright?.05:.03});rip.push({x:path[0].x,y:path[0].y,r:2,a:bright?.7:.3,col:col||MC.acc})}
+  function draw(t){c.clearRect(0,0,W,H);
+    if(o.bg&&!MC.themed){const cx=me.x,cy=me.y,g=c.createRadialGradient(cx,cy,0,cx,cy,Math.max(W,H)*.75);g.addColorStop(0,"#0f2a33");g.addColorStop(.55,"#0a1820");g.addColorStop(1,"#060c11");c.fillStyle=g;c.fillRect(0,0,W,H);
+      for(const[x,y,r,col]of[[.85,.08,.55,"rgba(167,139,250,.16)"],[.08,.92,.6,`rgba(${MC.rgb},.12)`],[.5,1.05,.5,"rgba(91,157,255,.08)"]]){const a=c.createRadialGradient(W*x,H*y,0,W*x,H*y,Math.max(W,H)*r);a.addColorStop(0,col);a.addColorStop(1,"rgba(0,0,0,0)");c.fillStyle=a;c.fillRect(0,0,W,H)}}
+    // range rings around this node, slowly breathing out
+    c.lineWidth=1;const R=Math.min(W,H)*(o.bg?.16:.22);for(let i=1;i<=4;i++){c.strokeStyle=`rgba(${MC.rgb},${o.bg?.06:.08})`;c.beginPath();c.arc(me.x,me.y,R*i,0,6.283);c.stroke()}
+    if(!still){const k=(t/5200)%1;c.strokeStyle=`rgba(${MC.rgb},${.14*(1-k)})`;c.beginPath();c.arc(me.x,me.y,R*4*k,0,6.283);c.stroke()}
+    for(const p of pts){if(p.fix)continue;p.x+=p.vx;p.y+=p.vy;if(p.x<0)p.x+=W;if(p.x>W)p.x-=W;if(p.y<0)p.y+=H;if(p.y>H)p.y-=H}
+    for(let i=0;i<pts.length;i++)for(let j=i+1;j<pts.length;j++){const a=pts[i],b=pts[j],dx=a.x-b.x,dy=a.y-b.y,d=dx*dx+dy*dy;
+      if(d<LINK){c.strokeStyle=`rgba(${MC.rgb},${(o.bg?.16:.2)*(1-d/LINK)})`;c.beginPath();c.moveTo(a.x,a.y);c.lineTo(b.x,b.y);c.stroke()}}
+    // packets: a lit trail along the hop they are on, a ripple at each repeater they reach
+    for(let i=pk.length-1;i>=0;i--){const q=pk[i],a=q.path[q.i],b=q.path[q.i+1];q.t+=q.sp;
+      if(q.t>=1){rip.push({x:b.x,y:b.y,r:2,a:.6*q.a,col:q.col});q.i++;q.t=0;if(q.i>=q.path.length-1){pk.splice(i,1);continue}continue}
+      const x=a.x+(b.x-a.x)*q.t,y=a.y+(b.y-a.y)*q.t,tg=c.createLinearGradient(a.x,a.y,x,y);tg.addColorStop(0,"rgba(0,0,0,0)");tg.addColorStop(1,q.col);
+      c.globalAlpha=.55*q.a;c.strokeStyle=tg;c.lineWidth=2;c.beginPath();c.moveTo(a.x,a.y);c.lineTo(x,y);c.stroke();
+      c.globalAlpha=q.a;c.shadowColor=q.col;c.shadowBlur=14;c.fillStyle="#fff";c.beginPath();c.arc(x,y,2.3,0,6.283);c.fill();c.shadowBlur=0}
+    c.lineWidth=1.2;for(let i=rip.length-1;i>=0;i--){const r=rip[i];r.r+=1.1;r.a*=.94;if(r.a<.02){rip.splice(i,1);continue}c.globalAlpha=r.a;c.strokeStyle=r.col;c.beginPath();c.arc(r.x,r.y,r.r,0,6.283);c.stroke()}
+    c.globalAlpha=1;c.lineWidth=1;
+    for(const p of pts){const tw=p.fix?1:.65+.35*Math.sin(t/900+p.p);c.globalAlpha=tw;c.shadowColor=p.c;c.shadowBlur=p.fix?18:10;c.fillStyle=p.c;c.beginPath();c.arc(p.x,p.y,p.r,0,6.283);c.fill()}
+    c.globalAlpha=1;c.shadowBlur=0;const hg=c.createRadialGradient(me.x,me.y,0,me.x,me.y,16);hg.addColorStop(0,`rgba(${MC.rgb},.35)`);hg.addColorStop(1,`rgba(${MC.rgb},0)`);
+    c.fillStyle=hg;c.beginPath();c.arc(me.x,me.y,16,0,6.283);c.fill();c.strokeStyle=`rgba(${MC.rgb},.6)`;c.beginPath();c.arc(me.x,me.y,7,0,6.283);c.stroke()}
+  function loop(t){const show=o.bg?!document.hidden:!document.hidden&&cv.offsetParent!==null;
+    if(show&&t-last>33&&size()){draw(t);last=t;if(t-idle>(o.bg?2600:3400)){idle=t;send(1+Math.random()*3|0,cols[Math.random()*4|0],Math.random()<.35,false)}}requestAnimationFrame(loop)}
+  addEventListener("resize",()=>{W=H=0;if(size())draw(performance.now())});
+  if(still){const f=()=>{if(size())draw(0);else setTimeout(f,500)};f()}else requestAnimationFrame(loop);
+  return{ping:(hops,col)=>send(hops,col,true,true),tx:()=>{if(!still&&W)rip.push({x:me.x,y:me.y,r:3,a:.9,col:MC.acc},{x:me.x,y:me.y,r:.5,a:.6,col:MC.acc})}}}
+// ---- themes (shared hoptics/web/themes.js, inlined by make_page.py): picked per browser; the page's colours map to the theme
+const cssv=v=>getComputedStyle(document.body).getPropertyValue(v).trim();
+const HUE={"#3fd6e0":"--cyan","#46e08a":"--green","#f4b740":"--amber","#a78bfa":"--violet","#5b9dff":"--blue","#f0883e":"--orange","#ff6b6b":"--red","#f778ba":"--pink","#9aa7b4":"--dim","#7d8a97":"--hc-ink3","#dfe7ee":"--text","#eef3f8":"--text"};
+const tc=c=>{const v=HUE[String(c).toLowerCase()];return v&&cssv(v)||c};
+const MC={acc:"#3fd6e0",rgb:"63,214,224",cols:["#3fd6e0","#46e08a","#a78bfa","#5b9dff"],themed:false};
+function meshColors(){MC.themed=document.body.classList.contains("hxt");MC.acc=tc("#3fd6e0");const n=parseInt(MC.acc.slice(1),16);
+  MC.rgb=/^#[0-9a-f]{6}$/i.test(MC.acc)?[n>>16,n>>8&255,n&255].join(","):"63,214,224";MC.cols.splice(0,4,...["#3fd6e0","#46e08a","#a78bfa","#5b9dff"].map(tc))}
+HxTheme.init({page:"m7"});HxTheme.button($("themeb"));meshColors();
+document.addEventListener("hxtheme",()=>{meshColors();if(started){render();restyle()}});
+const SKY=makeMesh($("sky"),{bg:1});
+// ================================================================ control strip: lamps that flash with mesh traffic, a news-style ticker
+const LAMP={};document.querySelectorAll(".lamp").forEach(b=>LAMP[b.dataset.l]=b);
+function flash(l){const b=LAMP[l];if(!b)return;b.classList.add("on");clearTimeout(b._t);b._t=setTimeout(()=>b.classList.remove("on"),160)}
+function latch(l,on){const b=LAMP[l];if(b)b.classList.toggle("latch",on!==false)}
+$("leds").onclick=e=>{const b=e.target.closest(".lamp");if(!b)return;latch(b.dataset.l,false);setTab(b.dataset.go)};
+// the ticker: items queue up and scroll past at a steady speed (faster when busy); text goes in with textContent only
+const TK={q:[],x:0,last:0,idle:0,hover:false},TKstill=matchMedia("(prefers-reduced-motion: reduce)").matches;
+function tick(tag,text,col){text=String(text).replace(/\s+/g," ").trim();if(!text)return;if(TK.q.length>40)TK.q.shift();TK.q.push({tag,text:text.length>110?text.slice(0,108)+"…":text,col})}
+function tickEl(it){const e=document.createElement("span"),b=document.createElement("b"),t=document.createElement("span");e.className="ti";b.textContent=it.tag;
+  if(/^#[0-9a-f]{6}$/i.test(it.col||""))b.style.setProperty("--c",it.col);t.textContent=it.text;e.append(b,t);return e}
+function tickFill(){const st=S.stats;if(!st)return null;const air=airLastHour(),hn=healthNow(),day=S.nodes.filter(n=>nowEpoch()-n.seen<86400).length;
+  const f=[["STATUS",`Health ${hn&&hn.score!=null?hn.score:"-"} · noise ${st.noise} dBm · airtime ${air==null?"-":air.toFixed(1)+" %"} · ${day} nodes heard today`,"#46e08a"],
+    ["RADIO",`Last packet ${st.snr.toFixed(1)} dB SNR, ${st.rssi} dBm · ${st.recv.toLocaleString()} heard, ${st.sent.toLocaleString()} sent since start`,"#5b9dff"]];
+  return f[(TK.idle++)%f.length]}
+(()=>{const box=$("ticker"),tr=$("tick");box.onmouseenter=()=>TK.hover=true;box.onmouseleave=()=>TK.hover=false;
+  function frame(t){const dt=Math.min(100,t-(TK.last||t));TK.last=t;
+    if(!document.hidden){if(TKstill){if(TK.q.length){tr.replaceChildren(tickEl(TK.q.pop()));TK.q.length=0}}
+      else{if(!TK.hover)TK.x-=dt*(0.055+Math.min(TK.q.length,15)*.012);
+        const f=tr.firstElementChild;if(f&&TK.x+f.offsetWidth<0){TK.x+=f.offsetWidth;f.remove()}
+        if(TK.x+tr.scrollWidth<box.clientWidth+40){const it=TK.q.shift()||tickFill();if(it){if(!tr.firstElementChild)TK.x=box.clientWidth;tr.append(tickEl(it))}}
+        tr.style.transform=`translate3d(${TK.x.toFixed(1)}px,0,0)`}}
+    requestAnimationFrame(frame)}requestAnimationFrame(frame)})();
+setInterval(()=>{$("clock").textContent=new Date().toLocaleTimeString([],{hour:"2-digit",minute:"2-digit",second:"2-digit"})},1000);
+function fromText(p){if(!p[7])return"";if(p[3]===5||p[3]===6)return chanName(p[7]);const n=nodeByPrefix(pfx(p[7]));return n&&n.name?n.name:pfx(p[7]).toUpperCase()}
+// new packets: lamps, the background mesh, and the ticker (adverts, sent floods and anything unusual; channel messages come from the chat)
+function onPackets(list){list.forEach(p=>{if(p[2])flash("tx");else{flash("rx");if(p[3]===4)flash("adv")}});
+  list.slice(-4).forEach(p=>p[2]?SKY.tx():SKY.ping(p[5],TCOL[p[3]]||"#3fd6e0"));
+  list.slice(-6).forEach(p=>{if(p[3]===5)return;const who=fromText(p),ty=TYPES[p[3]]||"Packet "+p[3];
+    if(p[2])tick("TX",`${ty} · ${ROUTE[p[4]]||""}`,"#f4b740");
+    else tick(p[3]===4?"ADVERT":"RX",`${ty}${who?" from "+who:""} · ${p[5]?p[5]+" hop"+(p[5]===1?"":"s"):"direct"} · ${(p[8]/4).toFixed(1)} dB`,p[3]===4?"#a78bfa":"#46e08a")})}
 // ---- links and pictures in a chat message, built from DOM nodes and textContent only (never HTML).
 // A link opens in a new tab with no referrer. A link to a picture (GIF, PNG, JPEG or WebP over https, or a GIPHY page)
 // also shows the picture under the message; at most three per message.
@@ -748,17 +967,6 @@ const HxRich = (() => {
   }
   return { render, picture: (s) => { const u = parse(s); return u ? picture(u) : ""; } };
 })();
-// ---- themes (shared hoptics/web/themes.js, inlined by make_page.py): picked per browser; the page's colours below map to the theme
-const cssv=v=>getComputedStyle(document.body).getPropertyValue(v).trim();
-const HUE={"#3fd6e0":"--cyan","#46e08a":"--green","#f4b740":"--amber","#a78bfa":"--violet","#5b9dff":"--blue","#f0883e":"--orange","#ff6b6b":"--red","#f778ba":"--pink","#9aa7b4":"--dim","#7d8a97":"--hc-ink3","#dfe7ee":"--text","#eef3f8":"--text"};
-const tc=c=>{const v=HUE[String(c).toLowerCase()];return v&&cssv(v)||c};
-HxTheme.init({page:"m7"});HxTheme.button($("themeb"));
-const sceneColors=()=>HxTheme.scene(()=>({line:"#3fd6e0",acc:"#3fd6e0",text:"#eef3f8",soft:"#9aa7b4",bg:"#071016",glow:1}));
-document.addEventListener("hxtheme",()=>{HxScene.recolor();if(started){render();restyle()}});
-HxScene.backdrop($("sky"),sceneColors);HxScene.badge($("hmark"),sceneColors);
-// message text with links and pictures (HxRich): each .mtx placeholder gets its message, built from DOM nodes
-const fillRich=(log,msgs)=>log.querySelectorAll(".mtx").forEach((d,i)=>{if(msgs[i])d.append(HxRich.render(msgs[i].text))});
-
 // ================================================================ login
 function showLogin(){$("app").hidden=true;$("login").hidden=false;$("pw").focus()}
 async function login(){
@@ -869,7 +1077,7 @@ const TABS=[["overview","Overview"],["graphs","Graphs"],["map","Live map"],["nbr
 let tab="overview";
 TABS.forEach(([id,label])=>{const b=document.createElement("button");b.textContent=label;b.onclick=()=>setTab(id);b.id="b-"+id;$("tabs").appendChild(b)});
 function setTab(id){if(!TABS.some(t=>t[0]===id)||(S.viewer&&!VIEW_TABS.includes(id)))id="overview";tab=id;TABS.forEach(([t])=>{$("t-"+t).classList.toggle("on",t===id);$("b-"+t).classList.toggle("on",t===id)});
-  if(id==="map"){initMap();if(mapReady)setTimeout(()=>{map.invalidateSize();renderMapNodes(!S.mapFit);S.mapFit=1},60)}if(id==="advisor")loadAdvisor();history.replaceState(null,"","#"+id);render()}
+  if(id==="map"){initMap();if(mapReady)setTimeout(()=>{map.invalidateSize();renderMapNodes(!S.mapFit);S.mapFit=1},60)}if(id==="advisor")loadAdvisor();history.replaceState(null,"","#"+id);if(id==="chat")["msg","dm","al"].forEach(l=>latch(l,false));render()}
 TYPES.forEach((t,i)=>{if(t){const o=document.createElement("option");o.value=i;o.textContent=t;$("pf").appendChild(o)}});
 
 // ================================================================ data
@@ -877,9 +1085,12 @@ const nodeById=id=>S.nodes.find(n=>n.id===id);
 function nodeByPrefix(h2){const heard=S.nodes.filter(n=>n.id.startsWith(h2)).sort((a,b)=>(b.type===2)-(a.type===2)||b.seen-a.seen)[0];if(heard)return heard;
   return S.region.filter(n=>n.id.startsWith(h2)).sort((a,b)=>(b.type===2)-(a.type===2)||b.relays-a.relays)[0]}
 const pfx=b=>b.toString(16).padStart(2,"0");
-async function pollStats(){try{const j=await api("/api/stats");if(j.uptime_s!==undefined)S.stats=j}catch(e){}}
+async function pollStats(){try{const j=await api("/api/stats");if(j.uptime_s!==undefined){const ok=(j.slots||[]).reduce((a,x)=>a+(x.ok||0),0),er=(j.slots||[]).reduce((a,x)=>a+(x.err||0),0);
+    if(S.stats){if(ok>S.mqOk)flash("mq");if(er>S.mqErr){flash("al");tick("MQTT","An upload to an MQTT server failed","#ff5b5b")}}S.mqOk=ok;S.mqErr=er;S.stats=j;S.okAt=Date.now()}}catch(e){}}
 async function pollSelf(){try{S.self=await api("/api/hx?k=self");brandUI()}catch(e){}}
-async function pollNodes(){try{const j=await api("/api/hx?k=nodes");S.nodes=j.nodes;S.nbrs=j.nbrs}catch(e){}}
+async function pollNodes(){try{const j=await api("/api/hx?k=nodes");
+  if(S.nodeIds){for(const n of j.nodes)if(!S.nodeIds.has(n.id)){flash("adv");tick("NEW NODE",`${n.name||n.id.slice(0,8)} · ${TYPE_NAME[n.type]||"node"} · ${n.hops?n.hops+" hops":"direct"}`,"#a78bfa")}}
+  S.nodeIds=new Set(j.nodes.map(n=>n.id));S.nodes=j.nodes;S.nbrs=j.nbrs}catch(e){}}
 // Areas from the regional analyzer: each region node goes to the nearest area centre (within 150 km), and the map
 // shows only the areas ticked. Remembered in this browser.
 S.areas=[];let areaOff=new Set();try{areaOff=new Set(JSON.parse(localStorage.getItem("hx.areaoff")||"[]").filter(x=>typeof x==="string"&&/^[A-Z0-9?]{1,4}$/.test(x)))}catch(e){}
@@ -898,7 +1109,7 @@ async function pollRegion(){try{let all=[],from=0,info=null,areas=null;for(let n
 async function pollHist(){try{let all=[],from=0;for(let n=0;n<40;n++){const j=await api("/api/hx?k=history&from="+from);all.push(...j.s);from+=j.s.length;if(!j.s.length||from>=j.count)break}S.hist=all;S.rows=deltas(all)}catch(e){}}
 async function pollPk(){if(S.paused)return;
   try{for(let n=0;n<8;n++){const j=await api("/api/hx?k=packets&since="+S.seq);if(j.seq<S.seq){S.pk=[];S.seq=0;continue}
-    S.upAt=Date.now()/1000-j.now;S.pk.push(...j.p);S.seq=j.p.length?j.p[j.p.length-1][0]:j.seq;
+    S.upAt=Date.now()/1000-j.now;S.pk.push(...j.p);if(S.seq&&j.p.length)safe(()=>onPackets(j.p));S.seq=j.p.length?j.p[j.p.length-1][0]:j.seq;
     if(S.pk.length>3000)S.pk.splice(0,S.pk.length-3000);if(j.p.length&&mapReady&&n===0)addMapLines(j.p);if(S.seq>=j.seq)break}}catch(e){}}
 
 // ================================================================ numbers per 5-minute interval, and health
@@ -997,34 +1208,34 @@ function drawGraphs(){
 // isn't interrupted by the 3-second refresh.
 const STY=[];
 function styleCard(card,classic,key,styles,build,group,sig){
-  const h3=card.querySelector("h3"),e={group,sig,at:""};h3.classList.add("hxh");
+  const h3=card.querySelector("h3"),e={group,sig,at:""},row=h3.parentElement.classList.contains("row");if(!row)h3.classList.add("hxh");
   e.st=HxCharts.styled(key,classic?[["classic","Classic"],...styles]:styles,s=>{if(classic)classic.hidden=s!=="classic";
     if(s==="classic"){setTimeout(render,0);return HxCharts.h("span")}e.at=sig();return build(s)});
-  h3.append(HxCharts.h("span",{class:"sp"}),e.st.seg);card.append(e.st.body);STY.push(e);return e}
+  if(row)h3.after(e.st.seg);else h3.append(HxCharts.h("span",{class:"sp"}),e.st.seg);card.append(e.st.body);STY.push(e);return e}
 function refreshStyled(group,force){for(const e of STY){if(e.group!==group||e.st.style==="classic")continue;const g=e.sig();if(force||g!==e.at){e.st.redraw();e.at=g}}}
 function restyle(){for(const e of STY)if(e.st.style!=="classic"){e.at="";e.st.redraw()}}
 const rowsSig=()=>{const r=S.rows||[];return r.length+":"+(r.length?r[r.length-1].t:0)+":"+$("range").value};
 const ptsOf=(rows,f)=>rows.map(r=>[r.t,f(r)]);
-{ const gw=()=>windowRows(+$("range").value),N=HxCharts.num;
+{ const gw=()=>windowRows(+$("range").value),N=HxCharts.num,pick=t=>{const row=(S.rows||[]).find(q=>q.t===t);if(row)openSample(row)};
   styleCard($("g-pk").closest(".card"),$("g-pk").parentElement,"m7pk",[["stack","Stacked"],["lines","Lines"],["heat","Week heatmap"]],s=>{
     if(s==="heat")return HxCharts.heatmap(ptsOf(S.rows||[],r=>r.recv),{label:"Heard per 5 min",fmt:v=>N(v,0)});
-    const w=gw();if(s==="stack")return HxCharts.timeChart([{name:"Flood heard",color:"--violet",points:ptsOf(w,r=>r.rf)},{name:"Direct heard",color:"--green",points:ptsOf(w,r=>r.rd)}],{stack:true,fmt:v=>N(v),onPick:t=>{const row=(S.rows||[]).find(q=>q.t===t);if(row)openSample(row)}});
-    return HxCharts.timeChart([{name:"Heard",color:"--cyan",points:ptsOf(w,r=>r.recv)},{name:"Sent",color:"--orange",points:ptsOf(w,r=>r.sent)},{name:"Duplicate copies",color:"--amber",points:ptsOf(w,r=>r.dup),fill:false}],{fmt:v=>N(v),onPick:t=>{const row=(S.rows||[]).find(q=>q.t===t);if(row)openSample(row)}})},"graphs",rowsSig);
+    const w=gw();if(s==="stack")return HxCharts.timeChart([{name:"Flood heard",color:"--violet",points:ptsOf(w,r=>r.rf)},{name:"Direct heard",color:"--green",points:ptsOf(w,r=>r.rd)}],{stack:true,fmt:v=>N(v),onPick:pick});
+    return HxCharts.timeChart([{name:"Heard",color:"--cyan",points:ptsOf(w,r=>r.recv)},{name:"Sent",color:"--orange",points:ptsOf(w,r=>r.sent)},{name:"Duplicate copies",color:"--amber",points:ptsOf(w,r=>r.dup),fill:false}],{fmt:v=>N(v),onPick:pick})},"graphs",rowsSig);
   styleCard($("g-noise").closest(".card"),$("g-noise").parentElement,"m7noise",[["heat","Week heatmap"]],()=>HxCharts.heatmap(ptsOf((S.rows||[]).filter(r=>r.noise<0),r=>r.noise),{label:"Noise floor",unit:" dBm",fmt:v=>N(v,0)}),"graphs",rowsSig);
   // heard = decoded + radio errors; decoded splits into new packets and duplicate flood copies (the dedupe counter)
   styleCard($("c-flow"),null,"m7flow",[["flow","Flow"],["bars","Bars"]],s=>{const w=gw(),sum=k=>w.reduce((a,r)=>a+Math.max(0,r[k]||0),0);
     const recv=sum("recv"),dup=Math.min(recv,sum("dup")),err=sum("err"),reasons=[{label:"Duplicate copies",value:dup},{label:"Couldn't decode",value:err}];
     if(s==="bars")return HxCharts.bars([{label:"New packets",value:recv-dup,tone:"c1"},...reasons.map(r=>({...r,tone:"c3"}))]);
     return HxCharts.flow({total:recv+err,from:"Heard",kept:{label:"New",value:recv-dup},lost:{label:"Not used",value:dup+err},reasons})},"graphs",rowsSig);
-  // neighbours: SNR >= 0 good, >= -7 marginal, else poor; not heard for a day is stale
-  const nbList=()=>{const now=nowEpoch();return S.nbrs.map(n=>{const nd=nodeById(n.id)||nodeByPrefix(n.id.slice(0,2))||{},old=now-n.heard>86400,id2=n.id.slice(0,2);
+  // neighbours: SNR >= 0 good, >= -7 marginal, else poor; not heard for a day is stale. The filter above applies.
+  const nbList=()=>{const now=nowEpoch(),sig=$("nbsig").value;return S.nbrs.map(n=>({n,nd:nodeById(n.id)||nodeByPrefix(n.id.slice(0,2))||{}})).filter(({n,nd})=>nbMatch(nd.name,n.id)&&(sig===""||n.snr>=+sig)).map(({n,nd})=>{const old=now-n.heard>86400,id2=n.id.slice(0,2);
     return{name:nd.name||"("+id2.toUpperCase()+")",snr:n.snr,tone:old?"mute":n.snr>=0?"good":n.snr>=-7?"warn":"bad",big:true,halo:true,...HxCharts.place(S.self,nd),
       rows:[["SNR",n.snr.toFixed(1)+" dB"],["Last heard",ago(now-n.heard)+" ago"]],sub:[["SNR",n.snr.toFixed(1)+" dB"],["ID",id2.toUpperCase()]],
-      onClick:S.viewer?null:()=>{$("trpath").value=id2;$("trpath").scrollIntoView({behavior:"smooth",block:"center"})}}}).sort((a,b)=>b.snr-a.snr)};
+      onClick:S.viewer?null:()=>{const t=$("trpath");if(t){t.value=id2;t.scrollIntoView({behavior:"smooth",block:"center"})}}}}).sort((a,b)=>b.snr-a.snr)};
   styleCard($("c-nbrs"),$("c-nbrs").querySelector(".scroll"),"m7nbrs",[["honey","Honeycomb"],["radar","Radar"],["bars","Signal"]],s=>{const l=nbList();
     if(s==="honey")return HxCharts.honeycomb(l);if(s==="radar")return HxCharts.radar(l,{size:380,sweep:!matchMedia("(prefers-reduced-motion: reduce)").matches});
     return HxCharts.bars(l.map(n=>({label:n.name,value:Math.max(0,n.snr+20),tone:n.tone,onClick:n.onClick})),{fmt:v=>(v-20).toFixed(1)+" dB"})},"nbrs",
-    ()=>S.nbrs.map(n=>n.id+n.snr+n.heard).join()+(S.self?S.self.lat+","+S.self.lon:""));
+    ()=>S.nbrs.map(n=>n.id+n.snr+n.heard).join()+(S.self?S.self.lat+","+S.self.lon:"")+$("nbfilter").value+$("nbsig").value);
 }
 $("range").onchange=()=>render();addEventListener("resize",()=>render());
 
@@ -1113,10 +1324,15 @@ async function openPacket(p){
   if($("showpath"))$("showpath").onclick=()=>{$("modal").classList.remove("on");setTab("map");setTimeout(()=>drawPath(d.path),300)}}
 
 // ================================================================ overview
-function tile(k,v,s,col){return`<div class="tile glass"><div class="k">${k}</div><div class="v" style="${col?"color:"+tc(col):""}">${v}</div><div class="s">${s||""}</div></div>`}
+function tile(k,v,s,col,sp){return`<div class="tile glass"><div class="k">${k}</div><div class="v" style="${col?"color:"+tc(col):""}">${v}</div><div class="s">${s||""}</div>${sp||""}</div>`}
+// a 24 h sparkline for a tile, as SVG so it stays sharp at any zoom; vals are numbers (null = gap)
+function spark(vals,col){vals=vals.filter(v=>v!=null&&isFinite(v));if(vals.length<3)return"";const lo=Math.min(...vals),hi=Math.max(...vals),r=hi-lo||1,n=vals.length-1;
+  const pts=vals.map((v,i)=>(i*100/n).toFixed(1)+","+(27-(v-lo)/r*24).toFixed(1)).join(" ");col=/^#[0-9a-f]{6}$/i.test(col||"")?col:"#3fd6e0";
+  return`<svg class="spark" viewBox="0 0 100 30" preserveAspectRatio="none"><polygon points="0,30 ${pts} 100,30" fill="${col}" fill-opacity=".14"/><polyline points="${pts}" fill="none" stroke="${col}" stroke-width="1.6" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg>`}
+const TYPE_NAME={1:"chat",2:"repeater",3:"room",4:"sensor"};
 function ring(cv,v){const dpr=Math.min(devicePixelRatio||1,3),w=cv.clientWidth,h=cv.clientHeight;if(w<20||h<20)return;cv.width=w*dpr;cv.height=h*dpr;const c=cv.getContext("2d");c.setTransform(dpr,0,0,dpr,0,0);
-  const r=Math.min(w,h)/2-8;c.lineWidth=10;c.lineCap="round";c.strokeStyle=cssv("--hc-hi");c.beginPath();c.arc(w/2,h/2,r,0,6.283);c.stroke();
-  if(v!=null){const g=c.createLinearGradient(0,0,w,h);g.addColorStop(0,scoreCol(v));g.addColorStop(1,tc("#3fd6e0"));c.strokeStyle=g;c.beginPath();c.arc(w/2,h/2,r,-1.571,-1.571+6.283*v/100);c.stroke()}}
+  const r=Math.min(w,h)/2-8;c.lineWidth=10;c.lineCap="round";c.strokeStyle="rgba(255,255,255,.08)";c.beginPath();c.arc(w/2,h/2,r,0,6.283);c.stroke();
+  if(v!=null){const g=c.createLinearGradient(0,0,w,h);g.addColorStop(0,scoreCol(v));g.addColorStop(1,"#3fd6e0");c.strokeStyle=g;c.beginPath();c.arc(w/2,h/2,r,-1.571,-1.571+6.283*v/100);c.stroke()}}
 function regSrc(){const u=S.regionInfo&&S.regionInfo.src;return/^https:\/\/[a-z0-9.\-\/_]+$/i.test(u||"")?u:""}
 function regName(){const u=regSrc();return u?u.replace(/^https:\/\//,"").split("/")[0]:""}
 function renderLinks(){const el=$("nlinks"),id=S.self&&S.self.id,src=regSrc();if(!/^[0-9a-f]{64}$/.test(id||"")||el.dataset.k===id+src)return;el.dataset.k=id+src;
@@ -1125,23 +1341,46 @@ function renderLinks(){const el=$("nlinks"),id=S.self&&S.self.id,src=regSrc();if
   el.innerHTML=L.map(x=>`<a class="b" href="${esc(x[1])}" target="_blank" rel="noopener noreferrer">${esc(x[0])} ↗</a>`).join("")+'<span class="dim" style="font-size:12px">'+(src?"":"Set your area's CoreScope on the System tab for a direct link. ")+'LetsMesh and MeshMapper open their main page; search for this node there.</span>'}
 function renderOverview(){safe(renderLinks);
   const st=S.stats,sf=S.self;if(!st)return;
-  $("name").textContent=sf&&sf.name?sf.name:"Hoptics M7";
-  $("hsub").textContent=(sf?"Hoptics M7 v"+sf.version+" · ":"")+"up "+dur(st.uptime_s);
+  $("name").textContent=sf&&sf.name?sf.name:BRD().brand;
+  $("hsub").textContent=(sf?"v"+sf.version+" · ":"")+"up "+dur(st.uptime_s);
+  const fresh=Date.now()-(S.okAt||0)<12000;$("live").classList.toggle("on",fresh);$("onair").classList.toggle("off",!fresh);$("onair").textContent=fresh?"MESH LIVE":"OFFLINE";document.querySelector(".m7wrap").classList.toggle("off",!fresh);
+  const rn=roleNow();$("hlive").textContent=(fresh?"Live":"Offline")+(S.viewer?" · view only":"");
+  $("hrole").textContent={repeater:"Repeater + Observer",observer:"Observer only",room:"Room server + Observer"}[rn]||"Node";$("hrole").dataset.r=rn||"";
   $("hnet").textContent=(st.network_medium==="ethernet"?"Ethernet":st.network_medium==="wifi"?"Wi-Fi":st.network_medium||"")+(st.ip?" · "+st.ip:"");
   const hn=healthNow();ring($("ring"),hn&&hn.score);$("hscore").textContent=hn&&hn.score!=null?hn.score:"-";$("hscore").style.color=scoreCol(hn&&hn.score);
   if(hn){const worst=Object.keys(hn.c).filter(k=>hn.c[k]!=null).sort((a,b)=>hn.c[a]-hn.c[b])[0];$("hsum").textContent="Last hour. "+(hn.c[worst]<80?"Weakest: "+HNAME[worst].toLowerCase()+" ("+Math.round(hn.c[worst])+").":"All parts look good.")}
-  const rows=windowRows(86400);chart($("g-health"),[{n:"health, 24 h",c:"#46e08a",fill:1,d:rows.map(r=>[r.t,r.h.score])}],{min:0,max:100,dp:0});
+  const rows=windowRows(86400),sp=(f,c)=>spark(rows.map(f),c);chart($("g-health"),[{n:"health, 24 h",c:"#46e08a",fill:1,d:rows.map(r=>[r.t,r.h.score])}],{min:0,max:100,dp:0});
   const air=airLastHour(),cp=copiesNow(),nb=strongNbrs().length,okSlots=(st.slots||[]).filter(s=>/ok/i.test(s.state)).length;
   $("tiles").innerHTML=
-    tile("Noise floor",st.noise+" dBm",st.noise<=-110?"quiet":st.noise<=-100?"some noise":"noisy",st.noise<=-110?"#46e08a":st.noise<=-100?"#f4b740":"#ff6b6b")+
-    tile("Airtime, last hour",air==null?"-":air.toFixed(1)+" %","transmit + receive",air==null?"":air<10?"#46e08a":air<25?"#f4b740":"#ff6b6b")+
-    tile("Packets heard",st.recv.toLocaleString(),`${st.recv_flood} flood · ${st.recv_direct} direct`)+
-    tile("Packets sent",st.sent.toLocaleString(),`${st.sent_flood} flood · ${st.sent_direct} direct`)+
-    tile("Repeaters heard well",nb,"SNR 0 dB or better, last 24 h")+
-    tile("Copies per flood",cp?cp.per.toFixed(1):"-",cp?"last 3 h, "+cp.uniq+" floods":"needs more data")+
-    tile("MQTT servers",okSlots+" / "+(st.slots||[]).length,"connected",okSlots===(st.slots||[]).length?"#46e08a":"#f4b740")+
+    tile("Noise floor",st.noise+" dBm",st.noise<=-110?"quiet":st.noise<=-100?"some noise":"noisy",st.noise<=-110?"#46e08a":st.noise<=-100?"#f4b740":"#ff6b6b",sp(r=>r.noise<0?r.noise:null,"#5b9dff"))+
+    tile("Airtime, last hour",air==null?"-":air.toFixed(1)+" %","transmit + receive",air==null?"":air<10?"#46e08a":air<25?"#f4b740":"#ff6b6b",sp(r=>r.tx+r.rx,"#f4b740"))+
+    tile("Packets heard",st.recv.toLocaleString(),`${st.recv_flood} flood · ${st.recv_direct} direct`,"",sp(r=>r.recv,"#3fd6e0"))+
+    tile("Packets sent",st.sent.toLocaleString(),`${st.sent_flood} flood · ${st.sent_direct} direct`,"",sp(r=>r.sent,"#a78bfa"))+
+    tile("Repeaters heard well",nb,"SNR 0 dB or better, last 24 h","",sp(r=>r.nb,"#46e08a"))+
+    tile("Copies per flood",cp?cp.per.toFixed(1):"-",cp?"last 3 h, "+cp.uniq+" floods":"needs more data","",sp(r=>r.copies,"#f778ba"))+
+    tile("MQTT servers",okSlots+" / "+(st.slots||[]).length,"connected",okSlots===(st.slots||[]).length?"#46e08a":"#f4b740",sp(r=>r.mok,"#46e08a"))+
     tile("Last packet",st.snr.toFixed(1)+" dB",st.rssi+" dBm RSSI");
+  safe(()=>renderMore(st,rows,sp));
   renderWarnings()}
+function renderMore(st,rows,sp){const now=nowEpoch(),hr=windowRows(3600),last=S.hist[S.hist.length-1],sum=(a,f)=>a.reduce((s,r)=>s+(f(r)||0),0);
+  const day=S.nodes.filter(n=>now-n.seen<86400),byType={};day.forEach(n=>{const t=TYPE_NAME[n.type]||"other";byType[t]=(byType[t]||0)+1});
+  let far=null;for(const n of S.nodes){const d=distTo(n);if(d!=null&&d<2000&&(!far||d>far.d))far={d,n}}
+  const best=S.nbrs.filter(n=>now-n.heard<86400).sort((a,b)=>b.snr-a.snr)[0],bn=best&&(nodeById(best.id)||{}).name;
+  const recv=sum(hr,r=>r.recv),err=sum(hr,r=>r.err),mok=sum(hr,r=>r.mok),merr=sum(hr,r=>r.merr),tx=avg(hr.map(r=>r.tx)),rx=avg(hr.map(r=>r.rx));
+  const chat=[...S.chat.values()].filter(m=>!m.tx&&m.t>Date.now()/1000-86400),ppl=new Set(chat.map(m=>m.from)).size;
+  const temp=last&&last[19]>-40&&last[19]<150?last[19]:null,heap=last&&last[18]>0?last[18]:null;
+  $("tiles2").innerHTML=
+    tile("Nodes heard, 24 h",day.length,Object.entries(byType).sort((a,b)=>b[1]-a[1]).map(([t,c])=>c+" "+t+(c===1?"":"s")).join(" · ")||"none yet")+
+    tile("Farthest node heard",far?fmtKm(far.d):"-",far?esc(far.n.name||far.n.id.slice(0,8)):hasLoc()?"no positions heard yet":"set this node's location")+
+    tile("Best neighbour",best?(best.snr>0?"+":"")+best.snr.toFixed(1)+" dB":"-",best?esc(bn||best.id.slice(0,8).toUpperCase()):"none heard in 24 h",best?(best.snr>=5?"#46e08a":best.snr>=0?"#f4b740":"#ff6b6b"):"")+
+    tile("Packets a minute",hr.length?(recv/60).toFixed(1):"-","heard, last hour","",sp(r=>r.dt?r.recv*60/r.dt:null,"#3fd6e0"))+
+    tile("Receive errors",recv+err>=5?(100*err/(recv+err)).toFixed(1)+" %":"-",(err||0)+" damaged, last hour",recv+err<5?"":err/(recv+err)<.05?"#46e08a":err/(recv+err)<.2?"#f4b740":"#ff6b6b",sp(r=>r.err,"#ff6b6b"))+
+    tile("Transmit / receive",tx==null?"-":tx.toFixed(1)+" / "+rx.toFixed(1)+" %","share of airtime, last hour","",sp(r=>r.tx,"#a78bfa"))+
+    tile("MQTT uploads",mok.toLocaleString(),mok+merr?(100*mok/(mok+merr)).toFixed(1)+" % succeeded, last hour":"none in the last hour",merr?"#f4b740":"",sp(r=>r.mok,"#46e08a"))+
+    tile("Chat heard, 24 h",chat.length,ppl+" "+(ppl===1?"person":"people")+" on channels you read")+
+    tile("Chip temperature",temp==null?"-":temp+" °C",temp==null?"":Math.round(temp*9/5+32)+" °F",temp==null?"":temp<60?"#46e08a":temp<75?"#f4b740":"#ff6b6b",sp(r=>r.temp>-40&&r.temp<150?r.temp:null,"#f0883e"))+
+    tile("Free memory",heap==null?"-":(heap/1024).toFixed(0)+" KB","internal RAM"+(S.self&&S.self.psram?" · "+(S.self.psram/1048576).toFixed(1)+" MB PSRAM free":""),"",sp(r=>r.heap||null,"#5b9dff"))+
+    tile("Uptime",dur(st.uptime_s),S.hist.length?"history: "+histHours().toFixed(0)+" h kept":"")}
 function renderWarnings(){
   const W=[],nb=strongNbrs(),air=airLastHour(),cp=copiesNow(),hrs=histHours(),rep=S.repeat;
   if(!hasLoc())W.push(["info","Set this node's location","The map, distances and the too-close check need it. On the Live map, press Set this node's location and click where it is."]);
@@ -1218,10 +1457,11 @@ function drawPath(path){if(!mapReady)return;const pts=path.map(h=>nodeByPrefix(h
 
 // ================================================================ neighbours
 function sigPill(snr){return snr>=5?'<span class="pill ok">strong</span>':snr>=0?'<span class="pill mid">good</span>':'<span class="pill bad">weak</span>'}
-function renderNbrs(){const now=nowEpoch();
-  $("nbody").innerHTML=S.nbrs.slice().sort((a,b)=>b.snr-a.snr).map(n=>{const nd=nodeById(n.id)||nodeByPrefix(n.id.slice(0,2))||{};
-    return`<tr><td>${esc(nd.name||"(unknown)")}</td><td class="mono">${n.id.slice(0,2).toUpperCase()}</td><td>${n.snr.toFixed(1)}</td><td>${sigPill(n.snr)}</td><td>${fmtKm(distTo(nd))}</td><td>${ago(now-n.heard)} ago</td><td><button class="b" data-tr="${esc(n.id.slice(0,2))}">Trace</button></td></tr>`}).join("")||'<tr><td colspan="7" class="dim">No neighbours heard yet. Press Scan now, or wait for adverts.</td></tr>';
-  $("allbody").innerHTML=S.nodes.slice().sort((a,b)=>b.seen-a.seen).map(n=>`<tr><td>${esc(n.name||"-")}</td><td>${ADV[n.type]||n.type}</td><td class="mono">${n.id.slice(0,2).toUpperCase()}</td><td>${n.hops}</td><td>${n.snr}</td><td>${fmtKm(distTo(n))}</td><td>${ago(now-n.seen)} ago</td></tr>`).join("")||'<tr><td colspan="7" class="dim">No adverts heard yet.</td></tr>';refreshStyled("nbrs")}
+function nbMatch(name,id){const q=$("nbfilter").value.trim().toLowerCase();return!q||String(name||"").toLowerCase().includes(q)||String(id).toLowerCase().startsWith(q)}
+function renderNbrs(){const now=nowEpoch(),sig=$("nbsig").value;
+  $("nbody").innerHTML=S.nbrs.slice().sort((a,b)=>b.snr-a.snr).filter(n=>{const nd=nodeById(n.id)||nodeByPrefix(n.id.slice(0,2))||{};return nbMatch(nd.name,n.id)&&(sig===""||n.snr>=+sig)}).map(n=>{const nd=nodeById(n.id)||nodeByPrefix(n.id.slice(0,2))||{};
+    return`<tr><td>${esc(nd.name||"(unknown)")}</td><td class="mono">${n.id.slice(0,2).toUpperCase()}</td><td>${n.snr.toFixed(1)}</td><td>${sigPill(n.snr)}</td><td>${fmtKm(distTo(nd))}</td><td>${ago(now-n.heard)} ago</td><td><button class="b" data-tr="${esc(n.id.slice(0,2))}" title="Ping: a trace there and back, with the signal each way">Ping</button></td></tr>`}).join("")||'<tr><td colspan="7" class="dim">No neighbours heard yet. Press Scan now, or wait for adverts.</td></tr>';
+  $("allbody").innerHTML=S.nodes.slice().sort((a,b)=>b.seen-a.seen).filter(n=>nbMatch(n.name,n.id)).map(n=>`<tr><td>${esc(n.name||"-")}</td><td>${ADV[n.type]||n.type}</td><td class="mono">${n.id.slice(0,2).toUpperCase()}</td><td>${n.hops}</td><td>${n.snr}</td><td>${fmtKm(distTo(n))}</td><td>${ago(now-n.seen)} ago</td></tr>`).join("")||'<tr><td colspan="7" class="dim">No adverts heard yet.</td></tr>';refreshStyled("nbrs")}
 // remote admin (chat identity signs in to another repeater or room)
 S.adm={state:0,lines:[]};const ADMQ=["ver","clock","neighbors","stats-core","stats-radio","stats-packets","get radio","get repeat","get txdelay","get af"];
 const ADM_RISKY=/^\s*(erase|reboot|clkreboot|poweroff|shutdown|password|set |clock sync|advert)/i;
@@ -1263,6 +1503,7 @@ async function trace(){const p=trPath();if(!p){$("trout").textContent="List 1 to
     else if(!t.busy||Date.now()-t0>32000){$("trout").textContent="No answer. A repeater on the path may be out of range, or an ID is wrong.";$("trgo").disabled=false}
     else setTimeout(poll,1500)};setTimeout(poll,1500)}
 $("trgo").onclick=trace;$("trpath").onkeydown=e=>{if(e.key==="Enter")trace()};
+$("nbfilter").oninput=$("nbsig").onchange=()=>safe(renderNbrs);
 $("nbody").onclick=e=>{const b=e.target.closest("[data-tr]");if(!b)return;$("trpath").value=b.dataset.tr;trace()};
 $("scan").onclick=async()=>{$("scanmsg").textContent="Scanning, about 30 seconds...";
   try{const r=await cli(["discover.neighbors"]);$("scanmsg").textContent=val(r[0])||"Scan sent.";setTimeout(pollNodes,30000)}catch(e){$("scanmsg").textContent="Scan failed: "+e.message}};
@@ -1281,46 +1522,73 @@ $("pcsv").onclick=()=>{const head="time,dir,type,route,hops,path,from,snr,rssi,l
   const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([head+body],{type:"text/csv"}));a.download="hoptics-m7-packets.csv";a.click()};
 
 // ================================================================ chat (channels this page has keys for)
-S.chat=new Map();S.gseq=0;
+S.chat=new Map();S.gseq=0;const CHATSKY=makeMesh($("chatsky"),{me:[.5,.62]});
 async function pollChat(){try{for(let n=0;n<6;n++){const j=await api("/api/hx?k=grp&since="+S.gseq);if(j.seq<S.gseq){S.gseq=0;continue}
     const up=Date.now()/1000-j.now;
     for(const g of j.g){const d=decode(unhex(g[5]));if(!d.msg)continue;const key=d.msg.ch+"|"+d.msg.t+"|"+d.msg.from+"|"+d.msg.text;
       const m=S.chat.get(key);if(m){if(!g[2]){m.copies++;m.snr=m.snr==null?g[3]/4:Math.max(m.snr,g[3]/4);m.far=Math.max(m.far||0,g[4])}}
-      else S.chat.set(key,{ch:d.msg.ch,t:d.msg.t||Math.floor(up+g[1]),from:d.msg.from,text:d.msg.text,tx:!!g[2],snr:g[2]?null:g[3]/4,hops:g[4],far:g[2]?0:g[4],copies:g[2]?0:1})}
+      else{if(S.gseq&&!g[2])safe(()=>chatEvent(d.msg,g[4]));S.chat.set(key,{ch:d.msg.ch,t:d.msg.t||Math.floor(up+g[1]),from:d.msg.from,text:d.msg.text,tx:!!g[2],snr:g[2]?null:g[3]/4,hops:g[4],far:g[2]?0:g[4],copies:g[2]?0:1})}}
     S.gseq=j.next;if(j.next>=j.seq)break}
   if(S.chat.size>800){const k=[...S.chat.keys()].slice(0,S.chat.size-800);k.forEach(x=>S.chat.delete(x))}}catch(e){}}
 function renderChat(){const sel=$("chsel"),names=chanKeys().map(c=>c.name);
   if(sel.options.length!==names.length){const cur=sel.value;sel.innerHTML=names.map(n=>`<option>${esc(n)}</option>`).join("");if(names.includes(cur))sel.value=cur}
   const ch=sel.value,me=S.self?S.self.name:"",msgs=[...S.chat.values()].filter(m=>m.ch===ch).sort((a,b)=>a.t-b.t).slice(-300);
   const log=$("chatlog"),atEnd=log.scrollTop+log.clientHeight>=log.scrollHeight-20,sig=ch+"|"+me+"|"+JSON.stringify(msgs);
-  if(sig===log.dataset.sig)return;log.dataset.sig=sig;
-  log.innerHTML=msgs.map(m=>{const mine=m.tx||m.from===me;return`<div style="align-self:${mine?"flex-end":"flex-start"};max-width:75%;padding:8px 12px;border-radius:14px;background:${mine?"rgba(63,214,224,.18)":"rgba(255,255,255,.07)"};border:1px solid ${!mine&&me&&m.text.includes("@["+me+"]")?"#f4b740":"var(--faint)"}">
-    <div style="font-size:12px;color:var(--dim)"><b data-at="${esc(m.from||"")}" title="Reply to ${esc(m.from||"")}" style="color:var(--text);cursor:pointer">${esc(m.from||"?")}</b> · ${new Date(m.t*1000).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})}${m.tx?(m.copies?` · sent · heard ${m.copies} repeat${m.copies===1?"":"s"}, as far as ${m.far} hop${m.far===1?"":"s"}${m.snr!=null?", best "+m.snr.toFixed(1)+" dB":""}`:" · sent · no repeats heard yet"):` · ${m.hops?m.hops+" hop"+(m.hops===1?"":"s"):"direct"}${m.snr!=null?", "+m.snr.toFixed(1)+" dB":""}${m.copies>1?`, heard ${m.copies}×`:""}`}</div>
-    <div class="mtx" style="white-space:pre-wrap;word-break:break-word"></div></div>`}).join("")||'<p class="dim">No messages heard on this channel yet.</p>';
+  if(sig===log.dataset.sig)return;log.dataset.sig=sig;S.chatShown=msgs;
+  log.innerHTML=msgs.map((m,i)=>{const mine=m.tx||m.from===me,ping=!mine&&me&&m.text.includes("@["+me+"]");return`<div class="bub ${mine?"me":"them"}${ping?" ping":""}" data-i="${i}">
+    ${m.from?`<button class="rbtn admin-only" data-r="${i}" title="Reply to ${esc(m.from)}" aria-label="Reply to ${esc(m.from)}">↩</button>`:""}
+    <div class="meta"><b data-at="${esc(m.from||"")}" title="Mention ${esc(m.from||"")}">${esc(m.from||"?")}</b> · ${new Date(m.t*1000).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})}${m.tx?(m.copies?` · sent · heard ${m.copies} repeat${m.copies===1?"":"s"}, as far as ${m.far} hop${m.far===1?"":"s"}${m.snr!=null?", best "+m.snr.toFixed(1)+" dB":""}`:" · sent · no repeats heard yet"):` · ${hopChain(m.hops)}${m.hops?m.hops+" hop"+(m.hops===1?"":"s"):"direct"}${m.snr!=null?", "+m.snr.toFixed(1)+" dB":""}${m.copies>1?`, heard ${m.copies}×`:""}`}</div>
+    ${msgHtml(m.text)}</div>`}).join("")||'<p class="dim">No messages heard on this channel yet.</p>';
   fillRich(log,msgs);if(atEnd)log.scrollTop=1e9}
-$("chsel").onchange=()=>{renderChat();$("chatlog").scrollTop=1e9};
-async function sendChat(){const t=$("chatin").value.trim();if(!t)return;const c=chanKeys().find(x=>x.name===$("chsel").value);if(!c)return;
-  if(new TextEncoder().encode(t).length>140){$("chatnote").textContent="Too long: 140 bytes at most.";return}
+// the route a message took, drawn as sender ● repeaters ● this node (up to 8 repeaters shown)
+function hopChain(h){h=Math.max(0,Math.min(8,h|0));return`<span class="hops" title="${h?h+" repeater"+(h===1?"":"s")+" carried it here":"heard directly"}">${"<i></i>".repeat(h+2)}</span>`}
+function chatEvent(m,hops){CHATSKY.ping(hops,"#a78bfa");flash("msg");const me=S.self?S.self.name:"",r=splitReply(m.text);
+  if(tab!=="chat")latch("msg");const ping=me&&m.text.includes("@["+me+"]");if(ping){latch("al");tick("MENTION",m.from+" mentioned you on "+m.ch,"#ff5b5b")}
+  tick(m.ch.startsWith("#")?m.ch:"#"+m.ch,(m.from||"?")+": "+(r.to?"↩ "+r.to+" · ":"")+r.body.replace(/@\[([^\]\n]{1,40})\]/g,"@$1"),"#3fd6e0")}
+// replies, written the way the MeshCore apps do: "@[Name]\n>first ten characters..\n" then the reply
+function splitReply(t){const r=/^@\[([^\]\n]{1,40})\]\n>([^\n]{0,40})\n([\s\S]*)$/.exec(t||"");return r?{to:r[1],quote:r[2],body:r[3]}:{to:null,quote:null,body:t||""}}
+function replyHead(m){const q=[...splitReply(m.text).body.replace(/\s+/g," ").trim()];return"@["+String(m.from).replace(/[\]\n]/g,"")+"]\n>"+q.slice(0,10).join("")+(q.length>10?"..":"")+"\n"}
+// message text as HTML: every piece escaped; @[Name] shown as a mention, a reply's quote as a block you can click to find the original
+function msgHtml(t){const r=splitReply(t);return(r.to!=null?`<span class="quote" data-q="${esc(r.to)}" data-qt="${esc(r.quote)}" title="Show the message this replies to"><b>↩ ${esc(r.to)}</b> ${esc(r.quote)}</span>`:"")+`<div class="txt"></div>`}
+function setReply(m){S.reply=m||null;$("chatreply").hidden=!m;if(m){$("rpname").textContent=m.from;$("rpq").textContent=splitReply(m.text).body.replace(/\s+/g," ")}chatLeft();if(m)$("chatin").focus()}
+function chatBytes(){const t=$("chatin").value.replace(/[\r\n]+/g," ").trim();return new TextEncoder().encode((S.reply?replyHead(S.reply):"")+t).length}
+function chatLeft(){const left=140-chatBytes(),el=$("chatleft");el.textContent=left;el.style.color=left<0?"#ff6b6b":left<20?"#f4b740":""}
+function jumpTo(to,qt){const q=qt.replace(/\.\.$/,""),list=S.chatShown||[];for(let i=list.length-1;i>=0;i--){const m=list[i];
+    if(m.from===to&&splitReply(m.text).body.replace(/\s+/g," ").trim().startsWith(q)){const el=$("chatlog").querySelector(`[data-i="${i}"]`);
+      if(el){el.scrollIntoView({block:"center",behavior:"smooth"});el.classList.remove("flash");void el.offsetWidth;el.classList.add("flash")}return}}}
+$("chsel").onchange=()=>{setReply(null);renderChat();$("chatlog").scrollTop=1e9};
+async function sendChat(){const typed=$("chatin").value.replace(/[\r\n]+/g," ").trim();if(!typed)return;const c=chanKeys().find(x=>x.name===$("chsel").value);if(!c)return;
+  const t=(S.reply?replyHead(S.reply):"")+typed;
+  if(new TextEncoder().encode(t).length>140){$("chatnote").textContent="Too long: 140 bytes at most"+(S.reply?", counting the reply heading.":".");return}
+// a message body as DOM nodes: @[Name] as a mention, links and pictures through HxRich, the rest as text (never HTML)
+function richBody(t){const f=document.createDocumentFragment();String(t).split(/(@\[[^\]\n]{1,40}\])/).forEach((p,i)=>{if(!p)return;
+    if(i%2){const s=document.createElement("span");s.className="mention";s.textContent="@"+p.slice(2,-1);f.append(s)}else f.append(HxRich.render(p))});return f}
+const fillRich=(log,msgs)=>log.querySelectorAll(".bub[data-i]").forEach(b=>{const m=msgs[+b.dataset.i],d=b.querySelector(".txt");if(m&&d)d.append(richBody(splitReply(m.text).body))});
   $("chatsend").disabled=true;try{const r=await fetch("/api/hx/chat",{method:"POST",body:new URLSearchParams({key:hex(c.key),text:t})});const j=await r.json().catch(()=>({}));
-    if(r.ok){$("chatin").value="";$("chatnote").textContent="Sent to "+c.name+".";setTimeout(async()=>{await pollChat();renderChat()},1500)}else $("chatnote").textContent="Not sent: "+(j.error||r.status)}
+    if(r.ok){CHATSKY.tx();$("chatin").value="";$("chatnote").textContent=(S.reply?"Reply to "+S.reply.from+" sent to ":"Sent to ")+c.name+".";setReply(null);setTimeout(async()=>{await pollChat();renderChat()},1500)}else $("chatnote").textContent="Not sent: "+(j.error||r.status)}
   finally{setTimeout(()=>$("chatsend").disabled=false,5000)}}
-$("chatsend").onclick=sendChat;$("chatin").onkeydown=e=>{if(e.key==="Enter"){$("chatat").hidden=true;sendChat()}else if(e.key==="Escape")$("chatat").hidden=true};
+$("chatsend").onclick=sendChat;$("chatin").onkeydown=e=>{if(e.key==="Enter"){$("chatat").hidden=true;sendChat()}else if(e.key==="Escape"){if($("chatat").hidden)setReply(null);$("chatat").hidden=true}};
 // @mentions, written the way the MeshCore apps do: @[Name]
 function chatPeople(){const ch=$("chsel").value,me=S.self?S.self.name:"",cut=Date.now()/1000-86400,seen=new Map();
   for(const m of S.chat.values())if(m.ch===ch&&m.from&&m.from!==me&&!m.tx&&m.t>cut)seen.set(m.from,Math.max(seen.get(m.from)||0,m.t));
   return[...seen.entries()].sort((a,b)=>b[1]-a[1]).map(x=>x[0])}
 function insertAt(name,replaceTail){const i=$("chatin");let v=i.value;if(replaceTail)v=v.replace(/@[^\s@\[]*$/,"");
-  i.value=(v&&!/\s$/.test(v)?v+" ":v)+"@["+name+"] ";$("chatat").hidden=true;i.focus()}
-$("chatin").oninput=()=>{const m=$("chatin").value.match(/@([^\s@\[]*)$/),box=$("chatat");
+  i.value=(v&&!/\s$/.test(v)?v+" ":v)+"@["+name+"] ";$("chatat").hidden=true;chatLeft();i.focus()}
+$("chatin").oninput=()=>{chatLeft();const m=$("chatin").value.match(/@([^\s@\[]*)$/),box=$("chatat");
   if(!m){box.hidden=true;return}const q=m[1].toLowerCase(),ppl=chatPeople().filter(n=>n.toLowerCase().includes(q)).slice(0,12);
   box.innerHTML=ppl.map(n=>`<button class="b" data-at="${esc(n)}">@${esc(n)}</button>`).join("")||'<span class="dim" style="padding:4px 6px">No one has posted on this channel in the last day.</span>';box.hidden=false};
 $("chatat").onclick=e=>{const b=e.target.closest("[data-at]");if(b)insertAt(b.dataset.at,true)};
-$("chatlog").onclick=e=>{const b=e.target.closest("[data-at]");if(b&&b.dataset.at)insertAt(b.dataset.at,false)};
+$("chatlog").onclick=e=>{const r=e.target.closest("[data-r]");if(r){const m=(S.chatShown||[])[+r.dataset.r];if(m&&!S.viewer)setReply(m);return}
+  const q=e.target.closest("[data-q]");if(q){jumpTo(q.dataset.q,q.dataset.qt);return}
+  const b=e.target.closest("[data-at]");if(b&&b.dataset.at)insertAt(b.dataset.at,false)};
+$("rpx").onclick=()=>setReply(null);
 // ================================================================ direct messages (the chat identity on this node)
 S.dm={on:false,contacts:[],msgs:new Map(),seq:0,sel:null,read:{}};
 async function pollDm(){try{const j=await api("/api/hx?k=dm&since="+Math.max(0,S.dm.seq-24));
   if(j.seq<S.dm.seq)S.dm.msgs.clear();
   Object.assign(S.dm,{on:j.on,name:j.name,pub:j.pub,busy:j.busy,contacts:j.contacts,seq:j.seq});
+  for(const m of j.msgs){if(!m[3]&&S.dm.inSeq!=null&&m[0]>S.dm.inSeq){flash("dm");if(tab!=="chat")latch("dm");tick("DM","Direct message from "+dmName(m[2]),"#f778ba")}}
+  S.dm.inSeq=Math.max(S.dm.inSeq||0,...j.msgs.filter(m=>!m[3]).map(m=>m[0]));
   for(const m of j.msgs)S.dm.msgs.set(m[0],{seq:m[0],t:m[1],pub:m[2],out:!!m[3],st:m[4],hops:m[5],text:m[6]})}catch(e){}}
 function dmName(pub){const c=S.dm.contacts.find(x=>x[0]===pub);return c&&c[1]?c[1]:pub.slice(0,8)}
 function renderDm(){const D=S.dm;$("dmoff").hidden=D.on;$("dmon").hidden=!D.on;if(!D.on)return;
@@ -1483,20 +1751,20 @@ const dashRoles=(rep,room)=>[
  {id:"repeater",env:rep,name:"Observer + repeater",dash:1,repeat:true,desc:OBS_DESC.repeater},
  {id:"room",env:room,name:"Observer + room server",dash:1,desc:OBS_DESC.room}];
 const BOARDS={
- m7:{brand:"Hoptics M7",builds:"m7-builds",beta:"m7-beta",maxBin:3300000,rep:"Hoptics_M7_repeater_observer",room:"Hoptics_M7_room_observer",
+ m7:{brand:"Hoptics M7",dev:"ThinkNode M7",builds:"m7-builds",beta:"m7-beta",maxBin:3300000,rep:"Hoptics_M7_repeater_observer",room:"Hoptics_M7_room_observer",
   more:[{id:"comp_eth",env:"ThinkNode_M7_companion_radio_ethernet",name:"Companion (Ethernet)",desc:"Your own radio for the MeshCore app, over the network (port 5000)."},
    {id:"comp_ble",env:"ThinkNode_M7_companion_radio_ble",name:"Companion (Bluetooth)",desc:"Your own radio for the MeshCore app, over Bluetooth."},
    {id:"comp_usb",env:"ThinkNode_M7_companion_radio_usb",name:"Companion (USB)",desc:"Your own radio for the MeshCore app or a computer, over USB."},
    {id:"kiss",env:"ThinkNode_M7_kiss_modem",name:"KISS modem",desc:"A plain radio modem for other software (no mesh logic)."}]},
- rc32:{brand:"Hoptics RC32",builds:"rc32-builds",beta:"rc32-beta",maxBin:6500000,rep:"Hoptics_RC32_repeater_observer",room:"Hoptics_RC32_room_observer",
+ rc32:{brand:"Hoptics RC32",dev:"Heltec RC32",builds:"rc32-builds",beta:"rc32-beta",maxBin:6500000,rep:"Hoptics_RC32_repeater_observer",room:"Hoptics_RC32_room_observer",
   more:[{id:"comp_hx",env:"Hoptics_RC32_companion",name:"Companion (Bluetooth) + Hoptics-MC page",web:1,desc:"Your own radio for the MeshCore app over Bluetooth, with the Hoptics-MC web page (chat, map, settings). No MQTT uploading."},
    {id:"comp_usb",env:"heltec_rc32_companion_radio_usb",name:"Companion (USB)",desc:"Your own radio for the MeshCore app or a computer, over USB."},
    {id:"kiss",env:"heltec_rc32_kiss_modem",name:"KISS modem",desc:"A plain radio modem for other software (no mesh logic)."}]},
- v4bare:{brand:"Hoptics V4",builds:"heltec-builds",beta:"heltec-test",maxBin:6500000,rep:"Hoptics_V4_repeater_observer",room:"Hoptics_V4_room_observer",
+ v4bare:{brand:"Hoptics V4",dev:"Heltec V4",builds:"heltec-builds",beta:"heltec-test",maxBin:6500000,rep:"Hoptics_V4_repeater_observer",room:"Hoptics_V4_room_observer",
   more:[{id:"comp_hx",env:"Hoptics_V4_companion",name:"Companion (Bluetooth) + Hoptics-MC page",web:1,desc:"Your own radio for the MeshCore app over Bluetooth, with the Hoptics-MC web page (chat, map, settings). No MQTT uploading."}]},
- v4r8bare:{brand:"Hoptics V4-R8",builds:"heltec-builds",beta:"heltec-test",maxBin:6500000,rep:"Hoptics_V4R8_repeater_observer",room:"Hoptics_V4R8_room_observer",
+ v4r8bare:{brand:"Hoptics V4-R8",dev:"Heltec V4-R8",builds:"heltec-builds",beta:"heltec-test",maxBin:6500000,rep:"Hoptics_V4R8_repeater_observer",room:"Hoptics_V4R8_room_observer",
   more:[{id:"comp_hx",env:"Hoptics_V4R8_companion",name:"Companion (Bluetooth) + Hoptics-MC page",web:1,desc:"Your own radio for the MeshCore app over Bluetooth, with the Hoptics-MC web page (chat, map, settings). No MQTT uploading."}]},
- stationg2:{brand:"Hoptics G2",builds:"g2-builds",beta:"g2-beta",maxBin:6500000,rep:"Hoptics_G2_repeater_observer",room:"Hoptics_G2_room_observer",
+ stationg2:{brand:"Hoptics G2",dev:"Station G2",builds:"g2-builds",beta:"g2-beta",maxBin:6500000,rep:"Hoptics_G2_repeater_observer",room:"Hoptics_G2_room_observer",
   more:[{id:"comp_hx",env:"Hoptics_G2_companion",name:"Companion (Bluetooth) + Hoptics-MC page",web:1,desc:"Your own radio for the MeshCore app over Bluetooth, with the Hoptics-MC web page (chat, map, settings). No MQTT uploading."},
    {id:"comp_usb",env:"Station_G2_companion_radio_usb",name:"Companion (USB)",desc:"Your own radio for the MeshCore app or a computer, over USB."},
    {id:"kiss",env:"Station_G2_kiss_modem",name:"KISS modem",desc:"A plain radio modem for other software (no mesh logic)."}]}};
@@ -1523,6 +1791,7 @@ const G2={US:[26,27,28,29,30,31,32,33,34,34.5,35,35.5,36,36.5],EU:[27,28,29,30,3
       if(tx>this.free()&&!confirm("Setting "+tx+" = about "+this.out(tx)+" dBm ("+this.watts(this.out(tx))+").\n\n"+this.says(tx)+"\n\nSet it?"))return;
       $("g2msg").textContent="Saving...";try{await cli(["set tx "+tx]);await this.read()}catch(e){$("g2msg").textContent="Couldn't save it."}}}};
 function brandUI(){const b=BRD();if(S.self&&S.self.board==="stationg2")G2.init();document.title=b.brand;document.querySelectorAll(".hxbrand").forEach(e=>e.textContent=b.brand);
+  const dv=$("hdev");if(dv)dv.textContent=b.dev;const mw=$("m7wrap");if(mw)mw.hidden=b!==BOARDS.m7;
   const d=$("dlink");if(d)d.href="https://github.com/Languskhan/hoptics-mc/tree/"+b.builds+"/"+b.rep}
 async function fetchBuild(env,msg){
   msg("Downloading the "+env+" build...");
@@ -1610,9 +1879,147 @@ async function runCmd(){const c=$("cmd").value.trim();if(!c)return;$("cmd").valu
   try{const r=await cli([c]);$("cout").textContent+=(r[0]||"(no reply)")+"\n"}catch(e){$("cout").textContent+="Error: "+e.message+"\n"}$("cout").scrollTop=1e9}
 $("run").onclick=runCmd;$("cmd").onkeydown=e=>{if(e.key==="Enter")runCmd()};
 
+// ================================================================ mesh tools: regions, forward rules, HTTPS, per-server MQTT options, mesh link
+async function hxPost(path,o){const r=await fetch(path,{method:"POST",headers:{"X-Hoptics":"1"},body:new URLSearchParams(o)});
+  if(r.status===401){showLogin();return"sign in again"}const j=await r.json().catch(()=>({}));return r.ok?null:(j.error||String(r.status))}
+// a step in a confirmation: resolves with the button index pressed, -1 if closed
+let askDone=null;
+function ask(html,buttons){if(askDone)askDone(-1);return new Promise(res=>{askDone=v=>{askDone=null;$("modal").classList.remove("on");$("mbody2").onclick=null;res(v)};
+  modal(html+`<div class="row" style="margin-top:16px;justify-content:flex-end">${buttons.map((b,i)=>`<button class="b ${b[1]||""}" data-ask="${i}">${esc(b[0])}</button>`).join("")}</div>`);
+  $("mbody2").onclick=e=>{const b=e.target.closest("[data-ask]");if(b&&askDone)askDone(+b.dataset.ask)}})}
+new MutationObserver(()=>{if(!$("modal").classList.contains("on")&&askDone)askDone(-1)}).observe($("modal"),{attributes:true,attributeFilter:["class"]});
+const RGNAME=/^[#A-Za-z0-9_.-]{1,30}$/;
+
+// ---- regions: everything through the node's own region commands
+async function rgRead(){$("rgtree").textContent="Reading…";
+  try{const r=await cli(["region","region default","region home"]);
+    $("rgtree").textContent=(r[0]||"").replace(/\s+$/,"")||"(none)";if((r[0]||"").length>=158)$("rgtree").textContent+="\n… (more than fits in one reply)";
+    $("rgdef").textContent=val(r[1]).replace(/^default scope is\s*/,"")||"?";$("rghome").textContent=val(r[2]).replace(/^home is\s*/,"")||"?"}
+  catch(e){$("rgtree").textContent="Couldn't read the regions."}}
+$("rgread").onclick=rgRead;
+document.querySelectorAll("[data-rg]").forEach(b=>b.onclick=async()=>{const op=b.dataset.rg,name=$("rgname").value.trim(),par=$("rgparent").value.trim();
+  if(op!=="nodefault"&&!RGNAME.test(name)){$("rgmsg").textContent="Type a region name first: letters, numbers, - _ . or #, up to 30.";return}
+  if(par&&!RGNAME.test(par)){$("rgmsg").textContent="The 'inside' name has characters regions can't use.";return}
+  if(op==="denyf"&&(name==="*"||name==="#*")){$("rgmsg").textContent="Use the console to stop * on purpose.";return}
+  if(op==="denyf"&&await ask(`<h3 style="margin-top:0">Stop passing on floods for ${esc(name)}?</h3><p>Messages scoped to <b>${esc(name)}</b> will no longer be repeated by this node. People who rely on it to reach the rest of that region won't get through.</p>`,[["Cancel"],["Stop passing on","p"]])!==1)return;
+  if(op==="remove"&&await ask(`<h3 style="margin-top:0">Remove ${esc(name)}?</h3><p>Floods scoped to it will be treated as unknown here and not repeated.</p>`,[["Cancel"],["Remove","p"]])!==1)return;
+  if(op==="default"&&await ask(`<h3 style="margin-top:0">Make ${esc(name)} the default scope?</h3><p>This repeater's own adverts will be scoped to <b>${esc(name)}</b>. Repeaters that don't carry that region won't pass them on, so nodes outside it may stop seeing this repeater. Only do this once your neighbours carry the same region.</p>`,[["Cancel"],["Make default","p"]])!==1)return;
+  const c=op==="put"?["region put "+name+(par?" "+par:""),"region save"]:op==="nodefault"?["region default <null>"]:op==="default"?["region default "+name]:["region "+op+" "+name,"region save"];
+  $("rgmsg").textContent="Working…";try{const r=await cli(c);$("rgmsg").textContent=r.map(val).filter(Boolean).join(" · ")||"Done.";rgRead()}catch(e){$("rgmsg").textContent="Not done."}});
+$("rgdisc").onclick=async()=>{$("rgnb").textContent="Asking… replies come in over the next minute.";try{const r=await cli(["discover.scopes"]);$("rgnb").textContent=val(r[0])||"Asked."}catch(e){$("rgnb").textContent="Couldn't ask.";return}
+  let n=0;const t=setInterval(async()=>{n++;await rgScopes();if(n>=12)clearInterval(t)},6000)};
+async function rgScopes(){let j;try{j=await api("/api/hx?k=scopes")}catch(e){return}if(!j.n||!j.n.length)return;
+  const el=$("rgnb");el.textContent="";const t=document.createElement("table");t.innerHTML="<thead><tr><th>Repeater</th><th>SNR</th><th>Regions it carries</th></tr></thead>";const tb=document.createElement("tbody");
+  j.n.forEach(x=>{const tr=document.createElement("tr"),nd=nodeByPrefix(x.id.slice(0,2));[(nd&&nd.name?nd.name+" ":"")+x.id.slice(0,4).toUpperCase(),(x.snr/4).toFixed(1),x.scopes||"(none)"].forEach(v=>{const td=document.createElement("td");td.textContent=v;tr.appendChild(td)});tb.appendChild(tr)});
+  t.appendChild(tb);el.appendChild(t)}
+
+// ---- forward rules
+const CAPT=[[4,"Adverts"],[5,"Channel messages"],[2,"Direct messages"],[3,"Acks"],[8,"Paths"],[0,"Requests"],[1,"Responses"],[7,"Anonymous requests"],[6,"Channel data"],[9,"Traces"],[10,"Multipart"],[11,"Control"],[15,"Custom"]];
+$("fwcaps").innerHTML=CAPT.map(([i,n])=>`<span>${n}</span><input type="number" min="0" max="250" data-cap="${i}" style="width:70px">`).join("");
+$("fwres").oninput=()=>$("fwresv").textContent=+$("fwres").value?$("fwres").value+" %":"off";
+let fwRead=false;async function readFwd(force){if(fwRead&&!force)return;fwRead=true;let f;try{f=await api("/api/hx?k=fwd")}catch(e){fwRead=false;return}
+  $("fwres").value=f.reserve;$("fwres").oninput();[1,2,3].forEach(i=>$("fwh"+i).checked=!!(f.hash&(1<<(i-1))));$("fwblock").value=(f.block||[]).join(", ");
+  document.querySelectorAll("[data-cap]").forEach(x=>x.value=f.caps[+x.dataset.cap]||0);fwStats(f)}
+function fwStats(f){const d=f.dropped;
+  if(f.duty_limit&&f.tx_hour_ms>f.duty_limit*3600*.8)$("fwmsg").textContent=`Warning: this node transmitted ${(f.tx_hour_ms/36000).toFixed(2)} % of the last hour, close to the ${(f.duty_limit/10)} % legal limit at its frequency. A lower airtime reserve keeps it inside.`;
+  $("fwstats").textContent=`Since restart: ${f.passed.toLocaleString()} floods passed the rules · held back: ${d.reserve} airtime, ${d.cap} caps, ${d.hash} path size, ${d.block} blocked · transmitting ${(f.tx_permille/10).toFixed(1)} % of the last minute`}
+$("fwsave").onclick=async()=>{const hash=[1,2,3].reduce((a,i)=>a|($("fwh"+i).checked?1<<(i-1):0),0);if(!hash){$("fwmsg").textContent="Keep at least one path ID size.";return}
+  const caps=Array(16).fill(0);for(const x of document.querySelectorAll("[data-cap]")){const v=+x.value||0;if(v<0||v>250||!Number.isInteger(v)){$("fwmsg").textContent="Caps are whole numbers, 0 to 250.";return}caps[+x.dataset.cap]=v}
+  const block=$("fwblock").value.toLowerCase().split(/[\s,]+/).filter(Boolean);if(block.some(b=>!/^([0-9a-f]{2}){1,3}$/.test(b))||block.length>16){$("fwmsg").textContent="Block list: up to 16 IDs of 2, 4 or 6 hex characters.";return}
+  const res=+$("fwres").value;if(res&&res<5&&await ask(`<h3 style="margin-top:0">An airtime reserve of ${res} %?</h3><p>That is very tight: on a normal mesh this repeater would stop passing on most floods. 8 to 15 % is usual for a busy spot.</p>`,[["Cancel"],["Save anyway","p"]])!==1)return;
+  const e=await hxPost("/api/hx/fwd",{reserve:res,hash,caps:caps.join(","),block:block.join(",")});$("fwmsg").textContent=e?"Not saved: "+e:"Saved. Changes apply right away.";readFwd(true)};
+let hlRead=false;async function readHl(){if(hlRead)return;hlRead=true;try{const r=await cli(["get flood.max","get flood.max.unscoped","get flood.max.advert","get loop.detect"]);
+  $("hlmax").value=parseInt(val(r[0]))||"";$("hlun").value=parseInt(val(r[1]))||"";$("hladv").value=parseInt(val(r[2]))||"";const l=val(r[3]);if(/^(off|minimal|moderate|strict)$/.test(l))$("hlloop").value=l}catch(e){hlRead=false}}
+$("hlsave").onclick=async()=>{const v=[$("hlmax"),$("hlun"),$("hladv")].map(x=>+x.value);if(v.some(x=>!Number.isInteger(x)||x<1||x>64)){$("hlmsg").textContent="Hop limits are 1 to 64.";return}
+  if(Math.min(...v)<4&&await ask(`<h3 style="margin-top:0">A hop limit under 4?</h3><p>Floods that have crossed more than ${Math.min(...v)} repeaters won't be passed on here. On a spread-out mesh that cuts off people who are further away.</p>`,[["Cancel"],["Apply anyway","p"]])!==1)return;
+  try{const r=await cli(["set flood.max "+v[0],"set flood.max.unscoped "+v[1],"set flood.max.advert "+v[2],"set loop.detect "+$("hlloop").value]);$("hlmsg").textContent=r.map(val).join(" · ")}catch(e){$("hlmsg").textContent="Not applied."}};
+
+// ---- HTTPS
+async function readTls(){let t;try{t=await api("/api/hx?k=tls")}catch(e){return}
+  const st=$("tlsstate");st.className="pill "+(t.running?"ok":t.on?"mid":"");st.textContent=t.running?"On":t.on?"On after a restart":"Off";
+  $("tlscert").hidden=!t.running;$("tlsinfo").textContent=(t.running?"Certificate fingerprint (SHA-256): "+t.fingerprint+"  ·  "+t.ok+" secure connections, "+t.failed+" failed":"")+(t.err?"  ·  Last problem: "+t.err:"")+(location.protocol==="http:"&&t.running?"  ·  You're on plain http: open https://"+location.host+"/hoptics":"")}
+$("tlson").onclick=async()=>{if(await ask(`<h3 style="margin-top:0">Turn on HTTPS?</h3><p>After the restart, open <b>https://${esc(location.hostname)}/hoptics</b>. Your browser will warn that the certificate isn't trusted, because the node signed it itself. Check the fingerprint on this card matches what the browser shows, then continue. Anything that uses plain http (bookmarks, scripts reading /metrics) moves to https too.</p>`,[["Cancel"],["Turn on and restart","p"]])!==1)return;
+  const e=await hxPost("/api/hx/tls",{on:1});if(e){$("tlsinfo").textContent="Not done: "+e;return}hxRestart("https://"+location.host+"/hoptics")};
+$("tlsoff").onclick=async()=>{if(await ask(`<h3 style="margin-top:0">Turn off HTTPS?</h3><p>The page goes back to plain http, and the node forgets its certificate (turning it on again makes a new one your browser will ask about again).</p>`,[["Cancel"],["Turn off and restart","p"]])!==1)return;
+  const e=await hxPost("/api/hx/tls",{on:0});if(e){$("tlsinfo").textContent="Not done: "+e;return}hxRestart("http://"+location.host+"/hoptics")};
+async function hxRestart(to){try{await api("/api/reboot",{method:"POST"})}catch(e){}modal("<h3>Restarting…</h3><p class='dim'>The page reloads in about 25 seconds.</p>");setTimeout(()=>location.href=to,25000)}
+
+// ---- per-server MQTT options
+const MQT=[[4,"Adverts"],[5,"Channel messages"],[2,"Direct messages"],[3,"Acks"],[8,"Paths"],[9,"Traces"],[0,"Requests"],[1,"Responses"],[7,"Anonymous requests"],[6,"Channel data"],[10,"Multipart"],[11,"Control"],[15,"Custom"]];
+$("mqtypes").innerHTML=MQT.map(([i,n])=>`<label><input type="checkbox" data-mq="${i}" checked> ${n}</label>`).join("");
+function mqFill(){const sel=$("mqslot"),sl=(S.stats&&S.stats.slots)||[];if(sel.options.length!==sl.length){sel.innerHTML=sl.map(x=>`<option value="${x.n}">${x.n}. ${esc(x.name||"server")}</option>`).join("");if(sl.length)mqLoad()}}
+async function mqLoad(){const n=+$("mqslot").value;if(!(n>=1&&n<=6))return;$("mqmsg").textContent="Reading…";
+  try{const r=await cli(["get mqtt"+n+".filter","get mqtt.interval","get mqtt.iata"]);const f=val(r[0]);
+    const set=f==="all"?null:f==="none"?[]:f.split(",").map(x=>{const m={req:0,response:1,txt_msg:2,ack:3,advert:4,grp_txt:5,grp_data:6,anon_req:7,path:8,trace:9,multipart:10,control:11,raw_custom:15};return x in m?m[x]:+x});
+    document.querySelectorAll("[data-mq]").forEach(c=>c.checked=!set||set.includes(+c.dataset.mq));$("mqmsg").textContent="Now: "+f;
+    const iv=parseInt(val(r[1]));if(iv)$("mqint").value=iv>=60000?Math.round(iv/60000):iv;$("mqiata").value=val(r[2]).replace(/[^A-Za-z0-9]/g,"").slice(0,8)}catch(e){$("mqmsg").textContent="Couldn't read it."}}
+$("mqslot").onchange=mqLoad;$("mqall").onclick=()=>document.querySelectorAll("[data-mq]").forEach(c=>c.checked=true);
+$("mqsave").onclick=async()=>{const n=+$("mqslot").value;if(!(n>=1&&n<=6))return;const on=[...document.querySelectorAll("[data-mq]")].filter(c=>c.checked).map(c=>+c.dataset.mq);
+  const v=on.length===MQT.length?"all":on.length?on.join(","):"none";if(v==="none"&&await ask(`<h3 style="margin-top:0">Send no packets to server ${n}?</h3><p>It will still get this node's status, but no packets.</p>`,[["Cancel"],["Save","p"]])!==1)return;
+  try{const r=await cli(["set mqtt"+n+".filter "+v]);$("mqmsg").textContent=val(r[0])}catch(e){$("mqmsg").textContent="Not saved."}};
+$("mqsave2").onclick=async()=>{const i=+$("mqint").value,ia=$("mqiata").value.trim().toUpperCase();if(!Number.isInteger(i)||i<1||i>60){$("mqmsg2").textContent="Every 1 to 60 minutes.";return}
+  if(ia&&!/^[A-Z0-9]{3,8}$/.test(ia)){$("mqmsg2").textContent="Area code: 3 to 8 letters or numbers.";return}
+  try{const r=await cli(["set mqtt.interval "+i,...(ia?["set mqtt.iata "+ia]:[])]);$("mqmsg2").textContent=r.map(val).join(" · ")}catch(e){$("mqmsg2").textContent="Not applied."}};
+
+// ---- mesh link
+const pct=pm=>(pm/10).toFixed(pm%10?1:0)+" %";
+async function readLink(){let l;try{l=await api("/api/hx?k=link")}catch(e){return}S.link=l;
+  const st=$("lkstate");st.className="pill "+(l.on?(l.state==="linked"?"ok":"mid"):"");st.textContent=l.on?l.state[0].toUpperCase()+l.state.slice(1):"Off";
+  const lim=l.law?Math.max(1,Math.floor(l.law/2)):100;$("lkshare").max=lim/10;
+  $("lklaw").querySelector(".why").textContent=l.law?`This node's frequency is under a ${pct(l.law)} duty-cycle limit (EU/UK sub-band rules, measured over an hour). The link can't be set above ${pct(lim)}, and it pauses before this node reaches 80 % of the legal limit. That can't be turned off.`
+    :`No duty-cycle law applies at this node's frequency, so the only limit is the share you set (up to 10 %). Keep it low: the whole mesh shares the channel.`;
+  const ago2=t=>t?ago(l.now-t)+" ago":"never";
+  $("lkpeer").textContent=l.peer?`Paired with ${l.peer.toUpperCase()} · last heard ${ago2(l.peer_seen)}`:(l.on?"Not paired yet: the first node to link with this key is accepted.":"");
+  const W=[];if(l.other)W.push(["bad","Another node is using this link key",`${l.other.toUpperCase()} sent frames ${ago(l.now-l.other_at)} ago; they were refused. Only one node per mesh should link: if this is expected, Pair again; if not, change the key.`]);
+  if(l.dropped.heard_here>5)W.push(["warn","Link traffic is already on your air",`${l.dropped.heard_here} packets from the link were already heard here. Another link may be joining these meshes, or the far node is in radio range: then the link isn't needed.`]);
+  if(l.last_off)W.push(["info","Last switched off",l.last_off]);
+  $("lkwarn").innerHTML=W.map(([c,t,w])=>`<div class="msg ${c==="warn"?"":c}"><b>${esc(t)}</b><div class="why">${esc(w)}</div></div>`).join("");
+  const d=l.dropped;$("lkstats").textContent=l.on||l.out||l.in?`Sent ${l.out} · brought in ${l.in} · heartbeats ${l.heartbeats} · link airtime last hour ${(l.air_hour_ms/1000).toFixed(1)} s of ${(l.share*3.6).toFixed(0)} s · this node transmitting ${(l.tx_hour_ms/36000).toFixed(2)} % of the hour`+
+    `\nHeld back: airtime ${d.airtime} · law ${d.law} · loops ${d.loop} · already heard here ${d.heard_here} · other sender ${d.other_sender} · bad ${d.bad} · old/repeated ${d.old} · wrong kind ${d.kind} · send cap ${d.out_cap}`+
+    (l.on&&l.until?`\nSwitches off in ${dur(Math.max(0,l.until-l.now))} unless turned on again.`:""):"";
+  if(!$("lkhost").dataset.set){$("lkhost").value=l.host||"";$("lkport").value=l.port||8883;$("lkuser").value=l.user||"";$("lkshare").value=(l.share||10)/10;$("lkhops").value=l.hops;
+    $("lkt5").checked=!!(l.types&32);$("lkt2").checked=!!(l.types&4);$("lkt4").checked=!!(l.types&16);$("lkhost").dataset.set=1}
+  $("lkpass").placeholder=l.pass_set?"Password saved (blank keeps it)":"Password (8+)";
+  $("lkkey").placeholder=l.key_set?"Link key is saved (blank keeps it), or paste a new one":"Link key: 64 hex characters, the same on both ends"}
+$("lkgen").onclick=()=>{$("lkkey").value=hex(crypto.getRandomValues(new Uint8Array(32)));$("lkmsg").textContent="New key made. Send it to the other owner privately (not on the mesh or a public chat); both ends need the same one."};
+$("lkoff").onclick=async()=>{const e=await hxPost("/api/hx/link",{on:0});$("lkmsg").textContent=e?"Not done: "+e:"Turned off.";readLink()};
+$("lkrepair").onclick=async()=>{if(await ask(`<h3 style="margin-top:0">Pair again?</h3><p>The node forgets the far end it paired with. The next node that links with this key is accepted, so only do this when you expect it (a replaced node at the far end).</p>`,[["Cancel"],["Pair again","p"]])!==1)return;
+  const e=await hxPost("/api/hx/link",{repair:1});$("lkmsg").textContent=e?"Not done: "+e:"Forgotten. The next node to link is paired.";readLink()};
+$("lkon").onclick=async()=>{const host=$("lkhost").value.trim().toLowerCase(),port=+$("lkport").value,user=$("lkuser").value.trim(),pass=$("lkpass").value,key=$("lkkey").value.trim().toLowerCase();
+  const share=Math.round(+$("lkshare").value*10),hops=+$("lkhops").value,L=S.link||{};
+  const types=($("lkt5").checked?32:0)|($("lkt2").checked?(4|8|256):0)|($("lkt4").checked?16:0);
+  const say=t=>{$("lkmsg").textContent=t};
+  if(!/^[a-z0-9]([a-z0-9.-]{0,61}[a-z0-9])?$/.test(host)||host.includes(".."))return say("Server: a host name or IPv4 address.");
+  if(!Number.isInteger(port)||port<1||port>65535)return say("Port: 1 to 65535 (8883 is usual for mqtts).");
+  if(!/^[!-~]{1,48}$/.test(user)||/["\\]/.test(user))return say("Username: 1 to 48 characters, no spaces or quotes.");
+  if(pass&&(!/^[!-~]{8,64}$/.test(pass)||/["\\]/.test(pass)))return say("Password: 8 to 64 characters, no spaces or quotes.");
+  if(!pass&&!L.pass_set)return say("Set the server password.");
+  if(key&&!/^[0-9a-f]{64}$/.test(key))return say("The link key is 64 hex characters (or press Make a key).");
+  if(!key&&!L.key_set)return say("Set a link key first.");
+  if(!types)return say("Pick at least one kind of packet to carry.");
+  const lim=L.law?Math.max(1,Math.floor(L.law/2)):100;if(!(share>=1&&share<=lim))return say(`Airtime share: 0.1 to ${pct(lim)} here.`);
+  // three warnings, then the typed confirmation the node itself checks
+  if(await ask(`<h3 style="margin-top:0">1 of 3 · This puts another mesh on your air</h3><div class="msg bad"><b>Everything the far end sends uses your channel's airtime.</b><div class="why">This node may spend up to ${pct(share)} of every hour transmitting link traffic, and every repeater around you that hears it repeats it, so the mesh carries several times that. On a busy mesh that means collisions and lost messages for local people. If you're not sure your mesh has room for it, stop here.</div></div>`,[["Stop here"],["I understand, next","p"]])!==1)return;
+  if(await ask(`<h3 style="margin-top:0">2 of 3 · Agreed with everyone it affects?</h3><div class="msg bad"><b>A link changes both meshes, not just yours.</b><div class="why">The other mesh's owners and your local mesh community should agree to it first. ${$("lkt4").checked?"<b>You picked adverts:</b> every node on the far mesh will appear in contact lists here, and adverts are repeated across the whole mesh. That is the quickest way to flood it. ":""}${hops>0?"Packets heard up to "+hops+" hop"+(hops>1?"s":"")+" away will be sent, so more local traffic crosses over. ":""}Only one node per mesh should link: two links between the same meshes double everything.</div></div>`,[["Stop here"],["We agreed, next","p"]])!==1)return;
+  const ok=await ask(`<h3 style="margin-top:0">3 of 3 · Last check</h3><p>It runs for 24 hours, then switches itself off unless you turn it on again. It also stops itself if the far end keeps sending far more than the cap, and you can turn it off here at any time. To turn it on, type <b>I understand this can flood the mesh</b> below.</p><input id="lkconfirm" maxlength="64" style="width:100%" autocomplete="off">`,[["Cancel"],["Turn on the link","p"]]);
+  if(ok!==1)return;const confirm=(document.getElementById("lkconfirm")||{}).value||"";
+  if(confirm!=="I understand this can flood the mesh")return say("Not turned on: the confirmation didn't match.");
+  const e=await hxPost("/api/hx/link",{on:1,host,port,user,pass,key,types,hops,share,confirm});say(e?"Not turned on: "+e:"Turned on for 24 hours. Watch the numbers here for the first hour.");
+  if(!e){$("lkkey").value="";$("lkpass").value=""}readLink()};
+setInterval(()=>{if(tab==="mqtt"&&!S.viewer)readLink()},10000);
+
+// ---- packet types over time, from the packets this page has seen
+const PTON=new Set([4,5,2,3]);
+function ptPick(){$("ptpick").innerHTML=TYPES.map((t,i)=>t?`<label><input type="checkbox" data-pt="${i}" ${PTON.has(i)?"checked":""}> <span style="color:${TCOL[i]}">●</span> ${t}</label>`:"").join("")}
+ptPick();$("ptpick").onchange=e=>{const c=e.target.closest("[data-pt]");if(!c)return;c.checked?PTON.add(+c.dataset.pt):PTON.delete(+c.dataset.pt);drawPt()};$("ptbin").onchange=()=>drawPt();
+function drawPt(){const bin=+$("ptbin").value||300,cnt=new Map();let lo=Infinity,hi=-Infinity;
+  for(const p of S.pk){if(!PTON.has(p[3]))continue;const t=Math.floor((S.upAt+p[1])/bin)*bin;lo=Math.min(lo,t);hi=Math.max(hi,t);const k=p[3]+"|"+t;cnt.set(k,(cnt.get(k)||0)+1)}
+  const series=[...PTON].sort((a,b)=>a-b).map(ty=>{const d=[];if(isFinite(lo))for(let t=lo;t<=hi;t+=bin)d.push([t,cnt.get(ty+"|"+t)||0]);return{n:TYPES[ty],c:/^#[0-9a-f]{6}$/i.test(TCOL[ty])?TCOL[ty]:"#9aa7b4",d}});
+  chart($("g-pt"),series,{min:0,dp:0})}
 // ================================================================ loop
 function safe(f){try{f()}catch(e){console.error("Hoptics:",e)}}
-function render(){safe(renderOverview);if(tab==="system"){safe(renderRegSrc);readPhm();readSched();renderHa()}if(tab==="graphs")safe(drawGraphs);if(tab==="nbrs"){safe(renderNbrs);safe(renderAdm)}if(tab==="packets")safe(renderPk);if(tab==="chat"){safe(renderChat);safe(renderDm);safe(renderRoom)}if(tab==="insights")safe(renderInsights);if(tab==="mqtt"){safe(renderMqtt);safe(renderFeed)};if(tab==="system"){safe(renderSystem);if(!S.roleDrawn){safe(renderRole);renderAlerts();renderStats();S.roleDrawn=1}}}
+function render(){safe(renderOverview);if(tab==="system"){safe(renderRegSrc);readPhm();readSched();renderHa()}if(tab==="graphs")safe(drawGraphs);if(tab==="nbrs"){safe(renderNbrs);safe(renderAdm)}if(tab==="packets")safe(renderPk);if(tab==="chat"){safe(renderChat);safe(renderDm);safe(renderRoom)}if(tab==="insights")safe(renderInsights);if(tab==="mqtt"){safe(renderMqtt);safe(renderFeed)};if(tab==="system"){safe(renderSystem);if(!S.roleDrawn){safe(renderRole);renderAlerts();renderStats();rgRead();readFwd();readHl();readTls();S.roleDrawn=1}}
+  if(tab==="mqtt"&&!S.viewer){safe(mqFill);if(!S.lkRead){S.lkRead=1;readLink()}}if(tab==="graphs")safe(drawPt)}
 let started=false;
 async function start(){if(started)return;started=true;
   await Promise.all([pollStats(),pollSelf(),pollNodes(),pollHist(),pollPk()]);

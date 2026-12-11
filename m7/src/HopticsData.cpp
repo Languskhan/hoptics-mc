@@ -234,7 +234,8 @@ void setSelf(const uint8_t* pub, const char* name, double lat, double lon) {
 }
 
 void onPacket(bool tx, const mesh::Packet* p, int len, float snr, float rssi, float score, uint32_t air_ms) {
-  if (!tx) dmOnRx(p);   // a DM for the chat identity (one compare for anything else)
+  if (!tx) { dmOnRx(p); linkOnRx(p); }
+  else fwdNoteTx(air_ms);   // a DM for the chat identity (one compare for anything else)
   if (!mu || !pkts || !raws) return;
   uint8_t h[MAX_HASH_SIZE];
   p->calculatePacketHash(h);
@@ -405,6 +406,34 @@ void spotCheck() {
   if (n1 - n0 >= 6.0f)
     len += snprintf(msg + len, sizeof(msg) - len, "\nNoise floor %.0f dBm, was %.0f dBm. Something nearby got louder.", n1, n0);
   if (len > start) alert(ALERT_SPOT, msg);
+}
+
+// neighbours' regions, from the last "discover.scopes" (loop task writes, web task reads)
+namespace {
+constexpr int kScopes = 24;
+Scope* scope_list = nullptr;
+int scope_n = 0;
+}
+void setScopes(const Scope* s, int n) {
+  if (!mu) return;
+  Lock l;
+  if (!scope_list) scope_list = (Scope*)ps_calloc(kScopes, sizeof(Scope));
+  if (!scope_list) return;
+  scope_n = n < 0 ? 0 : n > kScopes ? kScopes : n;
+  memcpy(scope_list, s, sizeof(Scope) * scope_n);
+  for (int i = 0; i < scope_n; i++) scope_list[i].scopes[sizeof(scope_list[i].scopes) - 1] = 0;
+}
+void writeScopes(Print& out) {
+  if (!mu) { out.print("{\"n\":[]}"); return; }
+  Lock l;
+  out.print("{\"n\":[");
+  for (int i = 0; i < scope_n && scope_list; i++) {
+    const Scope& c = scope_list[i];
+    out.printf("%s{\"id\":\"%02x%02x%02x%02x\",\"snr\":%d,\"scopes\":", i ? "," : "", c.pub[0], c.pub[1], c.pub[2], c.pub[3], c.snr4);
+    jsonStr(out, c.scopes);
+    out.print('}');
+  }
+  out.print("]}");
 }
 
 void setNeighbours(const Neighbour* n, int count) {
