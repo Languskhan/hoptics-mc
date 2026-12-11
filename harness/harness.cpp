@@ -4,6 +4,7 @@
 #include "hx_ui.h"
 #include "lvgl.h"
 #include "map/hx_tiles.h"
+#include <thread>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -1388,6 +1389,36 @@ int main(int argc, char **argv)
         hx::HarnessAccess::channel(again, 1);
         pump(300);
         shot("22b_chat_after_restart");
+    }
+    { // panning: a drag over tiles already drawn copies kept tiles, it doesn't read and decode them again
+        auto &tm = hoptics::TileMap::get();
+        const int16_t w = 320, h = 240;
+        tm.buffer(w, h);
+        auto waitIdle = [&] {
+            for (int i = 0; i < 600 && !tm.idle(); i++)
+                std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        };
+        hoptics::MapView a;
+        a.z = 12, a.ox = 171267 - w / 2, a.oy = 401865 - h / 2, a.w = w, a.h = h, a.style = hoptics::MapStyle::Dark;
+        tm.request(a);
+        waitIdle();
+        const uint32_t d0 = tm.decodes();
+        int pf = 0;
+        hoptics::MapView v = a;
+        for (int step = 0; step < 20; step++) { // a 200 px drag and back, 20 px at a time
+            const int32_t dx = step < 10 ? 20 : -20;
+            v.ox += dx;
+            tm.shiftAndRequest(-dx, 0, v);
+            waitIdle();
+        }
+        const uint32_t d1 = tm.decodes();
+        pf += d1 - d0 > 3; // at most the one new column of tiles the drag uncovered
+        tm.request(a);
+        waitIdle();
+        pf += tm.decodes() != d1; // back where it started: nothing decoded
+        printf("map panning: %u decodes for a 200 px drag and back, %d failed checks\n", (unsigned)(d1 - d0), pf);
+        if (pf)
+            return 1;
     }
     printf("ok\n");
     return 0;
