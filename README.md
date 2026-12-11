@@ -69,6 +69,15 @@ build by channel (Stable, Beta, Testing) and checks each file before it installs
   chat text, message sounds with a volume setting), **Location** (GPS, the street map) and **System** (time zone,
   restart, device log, about). Back, Left, or More again returns to the six.
 
+## Web page themes and chart styles
+
+The companion page and the Hoptics dashboard (M7, G2, RC32, Heltec) share one look and one set of 11 themes, picked
+with the palette button at the top of the page: **Hoptics** (default), **Grid Runner**, **Outrun**, **Hellfire**,
+**Geometry**, **Terminal**, **Prism**, **Dracula**, **Nord**, **Tokyo Night** and **Catppuccin Mocha**. Each changes the
+colours, glass, type, card shapes, the background art and the 3D valley behind the page. Charts carry the chart styles
+from Hoptics Scope (stacked and line time charts, week heatmap, packet flow, honeycomb, radar, bars), switched per card.
+Both are saved in your browser only: each person who opens the page picks their own, and nothing is sent to the node.
+
 ## The bare Heltec V4 and V4-R8 (Hoptics-MC Lite)
 
 The **Station G2** runs the same Lite companion on its 1.3" screen and button, and has every other role too

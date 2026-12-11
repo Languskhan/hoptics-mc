@@ -12,7 +12,7 @@ on:
     branches: [main]
     paths: ['hoptics/**', 'patches/**', 'platformio.local.ini', 'MESHCORE_PIN', 'm7/**', '.github/workflows/heltec.yml']
   pull_request:
-    paths: ['.github/workflows/heltec.yml', 'm7/**']
+    paths: ['.github/workflows/heltec.yml', 'm7/**', 'hoptics/web/themes.js', 'hoptics/web/charts.js']
   workflow_dispatch:
 
 permissions:
