@@ -166,8 +166,11 @@ Dashboard::Rows Dashboard::list(lv_obj_t *parent, int x, int y, int w, int h, co
     const int rowH = (h - 34) / rows;
     for (int i = 0; i < rows; i++) {
         lv_obj_t *l = label(c, fList, TEXT, "");
-        lv_obj_set_pos(l, 0, px(20 + i * rowH));
-        lv_obj_set_width(l, px(w - 16));
+        lv_obj_set_pos(l, -px(3), px(19 + i * rowH));
+        lv_obj_set_width(l, px(w - 10));
+        lv_obj_set_style_pad_hor(l, px(3), 0);
+        lv_obj_set_style_pad_ver(l, 1, 0);
+        lv_obj_set_style_radius(l, px(4), 0);
         lv_label_set_long_mode(l, LV_LABEL_LONG_CLIP);
         r.r.push_back(l);
     }
@@ -205,6 +208,11 @@ void Dashboard::build(bool split)
     lv_display_t *prev = lv_display_get_default();
     lv_display_set_default(disp);
     lv_obj_t *old = scr;
+    oldActions.swap(actions); // the old screen's controls keep theirs until it is deleted, below
+    actions.clear();
+    for (auto &f : focusable)
+        f.clear();
+    focused = nullptr;
     scr = lv_obj_create(nullptr);
     lv_obj_remove_style_all(scr);
     lv_obj_set_style_bg_color(scr, BG, 0);
@@ -216,90 +224,79 @@ void Dashboard::build(bool split)
     wf.forget(); // its canvas goes with the old screen
     fList = split ? fSmall : fBody;
 
-    // header: a glass bar with the radios, the Zero's own health, the node, battery and clock
-    lv_obj_t *hdr = lv_obj_create(scr);
-    lv_obj_remove_style_all(hdr);
-    lv_obj_set_size(hdr, W, px(40));
-    lv_obj_set_style_bg_color(hdr, BAR, 0);
-    lv_obj_set_style_bg_opa(hdr, LV_OPA_70, 0);
-    lv_obj_set_style_border_side(hdr, LV_BORDER_SIDE_BOTTOM, 0);
-    lv_obj_set_style_border_width(hdr, 1, 0);
-    lv_obj_set_style_border_color(hdr, lv_color_mix(CYAN, LINE, 90), 0);
-    lv_obj_t *dot = lv_obj_create(hdr);
-    lv_obj_remove_style_all(dot);
-    lv_obj_set_size(dot, px(10), px(10));
-    lv_obj_set_style_radius(dot, LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_style_bg_color(dot, CYAN, 0);
-    lv_obj_set_style_bg_opa(dot, LV_OPA_COVER, 0);
-    lv_obj_align(dot, LV_ALIGN_LEFT_MID, px(14), 0);
-    lv_obj_t *t = label(hdr, fHead, CYAN, "HOPTICS ZERO");
-    lv_obj_align(t, LV_ALIGN_LEFT_MID, px(30), 0);
-    hdrLinks = label(hdr, fSmall, MUTED, "");
-    lv_obj_align(hdrLinks, LV_ALIGN_LEFT_MID, px(200), px(1));
-    hdrRight = label(hdr, fBody, TEXT, "");
-    lv_obj_align(hdrRight, LV_ALIGN_RIGHT_MID, -px(14), 0);
+    buildHeader();
+    for (int p = 0; p < P_COUNT; p++) { // the pages, one shown at a time under the header
+        lv_obj_t *o = lv_obj_create(scr);
+        lv_obj_remove_style_all(o);
+        lv_obj_set_size(o, W, H);
+        lv_obj_remove_flag(o, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_remove_flag(o, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_move_to_index(o, 0); // under the header
+        pageObj[p] = o;
+    }
+    lv_obj_t *pg = pageObj[P_DECK];
 
     if (!split) { // MeshCore across the whole screen
         const int tw = (960 - 12 * 6) / 5;
         section(12, 44, 936, "MESHCORE", CYAN, MC);
-        ui.mcPackets = tile(scr, 12, 66, tw, 80, "PACKETS 24H", CYAN, CYAN);
-        ui.mcNodes = tile(scr, 24 + tw, 66, tw, 80, "NODES HEARD 24H", GREEN, GREEN);
-        ui.mcNoise = tile(scr, 36 + 2 * tw, 66, tw, 80, "NOISE FLOOR", AMBER, AMBER);
-        ui.mcSignal = tile(scr, 48 + 3 * tw, 66, tw, 80, "LAST SIGNAL", BLUE, CYAN);
-        ui.mcAir = tile(scr, 60 + 4 * tw, 66, tw, 80, "TX AIRTIME", VIOLET, lv_color_hex(0xC4B5FD));
+        ui.mcPackets = tile(pg, 12, 66, tw, 80, "PACKETS 24H", CYAN, CYAN);
+        ui.mcNodes = tile(pg, 24 + tw, 66, tw, 80, "NODES HEARD 24H", GREEN, GREEN);
+        ui.mcNoise = tile(pg, 36 + 2 * tw, 66, tw, 80, "NOISE FLOOR", AMBER, AMBER);
+        ui.mcSignal = tile(pg, 48 + 3 * tw, 66, tw, 80, "LAST SIGNAL", BLUE, CYAN);
+        ui.mcAir = tile(pg, 60 + 4 * tw, 66, tw, 80, "TX AIRTIME", VIOLET, lv_color_hex(0xC4B5FD));
         const int cw = (960 - 36) / 2;
-        lv_obj_t *c1 = card(scr, 12, 156, cw, 168, "PACKETS PER MINUTE, LAST HOUR", CYAN);
+        lv_obj_t *c1 = card(pg, 12, 156, cw, 168, "PACKETS PER MINUTE, LAST HOUR", CYAN);
         ui.mcRate = chart(c1, cw, 168, LV_CHART_TYPE_BAR);
         if (sdrOn) {
             waterfallCard(24 + cw, 156, cw, 168);
         } else {
-            lv_obj_t *c2 = card(scr, 24 + cw, 156, cw, 168, "NOISE FLOOR, LAST 24 HOURS (dBm)", AMBER);
+            lv_obj_t *c2 = card(pg, 24 + cw, 156, cw, 168, "NOISE FLOOR, LAST 24 HOURS (dBm)", AMBER);
             ui.noiseChart = chart(c2, cw, 168, LV_CHART_TYPE_LINE);
             ui.noiseNote = label(c2, fSmall, DIM, "");
             lv_obj_align(ui.noiseNote, LV_ALIGN_TOP_RIGHT, 0, px(1));
         }
         const int lw = (960 - 48) / 3;
-        ui.mcMost = list(scr, 12, 336, lw + 60, 192, "MOST HEARD, 24H", GREEN, 8);
-        ui.mcHops = list(scr, 24 + lw + 60, 336, lw - 60, 192, "HEARD THROUGH (LAST HOP)", BLUE, 8);
-        ui.mcLive = list(scr, 36 + 2 * lw, 336, lw, 192, "LIVE", VIOLET, 8);
+        ui.mcMost = list(pg, 12, 336, lw + 60, 192, "MOST HEARD, 24H", GREEN, 8);
+        ui.mcHops = list(pg, 24 + lw + 60, 336, lw - 60, 192, "HEARD THROUGH (LAST HOP)", BLUE, 8);
+        ui.mcLive = list(pg, 36 + 2 * lw, 336, lw, 192, "LIVE", VIOLET, 8);
     } else { // MeshCore on the left, Meshtastic on the right
         const int colW = (960 - 36) / 2, x0 = 12, x1 = 24 + colW;
         const int tw = (colW - 16) / 3;
         section(x0, 44, colW, "MESHCORE", CYAN, MC);
         section(x1, 44, colW, "MESHTASTIC", GREEN, MT);
         // tiles, two rows of three
-        ui.mcPackets = tile(scr, x0, 68, tw, 70, "PACKETS 24H", CYAN, CYAN);
-        ui.mcNodes = tile(scr, x0 + tw + 8, 68, tw, 70, "NODES 24H", CYAN, CYAN);
-        ui.mcNoise = tile(scr, x0 + 2 * (tw + 8), 68, tw, 70, "NOISE FLOOR", AMBER, AMBER);
-        ui.mcSignal = tile(scr, x0, 144, tw, 70, "LAST SIGNAL", BLUE, CYAN);
-        ui.mcAir = tile(scr, x0 + tw + 8, 144, tw, 70, "TX AIRTIME", VIOLET, lv_color_hex(0xC4B5FD));
-        ui.mcContacts = tile(scr, x0 + 2 * (tw + 8), 144, tw, 70, "CONTACTS", CYAN, TEXT);
-        ui.mtPackets = tile(scr, x1, 68, tw, 70, "PACKETS 24H", GREEN, GREEN);
-        ui.mtNodes = tile(scr, x1 + tw + 8, 68, tw, 70, "NODES 24H", GREEN, GREEN);
-        ui.mtUtil = tile(scr, x1 + 2 * (tw + 8), 68, tw, 70, "CHANNEL USE", AMBER, AMBER);
-        ui.mtNoise = tile(scr, x1, 144, tw, 70, "RADIO NOISE", AMBER, MINT);
-        ui.mtBattery = tile(scr, x1 + tw + 8, 144, tw, 70, "NODE BATTERY", BLUE, MINT);
-        ui.mtRelay = tile(scr, x1 + 2 * (tw + 8), 144, tw, 70, "RELAYED", VIOLET, lv_color_hex(0xC4B5FD));
+        ui.mcPackets = tile(pg, x0, 68, tw, 70, "PACKETS 24H", CYAN, CYAN);
+        ui.mcNodes = tile(pg, x0 + tw + 8, 68, tw, 70, "NODES 24H", CYAN, CYAN);
+        ui.mcNoise = tile(pg, x0 + 2 * (tw + 8), 68, tw, 70, "NOISE FLOOR", AMBER, AMBER);
+        ui.mcSignal = tile(pg, x0, 144, tw, 70, "LAST SIGNAL", BLUE, CYAN);
+        ui.mcAir = tile(pg, x0 + tw + 8, 144, tw, 70, "TX AIRTIME", VIOLET, lv_color_hex(0xC4B5FD));
+        ui.mcContacts = tile(pg, x0 + 2 * (tw + 8), 144, tw, 70, "CONTACTS", CYAN, TEXT);
+        ui.mtPackets = tile(pg, x1, 68, tw, 70, "PACKETS 24H", GREEN, GREEN);
+        ui.mtNodes = tile(pg, x1 + tw + 8, 68, tw, 70, "NODES 24H", GREEN, GREEN);
+        ui.mtUtil = tile(pg, x1 + 2 * (tw + 8), 68, tw, 70, "CHANNEL USE", AMBER, AMBER);
+        ui.mtNoise = tile(pg, x1, 144, tw, 70, "RADIO NOISE", AMBER, MINT);
+        ui.mtBattery = tile(pg, x1 + tw + 8, 144, tw, 70, "NODE BATTERY", BLUE, MINT);
+        ui.mtRelay = tile(pg, x1 + 2 * (tw + 8), 144, tw, 70, "RELAYED", VIOLET, lv_color_hex(0xC4B5FD));
         // charts
         const int rw = colW * 2 / 3 - 4, nw = colW - rw - 8;
         if (sdrOn) {
             waterfallCard(x0, 222, colW, 112);
         } else {
-            lv_obj_t *c1 = card(scr, x0, 222, rw, 112, "PER MINUTE, LAST HOUR", CYAN);
+            lv_obj_t *c1 = card(pg, x0, 222, rw, 112, "PER MINUTE, LAST HOUR", CYAN);
             ui.mcRate = chart(c1, rw, 112, LV_CHART_TYPE_BAR);
-            lv_obj_t *c2 = card(scr, x0 + rw + 8, 222, nw, 112, "NOISE 24H", AMBER);
+            lv_obj_t *c2 = card(pg, x0 + rw + 8, 222, nw, 112, "NOISE 24H", AMBER);
             ui.noiseChart = chart(c2, nw, 112, LV_CHART_TYPE_LINE);
         }
-        lv_obj_t *c3 = card(scr, x1, 222, colW, 112, "PER MINUTE, LAST HOUR", GREEN);
+        lv_obj_t *c3 = card(pg, x1, 222, colW, 112, "PER MINUTE, LAST HOUR", GREEN);
         ui.mtRate = chart(c3, colW, 112, LV_CHART_TYPE_BAR);
         // lists, three each
         const int lw = (colW - 16) / 3;
-        ui.mcMost = list(scr, x0, 342, lw + 20, 186, "MOST HEARD", CYAN, 8);
-        ui.mcHops = list(scr, x0 + lw + 28, 342, lw - 30, 186, "LAST HOP", BLUE, 8);
-        ui.mcLive = list(scr, x0 + 2 * lw + 6, 342, lw + 10, 186, "LIVE", VIOLET, 8);
-        ui.mtMost = list(scr, x1, 342, lw + 20, 186, "MOST HEARD", GREEN, 8);
-        ui.mtTypes = list(scr, x1 + lw + 28, 342, lw - 30, 186, "TYPES 24H", AMBER, 8);
-        ui.mtLive = list(scr, x1 + 2 * lw + 6, 342, lw + 10, 186, "LIVE", MINT, 8);
+        ui.mcMost = list(pg, x0, 342, lw + 20, 186, "MOST HEARD", CYAN, 8);
+        ui.mcHops = list(pg, x0 + lw + 28, 342, lw - 30, 186, "LAST HOP", BLUE, 8);
+        ui.mcLive = list(pg, x0 + 2 * lw + 6, 342, lw + 10, 186, "LIVE", VIOLET, 8);
+        ui.mtMost = list(pg, x1, 342, lw + 20, 186, "MOST HEARD", GREEN, 8);
+        ui.mtTypes = list(pg, x1 + lw + 28, 342, lw - 30, 186, "TYPES 24H", AMBER, 8);
+        ui.mtLive = list(pg, x1 + 2 * lw + 6, 342, lw + 10, 186, "LIVE", MINT, 8);
     }
     // chart styling shared by both layouts
     for (lv_obj_t *ch : {ui.mcRate, ui.mtRate}) {
@@ -321,11 +318,18 @@ void Dashboard::build(bool split)
         ui.serNoise = lv_chart_add_series(ui.noiseChart, AMBER, LV_CHART_AXIS_PRIMARY_Y);
     }
 
+    deckControls();
+    buildNodes();
+    buildNode();
     lv_screen_load(scr);
     if (old)
         lv_obj_delete(old);
+    oldActions.clear();
     lv_display_set_default(prev);
     renderAt = 0;
+    rateSig = noiseSig = nodeSig = 0;
+    nodesShownVer = ~0u;
+    show(page, false);
 }
 
 // the waterfall card: the picture, and under it the frequencies at its edges and centre
@@ -333,7 +337,7 @@ void Dashboard::waterfallCard(int x, int y, int w, int h)
 {
     char t[64];
     snprintf(t, sizeof(t), "WATERFALL  %.3f MHz  %d kHz WIDE", sdrCenter, sdrRate / 1000);
-    lv_obj_t *c = card(scr, x, y, w, h, t, MINT);
+    lv_obj_t *c = card(pageObj[P_DECK], x, y, w, h, t, MINT);
     ui.wfNote = label(c, fSmall, DIM, "RTL-SDR");
     lv_obj_align(ui.wfNote, LV_ALIGN_TOP_RIGHT, 0, px(1));
     const int top = px(22), axis = px(14), cw = px(w) - 2 * px(8), ch = px(h) - 2 * px(8) - top - axis;
@@ -405,6 +409,44 @@ void Dashboard::begin(lv_display_t *d, const std::string &dataDir)
     bgImg.data = bgPixels.data();
     bgImg.data_size = (uint32_t)bgPixels.size();
 
+    initDashStyles(px(2) < 2 ? 2 : px(2));
+    // the pointer: a mouse moves it (mouseMove), shown only while the mouse is in use
+    {
+        const int cw = std::max(12, px(9)), chh = std::max(18, px(14));
+        cursorPx.assign((size_t)cw * chh * 4, 0);
+        for (int y = 0; y < chh; y++)
+            for (int x = 0; x < cw; x++) {
+                // an arrow: the left edge straight down, the right edge on a slope, a dark rim round white
+                const int edge = y * cw / chh; // the slope's x on this row
+                const bool in = x <= edge && y < chh - std::max(0, x - edge);
+                if (!in)
+                    continue;
+                const bool rim = x == 0 || x >= edge - 1 || y >= chh - 2;
+                uint8_t *p = &cursorPx[((size_t)y * cw + x) * 4];
+                const uint8_t v = rim ? 0x10 : 0xF2;
+                p[0] = p[1] = p[2] = v; // BGRA
+                p[3] = 0xFF;
+            }
+        cursorImg.header.magic = LV_IMAGE_HEADER_MAGIC;
+        cursorImg.header.cf = LV_COLOR_FORMAT_ARGB8888;
+        cursorImg.header.w = (uint32_t)cw;
+        cursorImg.header.h = (uint32_t)chh;
+        cursorImg.header.stride = (uint32_t)cw * 4;
+        cursorImg.data = cursorPx.data();
+        cursorImg.data_size = (uint32_t)cursorPx.size();
+        ptX = W / 2, ptY = H / 2;
+        ptr = lv_indev_create();
+        lv_indev_set_type(ptr, LV_INDEV_TYPE_POINTER);
+        lv_indev_set_read_cb(ptr, readPointer);
+        lv_indev_set_user_data(ptr, this);
+        lv_indev_set_display(ptr, d);
+        cursor = lv_image_create(lv_display_get_layer_sys(d));
+        lv_image_set_src(cursor, &cursorImg);
+        lv_obj_remove_flag(cursor, LV_OBJ_FLAG_CLICKABLE);
+        lv_indev_set_cursor(ptr, cursor);
+        lv_obj_add_flag(cursor, LV_OBJ_FLAG_HIDDEN);
+    }
+
     wantSplit = model.meshtasticUp();
     build(wantSplit);
 
@@ -435,7 +477,7 @@ void Dashboard::begin(lv_display_t *d, const std::string &dataDir)
 // ---- history ----
 bool Dashboard::logLine(const char *line, size_t n, uint32_t since)
 {
-    double t = 0, rssi = 0, snr = 0, hs = 1;
+    double t = 0, rssi = 0, snr = 0, hs = 1, hops = -1;
     std::string type, name, path;
     if (!jsonNum(line, n, "t", t) || t < since || t > 4e9 || !jsonStr(line, n, "type", type) || type.empty())
         return false;
@@ -444,6 +486,7 @@ bool Dashboard::logLine(const char *line, size_t n, uint32_t since)
     jsonNum(line, n, "rssi", rssi);
     jsonNum(line, n, "snr", snr);
     jsonNum(line, n, "hs", hs);
+    jsonNum(line, n, "hops", hops);
     std::string last;
     const size_t hb = (size_t)std::max(1.0, std::min(3.0, hs)) * 2; // hex characters per hop hash
     if (path.size() >= hb && path.size() % hb == 0)
@@ -451,12 +494,13 @@ bool Dashboard::logLine(const char *line, size_t n, uint32_t since)
     // the log is ours, but a damaged line must not reach a cast with an out-of-range number
     rssi = std::max(-200.0, std::min(50.0, rssi));
     snr = std::max(-40.0, std::min(40.0, snr));
-    add((uint32_t)t, type, name, (int)rssi, (int)(snr * 4), last, false);
+    hops = std::max(-1.0, std::min(64.0, hops));
+    add((uint32_t)t, type, name, (int)rssi, (int)(snr * 4), last, (int)hops, false);
     return true;
 }
 
 void Dashboard::add(uint32_t t, const std::string &type, const std::string &from, int rssi, int snr4,
-                    const std::string &lastHop, bool live)
+                    const std::string &lastHop, int hops, bool live)
 {
     const int pr = from.rfind("MT ", 0) == 0 ? MT : MC;
     const uint32_t hour = t / 3600;
@@ -486,20 +530,57 @@ void Dashboard::add(uint32_t t, const std::string &type, const std::string &from
         if (recent[pr].size() > 8)
             recent[pr].pop_back();
     }
-    if (!from.empty()) { // names: adverts and Meshtastic senders (without the MeshCore label's hop count)
-        std::string key = from;
-        if (pr == MT) {
-            const size_t sp = key.rfind(' ');
-            if (sp > 3 && sp + 3 >= key.size() && key.back() == 'h')
-                key = key.substr(0, sp);
-        }
-        if (nodes.size() < 3000 || nodes.count(key)) {
+    if (!from.empty()) { // names: adverts and Meshtastic senders (without the Meshtastic label's hop count)
+        int mtHops = -1;
+        const std::string key = nodeKey(from, &mtHops);
+        if (pr == MT)
+            hops = mtHops;
+        if (!key.empty() && (nodes.size() < 3000 || nodes.count(key))) {
             Node &nd = nodes[key];
+            const bool newest = t >= nd.last;
             nd.name = key;
             nd.count++;
             nd.first = nd.first ? std::min(nd.first, t) : t;
             nd.last = std::max(nd.last, t);
             nd.bestSnr4 = std::max(nd.bestSnr4, snr4);
+            if (newest) {
+                nd.lastRssi = rssi, nd.lastSnr4 = snr4, nd.lastType = type;
+                if (hops >= 0)
+                    nd.hops = hops;
+            }
+            if (rssi) {
+                nd.rssiSum += rssi;
+                nd.rssiN++;
+            }
+            // how it reached us
+            if (pr == MT) {
+                if (hops >= 0)
+                    nd.hopHist[std::min(hops, 3)]++;
+            } else if (hops == 0) {
+                nd.direct++;
+            } else if (!lastHop.empty()) {
+                auto it = std::find_if(nd.via.begin(), nd.via.end(), [&](auto &v) { return v.first == lastHop; });
+                if (it != nd.via.end())
+                    it->second++;
+                else if (nd.via.size() < 8)
+                    nd.via.push_back({lastHop, 1});
+            }
+            // 24 h of signal, in 15-minute slots
+            if (nd.ring < 0 && rings.size() < kRings) {
+                nd.ring = (int)rings.size();
+                rings.emplace_back();
+            }
+            if (nd.ring >= 0 && rssi) {
+                SigSlot &sl = rings[(size_t)nd.ring][(t / 900) % 96];
+                if (sl.slot != t / 900)
+                    sl = SigSlot{t / 900, 0, 0, 0};
+                if (sl.n < 0xFFFF) {
+                    sl.n++;
+                    sl.rssiSum += rssi;
+                    sl.snr4Sum += snr4;
+                }
+            }
+            nodesVer++;
         }
     }
     if (pr == MC && !lastHop.empty() && (lastHops.size() < 500 || lastHops.count(lastHop)))
@@ -524,7 +605,8 @@ void Dashboard::onPacket(const hx::Packet &p, const char *via, const char *kind)
         }
     }
     const char *type = kind && *kind ? kind : ti < 14 ? n[ti] : "OTHER";
-    add(p.time ? p.time : (uint32_t)time(nullptr), type, p.from, p.rssi, p.snr4, last, true);
+    // MeshCore: a flood's path is the hops it took so far (0: heard direct); a direct-routed packet's is its route
+    add(p.time ? p.time : (uint32_t)time(nullptr), type, p.from, p.rssi, p.snr4, last, p.direct ? -1 : (int)p.pathLen, true);
     // MeshCore decoded a packet on the waterfall's frequency: tick it, and say what it was
     if (sdrOn && strncmp(p.from, "MT ", 3) != 0) {
         sdrMark = 0x22D3EE;
@@ -548,6 +630,10 @@ uint32_t Dashboard::sum24(const std::array<uint32_t, 24> &a, uint32_t hour) cons
 // ---- drawing ----
 void Dashboard::tick(uint32_t ms)
 {
+    if (cursor && ptMovedAt && lv_tick_get() - ptMovedAt > 8000 && !ptDown) { // the mouse rests: the pointer hides
+        ptMovedAt = 0;
+        lv_obj_add_flag(cursor, LV_OBJ_FLAG_HIDDEN);
+    }
     if (!scr || (int32_t)(ms - renderAt) < 1000)
         return;
     renderAt = ms;
@@ -565,12 +651,25 @@ void Dashboard::tick(uint32_t ms)
     render(); // every second: the clock, and the bars slide on through quiet minutes
 }
 
-void Dashboard::fillList(Rows &rows, const std::vector<std::string> &lines, const std::vector<lv_color_t> &colors)
+void Dashboard::fillList(Rows &rows, const std::vector<std::string> &lines, const std::vector<lv_color_t> &colors,
+                         const std::vector<std::string> &to)
 {
+    rows.to.resize(rows.r.size());
     for (size_t i = 0; i < rows.r.size(); i++) {
         setText(rows.r[i], i < lines.size() ? lines[i].c_str() : "");
         if (i < colors.size())
             lv_obj_set_style_text_color(rows.r[i], colors[i], 0);
+        // a row that opens a node takes clicks and the highlight; an empty or informational one doesn't
+        rows.to[i] = i < to.size() ? to[i] : std::string();
+        const bool live = !rows.to[i].empty();
+        if (live != lv_obj_has_flag(rows.r[i], LV_OBJ_FLAG_CLICKABLE)) {
+            if (live)
+                lv_obj_add_flag(rows.r[i], LV_OBJ_FLAG_CLICKABLE);
+            else
+                lv_obj_remove_flag(rows.r[i], LV_OBJ_FLAG_CLICKABLE);
+        }
+        if (!live && focused == rows.r[i])
+            focus(nullptr);
     }
 }
 
@@ -596,7 +695,7 @@ lv_obj_t *Dashboard::pill(lv_obj_t *parent, lv_color_t c)
 // a section's title, followed by its notices: unread messages, nodes new this hour, a radio that dropped out
 void Dashboard::section(int x, int y, int w, const char *title, lv_color_t c, int pr)
 {
-    lv_obj_t *row = lv_obj_create(scr);
+    lv_obj_t *row = lv_obj_create(pageObj[P_DECK]);
     lv_obj_remove_style_all(row);
     lv_obj_set_size(row, px(w), px(22)); // anything that doesn't fit is cut off, never over the next section
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
@@ -713,63 +812,93 @@ void Dashboard::render()
     char clock[16];
     strftime(clock, sizeof(clock), "%H:%M:%S", &lt);
     if (bat > 100)
-        snprintf(b, sizeof(b), "%s   charging   %s", model.nodeName(), clock);
+        snprintf(b, sizeof(b), "%.24s   charging   %s", model.nodeName(), clock);
     else if (bat >= 0)
-        snprintf(b, sizeof(b), "%s   %d%%   %s", model.nodeName(), bat, clock);
+        snprintf(b, sizeof(b), "%.24s   %d%%   %s", model.nodeName(), bat, clock);
     else
-        snprintf(b, sizeof(b), "%s   %s", model.nodeName(), clock);
+        snprintf(b, sizeof(b), "%.24s   %s", model.nodeName(), clock);
     setText(hdrRight, b);
     notices(now);
 
-    // per-minute bars (the newest minute last), scaled to the busiest
+    // the rate charts: the last hour per minute, or 24 hours per hour (the newest last), scaled to the busiest
     {
-        const uint32_t nowMin = now / 60;
+        const uint32_t nowMin = now / 60, nowHour = now / 3600;
         while (!perMin.empty() && perMin.begin()->first + 60 <= nowMin)
             perMin.erase(perMin.begin());
-        uint32_t mxMc = 4, mxMt = 4;
-        for (auto &kv : perMin)
-            mxMc = std::max(mxMc, kv.second.first + (ui.split ? 0 : kv.second.second)), mxMt = std::max(mxMt, kv.second.second);
-        if (ui.mcRate)
-            lv_chart_set_range(ui.mcRate, LV_CHART_AXIS_PRIMARY_Y, 0, (int32_t)mxMc);
-        if (ui.mtRate)
-            lv_chart_set_range(ui.mtRate, LV_CHART_AXIS_PRIMARY_Y, 0, (int32_t)mxMt);
-        for (int i = 0; i < 60; i++) {
-            auto it = perMin.find(nowMin - 59 + (uint32_t)i);
-            const uint32_t mc = it == perMin.end() ? 0 : it->second.first, mt = it == perMin.end() ? 0 : it->second.second;
-            if (ui.mcRate)
-                lv_chart_set_value_by_id(ui.mcRate, ui.serMc, (uint32_t)i, (int32_t)(ui.split ? mc : mc + mt));
-            if (ui.mtRate)
-                lv_chart_set_value_by_id(ui.mtRate, ui.serMt, (uint32_t)i, (int32_t)mt);
+        const int n = rateRange ? 24 : 60;
+        rateData.assign((size_t)n, {0, 0});
+        rateT0 = rateRange ? (nowHour - 23) * 3600 : (nowMin - 59) * 60;
+        for (int i = 0; i < n; i++) {
+            if (rateRange) {
+                const uint32_t h = nowHour - 23 + (uint32_t)i;
+                const int slot = (int)(h % 24);
+                if (hourIdx[slot] == h)
+                    rateData[(size_t)i] = {hourCount[MC][slot], hourCount[MT][slot]};
+            } else if (auto it = perMin.find(nowMin - 59 + (uint32_t)i); it != perMin.end()) {
+                rateData[(size_t)i] = {it->second.first, it->second.second};
+            }
         }
-        if (ui.mcRate)
-            lv_chart_refresh(ui.mcRate);
-        if (ui.mtRate)
-            lv_chart_refresh(ui.mtRate);
+        uint32_t sig = 2166136261u ^ (uint32_t)(rateRange * 2 + rateStyle) ^ (ui.split ? 0x100 : 0);
+        for (auto &d : rateData)
+            sig = (sig ^ d[0]) * 16777619u, sig = (sig ^ d[1]) * 16777619u;
+        if (sig != rateSig) { // only when something changed: a chart redraws whole
+            rateSig = sig;
+            uint32_t mxMc = 4, mxMt = 4;
+            for (auto &d : rateData)
+                mxMc = std::max(mxMc, d[0] + (ui.split ? 0 : d[1])), mxMt = std::max(mxMt, d[1]);
+            if (ui.mcRate)
+                lv_chart_set_range(ui.mcRate, LV_CHART_AXIS_PRIMARY_Y, 0, (int32_t)mxMc);
+            if (ui.mtRate)
+                lv_chart_set_range(ui.mtRate, LV_CHART_AXIS_PRIMARY_Y, 0, (int32_t)mxMt);
+            for (int i = 0; i < n; i++) {
+                const auto &d = rateData[(size_t)i];
+                if (ui.mcRate)
+                    lv_chart_set_value_by_id(ui.mcRate, ui.serMc, (uint32_t)i, (int32_t)(ui.split ? d[0] : d[0] + d[1]));
+                if (ui.mtRate)
+                    lv_chart_set_value_by_id(ui.mtRate, ui.serMt, (uint32_t)i, (int32_t)d[1]);
+            }
+            if (ui.mcRate)
+                lv_chart_refresh(ui.mcRate);
+            if (ui.mtRate)
+                lv_chart_refresh(ui.mtRate);
+            chartNote(0);
+            chartNote(1);
+        }
     }
     // noise: the model keeps a reading every 5 minutes
     if (ui.noiseChart) {
         int16_t nh[288];
         const int n = model.noiseHistory(nh, 288);
-        for (int i = 0; i < 288; i++) {
-            const int src = i - (288 - n);
-            lv_chart_set_value_by_id(ui.noiseChart, ui.serNoise, (uint32_t)i, src >= 0 ? nh[src] : LV_CHART_POINT_NONE);
-        }
-        lv_chart_refresh(ui.noiseChart);
-        if (ui.noiseNote) {
-            if (n > 1) {
-                int lo = 0, hi = -200;
-                for (int i = 0; i < n; i++)
-                    lo = std::min<int>(lo, nh[i]), hi = std::max<int>(hi, nh[i]);
-                snprintf(b, sizeof(b), "%d to %d", lo, hi);
-            } else {
-                snprintf(b, sizeof(b), "a reading every 5 min");
+        uint32_t sig = 2166136261u ^ (uint32_t)n;
+        for (int i = 0; i < n; i++)
+            sig = (sig ^ (uint16_t)nh[i]) * 16777619u;
+        if (sig != noiseSig) { // only when a reading came in
+            noiseSig = sig;
+            for (int i = 0; i < 288; i++) {
+                const int src = i - (288 - n);
+                lv_chart_set_value_by_id(ui.noiseChart, ui.serNoise, (uint32_t)i, src >= 0 ? nh[src] : LV_CHART_POINT_NONE);
             }
-            setText(ui.noiseNote, b);
+            lv_chart_refresh(ui.noiseChart);
+            if (ui.noiseNote) {
+                if (n > 1) {
+                    int lo = 0, hi = -200;
+                    for (int i = 0; i < n; i++)
+                        lo = std::min<int>(lo, nh[i]), hi = std::max<int>(hi, nh[i]);
+                    snprintf(b, sizeof(b), "%d to %d", lo, hi);
+                } else {
+                    snprintf(b, sizeof(b), "a reading every 5 min");
+                }
+                setText(ui.noiseNote, b);
+            }
         }
     }
     fillMc(now);
     if (ui.split)
         fillMt(now);
+    if (page == P_NODES)
+        renderNodes(now);
+    else if (page == P_NODE)
+        renderNode(now);
 }
 
 void Dashboard::fillMc(uint32_t now)
@@ -848,22 +977,23 @@ void Dashboard::fillMc(uint32_t now)
         if (!ui.split)
             v.insert(v.end(), mt.begin(), mt.end());
         std::sort(v.begin(), v.end(), [](const Node *a, const Node *d) { return a->count > d->count; });
-        std::vector<std::string> lines;
+        std::vector<std::string> lines, to;
         std::vector<lv_color_t> cols;
         for (size_t i = 0; i < v.size() && i < 8; i++) {
             snprintf(b, sizeof(b), "%-4u %s  %s", (unsigned)v[i]->count, utf8Cut(v[i]->name.c_str(), 24).c_str(), ago(now, v[i]->last).c_str());
             lines.push_back(b);
             cols.push_back(v[i]->name.rfind("MT ", 0) == 0 ? GREEN : TEXT);
+            to.push_back(v[i]->name);
         }
         if (lines.empty())
             lines.push_back("nothing heard yet");
-        fillList(ui.mcMost, lines, cols);
+        fillList(ui.mcMost, lines, cols, to);
     }
     // heard through: the last hop's hash, named when a known repeater's key starts with it
     {
         std::vector<std::pair<std::string, uint32_t>> v(lastHops.begin(), lastHops.end());
         std::sort(v.begin(), v.end(), [](auto &a, auto &d) { return a.second > d.second; });
-        std::vector<std::string> lines;
+        std::vector<std::string> lines, to;
         for (size_t i = 0; i < v.size() && i < 8; i++) {
             std::string who;
             uint8_t pre[3] = {};
@@ -875,10 +1005,11 @@ void Dashboard::fillMc(uint32_t now)
                     who = c.name;
             snprintf(b, sizeof(b), "%-5u %s  %s", (unsigned)v[i].second, v[i].first.c_str(), utf8Cut(who.c_str(), 20).c_str());
             lines.push_back(b);
+            to.push_back(who);
         }
         if (lines.empty())
             lines.push_back("no flood packets yet");
-        fillList(ui.mcHops, lines, {});
+        fillList(ui.mcHops, lines, {}, to);
     }
     // live: MeshCore (and Meshtastic too in the one wide layout), newest first
     {
@@ -887,7 +1018,7 @@ void Dashboard::fillMc(uint32_t now)
             rs.insert(rs.end(), recent[MT].begin(), recent[MT].end());
             std::sort(rs.begin(), rs.end(), [](const Row &a, const Row &d) { return a.t > d.t; });
         }
-        std::vector<std::string> lines;
+        std::vector<std::string> lines, to;
         std::vector<lv_color_t> cols;
         for (size_t i = 0; i < rs.size() && i < 8; i++) {
             tm g;
@@ -900,8 +1031,9 @@ void Dashboard::fillMc(uint32_t now)
                      utf8Cut(rs[i].from.c_str(), 16).c_str(), sig);
             lines.push_back(b);
             cols.push_back(rs[i].from.rfind("MT ", 0) == 0 ? GREEN : TEXT);
+            to.push_back(nodeKey(rs[i].from));
         }
-        fillList(ui.mcLive, lines, cols);
+        fillList(ui.mcLive, lines, cols, to);
     }
 }
 
@@ -971,14 +1103,15 @@ void Dashboard::fillMt(uint32_t now)
     setText(ui.mtRelay.sub, b);
 
     std::sort(v.begin(), v.end(), [](const Node *a, const Node *d) { return a->count > d->count; });
-    std::vector<std::string> lines;
+    std::vector<std::string> lines, to;
     for (size_t i = 0; i < v.size() && i < 8; i++) {
         snprintf(b, sizeof(b), "%-4u %s  %s", (unsigned)v[i]->count, utf8Cut(v[i]->name.c_str() + 3, 24).c_str(), ago(now, v[i]->last).c_str());
         lines.push_back(b);
+        to.push_back(v[i]->name);
     }
     if (lines.empty())
         lines.push_back("nothing heard yet");
-    fillList(ui.mtMost, lines, {});
+    fillList(ui.mtMost, lines, {}, to);
     // packet types over 24 h, busiest first
     std::vector<std::pair<std::string, uint32_t>> ty;
     for (auto &kv : types[MT]) {
@@ -994,6 +1127,7 @@ void Dashboard::fillMt(uint32_t now)
     }
     fillList(ui.mtTypes, lines, {});
     lines.clear();
+    to.clear();
     for (size_t i = 0; i < recent[MT].size() && i < 8; i++) {
         const Row &r = recent[MT][i];
         tm g;
@@ -1005,8 +1139,9 @@ void Dashboard::fillMt(uint32_t now)
         snprintf(b, sizeof(b), "%02d:%02d:%02d %-5.5s %s%s", g.tm_hour, g.tm_min, g.tm_sec, shortType(r.type),
                  utf8Cut(r.from.c_str() + 3, 14).c_str(), sig);
         lines.push_back(b);
+        to.push_back(nodeKey(r.from));
     }
-    fillList(ui.mtLive, lines, {});
+    fillList(ui.mtLive, lines, {}, to);
 }
 
 } // namespace hz

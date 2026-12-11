@@ -41,6 +41,66 @@ int main() {
         d.tick(5000);
         lv_timer_handler();
         fails += calls == 0; // the notices asked for the counts
+
+        // Meshtastic labels: the hop count comes off the end, anything else is kept as the name
+        struct K { const char *in, *key; int hops; };
+        const K ks[] = {{"MT Roof 2h", "MT Roof", 2}, {"MT Roof", "MT Roof", 0}, {"MT Roof 12h", "MT Roof", 12},
+                        {"MT Roof 1234h", "MT Roof 1234h", 0}, {"MT Roof xh", "MT Roof xh", 0}, {"MT 2h", "MT 2h", 0},
+                        {"MT Roof h", "MT Roof h", 0}, {"Folsom 2h", "Folsom 2h", -9}, {"MT ", "MT ", 0}, {"", "", -9}}; // -9: not a Meshtastic label, left alone
+        for (const K &k : ks) {
+            int h = -9;
+            const std::string got = hz::Dashboard::nodeKey(k.in, &h);
+            if (got != k.key || h != k.hops) {
+                printf("nodeKey(\"%s\") = \"%s\" %d\n", k.in, got.c_str(), h);
+                fails++;
+            }
+        }
+
+        // hostile names in the log, then every page driven by keys, the pointer, clicks and the wheel
+        const std::string names[] = {std::string(300, 'y'), "\xF0\x9F\x9F", "MT \xF0\x9F\x9F\xA6 99h", "MT  ", "MT 9999999999h",
+                                     "a\"b\\c", "Roof", "MT Roof 2h", "MT Roof"};
+        for (int i = 0; i < 900; i++) { // past the 800 nodes that keep a signal ring
+            char line[600];
+            const std::string nm = i < 9 ? names[i] : "N" + std::to_string(i);
+            snprintf(line, sizeof(line), "{\"t\":%u,\"via\":\"%s\",\"type\":\"ADVERT\",\"hops\":%d,\"path\":\"a1\",\"rssi\":%d,\"snr\":%d.5,\"name\":\"%s\"}",
+                     (unsigned)time(nullptr) - 60 - i, i % 3 ? "cap" : "mt0", i % 70 - 3, -60 - i % 70, i % 30 - 15,
+                     nm.find('"') == std::string::npos ? nm.c_str() : "q");
+            d.logLine(line, strlen(line), 0);
+        }
+        d.setKeys(true);
+        fails += !d.keysOn() || !d.focusedObj(); // keys on: something is highlighted
+        int opened = 0, nodes = 0;
+        d.openOnZero = [&opened](const uint8_t *) { opened++; };
+        d.chatOnZero = [&opened, &d](const uint8_t *) { opened++; d.setKeys(true); };
+        std::mt19937 r2(9);
+        for (int i = 0; i < 6000; i++) {
+            const unsigned what = r2() % 10;
+            if (what < 6)
+                d.key((hz::Dashboard::Key)(r2() % 11));
+            else if (what == 6)
+                d.pointTo((int)(r2() % 2200) - 100, (int)(r2() % 1300) - 100);
+            else if (what == 7)
+                d.mouseButton(r2() & 1);
+            else if (what == 8)
+                d.mouseWheel((int)(r2() % 9) - 4);
+            else
+                d.mouseMove((int)(r2() % 200000) - 100000, (int)(r2() % 200000) - 100000);
+            if (!d.keysOn())
+                d.setKeys(true);
+            if (d.pageShown() < 0 || d.pageShown() > 2)
+                fails++;
+            nodes += d.pageShown() == 2;
+            if (i % 50 == 0) {
+                d.tick(5000 + (uint32_t)i * 40);
+                lv_timer_handler();
+            }
+        }
+        for (const std::string &n : names) // every node page, from its key, hostile ones too
+            d.openNodePage(n), d.tick(1), lv_timer_handler();
+        d.openNodePage("nobody at all"), lv_timer_handler();
+        d.openNodePage(""), lv_timer_handler();
+        fails += nodes == 0; // the random walk reached a node's page
+        printf("dash walk: node pages %d, actions on the Zero %d\n", nodes, opened);
     }
     printf(fails ? "%d FAILED\n" : "dash tests: ok\n", fails);
     return fails;

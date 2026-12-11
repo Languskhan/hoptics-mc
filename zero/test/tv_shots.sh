@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+# The TV dashboard on a PC: a 1920x1080 file stands in for the TV, the mock MeshCore and Meshtastic radios talk to it,
+# a packet log seeds 24 hours of history, and keys, the pointer and clicks drive it. Saves PNGs of each step.
+# usage: tv_shots.sh [OUT]   (after ARCH=host bash zero/build.sh). MIT licence.
+set -euo pipefail
+Z="$(cd "$(dirname "$0")/.." && pwd)"; OUT=${1:-/tmp/tvshots}; D=/tmp/zt-tv; PC=5061; PM=5062
+rm -rf "$OUT" "$D"; mkdir -p "$OUT" "$D/packets"
+python3 - "$D/packets" <<'P'
+import json, random, sys, time
+random.seed(4); now = int(time.time()); d = sys.argv[1]
+mc = [("Folsom Ridge Rptr", -78, 9), ("Auburn W6EK", -101, -3), ("Hilltop Base", -88, 5), ("SacMesh Room", -92, 3),
+      ("Orangevale Port", -96, 1)]
+mt = [("Roof Node", -95, 4), ("Dave V4-R8", -99, 2)]
+lines = []
+for t in range(now - 86400, now - 60, 37):
+    hour = time.localtime(t).tm_hour; busy = 0.45 + 0.4 * (8 <= hour <= 22)
+    if random.random() > busy: continue
+    n, r, s = random.choice(mc)
+    hops = random.choice([0, 0, 1, 2]); hs = 1
+    path = "".join(random.choice(["a1", "7c", "3e"]) for _ in range(hops))
+    lines.append({"t": t, "via": "cap", "type": random.choice(["ADVERT", "GROUP_TEXT", "TEXT", "ACK", "PATH"]), "hops": hops,
+                  "hs": hs, "path": path, "rssi": r + random.randint(-6, 6), "snr": s + random.randint(-8, 8) / 4, "name": n})
+    if random.random() < 0.5:
+        n, r, s = random.choice(mt); h = random.choice([0, 1, 1, 2])
+        lines.append({"t": t + 5, "via": "mt0", "type": random.choice(["POSITION", "TELEMETRY", "TEXT", "NODEINFO"]), "hops": 0,
+                      "rssi": r + random.randint(-5, 5), "snr": s + random.randint(-6, 6) / 4, "name": "MT %s%s" % (n, " %dh" % h if h else "")})
+for day in sorted({time.strftime("%Y-%m-%d", time.gmtime(l["t"])) for l in lines}):
+    with open("%s/%s.jsonl" % (d, day), "w") as f:
+        for l in lines:
+            if time.strftime("%Y-%m-%d", time.gmtime(l["t"])) == day: f.write(json.dumps(l, separators=(",", ":"), ensure_ascii=False) + "\n")
+P
+python3 "$Z/test/mock_companion.py" $PC > "$OUT/mock.log" 2>&1 & M1=$!
+python3 "$Z/test/mock_meshtastic.py" $PM > "$OUT/mockmt.log" 2>&1 & M2=$!
+trap 'kill $M1 $M2 2>/dev/null' EXIT
+sleep 1
+# steps: each "name:keys" waits, sends the keys, then snapshots the TV
+STEPS=(
+  "deck:"                        # the Deck, keys on the Zero
+  "deck-keys:T"                  # keys to the TV: the first tile highlighted
+  "deck-move:rrd"                # arrows: across, then down
+  "chart-pick:@330,580;[]llll"   # a click on the rate chart picks a point; the arrows move it
+  "nodes:@489,40;[]"             # the Nodes tab, clicked
+  "nodes-mt:@362,182;[]"         # filter: Meshtastic
+  "node-mt:@400,292;[]"          # a Meshtastic node, clicked
+  "nodes-back:b"                 # ESC: back to Nodes
+  "nodes-all:@114,182;[]"        # filter: All
+  "node-mc:ddde"                 # with the keys: down to a MeshCore node, OK
+  "node-pick:@700,400;[]rrrr"    # its signal chart: a point picked
+  "back-deck:bbb"                # ESC back to the Deck, and the keys back to the Zero
+)
+{
+  sleep 6
+  for s in "${STEPS[@]}"; do
+    keys="${s#*:}"
+    while [ -n "$keys" ]; do
+      if [ "${keys:0:1}" = "@" ]; then pt="${keys%%;*};"; printf '%s' "$pt"; keys="${keys#*;}"
+      else printf '%s' "${keys:0:1}"; keys="${keys:1}"; fi
+      sleep 0.4
+    done
+    sleep 2.2; printf 'P'; sleep 0.8
+  done
+  printf 'q'
+} | timeout 90 "$Z/build-${ARCH:-host}/hoptics-zero" --radio cap=tcp:127.0.0.1:$PC --radio mt0=mt-tcp:127.0.0.1:$PM \
+      --fb "$OUT/fb.raw" --size 320x170 --hdmi "$OUT/tv.raw" --data "$D" --no-map-download --gps off 2> "$OUT/zero.log" || true
+python3 - "$OUT" "${STEPS[@]}" <<'P'
+import sys, glob, struct
+from PIL import Image
+out, names = sys.argv[1], [s.split(":")[0] for s in sys.argv[2:]]
+fs = sorted(glob.glob(out + "/tv.raw.*"), key=lambda f: int(f.rsplit(".", 1)[1]))
+for i, f in enumerate(fs):
+    d = open(f, "rb").read(); im = Image.frombytes("RGB", (1920, 1080), bytes(
+        b for (c,) in struct.iter_unpack("<H", d[:1920 * 1080 * 2]) for b in (((c >> 11) & 31) * 255 // 31, ((c >> 5) & 63) * 255 // 63, (c & 31) * 255 // 31)))
+    im.save("%s/%02d-%s.png" % (out, i, names[i] if i < len(names) else "extra"))
+print(len(fs), "TV shots in", out)
+P
