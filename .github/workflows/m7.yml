@@ -4,9 +4,9 @@ name: Build Hoptics-MC M7
 on:
   push:
     branches: [main, beta]   # main publishes to m7-builds (stable), beta to m7-beta
-    paths: ['m7/**', '.github/workflows/m7.yml']
+    paths: ['m7/**', 'hoptics/web/themes.js', 'hoptics/web/charts.js', '.github/workflows/m7.yml']
   pull_request:             # compile and test only: nothing is published from a pull request
-    paths: ['m7/**', '.github/workflows/m7.yml']
+    paths: ['m7/**', 'hoptics/web/themes.js', 'hoptics/web/charts.js', '.github/workflows/m7.yml']
   workflow_dispatch:
 
 permissions:

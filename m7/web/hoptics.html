@@ -10,11 +10,16 @@
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="anonymous">
 <style>
 :root{--text:#eef3f8;--dim:#9aa7b4;--faint:rgba(255,255,255,.08);--glass:rgba(16,24,34,.52);--glass2:rgba(24,34,46,.62);--edge:rgba(255,255,255,.12);
---cyan:#3fd6e0;--green:#46e08a;--violet:#a78bfa;--blue:#5b9dff;--amber:#f4b740;--orange:#f0883e;--red:#ff6b6b;--pink:#f778ba}
+--cyan:#3fd6e0;--green:#46e08a;--violet:#a78bfa;--blue:#5b9dff;--amber:#f4b740;--orange:#f0883e;--red:#ff6b6b;--pink:#f778ba;
+--wall:#071016 radial-gradient(130vmax 100vmax at 50% 42%,#0f2a33,#0a1820 42%,#060c11 75%) fixed;--pop:rgba(10,16,24,.88);--th:rgba(14,21,30,.9);--opt:#0e1620;
+--radius:20px;--blur:30px;--sky:.85;--hi:rgba(255,255,255,.08);--hi2:rgba(255,255,255,.14);--btn:linear-gradient(180deg,#6ae9f1,#22b2c2);--onbtn:#02161a;
+--font:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI Variable","Segoe UI",Inter,Roboto,sans-serif;--hfont:-apple-system,BlinkMacSystemFont,"SF Pro Display","Segoe UI Variable Display","Segoe UI",Inter,Roboto,sans-serif;--hcase:none;--htrack:-.1px;
+--shadow:inset 0 1px 0 rgba(255,255,255,.14),inset 0 -1px 0 rgba(0,0,0,.22),0 22px 50px -18px rgba(0,0,0,.6),0 2px 8px rgba(0,0,0,.22);
+--hc-ink2:#c9d3dc;--hc-ink3:#7d8a97;--hc-grid:rgba(255,255,255,.07);--hc-pop:rgba(10,16,24,.92);--hc-edge:rgba(255,255,255,.18);--hc-hi:rgba(255,255,255,.07);--hc-bg:#071016}
 *{box-sizing:border-box}html,body{margin:0;min-height:100%}
-body{color:var(--text);font:14px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI Variable","Segoe UI",Inter,Roboto,sans-serif;
--webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;background:#071016 radial-gradient(130vmax 100vmax at 50% 42%,#0f2a33,#0a1820 42%,#060c11 75%) fixed}
-#sky{position:fixed;inset:0;width:100vw;height:100vh;z-index:-1;display:block;pointer-events:none;opacity:.85}
+body{color:var(--text);font:14px/1.45 var(--font);
+-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;background:var(--wall);background-attachment:fixed}
+#sky{position:fixed;inset:0;width:100vw;height:100vh;z-index:-1;display:block;pointer-events:none;opacity:var(--sky)}
 .mtx a{color:var(--cyan);text-decoration:underline;text-underline-offset:2px}
 .hxpics{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;white-space:normal}
 .hxpic{display:block;line-height:0;border-radius:10px;overflow:hidden;border:1px solid var(--edge)}
@@ -35,18 +40,18 @@ main{padding:0 12px 30px;max-width:1400px;margin:0 auto}section{display:none;ani
 [hidden]{display:none!important}body.viewer .admin-only,body:not(.viewer) .viewer-only{display:none!important}.card{padding:16px 18px;margin-bottom:12px}.card h3{margin:0 0 10px;font-size:15px;font-weight:620}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:12px}@media(max-width:900px){.two{grid-template-columns:1fr}}
 table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}th,td{text-align:left;padding:7px 10px;border-bottom:1px solid var(--faint);white-space:nowrap}
-th{color:var(--dim);font-weight:550;font-size:12px;position:sticky;top:0;background:rgba(14,21,30,.9);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
+th{color:var(--dim);font-weight:550;font-size:12px;position:sticky;top:0;background:var(--th);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
 tbody tr.click{cursor:pointer}tbody tr.click:hover{background:rgba(255,255,255,.05)}
 .scroll{max-height:560px;overflow:auto;border-radius:12px}
 .msg{border-radius:12px;padding:10px 14px;margin:8px 0;background:rgba(244,183,64,.12);border:1px solid rgba(244,183,64,.3)}
 .msg.bad{background:rgba(255,107,107,.12);border-color:rgba(255,107,107,.35)}.msg.info{background:rgba(91,157,255,.12);border-color:rgba(91,157,255,.3)}
 .msg.ok{background:rgba(70,224,138,.1);border-color:rgba(70,224,138,.3)}.msg b{display:block}.msg .why{color:#c9d3dc;font-size:13px;margin-top:3px}
-button.b,a.b,select,input{background:rgba(255,255,255,.08);color:var(--text);border:1px solid var(--edge);border-radius:10px;padding:7px 12px;font:inherit}
+button.b,a.b,select,input{background:var(--hi);color:var(--text);border:1px solid var(--edge);border-radius:10px;padding:7px 12px;font:inherit}
 button.b{cursor:pointer;font-weight:550}a.b{display:inline-block;text-decoration:none;font-weight:550}a.b:hover{background:rgba(255,255,255,.14)}button.b:hover{background:rgba(255,255,255,.14)}button.p{background:linear-gradient(180deg,#4fe0ea,#25b6c4);color:#02161a;border:0}
-select option{background:#0e1620}
+select option{background:var(--opt)}
 .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
 .chart{position:relative}.chart canvas{width:100%;height:240px;display:block;cursor:crosshair}
-.tip{position:absolute;pointer-events:none;padding:8px 10px;border-radius:10px;font-size:12px;background:rgba(10,16,24,.88);border:1px solid var(--edge);white-space:nowrap;display:none;z-index:5}
+.tip{position:absolute;pointer-events:none;padding:8px 10px;border-radius:10px;font-size:12px;background:var(--pop);border:1px solid var(--edge);white-space:nowrap;display:none;z-index:5}
 #map{height:600px;border-radius:18px;overflow:hidden}
 .pill{display:inline-block;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:550;background:rgba(255,255,255,.1)}
 .pill.ok{background:rgba(70,224,138,.18);color:#8ff0b8}.pill.bad{background:rgba(255,107,107,.18);color:#ffaaa5}.pill.mid{background:rgba(244,183,64,.18);color:#ffd57e}
@@ -66,21 +71,24 @@ code,.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font
 details{margin-top:6px}summary{cursor:pointer;color:var(--cyan);font-size:13px}
 .heat{display:grid;grid-template-columns:repeat(24,1fr);gap:3px}.heat i{height:22px;border-radius:4px;display:block}
 .legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--dim);margin-top:6px}.legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px}
-.leaflet-container{background:#0a1118}.leaflet-tooltip{background:rgba(10,16,24,.9);color:var(--text);border:1px solid var(--edge);border-radius:8px}
+.leaflet-container{background:#0a1118}.leaflet-tooltip{background:var(--pop);color:var(--text);border:1px solid var(--edge);border-radius:8px}
 /* ---- glass, refined: layered sheen, hairline edges, deeper soft shadows */
 .glass{background:linear-gradient(180deg,rgba(255,255,255,.085),rgba(255,255,255,.025) 38%,rgba(255,255,255,.012)),var(--glass);
--webkit-backdrop-filter:blur(30px) saturate(185%);backdrop-filter:blur(30px) saturate(185%);border:1px solid rgba(255,255,255,.11);border-radius:20px;
-box-shadow:inset 0 1px 0 rgba(255,255,255,.14),inset 0 -1px 0 rgba(0,0,0,.22),0 22px 50px -18px rgba(0,0,0,.6),0 2px 8px rgba(0,0,0,.22)}
-h1,h2,h3,.tile .v,.score{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","Segoe UI Variable Display","Segoe UI",Inter,Roboto,sans-serif}
-.card h3{letter-spacing:-.1px}
-nav button{border-radius:11px}nav button.on{background:linear-gradient(180deg,rgba(255,255,255,.2),rgba(255,255,255,.08));color:#fff;
+-webkit-backdrop-filter:blur(var(--blur)) saturate(185%);backdrop-filter:blur(var(--blur)) saturate(185%);border:1px solid var(--edge);border-radius:var(--radius);
+box-shadow:var(--shadow)}
+h1,h2,h3,.tile .v,.score{font-family:var(--hfont)}h1,h3{text-transform:var(--hcase);letter-spacing:var(--htrack)}
+.card h3{letter-spacing:var(--htrack)}.hxh{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.hxtp-b{padding:6px 9px!important}
+nav button{border-radius:11px}nav button.on{background:linear-gradient(180deg,var(--hi2),var(--hi));color:var(--text);
 box-shadow:inset 0 1px 0 rgba(255,255,255,.25),inset 0 0 0 1px rgba(255,255,255,.06),0 6px 16px -6px rgba(0,0,0,.5)}
 button.b,a.b{transition:background .15s,transform .1s,box-shadow .15s}button.b:active{transform:scale(.97)}
-button.p{background:linear-gradient(180deg,#6ae9f1,#22b2c2);box-shadow:inset 0 1px 0 rgba(255,255,255,.45),0 6px 18px -6px rgba(63,214,224,.6)}
+button.p{background:var(--btn);color:var(--onbtn);box-shadow:inset 0 1px 0 rgba(255,255,255,.45),0 6px 18px -6px rgba(63,214,224,.6)}
 input:focus,select:focus{outline:none;border-color:rgba(63,214,224,.55);box-shadow:0 0 0 3px rgba(63,214,224,.18)}
 .tile{position:relative;overflow:hidden;transition:transform .2s ease,box-shadow .2s ease}.tile:hover{transform:translateY(-2px)}
 .tile .v{letter-spacing:-.5px;background:linear-gradient(180deg,#fff,#b6c3d0);-webkit-background-clip:text;background-clip:text;color:transparent}
 .tile .s{position:relative;z-index:1}.spark{display:block;width:calc(100% + 32px);height:30px;margin:8px -16px -14px}
+body.hxt .tile .v{background:linear-gradient(180deg,var(--text),var(--dim));-webkit-background-clip:text;background-clip:text}
+body.hxt .hxart [fill="#3fd6e0"]{fill:var(--cyan)}body.hxt .hxart [stroke="#3fd6e0"]{stroke:var(--cyan)}body.hxt .hxart stop{stop-color:var(--cyan)}
+body.hxt .hxpk{filter:drop-shadow(0 0 5px var(--cyan))}body.hxt .wm{background:linear-gradient(90deg,var(--cyan),var(--violet));-webkit-background-clip:text;background-clip:text}
 .gh{margin:4px 2px 8px;font-size:12px;font-weight:650;letter-spacing:.6px;text-transform:uppercase;color:var(--dim)}
 /* ---- header: the node, live */
 header{padding:14px 18px 10px 8px}
@@ -419,7 +427,7 @@ background:rgba(30,42,54,.85);color:var(--text);cursor:pointer;opacity:0;transit
 <circle class="hxpk" r="3" fill="#8ff0b8"><animateMotion dur="8s" begin="3.4s" repeatCount="indefinite" path="M828.4 46.5L901.0 30.1L905.3 0.0L938.0 0.0L1006.0 0.0L1087.4 0.0L1066.5 35.7L1102.0 62.2L1144.0 107.5L1131.2 64.5"/></circle>
 <circle class="hxpk" r="3" fill="#9eeaf0"><animateMotion dur="11s" begin="5.1s" repeatCount="indefinite" path="M629.3 95.5L651.9 152.6L714.0 150.7L751.6 144.5L820.9 130.8L806.4 118.5L829.4 82.7L895.9 98.2L943.9 149.4L943.6 103.7"/></circle>
 </svg>
-  <span class="sp"></span><span class="sub" id="hnet"></span><span class="pill viewer-only" id="vbadge">View only</span><button class="b viewer-only" id="vout">Sign out</button><a class="b admin-only" href="/" style="padding:6px 12px;border-radius:10px;background:rgba(255,255,255,.08);color:var(--text)">Settings</a>
+  <span class="sp"></span><span class="sub" id="hnet"></span><button class="b" id="themeb" type="button"></button><span class="pill viewer-only" id="vbadge">View only</span><button class="b viewer-only" id="vout">Sign out</button><a class="b admin-only" href="/" style="padding:6px 12px;border-radius:10px;background:rgba(255,255,255,.08);color:var(--text)">Settings</a>
 </header>
 <nav id="tabs" class="glass"></nav>
 <div id="ctrl" class="glass">
@@ -462,6 +470,7 @@ background:rgba(30,42,54,.85);color:var(--text);cursor:pointer;opacity:0;transit
     <div class="card glass"><h3>Repeaters heard well, and their SNR</h3><div class="chart"><canvas id="g-nb"></canvas><div class="tip"></div></div></div>
     <div class="card glass"><h3>MQTT uploads per 5 minutes</h3><div class="chart"><canvas id="g-mq"></canvas><div class="tip"></div></div></div>
   </div>
+  <div class="card glass" id="c-flow"><h3>Where packets went</h3><div id="g-flow"></div></div>
   <div class="card glass"><div class="row" style="margin-bottom:4px"><h3 style="margin:0">Packet types, recent packets</h3><span class="sp"></span><select id="ptbin"><option value="60">per minute</option><option value="300" selected>per 5 minutes</option><option value="900">per 15 minutes</option></select></div>
     <div id="ptpick" style="display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12.5px;margin-bottom:6px"></div>
     <div class="chart"><canvas id="g-pt"></canvas><div class="tip"></div></div>
@@ -490,7 +499,7 @@ background:rgba(30,42,54,.85);color:var(--text);cursor:pointer;opacity:0;transit
   <div class="card glass admin-only"><h3>Trace route</h3>
     <div class="row"><input id="trpath" maxlength="64" placeholder="Repeater IDs, e.g. a1 or a1,b2" style="flex:1" class="mono"><label><input type="checkbox" id="trback" checked> and back</label><button class="b p" id="trgo">Trace</button></div>
     <div id="trout" style="margin-top:8px"><span class="dim" style="font-size:12px">Sends a trace out through the repeaters you list; each one adds the signal it heard. "And back" returns it the same way so you see both directions. Or press Trace on a neighbour below.</span></div></div>
-  <div class="card glass"><div class="row" style="margin-bottom:8px"><h3 style="margin:0">Neighbours</h3><span class="sp"></span><input id="nbfilter" maxlength="30" placeholder="Filter by name or ID" style="width:200px"><select id="nbsig"><option value="">Any signal</option><option value="5">Strong only</option><option value="0">Good or better</option></select></div><div class="scroll"><table><thead><tr><th>Name</th><th>ID</th><th>SNR (dB)</th><th>Signal</th><th>Distance</th><th>Last heard</th><th></th></tr></thead><tbody id="nbody"></tbody></table></div></div>
+  <div class="card glass" id="c-nbrs"><div class="row" style="margin-bottom:8px"><h3 style="margin:0">Neighbours</h3><span class="sp"></span><input id="nbfilter" maxlength="30" placeholder="Filter by name or ID" style="width:200px"><select id="nbsig"><option value="">Any signal</option><option value="5">Strong only</option><option value="0">Good or better</option></select></div><div class="scroll"><table><thead><tr><th>Name</th><th>ID</th><th>SNR (dB)</th><th>Signal</th><th>Distance</th><th>Last heard</th><th></th></tr></thead><tbody id="nbody"></tbody></table></div></div>
   <div class="card glass"><h3>All nodes heard (adverts)</h3><div class="scroll"><table><thead><tr><th>Name</th><th>Type</th><th>ID</th><th>Hops</th><th>SNR (dB)</th><th>Distance</th><th>Seen</th></tr></thead><tbody id="allbody"></tbody></table></div></div>
 </section>
 <section id="t-packets">
@@ -687,6 +696,7 @@ background:rgba(30,42,54,.85);color:var(--text);cursor:pointer;opacity:0;transit
 </div>
 <div id="modal"><div id="mbox" class="glass"><button class="b" id="mclose">Close</button><div id="mbody2"></div></div></div>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"></script>
+<script src="hx-shared.js"></script>
 <script>
 "use strict";
 const $=id=>document.getElementById(id);
@@ -819,13 +829,13 @@ async function api(path,opt){const r=await fetch(path,opt);if(r.status===401){if
 
 // ================================================================ mesh graphics: drifting nodes and links, packets hopping along them, LoRa ripples
 // makeMesh(canvas,{bg,me}) draws on a canvas; .ping(hops,colour) sends one packet hop by hop into "me" (this node).
-function makeMesh(cv,o){const c=cv.getContext("2d"),still=matchMedia("(prefers-reduced-motion: reduce)").matches,cols=["#3fd6e0","#46e08a","#a78bfa","#5b9dff"];
+function makeMesh(cv,o){const c=cv.getContext("2d"),still=matchMedia("(prefers-reduced-motion: reduce)").matches,cols=MC.cols;
   let W=0,H=0,dpr=1,pts=[],pk=[],rip=[],last=0,idle=0,me=null;
   function size(){const w=o.bg?innerWidth:cv.clientWidth,h=o.bg?innerHeight:cv.clientHeight;if(w<20||h<20)return false;if(w===W&&h===H)return true;
     W=w;H=h;dpr=Math.min(devicePixelRatio||1,3);cv.width=W*dpr;cv.height=H*dpr;c.setTransform(dpr,0,0,dpr,0,0);
     const n=Math.max(14,Math.min(170,Math.round(W*H/(o.bg?16000:9000))));pts=Array.from({length:n},()=>({x:Math.random()*W,y:Math.random()*H,r:.8+Math.random()*1.9,c:cols[Math.random()*4|0],
       vx:(Math.random()-.5)*.08,vy:(Math.random()-.5)*.08,p:Math.random()*6.28}));
-    me={x:W*(o.me?o.me[0]:.5),y:H*(o.me?o.me[1]:.42),r:3.2,c:"#3fd6e0",fix:1,p:0};pts.push(me);return true}
+    me={x:W*(o.me?o.me[0]:.5),y:H*(o.me?o.me[1]:.42),r:3.2,c:MC.acc,fix:1,p:0};pts.push(me);return true}
   const LINK=o.bg?26000:15000,near=(a,b)=>{const dx=a.x-b.x,dy=a.y-b.y;return dx*dx+dy*dy<LINK};
   // a route of `hops` repeaters, walking from the far edge toward this node over links that exist right now
   function route(hops,toMe){hops=Math.max(0,Math.min(12,hops|0));let cur=pts[Math.random()*(pts.length-1)|0];const path=[cur];
@@ -834,16 +844,16 @@ function makeMesh(cv,o){const c=cv.getContext("2d"),still=matchMedia("(prefers-r
       const nx=nb[Math.min(nb.length-1,Math.random()*2|0)];if(!nx)break;path.push(nx);cur=nx;if(nx===me)break}
     if(toMe&&path[path.length-1]!==me)path.push(me);return path}
   function send(hops,col,toMe,bright){if(still||!W||pk.length>40)return;const path=route(hops,toMe);if(path.length<2)return;
-    pk.push({path,i:0,t:0,col:col||"#3fd6e0",a:bright?1:.45,sp:bright?.05:.03});rip.push({x:path[0].x,y:path[0].y,r:2,a:bright?.7:.3,col:col||"#3fd6e0"})}
+    pk.push({path,i:0,t:0,col:col||MC.acc,a:bright?1:.45,sp:bright?.05:.03});rip.push({x:path[0].x,y:path[0].y,r:2,a:bright?.7:.3,col:col||MC.acc})}
   function draw(t){c.clearRect(0,0,W,H);
-    if(o.bg){const cx=me.x,cy=me.y,g=c.createRadialGradient(cx,cy,0,cx,cy,Math.max(W,H)*.75);g.addColorStop(0,"#0f2a33");g.addColorStop(.55,"#0a1820");g.addColorStop(1,"#060c11");c.fillStyle=g;c.fillRect(0,0,W,H);
-      for(const[x,y,r,col]of[[.85,.08,.55,"rgba(167,139,250,.16)"],[.08,.92,.6,"rgba(63,214,224,.12)"],[.5,1.05,.5,"rgba(91,157,255,.08)"]]){const a=c.createRadialGradient(W*x,H*y,0,W*x,H*y,Math.max(W,H)*r);a.addColorStop(0,col);a.addColorStop(1,"rgba(0,0,0,0)");c.fillStyle=a;c.fillRect(0,0,W,H)}}
+    if(o.bg&&!MC.themed){const cx=me.x,cy=me.y,g=c.createRadialGradient(cx,cy,0,cx,cy,Math.max(W,H)*.75);g.addColorStop(0,"#0f2a33");g.addColorStop(.55,"#0a1820");g.addColorStop(1,"#060c11");c.fillStyle=g;c.fillRect(0,0,W,H);
+      for(const[x,y,r,col]of[[.85,.08,.55,"rgba(167,139,250,.16)"],[.08,.92,.6,`rgba(${MC.rgb},.12)`],[.5,1.05,.5,"rgba(91,157,255,.08)"]]){const a=c.createRadialGradient(W*x,H*y,0,W*x,H*y,Math.max(W,H)*r);a.addColorStop(0,col);a.addColorStop(1,"rgba(0,0,0,0)");c.fillStyle=a;c.fillRect(0,0,W,H)}}
     // range rings around this node, slowly breathing out
-    c.lineWidth=1;const R=Math.min(W,H)*(o.bg?.16:.22);for(let i=1;i<=4;i++){c.strokeStyle=`rgba(63,214,224,${o.bg?.06:.08})`;c.beginPath();c.arc(me.x,me.y,R*i,0,6.283);c.stroke()}
-    if(!still){const k=(t/5200)%1;c.strokeStyle=`rgba(63,214,224,${.14*(1-k)})`;c.beginPath();c.arc(me.x,me.y,R*4*k,0,6.283);c.stroke()}
+    c.lineWidth=1;const R=Math.min(W,H)*(o.bg?.16:.22);for(let i=1;i<=4;i++){c.strokeStyle=`rgba(${MC.rgb},${o.bg?.06:.08})`;c.beginPath();c.arc(me.x,me.y,R*i,0,6.283);c.stroke()}
+    if(!still){const k=(t/5200)%1;c.strokeStyle=`rgba(${MC.rgb},${.14*(1-k)})`;c.beginPath();c.arc(me.x,me.y,R*4*k,0,6.283);c.stroke()}
     for(const p of pts){if(p.fix)continue;p.x+=p.vx;p.y+=p.vy;if(p.x<0)p.x+=W;if(p.x>W)p.x-=W;if(p.y<0)p.y+=H;if(p.y>H)p.y-=H}
     for(let i=0;i<pts.length;i++)for(let j=i+1;j<pts.length;j++){const a=pts[i],b=pts[j],dx=a.x-b.x,dy=a.y-b.y,d=dx*dx+dy*dy;
-      if(d<LINK){c.strokeStyle=`rgba(120,200,220,${(o.bg?.16:.2)*(1-d/LINK)})`;c.beginPath();c.moveTo(a.x,a.y);c.lineTo(b.x,b.y);c.stroke()}}
+      if(d<LINK){c.strokeStyle=`rgba(${MC.rgb},${(o.bg?.16:.2)*(1-d/LINK)})`;c.beginPath();c.moveTo(a.x,a.y);c.lineTo(b.x,b.y);c.stroke()}}
     // packets: a lit trail along the hop they are on, a ripple at each repeater they reach
     for(let i=pk.length-1;i>=0;i--){const q=pk[i],a=q.path[q.i],b=q.path[q.i+1];q.t+=q.sp;
       if(q.t>=1){rip.push({x:b.x,y:b.y,r:2,a:.6*q.a,col:q.col});q.i++;q.t=0;if(q.i>=q.path.length-1){pk.splice(i,1);continue}continue}
@@ -853,13 +863,22 @@ function makeMesh(cv,o){const c=cv.getContext("2d"),still=matchMedia("(prefers-r
     c.lineWidth=1.2;for(let i=rip.length-1;i>=0;i--){const r=rip[i];r.r+=1.1;r.a*=.94;if(r.a<.02){rip.splice(i,1);continue}c.globalAlpha=r.a;c.strokeStyle=r.col;c.beginPath();c.arc(r.x,r.y,r.r,0,6.283);c.stroke()}
     c.globalAlpha=1;c.lineWidth=1;
     for(const p of pts){const tw=p.fix?1:.65+.35*Math.sin(t/900+p.p);c.globalAlpha=tw;c.shadowColor=p.c;c.shadowBlur=p.fix?18:10;c.fillStyle=p.c;c.beginPath();c.arc(p.x,p.y,p.r,0,6.283);c.fill()}
-    c.globalAlpha=1;c.shadowBlur=0;const hg=c.createRadialGradient(me.x,me.y,0,me.x,me.y,16);hg.addColorStop(0,"rgba(63,214,224,.35)");hg.addColorStop(1,"rgba(63,214,224,0)");
-    c.fillStyle=hg;c.beginPath();c.arc(me.x,me.y,16,0,6.283);c.fill();c.strokeStyle="rgba(158,234,240,.6)";c.beginPath();c.arc(me.x,me.y,7,0,6.283);c.stroke()}
+    c.globalAlpha=1;c.shadowBlur=0;const hg=c.createRadialGradient(me.x,me.y,0,me.x,me.y,16);hg.addColorStop(0,`rgba(${MC.rgb},.35)`);hg.addColorStop(1,`rgba(${MC.rgb},0)`);
+    c.fillStyle=hg;c.beginPath();c.arc(me.x,me.y,16,0,6.283);c.fill();c.strokeStyle=`rgba(${MC.rgb},.6)`;c.beginPath();c.arc(me.x,me.y,7,0,6.283);c.stroke()}
   function loop(t){const show=o.bg?!document.hidden:!document.hidden&&cv.offsetParent!==null;
     if(show&&t-last>33&&size()){draw(t);last=t;if(t-idle>(o.bg?2600:3400)){idle=t;send(1+Math.random()*3|0,cols[Math.random()*4|0],Math.random()<.35,false)}}requestAnimationFrame(loop)}
   addEventListener("resize",()=>{W=H=0;if(size())draw(performance.now())});
   if(still){const f=()=>{if(size())draw(0);else setTimeout(f,500)};f()}else requestAnimationFrame(loop);
-  return{ping:(hops,col)=>send(hops,col,true,true),tx:()=>{if(!still&&W)rip.push({x:me.x,y:me.y,r:3,a:.9,col:"#9eeaf0"},{x:me.x,y:me.y,r:.5,a:.6,col:"#3fd6e0"})}}}
+  return{ping:(hops,col)=>send(hops,col,true,true),tx:()=>{if(!still&&W)rip.push({x:me.x,y:me.y,r:3,a:.9,col:MC.acc},{x:me.x,y:me.y,r:.5,a:.6,col:MC.acc})}}}
+// ---- themes (shared hoptics/web/themes.js, inlined by make_page.py): picked per browser; the page's colours map to the theme
+const cssv=v=>getComputedStyle(document.body).getPropertyValue(v).trim();
+const HUE={"#3fd6e0":"--cyan","#46e08a":"--green","#f4b740":"--amber","#a78bfa":"--violet","#5b9dff":"--blue","#f0883e":"--orange","#ff6b6b":"--red","#f778ba":"--pink","#9aa7b4":"--dim","#7d8a97":"--hc-ink3","#dfe7ee":"--text","#eef3f8":"--text"};
+const tc=c=>{const v=HUE[String(c).toLowerCase()];return v&&cssv(v)||c};
+const MC={acc:"#3fd6e0",rgb:"63,214,224",cols:["#3fd6e0","#46e08a","#a78bfa","#5b9dff"],themed:false};
+function meshColors(){MC.themed=document.body.classList.contains("hxt");MC.acc=tc("#3fd6e0");const n=parseInt(MC.acc.slice(1),16);
+  MC.rgb=/^#[0-9a-f]{6}$/i.test(MC.acc)?[n>>16,n>>8&255,n&255].join(","):"63,214,224";MC.cols.splice(0,4,...["#3fd6e0","#46e08a","#a78bfa","#5b9dff"].map(tc))}
+HxTheme.init({page:"m7"});HxTheme.button($("themeb"));meshColors();
+document.addEventListener("hxtheme",()=>{meshColors();if(started){render();restyle()}});
 const SKY=makeMesh($("sky"),{bg:1});
 // ================================================================ control strip: lamps that flash with mesh traffic, a news-style ticker
 const LAMP={};document.querySelectorAll(".lamp").forEach(b=>LAMP[b.dataset.l]=b);
@@ -1140,29 +1159,29 @@ const fmtKm=d=>d==null?"-":d<1?Math.round(d*1000)+" m":d.toFixed(d<10?1:0)+" km"
 function histHours(){return S.hist.length<2?0:(S.hist[S.hist.length-1][0]-S.hist[0][0])/3600}
 function recTiming(n){if(n<=3)return{tx:1.1,dtx:0.5,rx:n>=2?3:0,tier:"1 to 3"};if(n<=8)return{tx:1.4,dtx:0.6,rx:3,tier:"4 to 8"};
   if(n<=12)return{tx:2.0,dtx:0.75,rx:3,tier:"9 to 12"};return{tx:2.2,dtx:0.75,rx:3,tier:"13 or more"}}
-const scoreCol=s=>s==null?"#7d8a97":s>=80?"#46e08a":s>=60?"#f4b740":"#ff6b6b";
+const scoreCol=s=>tc(s==null?"#7d8a97":s>=80?"#46e08a":s>=60?"#f4b740":"#ff6b6b");
 
 // ================================================================ charts: sharp on any screen, hover read-out, click for details
-function chart(cv,series,opt){
+function chart(cv,series,opt){series=series.map(s=>({...s,c:tc(s.c)}));
   const box=cv.parentElement,tip=box.querySelector(".tip");
   const dpr=Math.min(devicePixelRatio||1,3),w=cv.clientWidth,h=cv.clientHeight;if(w<40||h<40)return;cv.width=w*dpr;cv.height=h*dpr;
   const c=cv.getContext("2d");c.setTransform(dpr,0,0,dpr,0,0);c.clearRect(0,0,w,h);
   const pts=series.flatMap(s=>s.d.filter(p=>p[1]!=null));
-  if(!pts.length){c.fillStyle="#9aa7b4";c.font="13px -apple-system,Segoe UI,sans-serif";c.fillText("No data yet: a point is added every 5 minutes.",12,24);cv.onmousemove=cv.onclick=null;return}
+  if(!pts.length){c.fillStyle=tc("#9aa7b4");c.font="13px -apple-system,Segoe UI,sans-serif";c.fillText("No data yet: a point is added every 5 minutes.",12,24);cv.onmousemove=cv.onclick=null;return}
   const x0=Math.min(...pts.map(p=>p[0])),x1=Math.max(...pts.map(p=>p[0]));
   let y0=opt.min!=null?opt.min:Math.min(...pts.map(p=>p[1])),y1=opt.max!=null?opt.max:Math.max(...pts.map(p=>p[1]));if(y1-y0<1e-9)y1=y0+1;
   if(opt.min==null){const pad=(y1-y0)*.1;y0-=pad;y1+=pad}
   const L=46,R=12,T=24,B=24,X=v=>L+(x1>x0?(v-x0)/(x1-x0):.5)*(w-L-R),Y=v=>h-B-(v-y0)/(y1-y0)*(h-T-B);
   c.font="11px -apple-system,Segoe UI,sans-serif";c.lineWidth=1;
-  for(let i=0;i<=4;i++){const v=y0+(y1-y0)*i/4,y=Math.round(Y(v))+.5;c.strokeStyle="rgba(255,255,255,.07)";c.beginPath();c.moveTo(L,y);c.lineTo(w-R,y);c.stroke();
-    c.fillStyle="#9aa7b4";c.fillText(Math.abs(y1-y0)<8?v.toFixed(1):Math.round(v),6,y+4)}
+  for(let i=0;i<=4;i++){const v=y0+(y1-y0)*i/4,y=Math.round(Y(v))+.5;c.strokeStyle=cssv("--hc-grid");c.beginPath();c.moveTo(L,y);c.lineTo(w-R,y);c.stroke();
+    c.fillStyle=tc("#9aa7b4");c.fillText(Math.abs(y1-y0)<8?v.toFixed(1):Math.round(v),6,y+4)}
   const span=x1-x0;for(let i=0;i<=4&&span>0;i++){const t=x0+span*i/4,d=new Date(t*1000);const s=span>172800?d.toLocaleDateString([],{month:"short",day:"numeric"}):d.toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"});
-    c.fillStyle="#9aa7b4";c.fillText(s,Math.min(w-R-c.measureText(s).width,Math.max(L,X(t)-c.measureText(s).width/2)),h-7)}
+    c.fillStyle=tc("#9aa7b4");c.fillText(s,Math.min(w-R-c.measureText(s).width,Math.max(L,X(t)-c.measureText(s).width/2)),h-7)}
   series.forEach(s=>{const d=s.d.filter(p=>p[1]!=null);if(!d.length)return;
     if(s.fill){const g=c.createLinearGradient(0,T,0,h-B);g.addColorStop(0,s.c+"55");g.addColorStop(1,s.c+"00");c.fillStyle=g;c.beginPath();c.moveTo(X(d[0][0]),h-B);d.forEach(p=>c.lineTo(X(p[0]),Y(p[1])));c.lineTo(X(d[d.length-1][0]),h-B);c.fill()}
     c.strokeStyle=s.c;c.lineWidth=2;c.lineJoin="round";c.beginPath();d.forEach((p,i)=>i?c.lineTo(X(p[0]),Y(p[1])):c.moveTo(X(p[0]),Y(p[1])));c.stroke();
     if(d.length<40)d.forEach(p=>{c.fillStyle=s.c;c.beginPath();c.arc(X(p[0]),Y(p[1]),2.6,0,6.283);c.fill()})});
-  let lx=L;series.forEach(s=>{c.fillStyle=s.c;c.beginPath();c.arc(lx+5,11,4,0,6.283);c.fill();c.fillStyle="#dfe7ee";c.fillText(s.n,lx+13,15);lx+=c.measureText(s.n).width+30});
+  let lx=L;series.forEach(s=>{c.fillStyle=s.c;c.beginPath();c.arc(lx+5,11,4,0,6.283);c.fill();c.fillStyle=tc("#dfe7ee");c.fillText(s.n,lx+13,15);lx+=c.measureText(s.n).width+30});
   const xs=[...new Set(pts.map(p=>p[0]))].sort((a,b)=>a-b);
   const near=mx=>{let best=xs[0];for(const x of xs)if(Math.abs(X(x)-mx)<Math.abs(X(best)-mx))best=x;return best};
   cv.onmousemove=e=>{const r=cv.getBoundingClientRect(),x=near(e.clientX-r.left);
@@ -1182,6 +1201,41 @@ function drawGraphs(){
   chart($("g-dup"),[{n:"copies per flood",c:"#f4b740",fill:1,d:P("copies")}],{min:0});
   chart($("g-nb"),[{n:"repeaters heard well",c:"#46e08a",d:P("nb")},{n:"their avg SNR",c:"#5b9dff",d:P("nbsnr")}],{});
   chart($("g-mq"),[{n:"uploads",c:"#3fd6e0",d:P("mok")},{n:"errors",c:"#ff6b6b",d:P("merr")}],{min:0,dp:0});
+  refreshStyled("graphs");
+}
+// ---- chart styles from Hoptics Scope (shared hoptics/web/charts.js): each card keeps its classic chart and offers
+// the others; the pick is kept per card in this browser. A style is rebuilt only when its data changes, so hovering
+// isn't interrupted by the 3-second refresh.
+const STY=[];
+function styleCard(card,classic,key,styles,build,group,sig){
+  const h3=card.querySelector("h3"),e={group,sig,at:""},row=h3.parentElement.classList.contains("row");if(!row)h3.classList.add("hxh");
+  e.st=HxCharts.styled(key,classic?[["classic","Classic"],...styles]:styles,s=>{if(classic)classic.hidden=s!=="classic";
+    if(s==="classic"){setTimeout(render,0);return HxCharts.h("span")}e.at=sig();return build(s)});
+  if(row)h3.after(e.st.seg);else h3.append(HxCharts.h("span",{class:"sp"}),e.st.seg);card.append(e.st.body);STY.push(e);return e}
+function refreshStyled(group,force){for(const e of STY){if(e.group!==group||e.st.style==="classic")continue;const g=e.sig();if(force||g!==e.at){e.st.redraw();e.at=g}}}
+function restyle(){for(const e of STY)if(e.st.style!=="classic"){e.at="";e.st.redraw()}}
+const rowsSig=()=>{const r=S.rows||[];return r.length+":"+(r.length?r[r.length-1].t:0)+":"+$("range").value};
+const ptsOf=(rows,f)=>rows.map(r=>[r.t,f(r)]);
+{ const gw=()=>windowRows(+$("range").value),N=HxCharts.num,pick=t=>{const row=(S.rows||[]).find(q=>q.t===t);if(row)openSample(row)};
+  styleCard($("g-pk").closest(".card"),$("g-pk").parentElement,"m7pk",[["stack","Stacked"],["lines","Lines"],["heat","Week heatmap"]],s=>{
+    if(s==="heat")return HxCharts.heatmap(ptsOf(S.rows||[],r=>r.recv),{label:"Heard per 5 min",fmt:v=>N(v,0)});
+    const w=gw();if(s==="stack")return HxCharts.timeChart([{name:"Flood heard",color:"--violet",points:ptsOf(w,r=>r.rf)},{name:"Direct heard",color:"--green",points:ptsOf(w,r=>r.rd)}],{stack:true,fmt:v=>N(v),onPick:pick});
+    return HxCharts.timeChart([{name:"Heard",color:"--cyan",points:ptsOf(w,r=>r.recv)},{name:"Sent",color:"--orange",points:ptsOf(w,r=>r.sent)},{name:"Duplicate copies",color:"--amber",points:ptsOf(w,r=>r.dup),fill:false}],{fmt:v=>N(v),onPick:pick})},"graphs",rowsSig);
+  styleCard($("g-noise").closest(".card"),$("g-noise").parentElement,"m7noise",[["heat","Week heatmap"]],()=>HxCharts.heatmap(ptsOf((S.rows||[]).filter(r=>r.noise<0),r=>r.noise),{label:"Noise floor",unit:" dBm",fmt:v=>N(v,0)}),"graphs",rowsSig);
+  // heard = decoded + radio errors; decoded splits into new packets and duplicate flood copies (the dedupe counter)
+  styleCard($("c-flow"),null,"m7flow",[["flow","Flow"],["bars","Bars"]],s=>{const w=gw(),sum=k=>w.reduce((a,r)=>a+Math.max(0,r[k]||0),0);
+    const recv=sum("recv"),dup=Math.min(recv,sum("dup")),err=sum("err"),reasons=[{label:"Duplicate copies",value:dup},{label:"Couldn't decode",value:err}];
+    if(s==="bars")return HxCharts.bars([{label:"New packets",value:recv-dup,tone:"c1"},...reasons.map(r=>({...r,tone:"c3"}))]);
+    return HxCharts.flow({total:recv+err,from:"Heard",kept:{label:"New",value:recv-dup},lost:{label:"Not used",value:dup+err},reasons})},"graphs",rowsSig);
+  // neighbours: SNR >= 0 good, >= -7 marginal, else poor; not heard for a day is stale. The filter above applies.
+  const nbList=()=>{const now=nowEpoch(),sig=$("nbsig").value;return S.nbrs.map(n=>({n,nd:nodeById(n.id)||nodeByPrefix(n.id.slice(0,2))||{}})).filter(({n,nd})=>nbMatch(nd.name,n.id)&&(sig===""||n.snr>=+sig)).map(({n,nd})=>{const old=now-n.heard>86400,id2=n.id.slice(0,2);
+    return{name:nd.name||"("+id2.toUpperCase()+")",snr:n.snr,tone:old?"mute":n.snr>=0?"good":n.snr>=-7?"warn":"bad",big:true,halo:true,...HxCharts.place(S.self,nd),
+      rows:[["SNR",n.snr.toFixed(1)+" dB"],["Last heard",ago(now-n.heard)+" ago"]],sub:[["SNR",n.snr.toFixed(1)+" dB"],["ID",id2.toUpperCase()]],
+      onClick:S.viewer?null:()=>{const t=$("trpath");if(t){t.value=id2;t.scrollIntoView({behavior:"smooth",block:"center"})}}}}).sort((a,b)=>b.snr-a.snr)};
+  styleCard($("c-nbrs"),$("c-nbrs").querySelector(".scroll"),"m7nbrs",[["honey","Honeycomb"],["radar","Radar"],["bars","Signal"]],s=>{const l=nbList();
+    if(s==="honey")return HxCharts.honeycomb(l);if(s==="radar")return HxCharts.radar(l,{size:380,sweep:!matchMedia("(prefers-reduced-motion: reduce)").matches});
+    return HxCharts.bars(l.map(n=>({label:n.name,value:Math.max(0,n.snr+20),tone:n.tone,onClick:n.onClick})),{fmt:v=>(v-20).toFixed(1)+" dB"})},"nbrs",
+    ()=>S.nbrs.map(n=>n.id+n.snr+n.heard).join()+(S.self?S.self.lat+","+S.self.lon:"")+$("nbfilter").value+$("nbsig").value);
 }
 $("range").onchange=()=>render();addEventListener("resize",()=>render());
 
@@ -1270,7 +1324,7 @@ async function openPacket(p){
   if($("showpath"))$("showpath").onclick=()=>{$("modal").classList.remove("on");setTab("map");setTimeout(()=>drawPath(d.path),300)}}
 
 // ================================================================ overview
-function tile(k,v,s,col,sp){return`<div class="tile glass"><div class="k">${k}</div><div class="v" style="${col?"color:"+col:""}">${v}</div><div class="s">${s||""}</div>${sp||""}</div>`}
+function tile(k,v,s,col,sp){return`<div class="tile glass"><div class="k">${k}</div><div class="v" style="${col?"color:"+tc(col):""}">${v}</div><div class="s">${s||""}</div>${sp||""}</div>`}
 // a 24 h sparkline for a tile, as SVG so it stays sharp at any zoom; vals are numbers (null = gap)
 function spark(vals,col){vals=vals.filter(v=>v!=null&&isFinite(v));if(vals.length<3)return"";const lo=Math.min(...vals),hi=Math.max(...vals),r=hi-lo||1,n=vals.length-1;
   const pts=vals.map((v,i)=>(i*100/n).toFixed(1)+","+(27-(v-lo)/r*24).toFixed(1)).join(" ");col=/^#[0-9a-f]{6}$/i.test(col||"")?col:"#3fd6e0";
@@ -1407,7 +1461,7 @@ function nbMatch(name,id){const q=$("nbfilter").value.trim().toLowerCase();retur
 function renderNbrs(){const now=nowEpoch(),sig=$("nbsig").value;
   $("nbody").innerHTML=S.nbrs.slice().sort((a,b)=>b.snr-a.snr).filter(n=>{const nd=nodeById(n.id)||nodeByPrefix(n.id.slice(0,2))||{};return nbMatch(nd.name,n.id)&&(sig===""||n.snr>=+sig)}).map(n=>{const nd=nodeById(n.id)||nodeByPrefix(n.id.slice(0,2))||{};
     return`<tr><td>${esc(nd.name||"(unknown)")}</td><td class="mono">${n.id.slice(0,2).toUpperCase()}</td><td>${n.snr.toFixed(1)}</td><td>${sigPill(n.snr)}</td><td>${fmtKm(distTo(nd))}</td><td>${ago(now-n.heard)} ago</td><td><button class="b" data-tr="${esc(n.id.slice(0,2))}" title="Ping: a trace there and back, with the signal each way">Ping</button></td></tr>`}).join("")||'<tr><td colspan="7" class="dim">No neighbours heard yet. Press Scan now, or wait for adverts.</td></tr>';
-  $("allbody").innerHTML=S.nodes.slice().sort((a,b)=>b.seen-a.seen).filter(n=>nbMatch(n.name,n.id)).map(n=>`<tr><td>${esc(n.name||"-")}</td><td>${ADV[n.type]||n.type}</td><td class="mono">${n.id.slice(0,2).toUpperCase()}</td><td>${n.hops}</td><td>${n.snr}</td><td>${fmtKm(distTo(n))}</td><td>${ago(now-n.seen)} ago</td></tr>`).join("")||'<tr><td colspan="7" class="dim">No adverts heard yet.</td></tr>'}
+  $("allbody").innerHTML=S.nodes.slice().sort((a,b)=>b.seen-a.seen).filter(n=>nbMatch(n.name,n.id)).map(n=>`<tr><td>${esc(n.name||"-")}</td><td>${ADV[n.type]||n.type}</td><td class="mono">${n.id.slice(0,2).toUpperCase()}</td><td>${n.hops}</td><td>${n.snr}</td><td>${fmtKm(distTo(n))}</td><td>${ago(now-n.seen)} ago</td></tr>`).join("")||'<tr><td colspan="7" class="dim">No adverts heard yet.</td></tr>';refreshStyled("nbrs")}
 // remote admin (chat identity signs in to another repeater or room)
 S.adm={state:0,lines:[]};const ADMQ=["ver","clock","neighbors","stats-core","stats-radio","stats-packets","get radio","get repeat","get txdelay","get af"];
 const ADM_RISKY=/^\s*(erase|reboot|clkreboot|poweroff|shutdown|password|set |clock sync|advert)/i;
