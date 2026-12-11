@@ -34,3 +34,8 @@ documentation and the boards' variant files in MeshCore and Meshtastic: facts on
 
 The Hoptics visual design and the Hoptics UI code are by Brandon Lang (Bluffs), who also wrote them for
 Hoptics MT (GPL-3.0); the copies here are licensed MIT by their author.
+
+The web page themes Dracula, Nord, Tokyo Night and Catppuccin Mocha (`hoptics/web/themes.js`) use the colour
+palettes published by the [Dracula](https://github.com/dracula/dracula-theme), [Nord](https://github.com/nordtheme/nord),
+[Tokyo Night](https://github.com/enkia/tokyo-night-vscode-theme) and [Catppuccin](https://github.com/catppuccin/catppuccin)
+projects (all MIT): colour values only. The chart set in `hoptics/web/charts.js` comes from Hoptics Scope, by the same author.

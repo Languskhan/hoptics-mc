@@ -436,6 +436,22 @@ const UI = {
 // ------------------------------------------------------------------ views
 const V = {};
 const card = (title, cls, extra) => { const c = el("section", "card " + (cls || "")); const h = el("h3"); h.append(title); if (extra) { h.append(el("span", "grow")); h.append(extra); } c.append(h); return c; };
+// chart styles from Hoptics Scope (charts.js, shared with the Hoptics dashboard): a card keeps its classic chart and
+// offers the others; the pick is kept per card in this browser. A style is rebuilt only when its data changes, so
+// hovering a chart isn't interrupted by the refresh.
+const STY = [];
+function styleCard(c, classic, key, styles, build, sig) {
+  const e = { sig, at: "" }, h = c.querySelector("h3");
+  e.st = HxCharts.styled(key, classic ? [["classic", "Classic"], ...styles] : styles, (s) => {
+    if (classic) classic.hidden = s !== "classic";
+    if (s === "classic") { setTimeout(() => charts.forEach((x) => x.draw()), 0); return el("span"); }
+    e.at = sig(); return build(s);
+  });
+  if (!h.querySelector(".grow")) h.append(el("span", "grow"));
+  h.append(e.st.seg); c.append(e.st.body); STY.push(e); return e;
+}
+function refreshStyled() { for (const e of STY) { if (e.st.style === "classic") continue; const g = e.sig(); if (g !== e.at) { e.st.redraw(); e.at = g; } } }
+function restyle() { for (const e of STY) if (e.st.style !== "classic") { e.at = ""; e.st.redraw(); } }
 function seg(opts, cur, on) { const s = el("div", "seg"); for (const [v, t] of opts) { const b = el("button", v === cur ? "on" : "", t); b.onclick = () => { s.querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b)); on(v); }; s.append(b); } return s; }
 const lastHour = () => S.packets.filter((p) => nowS() - p.t < 3600);
 
@@ -448,9 +464,15 @@ V.overview = {
     T("tNodes", "Nodes heard", "--cyan"); T("tRate", "Packets / min", "--green"); T("tNoise", "Noise floor", "--violet"); T("tBatt", "Battery", "--amber"); T("tAir", "Airtime sent", "--pink");
     const grid = el("div", "grid"); grid.style.marginTop = "14px";
     const tr = card("Traffic", "c8", seg([["30m", "30 min"], ["24h", "24 h"]], this.range, (r) => { this.range = r; this.render(); }));
-    this.traffic = new Chart(tr.appendChild(el("div")), { height: 220, type: "bar", stacked: true, unit: "" });
+    const trBox = tr.appendChild(el("div"));
+    this.traffic = new Chart(trBox, { height: 220, type: "bar", stacked: true, unit: "" });
+    this.trS = []; this.trSig = "";
+    styleCard(tr, trBox, "mctraffic", [["stack", "Stacked"], ["lines", "Lines"]], (s) => HxCharts.timeChart(this.trS, { stack: s === "stack", height: 220, fmt: (v) => HxCharts.num(v) }), () => this.trSig);
     const mix = card("Packet types", "c4", el("span", "dim", "last hour"));
-    this.mix = new Donut(mix.appendChild(el("div")), { size: 160, label: "packets" });
+    const mixBox = mix.appendChild(el("div"));
+    this.mix = new Donut(mixBox, { size: 160, label: "packets" });
+    this.mixItems = []; this.mixSig = "";
+    styleCard(mix, mixBox, "mcmix", [["bars", "Bars"]], () => HxCharts.bars(this.mixItems.map((x) => ({ label: x.n, value: x.v, tone: x.c, onClick: () => UI.go("live") }))), () => this.mixSig);
     const sig = card("Signal of packets this radio heard", "c6");
     this.sig = new Chart(sig.appendChild(el("div")), { height: 230, type: "scatter", xTime: false, unit: " dB", xFmt: (x) => Math.round(x) + " dBm", yFmt: (y) => fmtNum(y), legend: true,
       tipRows: (p) => [["RSSI", Math.round(p[0]) + " dBm"], ["SNR", p[1].toFixed(1) + " dB"]] });
@@ -464,7 +486,22 @@ V.overview = {
     this.recent = rm.appendChild(el("div"));
     this.envCard = card("Sensors on this radio", "c4", el("span", "dim", "every 30 s"));
     this.env = this.envCard.appendChild(el("div")); this.envCard.hidden = true;
-    grid.append(tr, mix, sig, hops, busy, noise, rm, this.envCard);
+    // nodes around this radio, as a honeycomb or on a radar: coloured by how recently each was heard
+    const near = card("Nodes around this radio", "c12", el("span", "dim hide-s", "heard in the last 24 h"));
+    const AGE = { good: "Heard in the last hour", warn: "In the last 6 hours", bad: "In the last 24 hours" };
+    const nearList = () => {
+      const now = nowS(), me = myPos();
+      return [...S.nodes.values()].filter((n) => n.last && now - n.last < 86400).sort((a, b) => b.last - a.last).slice(0, 200).map((n) => {
+        const age = now - n.last, tone = age < 3600 ? "good" : age < 21600 ? "warn" : "bad", name = n.name || n.key.slice(0, 8).toUpperCase();
+        const rows = [["Heard", ago(n.last)], ...(n.hops >= 0 ? [["Hops", n.hops === 0 ? "direct" : String(n.hops)]] : [])];
+        return { name, tone, rows, sub: rows, big: n.type === 2, halo: n.contact, ...HxCharts.place(me, n), onClick: () => UI.go("nodes") };
+      });
+    };
+    styleCard(near, null, "mcnear", [["honey", "Honeycomb"], ["radar", "Radar"]], (s) => s === "radar"
+      ? HxCharts.radar(nearList(), { size: 380, sweep: !matchMedia("(prefers-reduced-motion: reduce)").matches })
+      : HxCharts.honeycomb(nearList(), { words: AGE, cols: 20 }),
+    () => { const now = Math.floor(nowS() / 60), p = myPos(); let k = 0, c = 0; for (const n of S.nodes.values()) if (n.last && nowS() - n.last < 86400) { c++; k += n.last; } return c + ":" + k + ":" + now + ":" + (p ? p.lat + "," + p.lon : ""); });
+    grid.append(tr, mix, sig, hops, busy, noise, rm, this.envCard, near);
     v.append(tiles, grid);
   },
   render() {
@@ -493,15 +530,19 @@ V.overview = {
       const rfS = [], netS = [], pm = d.perMin || [];
       for (let i = 0; i < 30; i++) { const mm = m - 29 + i; rfS.push([mm * 60, pm.length === 30 ? pm[i] : S.rfMin.get(mm) || 0]); netS.push([mm * 60, S.netMin.get(mm) || 0]); }
       this.traffic.set([{ name: "This radio", color: "--cyan", data: rfS }, { name: "Internet (other observers)", color: "--violet", data: netS }], { type: "bar", stacked: true, unit: "" });
+      this.trS = [{ name: "This radio", color: "--cyan", points: rfS }, { name: "Internet (other observers)", color: "--violet", points: netS }];
     } else {
       const step = h.step || 300, end = h.end || now, n = (h.rx || []).length, rx = [], tx = [];
       for (let i = 0; i < n; i++) { const t = end - (n - 1 - i) * step; rx.push([t, h.rx[i]]); tx.push([t, (h.tx || [])[i] || 0]); }
       this.traffic.set([{ name: "Heard", color: "--cyan", data: rx }, { name: "Sent", color: "--pink", data: tx }], { type: "area", stacked: false, unit: " / 5 min" });
+      this.trS = [{ name: "Heard", color: "--cyan", points: rx }, { name: "Sent", color: "--pink", points: tx }];
     }
+    this.trSig = this.range + ":" + this.trS.map((x) => x.points.map((q) => q[1]).join(",")).join("|");
     // mix
     const cnt = {};
     for (const p of lastHour()) cnt[p.type] = (cnt[p.type] || 0) + 1;
-    this.mix.set(Object.entries(cnt).sort((a, b) => b[1] - a[1]).map(([t, v]) => ({ n: PT_NAME[t] || t, v, c: PT_COLOR[t] || "--muted" })));
+    this.mixItems = Object.entries(cnt).sort((a, b) => b[1] - a[1]).map(([t, v]) => ({ n: PT_NAME[t] || t, v, c: PT_COLOR[t] || "--muted" }));
+    this.mix.set(this.mixItems); this.mixSig = JSON.stringify(this.mixItems);
     // signal scatter by type
     const by = {};
     for (const p of S.packets) if (p.src !== "net" && p.rssi && p.snr !== null && p.snr !== undefined) { (by[p.type] = by[p.type] || []).push([p.rssi, p.snr, (p.from || PT_NAME[p.type] || p.type) + "  ·  " + clock(p.t)]); if (Object.values(by).flat().length > 300) break; }
@@ -532,6 +573,7 @@ V.overview = {
       const tx = el("div", "", x.x); tx.style.cssText = "overflow:hidden;text-overflow:ellipsis;white-space:nowrap";
       t.append(top, tx); r.append(avatar(x.f, x.f), t); this.recent.append(r);
     }
+    refreshStyled();
   },
 };
 function chanName(i) {
@@ -1895,7 +1937,10 @@ function showLogin() {
   const first = document.querySelector(".pin input"); if (first) setTimeout(() => first.focus(), 50);
 }
 // the background and header art (scene.js), in this page's colours
-const sceneColors = () => ({ line: css("--cyan"), acc: css("--cyan"), text: css("--text"), soft: css("--muted"), bg: css("--bg"), glow: document.body.classList.contains("day") ? 0.35 : 1 });
+// themes (hoptics/web/themes.js, shared with the Hoptics dashboard): picked per browser. Hoptics keeps day / night;
+// the other themes are dark, so day mode is put aside while one is on and comes back with Hoptics.
+HxTheme.init({ page: "mc" });
+const sceneColors = () => HxTheme.scene(() => ({ line: css("--cyan"), acc: css("--cyan"), text: css("--text"), soft: css("--muted"), bg: css("--bg"), glow: document.body.classList.contains("day") ? 0.35 : 1 }));
 HxScene.backdrop($("bg"), sceneColors);
 HxScene.badge($("mark"), sceneColors);
 function loginNote(t) { const e = $("loginErr"); if (e) e.textContent = t; }
@@ -1927,9 +1972,15 @@ function buildShell() {
     b.onclick = () => UI.go(v); nav.append(b);
   }
   const theme = () => { const day = document.body.classList.contains("day"); $("themeBtn").replaceChildren(svgIcon(day ? "M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z" : "M12 4V2m0 20v-2m8-8h2M2 12h2m13.7-5.7 1.4-1.4M4.9 19.1l1.4-1.4m0-11.4L4.9 4.9m14.2 14.2-1.4-1.4M12 7a5 5 0 1 1 0 10 5 5 0 0 1 0-10z")); };
-  if (store("day") === "1") document.body.classList.add("day");
-  theme();
-  $("themeBtn").onclick = () => { document.body.classList.toggle("day"); store("day", document.body.classList.contains("day") ? "1" : "0"); theme(); charts.forEach((c) => c.draw()); HxScene.recolor(); UI.render(); };
+  const dayFits = () => HxTheme.current === "hoptics";
+  if (store("day") === "1" && dayFits()) document.body.classList.add("day");
+  theme(); $("themeBtn").classList.toggle("hidden", !dayFits());
+  HxTheme.button($("themePick"));
+  document.addEventListener("hxtheme", () => {
+    document.body.classList.toggle("day", dayFits() && store("day") === "1"); $("themeBtn").classList.toggle("hidden", !dayFits()); theme();
+    charts.forEach((c) => c.draw()); HxScene.recolor(); restyle(); if (S.snap) UI.render();
+  });
+  $("themeBtn").onclick = () => { document.body.classList.toggle("day"); store("day", document.body.classList.contains("day") ? "1" : "0"); theme(); charts.forEach((c) => c.draw()); HxScene.recolor(); restyle(); UI.render(); };
   $("logoutBtn").onclick = async () => { await API.logout(); showLogin(); };
   window.addEventListener("hashchange", () => { if (S.snap) UI.go(location.hash.slice(1)); });
   document.addEventListener("visibilitychange", () => { if (!document.hidden && S.snap) Poll.tick(); });
