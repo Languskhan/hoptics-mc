@@ -118,6 +118,21 @@ int main()
         OK(parse("hx pass", a) == PASS && !a[0]); // an open network
         OK(parse("hx ssid", a) == SSID && !okSsid(a));
         OK(parse("hx tz -480", a) == TZ && !strcmp(a, "-480"));
+        OK(parse("hx feed on", a) == FEED_ON && !a[0]);
+        OK(parse("hx feed off", a) == FEED_OFF && !a[0]);
+        OK(parse("hx feed server scope.sacmesh.org", a) == FEED_SERVER && !strcmp(a, "scope.sacmesh.org"));
+        OK(parse("hx feed", a) == UNKNOWN && parse("hx feed onx", a) == UNKNOWN && parse("hx feed on now", a) == UNKNOWN);
+        OK(parse("hx feed server", a) == FEED_SERVER && !okFeedServer(a));
+        OK(okFeedServer("scope.sacmesh.org") && okFeedServer("wss://scope.example.net:8443/ws"));
+        {
+            char longest[96], tooLong[97];
+            memset(longest, 'a', 95), longest[95] = 0;
+            memset(tooLong, 'a', 96), tooLong[96] = 0;
+            OK(okFeedServer(longest) && !okFeedServer(tooLong));
+        }
+        for (const char *bad : {"", " scope.sacmesh.org", "scope sacmesh", "scope.sacmesh.org ", "a\tb", "a\x7f", "caf\xc3\xa9.org", "a\"b\x01"})
+            OK(!okFeedServer(bad));
+        OK(!okFeedServer(nullptr));
         int tz = 99;
         OK(tzMinutes("-480", tz) && tz == -480);
         OK(tzMinutes("330", tz) && tz == 330);
@@ -366,7 +381,12 @@ int main()
         OK(sb("{\"name\":\"BLUFFS RADIOCORE RC32\"}") && st.hasName && !st.hasRadio && st.hash < 0 && !strcmp(st.name, "BLUFFS RADIOCORE RC32"));
         OK(sb("{\"radio\":{\"freq\":909.875,\"bw\":62.5,\"sf\":9,\"cr\":5,\"tx\":22},\"hash\":1}") && st.hasRadio && !st.hasName &&
            fabs(st.freq - 909.875f) < 1e-3 && st.bw == 62.5f && st.sf == 9 && st.cr == 5 && st.tx == 22 && st.hash == 1);
-        OK(sb("{\"hash\":0}") && st.hash == 0);
+        OK(sb("{\"hash\":0}") && st.hash == 0 && st.feed < 0);
+        OK(sb("{\"feed\":true}") && st.feed == 1 && !st.hasName && !st.hasRadio && st.hash < 0); // the feed alone is enough
+        OK(sb("{\"feed\":false}") && st.feed == 0);
+        OK(sb("{\"hash\":1,\"feed\":true}") && st.hash == 1 && st.feed == 1);
+        OK(!sb("{\"feed\":1}") && !sb("{\"feed\":\"true\"}") && !sb("{\"feed\":null}") && !sb("{\"feed\":true,\"feed\":false}"));
+        OK(!sb("{\"feed\":true,\"hash\":9}") && st.feed < 0); // all or nothing
         OK(sb("{\"hash\":2,\"other\":[1,{\"x\":2}]}") && st.hash == 2); // unknown top-level fields are left alone
         OK(sb("{\"radio\":{\"freq\":869.618,\"bw\":62.50,\"sf\":8,\"cr\":8,\"tx\":-9}}") && st.tx == -9);
         OK(sb("{\"radio\":{\"freq\":2400,\"bw\":812.5,\"sf\":8,\"cr\":5,\"tx\":10}}") == false);       // not a bandwidth we take

@@ -36,6 +36,7 @@ struct Query {
     float freq = 0, bw = 0;
     uint8_t sf = 0, cr = 0;
     int8_t tx = 0, hash = -1;
+    int8_t feed = -1;   // NODE_SET: the node's own live feed (-1: unchanged, 0 off, 1 on)
     bool flood = false; // ADVERT: to the whole mesh (true) or zero hop
 };
 

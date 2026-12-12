@@ -313,7 +313,7 @@ void UITask::loop()
         else if (wq.kind == hxweb::Query::NODE_SET) {
             hx::Radio r;
             r.freq = wq.freq, r.bw = wq.bw, r.sf = wq.sf, r.cr = wq.cr, r.txPower = wq.tx;
-            body = app->webSettings(wq.hasName ? wq.text : nullptr, wq.hasRadio ? &r : nullptr, wq.hash);
+            body = app->webSettings(wq.hasName ? wq.text : nullptr, wq.hasRadio ? &r : nullptr, wq.hash, wq.feed);
         }
         else if (wq.kind == hxweb::Query::REMOTE) {
             body = app->webRemote(wq.action, wq.key, wq.text);

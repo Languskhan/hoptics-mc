@@ -76,6 +76,9 @@ On the Heltec kits, the user button is Back.
 - **More → Connect → Live feed** (needs Wi-Fi): turn it on and watch the map draw routes across the region. Messages on
   your channels that only the observers heard show "via internet". Send on a channel and the bubble says how
   many observers heard it.
+- **Bare Heltec V4 / V4-R8 (Lite):** with the web page up, Device tab → Internet feed → "Turn it on on the node" (or
+  `hx feed on` over USB; `hx status` shows how it stands). Check that a channel message only the observers heard
+  shows in Messages as via internet, and that a sent one says how many observers heard it. Then turn it off again.
 - **More → Connect → Web page** (needs Wi-Fi): turn it on, open the address it shows on a phone or computer on the same
   Wi-Fi, and sign in with the PIN. Try each tab, the line-of-sight tool between your radio and a repeater, and
   "Download the device log". Press **New PIN** on the radio and check the browser has to sign in again.
@@ -142,8 +145,8 @@ What the lines mean:
 
 - Emoji are drawn in one colour (the text colour).
 - The Heltec V4 Expansion Kit has 2 MB of PSRAM; very busy meshes are better on the V4-R8, T-Deck or M9.
-- The live feed only shows what the region's observers hear, a few seconds late, and only on the radio's screen
-  (not in the phone app). It is receive only.
+- The live feed only shows what the region's observers hear, a few seconds late, and only on the radio and its web
+  page (not in the phone app). It is receive only.
 - Only the companion role so far: repeater, room server and observer builds are planned.
 - microSD cards: FAT32 only (this Arduino core has no exFAT: format cards over 32 GB as FAT32). The card runs at
   4 MHz for now (the V4-R8 kit's card only read reliably that slowly), so big uploads take a while. Put a card in

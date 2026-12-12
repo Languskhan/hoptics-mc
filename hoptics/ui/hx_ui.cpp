@@ -1994,8 +1994,10 @@ std::string App::webJoin(const char *name)
     return b;
 }
 
-std::string App::webSettings(const char *name, const Radio *radio, int hash)
+std::string App::webSettings(const char *name, const Radio *radio, int hash, int feed)
 {
+    if (feed >= 0 && !m.feedSupported())
+        return "{\"error\":\"This node has no internet feed\"}";
     int32_t was = -1;
     if (hash >= 0 && !m.getSetting("hash_mode", was))
         return "{\"error\":\"This radio has no path hash setting\"}";
@@ -2006,6 +2008,8 @@ std::string App::webSettings(const char *name, const Radio *radio, int hash)
         return "{\"error\":\"The path hash size wasn't saved\"}";
     if (name && !m.setNodeName(name))
         return "{\"error\":\"The name wasn't saved\"}";
+    if (feed >= 0)
+        m.setFeed(feed == 1); // last: it can't fail, and the rest is already saved
     return "{\"ok\":true}";
 }
 

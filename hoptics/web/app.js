@@ -1474,7 +1474,14 @@ V.device = {
     // where a log goes: the Hoptics Discord's #bug-reports (a link the owner follows; nothing is sent from the page)
     const dc = el("a", "btn sm", "Report a problem on Discord"); dc.href = "https://discord.gg/sPsYFkdVFq"; dc.target = "_blank"; dc.rel = "noopener noreferrer";
     dc.title = "Download the log first, then post it with what happened in #bug-reports";
-    sw.append(this.feedBtn, logBtn, dc); net.append(sw);
+    // the node's own connection to the feed (as on a kit's More > Connect > Live feed): brings channel messages the radio
+    // didn't hear into its chats (not the phone app). The only way to turn it on for a board with no menus
+    this.nodeFeedBtn = el("button", "btn sm"); this.nodeFeedBtn.onclick = async () => {
+      const on = !(S.snap.feed && S.snap.feed.device);
+      this.nodeFeedBtn.disabled = true; const a = await API.settings({ feed: on }); this.nodeFeedBtn.disabled = false;
+      toast(a && a.ok ? (on ? "The node's own feed is on: it connects once its Wi-Fi is up" : "The node's own feed is off") : "Couldn't change it: " + ((a && a.error) || "try again"));
+    };
+    sw.append(this.feedBtn, this.nodeFeedBtn, logBtn, dc); net.append(sw);
     const fw = card("Firmware update", "c6", el("span", "dim", "over Wi-Fi, on trial"));
     this.fwInfo = fw.appendChild(el("div", "kvlist"));
     const note = el("p", "muted", "Choose the file ending in .update.bin for this board. The node checks it, then asks on its own screen before installing, so someone has to be at the node to tap Install (on a bare Heltec board: to click its button twice). It then restarts into the update and keeps it after a healthy minute; if it doesn't start properly, the node goes back to the build it has now by itself.");
@@ -1646,10 +1653,11 @@ V.device = {
     this.load.set([{ name: "Screen", color: "--violet", data: xy(h.lvgl, (v) => v) }]);
     this.net.replaceChildren();
     const box = el("div", "kvlist");
-    for (const [k, v] of [["Server", (d.feed && d.feed.url) || "-"], ["In this browser", !Feed.want() ? "off" : S.feedState === "refused" ? "refused: the server doesn't accept browsers from other sites (the node's own screen can still show it)" : S.feedState], ["Packets this visit", String(S.feedCount)], ["On the node's own screen", d.feed && d.feed.device ? (d.feed.error ? "on, not connected: " + d.feed.error : "on") : "off (saves the node's processor)"]]) box.append(el("span", "", k), el("span", "", v));
+    for (const [k, v] of [["Server", (d.feed && d.feed.url) || "-"], ["In this browser", !Feed.want() ? "off" : S.feedState === "refused" ? "refused: the server doesn't accept browsers from other sites (turn it on on the node itself below)" : S.feedState], ["Packets this visit", String(S.feedCount)], ["On the node itself", d.feed && d.feed.device ? (d.feed.error ? "on, not connected: " + d.feed.error : "on") : "off (saves the node's processor)"]]) box.append(el("span", "", k), el("span", "", v));
     this.net.append(el("p", "muted", "The page connects your browser to the CoreScope server itself, so the internet feed costs the node nothing. Channel messages are decoded here with the channels the node shares with this page."), box);
     this.net.firstChild.style.cssText = "margin:0 0 10px;font-size:12.5px";
     this.feedBtn.textContent = Feed.want() ? "Turn the internet feed off here" : "Turn the internet feed on here";
+    this.nodeFeedBtn.textContent = d.feed && d.feed.device ? "Turn it off on the node" : "Turn it on on the node";
     this.net.append(this.feedBtn.parentNode);
     kv(this.fwInfo, [["Running", (n.fw || "-") + (n.built ? ", built " + n.built : "")], ["App slot", n.slot],
       ["State", n.trial === undefined ? "" : n.trial ? "on trial: kept after a healthy minute" : "kept"]]);
