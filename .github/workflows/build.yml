@@ -38,6 +38,9 @@ jobs:
       - name: Card paths, %-escapes and JSON for the web server (ASan/UBSan)
         run: bash harness/parse/run.sh
 
+      - name: The USB companion's port against a simulated USB driver (ASan/UBSan)
+        run: bash harness/usbport/run.sh
+
       - name: Firmware board tags (the dashboard's update check), under ASan/UBSan
         run: |
           g++ -std=c++17 -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=all -Im7/src m7/test/tag_test.cpp -o /tmp/tag_test
@@ -187,6 +190,14 @@ jobs:
           - env: hoptics_heltec_v4_r8_bare_companion
             board: heltec-v4-r8
             role: companion
+            art: ""
+          - env: hoptics_heltec_v4_bare_usb_companion # the same, with the apps over USB and no Bluetooth (testing)
+            board: heltec-v4
+            role: usb-companion
+            art: ""
+          - env: hoptics_heltec_v4_r8_bare_usb_companion
+            board: heltec-v4-r8
+            role: usb-companion
             art: ""
           - env: hoptics_heltec_rc32_companion # RadioCore RC32, 1.08" TFT or none (Hoptics-MC Lite)
             board: heltec-rc32

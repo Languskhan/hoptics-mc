@@ -4,6 +4,7 @@
 // the time goes on drawing. The small screen, the button and the LED are hx_lite.cpp's. MIT licence.
 #if defined(HOPTICS_LITE) && defined(HOPTICS_UI)
 #include "hx_hal.h"
+#include "hx_log.h"
 #include "lvgl.h"
 #include <Arduino.h>
 #include <esp_heap_caps.h>
@@ -36,7 +37,14 @@ void setBacklight(uint8_t) {}
 bool takeTouched(void) { return false; }
 uint32_t readKey(void) { return 0; }
 void splash(void) {}
-void splashError(const char *what, const char *todo) { Serial.printf("hoptics: %s %s\n", what ? what : "", todo ? todo : ""); }
+void splashError(const char *what, const char *todo)
+{
+#ifdef HOPTICS_USB_COMPANION // only app frames on this port (hx_usbport.h): kept in the log instead
+    hxlog::line("%s %s", what ? what : "", todo ? todo : "");
+#else
+    Serial.printf("hoptics: %s %s\n", what ? what : "", todo ? todo : "");
+#endif
+}
 
 bool begin(void)
 {

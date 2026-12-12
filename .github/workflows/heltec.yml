@@ -2,6 +2,7 @@ name: Build Heltec V4 roles
 
 # Every role for the bare Heltec V4 and V4-R8 (the board alone, 0.96" screen or none), for the Hoptics flasher page:
 #   companion-ble   Hoptics-MC Lite (this repo: MeshCore at MESHCORE_PIN + hoptics/), Bluetooth companion with the web page
+#   hoptics-usb     Hoptics-MC Lite as a USB companion (the apps over the cable, no Bluetooth) with the web page
 #   companion-usb, repeater, observer, kiss
 #                   agessaman's MeshCore observer firmware (MIT) at m7/OBSERVER_PIN, built as it is, as for the M7's roles
 # The images are published to a branch of their own (replaced each time), at <board>/<role>.factory.bin (first install,
@@ -12,7 +13,8 @@ on:
     branches: [main]
     paths: ['hoptics/**', 'patches/**', 'platformio.local.ini', 'MESHCORE_PIN', 'm7/**', '.github/workflows/heltec.yml']
   pull_request:
-    paths: ['.github/workflows/heltec.yml', 'm7/**', 'hoptics/web/themes.js', 'hoptics/web/charts.js']
+    paths: ['.github/workflows/heltec.yml', 'm7/**', 'hoptics/web/themes.js', 'hoptics/web/charts.js',
+            'hoptics/roles/companion/hx_usbport.*', 'hoptics/net/hx_usbframe.h', 'hoptics/roles/companion/hx_lite.cpp']
   workflow_dispatch:
 
 permissions:
@@ -27,6 +29,8 @@ jobs:
       matrix:
         include:
           - { board: v4,   role: companion-ble, src: hoptics,  env: hoptics_heltec_v4_bare_companion }
+          # the same with the MeshCore apps over USB instead of Bluetooth: testing until someone has run it on a bare board
+          - { board: v4,   role: hoptics-usb,   src: hoptics,  env: hoptics_heltec_v4_bare_usb_companion }
           # the Hoptics dashboard (as on the M7, RC32 and G2): observer + repeater / room, updates and role switching on
           # its web page. Testing builds until someone has run them on a bare board
           - { board: v4,   role: dash-repeater, src: dash,     env: Hoptics_V4_repeater_observer }
@@ -38,6 +42,7 @@ jobs:
           - { board: v4,   role: observer,      src: observer, env: heltec_v4_repeater_observer_mqtt }
           - { board: v4,   role: kiss,          src: observer, env: heltec_v4_kiss_modem }
           - { board: v4r8, role: companion-ble, src: hoptics,  env: hoptics_heltec_v4_r8_bare_companion }
+          - { board: v4r8, role: hoptics-usb,   src: hoptics,  env: hoptics_heltec_v4_r8_bare_usb_companion }
           - { board: v4r8, role: companion-usb, src: observer, env: heltec_v4_r8_companion_radio_usb }
           - { board: v4r8, role: repeater,      src: observer, env: heltec_v4_r8_repeater }
           - { board: v4r8, role: observer,      src: observer, env: heltec_v4_r8_repeater_observer_mqtt }
@@ -107,6 +112,16 @@ jobs:
             ID=$([ "${{ matrix.board }}" = v4 ] && echo v4bare || echo v4r8bare)
             grep -aq "HXBOARD:$ID;" .pio/build/${{ matrix.env }}/firmware.bin || { echo "::error::no HXBOARD:$ID tag in the image"; exit 1; }
           fi
+          if [ "${{ matrix.role }}" = hoptics-usb ]; then # its own board id, and no Bluetooth linked in
+            ID=$([ "${{ matrix.board }}" = v4 ] && echo v4bareusb || echo v4r8bareusb)
+            grep -aq "HXBOARD:$ID;" .pio/build/${{ matrix.env }}/firmware.bin || { echo "::error::no HXBOARD:$ID tag in the image"; exit 1; }
+            NM=~/.platformio/packages/toolchain-xtensa-esp32s3/bin/xtensa-esp32s3-elf-nm
+            [ -x "$NM" ] || { echo "::error::no $NM to check the image with"; exit 1; }
+            "$NM" .pio/build/${{ matrix.env }}/firmware.elf > "$RUNNER_TEMP/syms.txt" # to a file: grep -q in a pipe trips pipefail
+            if grep -qE " esp_bt_controller_init$" "$RUNNER_TEMP/syms.txt"; then
+              echo "::error::Bluetooth is linked into the USB companion"; exit 1
+            fi
+          fi
 
       - name: Collect
         run: |
@@ -160,7 +175,7 @@ jobs:
         run: |
           cd out
           # a whole set or nothing: the flasher page offers every one of these
-          for b in v4 v4r8; do for r in companion-ble companion-usb repeater observer kiss dash-repeater dash-room; do
+          for b in v4 v4r8; do for r in companion-ble hoptics-usb companion-usb repeater observer kiss dash-repeater dash-room; do
             [ -s "$b/$r.factory.bin" ] && [ -s "$b/$r.update.bin" ] || { echo "missing $b/$r, not publishing"; exit 1; }
           done; done
           for d in Hoptics_V4_repeater_observer Hoptics_V4_room_observer Hoptics_V4_companion Hoptics_V4R8_repeater_observer Hoptics_V4R8_room_observer Hoptics_V4R8_companion; do

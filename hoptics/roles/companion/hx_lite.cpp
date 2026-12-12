@@ -9,6 +9,10 @@
 #include "hx_tls.h"
 #include "hx_web.h"
 #include <Arduino.h>
+#include <stdarg.h>
+#ifdef HOPTICS_USB_COMPANION
+#include "hx_usbport.h"
+#endif
 #ifdef HELTEC_RC32
 #include <helpers/ui/NV3001BDisplay.h>
 #elif defined(STATION_G2)
@@ -145,12 +149,16 @@ void draw(hx::Model &m)
         }
         if (lowBatt)
             row(6, "LOW BATTERY: charge it");
+#ifdef HOPTICS_USB_COMPANION // no Bluetooth in this build: the app comes over the cable
+        row(5, m.appConnected() ? " < App on USB cable >" : "USB companion");
+#else
         if (m.appConnected())
             row(5, "  < App connected >");
         else if (m.bluetoothPin()) {
             snprintf(b, sizeof(b), "Bluetooth PIN %06lu", (unsigned long)m.bluetoothPin());
             row(5, b);
         }
+#endif
         row(7, "Click: next page");
     } else if (page == WEB) {
         const hx::WebStatus w = m.web();
@@ -176,7 +184,11 @@ void draw(hx::Model &m)
             if (wf.ssid[0]) {
                 snprintf(b, sizeof(b), "Wi-Fi: %s", wf.ssid);
                 row(2, b);
+#ifdef HOPTICS_USB_COMPANION
+                row(3, w.on ? wifiSays(wf) : "The USB app stays on.");
+#else
                 row(3, w.on ? wifiSays(wf) : "Bluetooth stays on.");
+#endif
             } else {
                 row(2, "No Wi-Fi saved yet.");
                 row(3, "Set it over USB from");
@@ -230,19 +242,39 @@ void draw(hx::Model &m)
 }
 
 // ---- the USB port
+// an answer to a setup line. On a USB companion the port is the app's too: hxusb::say only answers someone typing,
+// and never waits for room
+__attribute__((format(printf, 1, 2))) void reply(const char *fmt, ...)
+{
+    char b[200];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(b, sizeof(b), fmt, ap);
+    va_end(ap);
+#ifdef HOPTICS_USB_COMPANION
+    hxusb::say("%s", b);
+#else
+    Serial.print(b);
+#endif
+}
+
 void status(hx::Model &m)
 {
     const hx::WebStatus w = m.web();
     const hx::WifiStatus wf = m.wifi();
-    Serial.printf("hx: web page %s\n", !w.on ? "off" : w.running ? "on" : "starting");
-    Serial.printf("hx: wifi %s%s%s\n", wf.ssid[0] ? wf.ssid : "(none saved)", wf.ssid[0] ? ": " : "", wf.ssid[0] ? wifiSays(wf) : "");
+    reply("hx: web page %s\n", !w.on ? "off" : w.running ? "on" : "starting");
+    reply("hx: wifi %s%s%s\n", wf.ssid[0] ? wf.ssid : "(none saved)", wf.ssid[0] ? ": " : "", wf.ssid[0] ? wifiSays(wf) : "");
     if (w.running) {
-        Serial.printf("hx: address %s  or  https://%s\n", w.addr, w.host);
-        Serial.printf("hx: certificate %s\n", w.fp);
+        reply("hx: address %s  or  https://%s\n", w.addr, w.host);
+        reply("hx: certificate %s\n", w.fp);
     }
     // straight to the port, never into the kept log (the page can download that)
-    Serial.printf("hx: web pin %s\n", w.pin);
-    Serial.printf("hx: bluetooth pin %06lu\n", (unsigned long)m.bluetoothPin());
+    reply("hx: web pin %s\n", w.pin);
+#ifdef HOPTICS_USB_COMPANION
+    reply("hx: companion: the MeshCore app over this USB cable (no Bluetooth in this build)\n");
+#else
+    reply("hx: bluetooth pin %06lu\n", (unsigned long)m.bluetoothPin());
+#endif
 }
 
 void command(hx::Model &m, const char *line)
@@ -257,22 +289,22 @@ void command(hx::Model &m, const char *line)
         break;
     case hxlitecmd::SSID:
         if (!hxlitecmd::okSsid(arg)) {
-            Serial.println("hx: error, a Wi-Fi name is 1 to 32 characters");
+            reply("hx: error, a Wi-Fi name is 1 to 32 characters\n");
             break;
         }
         snprintf(ssid, sizeof(ssid), "%s", arg);
-        Serial.println("hx: ok, now 'hx pass <password>' ('hx pass' alone for an open network)");
+        reply("hx: ok, now 'hx pass <password>' ('hx pass' alone for an open network)\n");
         break;
     case hxlitecmd::PASS:
         if (!ssid[0])
-            Serial.println("hx: error, send 'hx ssid <name>' first");
+            reply("hx: error, send 'hx ssid <name>' first\n");
         else if (!hxlitecmd::okPass(arg))
-            Serial.println("hx: error, a Wi-Fi password is 8 to 63 characters");
+            reply("hx: error, a Wi-Fi password is 8 to 63 characters\n");
         else if (!m.wifiJoin(ssid, arg))
-            Serial.println("hx: error, couldn't save it");
+            reply("hx: error, couldn't save it\n");
         else {
             setWeb(m, true);
-            Serial.println("hx: ok, saved and joining; 'hx status' shows the address and PIN");
+            reply("hx: ok, saved and joining; 'hx status' shows the address and PIN\n");
         }
         ssid[0] = 0;
         break;
@@ -288,18 +320,18 @@ void command(hx::Model &m, const char *line)
     case hxlitecmd::TZ: { // the screen's clock: whole hours go to MeshCore's setting, the rest to Hoptics' minutes
         int min = 0;
         if (!hxlitecmd::tzMinutes(arg, min) || !m.setSetting("tz", min / 60))
-            Serial.println("hx: error, the time zone is minutes from UTC, like -480 or 330");
+            reply("hx: error, the time zone is minutes from UTC, like -480 or 330\n");
         else {
             m.setUiPref("tz_min", (min < 0 ? -min : min) % 60);
-            Serial.println("hx: ok, time zone set");
+            reply("hx: ok, time zone set\n");
         }
         break;
     }
     case hxlitecmd::HELP:
-        Serial.println("hx: commands: hx status | hx ssid <name> | hx pass <password> | hx web on | hx web off | hx newpin | hx tz <minutes from UTC>");
+        reply("hx: commands: hx status | hx ssid <name> | hx pass <password> | hx web on | hx web off | hx newpin | hx tz <minutes from UTC>\n");
         break;
     default:
-        Serial.println("hx: error, no such command ('hx help' lists them)");
+        reply("hx: error, no such command ('hx help' lists them)\n");
     }
 }
 } // namespace
@@ -333,11 +365,19 @@ void loop(hx::Model &m, uint32_t ms)
     else if (!ledLeft && !hasOled && w.on && !w.running)
         blink(1, 500); // slow: joining Wi-Fi
 
+#ifdef HOPTICS_USB_COMPANION
+    // the port is the app's: hx_usbport.cpp reads it and hands over the setup lines it finds between the app's frames
+    if (hxusb::takeLine(usb.buf, sizeof(usb.buf))) {
+        command(m, usb.buf);
+        usb.clear(); // a Wi-Fi password may be in it
+    }
+#else
     for (int i = 0; i < 64 && Serial.available(); i++)
         if (usb.feed((char)Serial.read())) {
             command(m, usb.buf);
             usb.clear();
         }
+#endif
 
     const int ev = user_btn.check();
     bool redraw = false;
