@@ -72,7 +72,7 @@ class App : public Ui
     std::string webSend(uint8_t channel, const char *text); // a channel message from the web page: JSON answer
     std::string webJoin(const char *name);                  // join a #channel from the web page: JSON answer
     // the node's name, radio and path hash size from the web page (nullptr / -1: unchanged), all or nothing
-    std::string webSettings(const char *name, const Radio *radio, int hash);
+    std::string webSettings(const char *name, const Radio *radio, int hash, int feed = -1);
     // this node's advert from the web page: flood or zero hop, at most one flood a minute and one zero hop in 10 s
     std::string webAdvert(bool flood);
     bool isRoom(const ConvKey &k) const;                    // a direct chat with a room server

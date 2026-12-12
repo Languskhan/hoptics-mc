@@ -44,7 +44,7 @@ struct Line {
     }
 };
 
-enum Cmd : uint8_t { NONE, HELP, STATUS, SSID, PASS, WEB_ON, WEB_OFF, NEWPIN, TZ, UNKNOWN };
+enum Cmd : uint8_t { NONE, HELP, STATUS, SSID, PASS, WEB_ON, WEB_OFF, NEWPIN, TZ, FEED_ON, FEED_OFF, FEED_SERVER, UNKNOWN };
 
 // which command a line is, and where its text starts (SSID, PASS: everything after the one space, spaces included).
 // NONE: not ours (no "hx" in front), to be ignored without an answer. UNKNOWN: ours, but no such command
@@ -62,6 +62,7 @@ inline Cmd parse(const char *line, const char *&arg)
         bool text;
     } all[] = {{"help", HELP, false},     {"status", STATUS, false},   {"ssid", SSID, true},      {"pass", PASS, true},
                {"web on", WEB_ON, false}, {"web off", WEB_OFF, false}, {"newpin", NEWPIN, false}, {"tz", TZ, true},
+               {"feed on", FEED_ON, false}, {"feed off", FEED_OFF, false}, {"feed server", FEED_SERVER, true},
                {"", HELP, false}};
     for (const auto &c : all) {
         const size_t n = strlen(c.word);
@@ -106,6 +107,17 @@ inline bool tzMinutes(const char *s, int &out)
     if (v < -720 || v > 840 || v % 15)
         return false;
     out = v;
+    return true;
+}
+// "hx feed server scope.sacmesh.org": a CoreScope address, 1 to 95 plain characters with no spaces (the radio still
+// checks its shape before keeping it, hxfeed::splitUrl)
+inline bool okFeedServer(const char *s)
+{
+    if (!s || !*s || strlen(s) >= 96)
+        return false;
+    for (; *s; s++)
+        if ((unsigned char)*s <= 0x20 || (unsigned char)*s >= 0x7f)
+            return false;
     return true;
 }
 inline bool okSsid(const char *s) { return s && s[0] && strlen(s) <= 32 && printable(s); }

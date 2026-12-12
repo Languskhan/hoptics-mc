@@ -552,7 +552,7 @@ esp_err_t onRemoteState(httpd_req_t *r)
 }
 
 // the node's own settings, so a board with no screen can be set up from the page: POST /api/settings
-// {"name":"...","radio":{"freq":,"bw":,"sf":,"cr":,"tx":},"hash":0-2} (hx_parse.h). Applied by the main loop, which
+// {"name":"...","radio":{"freq":,"bw":,"sf":,"cr":,"tx":},"hash":0-2,"feed":true|false} (hx_parse.h). Applied by the main loop, which
 // owns them, all or nothing: the radio first (the board's power limit can still turn it down), then the rest
 esp_err_t onSettings(httpd_req_t *r)
 {
@@ -581,7 +581,7 @@ esp_err_t onSettings(httpd_req_t *r)
     if (st.hasName)
         memcpy(q.text, st.name, sizeof(st.name)); // NUL-terminated by the parser; text is bigger
     q.hasRadio = st.hasRadio;
-    q.freq = st.freq, q.bw = st.bw, q.sf = st.sf, q.cr = st.cr, q.tx = st.tx, q.hash = st.hash;
+    q.freq = st.freq, q.bw = st.bw, q.sf = st.sf, q.cr = st.cr, q.tx = st.tx, q.hash = st.hash, q.feed = st.feed;
     std::string out;
     if (!ask(q, out))
         return sendJson(r, "503 Service Unavailable", "{\"error\":\"The node is busy, try again\"}");
