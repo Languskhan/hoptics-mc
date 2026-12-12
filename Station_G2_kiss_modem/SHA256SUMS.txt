@@ -1,0 +1,2 @@
+8cf500ce381003b4456e572561fdc5cc7f5420879783aa8a3e14e349205295bf  Station_G2_kiss_modem.factory.bin
+83db0dde7daaf2046dd8fffc7408b2da265b3cc7bd09b9bed2aabb5bcedcf312  Station_G2_kiss_modem.update.bin
