@@ -1,0 +1,2 @@
+26a477068dce0514bd75f5a7054212d3a3d5eaf7475eb02a7810a499cbe65794  hoptics-mc-elecrow-thinknode-m9-companion-0.3.1-beta.factory.bin
+cc5a5679b85eec02fa01b2e71bf34550b1eefb29656e44564c044d6b745b5548  hoptics-mc-elecrow-thinknode-m9-companion-0.3.1-beta.update.bin

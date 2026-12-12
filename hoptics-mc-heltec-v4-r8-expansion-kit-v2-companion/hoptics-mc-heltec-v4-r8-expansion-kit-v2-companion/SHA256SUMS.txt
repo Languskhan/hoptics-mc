@@ -1,0 +1,2 @@
+fed8b107dcf994edb7b0fc676a49ed538af531c5aba9c546477936eb552cb56b  hoptics-mc-heltec-v4-r8-expansion-kit-v2-companion-0.3.1-beta.factory.bin
+e8e0f58b73b9f0c7012b57c48cd0f88d2ac0eb2dd42e6c91282672b961978421  hoptics-mc-heltec-v4-r8-expansion-kit-v2-companion-0.3.1-beta.update.bin
