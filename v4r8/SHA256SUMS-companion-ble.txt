@@ -1,0 +1,2 @@
+17b09a35a6937fda8177e20caaf73a9eee5c0f390f79a25b777ffdf7b2827425  companion-ble.factory.bin
+a8d9eaacbc8da5c9743bc8b17197d39a20bfdee6f85f4b7aee0eb8704f43856a  companion-ble.update.bin

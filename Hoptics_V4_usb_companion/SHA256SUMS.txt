@@ -1,0 +1,2 @@
+953f795d09d6b878d5dcbe310f880cf5be864173555567189acf3a4a2f6d02fe  Hoptics_V4_usb_companion.factory.bin
+7cec6f573408dba8ac02820e67a4f371328dfd1bd5c1e923a0aa716015828feb  Hoptics_V4_usb_companion.update.bin

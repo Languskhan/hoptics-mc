@@ -1,0 +1,2 @@
+80c2b0204a0177cc3b19cf126282bc0c4d44dd9c328e1a7a18239127488b4718  Hoptics_V4R8_usb_companion.factory.bin
+f455b7e93195ab5b987f6eca8e154e6dfc6b27b7455143ff9782b30e82e4ee01  Hoptics_V4R8_usb_companion.update.bin

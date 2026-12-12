@@ -1,0 +1,2 @@
+99ea827d022c72224dce9868b3f1c0f8ece211f097b629327ea44dee9f3f228b  dash-room.factory.bin
+3fe1ff785a98861731b665c828724a485d227a6f02f9f69fdb085da70fc64bbc  dash-room.update.bin
