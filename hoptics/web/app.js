@@ -1315,14 +1315,20 @@ const Updates = {
     v4r8: ["builds", "builds-test", "hoptics-mc-heltec-v4-r8-expansion-kit-v2-companion/hoptics-mc-heltec-v4-r8-expansion-kit-v2-companion/", "latest.json"],
     tdeck: ["builds", "builds-test", "hoptics-mc-lilygo-t-deck-plus-companion/hoptics-mc-lilygo-t-deck-plus-companion/", "latest.json"],
     m9: ["builds", "builds-test", "hoptics-mc-elecrow-thinknode-m9-companion/hoptics-mc-elecrow-thinknode-m9-companion/", "latest.json"],
-    v4bare: ["heltec-builds", "heltec-test", "v4/", "companion-ble.latest.json"],
-    v4r8bare: ["heltec-builds", "heltec-test", "v4r8/", "companion-ble.latest.json"],
+    v4bare: ["heltec-builds", "heltec-test", "v4/", "companion-ble.latest.json", "companion-hx-usb.latest.json"],
+    v4r8bare: ["heltec-builds", "heltec-test", "v4r8/", "companion-ble.latest.json", "companion-hx-usb.latest.json"],
     rc32: ["rc32-builds", "rc32-beta", "Hoptics_RC32_companion/", "latest.json"],
     stationg2: ["g2-builds", "g2-beta", "Hoptics_G2_companion/", "latest.json"],
   },
   where(bid, chan) { const b = this.BOARDS[bid]; if (!b) throw new Error("no published builds for this board yet"); return this.RAW + (chan === "test" ? b[1] : b[0]) + "/" + b[2]; },
+  // a USB companion updates to the USB build, a Bluetooth one to the Bluetooth build (the board tag is the same)
+  json(n) {
+    const b = this.BOARDS[n.bid];
+    if (n.link === "usb" && !b[4]) throw new Error("no USB companion builds published for this board yet");
+    return n.link === "usb" ? b[4] : b[3];
+  },
   async check(n, chan) {
-    const dir = this.where(n.bid, chan), r = await fetch(dir + this.BOARDS[n.bid][3], { cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer" });
+    const dir = this.where(n.bid, chan), r = await fetch(dir + this.json(n), { cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer" });
     if (!r.ok) throw new Error(r.status === 404 ? "nothing published on that channel yet" : "GitHub answered " + r.status);
     const j = await r.json(), hex = /^[0-9a-f]{64}$/;
     if (!j || typeof j.file !== "string" || !/^[A-Za-z0-9._-]{1,120}\.update\.bin$/.test(j.file) || !hex.test(j.sha256) || !hex.test(j.app) ||

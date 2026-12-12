@@ -7,6 +7,7 @@
 #include "hx_ota.h"
 #include "hx_sitecheck.h"
 #include "hx_tls.h"
+#include "hx_usbtap.h"
 #include "hx_web.h"
 #include <Arduino.h>
 #ifdef HELTEC_RC32
@@ -145,12 +146,16 @@ void draw(hx::Model &m)
         }
         if (lowBatt)
             row(6, "LOW BATTERY: charge it");
+#ifdef HOPTICS_USB
+        row(5, "  < App over USB >"); // a USB link always counts as connected: say how it connects instead
+#else
         if (m.appConnected())
             row(5, "  < App connected >");
         else if (m.bluetoothPin()) {
             snprintf(b, sizeof(b), "Bluetooth PIN %06lu", (unsigned long)m.bluetoothPin());
             row(5, b);
         }
+#endif
         row(7, "Click: next page");
     } else if (page == WEB) {
         const hx::WebStatus w = m.web();
@@ -176,7 +181,11 @@ void draw(hx::Model &m)
             if (wf.ssid[0]) {
                 snprintf(b, sizeof(b), "Wi-Fi: %s", wf.ssid);
                 row(2, b);
+                #ifdef HOPTICS_USB
+                row(3, w.on ? wifiSays(wf) : "The app stays on USB.");
+#else
                 row(3, w.on ? wifiSays(wf) : "Bluetooth stays on.");
+#endif
             } else {
                 row(2, "No Wi-Fi saved yet.");
                 row(3, "Set it over USB from");
@@ -242,7 +251,11 @@ void status(hx::Model &m)
     }
     // straight to the port, never into the kept log (the page can download that)
     Serial.printf("hx: web pin %s\n", w.pin);
+#ifdef HOPTICS_USB
+    Serial.println("hx: app link USB (this cable)");
+#else
     Serial.printf("hx: bluetooth pin %06lu\n", (unsigned long)m.bluetoothPin());
+#endif
 }
 
 void command(hx::Model &m, const char *line)
@@ -333,8 +346,13 @@ void loop(hx::Model &m, uint32_t ms)
     else if (!ledLeft && !hasOled && w.on && !w.running)
         blink(1, 500); // slow: joining Wi-Fi
 
+#ifdef HOPTICS_USB // the cable is shared with the MeshCore app: only hx lines come here (hx_usbtap.h)
+    for (int i = 0, c; i < 64 && (c = hxusb::cmdRead()) >= 0; i++)
+        if (usb.feed((char)c)) {
+#else
     for (int i = 0; i < 64 && Serial.available(); i++)
         if (usb.feed((char)Serial.read())) {
+#endif
             command(m, usb.buf);
             usb.clear();
         }

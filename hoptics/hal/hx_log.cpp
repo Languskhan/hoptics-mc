@@ -58,7 +58,9 @@ void vline(bool kept, const char *fmt, va_list ap)
     if (b[n - 1] != '\n')
         b[n++] = '\n';
     b[n] = 0;
+#ifndef HOPTICS_USB // the cable carries the MeshCore app's frames: the log stays in the ring and on flash
     Serial.print(b + p);
+#endif
     if (kept)
         keep(b, n);
 }
@@ -77,6 +79,10 @@ size_t snapshot(char *out, size_t max, size_t &upTo)
 
 void printFile(const char *path, const char *title)
 {
+#ifdef HOPTICS_USB
+    (void)path, (void)title;
+    return; // as above: never on the app's cable (the web page's log download still has it)
+#endif
     File f = SPIFFS.open(path, FILE_READ);
     if (!f)
         return;

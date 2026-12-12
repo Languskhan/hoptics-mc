@@ -2438,8 +2438,13 @@ void UITask::webExtras(std::string &o, uint32_t histHave) const
     { // which builds "Check for updates" compares against, and the running build's own hash
         char app[65];
         // ver + build (tools/build_stamp.sh) decide "newer"; app only says "this exact image"
-        snprintf(b, sizeof(b), ",\"bid\":\"%s\",\"app\":\"%s\",\"ver\":\"%s\",\"build\":%lu", hxota::boardId(),
-                 hxota::appHash(app) ? app : "", HOPTICS_VERSION, (unsigned long)HOPTICS_BUILD);
+#ifdef HOPTICS_USB
+        const char *link = "usb"; // which companion build to update to: the same app link as now
+#else
+        const char *link = "ble";
+#endif
+        snprintf(b, sizeof(b), ",\"bid\":\"%s\",\"link\":\"%s\",\"app\":\"%s\",\"ver\":\"%s\",\"build\":%lu", hxota::boardId(),
+                 link, hxota::appHash(app) ? app : "", HOPTICS_VERSION, (unsigned long)HOPTICS_BUILD);
         o += b;
     }
     const hoptics::MapStatus ms = hoptics::TileMap::get().status();
