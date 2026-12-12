@@ -27,6 +27,8 @@ jobs:
       matrix:
         include:
           - { board: v4,   role: companion-ble, src: hoptics,  env: hoptics_heltec_v4_bare_companion }
+          - { board: v4,   role: companion-hx-usb, src: hoptics, env: hoptics_heltec_v4_bare_usb_companion }
+          - { board: v4r8, role: companion-hx-usb, src: hoptics, env: hoptics_heltec_v4_r8_bare_usb_companion }
           # the Hoptics dashboard (as on the M7, RC32 and G2): observer + repeater / room, updates and role switching on
           # its web page. Testing builds until someone has run them on a bare board
           - { board: v4,   role: dash-repeater, src: dash,     env: Hoptics_V4_repeater_observer }
@@ -125,6 +127,7 @@ jobs:
           D=""
           [ "${{ matrix.src }}" = dash ] && D=${{ matrix.env }}
           [ "${{ matrix.role }}" = companion-ble ] && D=Hoptics_$([ "${{ matrix.board }}" = v4 ] && echo V4 || echo V4R8)_companion
+          [ "${{ matrix.role }}" = companion-hx-usb ] && D=Hoptics_$([ "${{ matrix.board }}" = v4 ] && echo V4 || echo V4R8)_usb_companion
           if [ -n "$D" ]; then
             mkdir -p out/$D
             cp $B/firmware.bin out/$D/$D.update.bin
@@ -160,10 +163,10 @@ jobs:
         run: |
           cd out
           # a whole set or nothing: the flasher page offers every one of these
-          for b in v4 v4r8; do for r in companion-ble companion-usb repeater observer kiss dash-repeater dash-room; do
+          for b in v4 v4r8; do for r in companion-ble companion-hx-usb companion-usb repeater observer kiss dash-repeater dash-room; do
             [ -s "$b/$r.factory.bin" ] && [ -s "$b/$r.update.bin" ] || { echo "missing $b/$r, not publishing"; exit 1; }
           done; done
-          for d in Hoptics_V4_repeater_observer Hoptics_V4_room_observer Hoptics_V4_companion Hoptics_V4R8_repeater_observer Hoptics_V4R8_room_observer Hoptics_V4R8_companion; do
+          for d in Hoptics_V4_repeater_observer Hoptics_V4_room_observer Hoptics_V4_companion Hoptics_V4R8_repeater_observer Hoptics_V4R8_room_observer Hoptics_V4R8_companion Hoptics_V4_usb_companion Hoptics_V4R8_usb_companion; do
             [ -s "$d/$d.update.bin" ] && [ -s "$d/SHA256SUMS.txt" ] && [ -s "$d/version.txt" ] || { echo "missing $d, not publishing"; exit 1; }
           done
           echo "${{ github.event.pull_request.head.sha || github.sha }}" > version.txt

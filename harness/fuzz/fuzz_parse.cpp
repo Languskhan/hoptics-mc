@@ -3,6 +3,7 @@
 #include "hx_parse.h"
 #include "hx_litecmd.h"
 #include "hx_battery.h"
+#include "hx_usbtap.h"
 #include <stdint.h>
 #include <string.h>
 #include <string>
@@ -12,6 +13,17 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 {
     std::string s((const char *)data, size); // NUL-terminated copy, as the server makes of a body
     const char *p = s.c_str(), *end = p + size;
+    { // the USB companion's shared cable: any bytes, any timing (each byte's low bits also step the clock)
+        hxusb::Split sp;
+        size_t app = 0, cmd = 0, line = 0;
+        uint32_t t = 0;
+        for (size_t i = 0; i < size; i++) {
+            t += (data[i] & 3) == 3 ? 1500 : 1;
+            sp.take(data[i], t, [&app](uint8_t) { app++; }, [&cmd, &line](uint8_t c) { cmd++, line = c == '\n' ? 0 : line + 1; if (line > 301) __builtin_trap(); });
+        }
+        if (app > size || cmd > size + size / 2 + 4)
+            __builtin_trap();
+    }
     char out[256];
     hxparse::urlDecode(p, out, sizeof(out));
     if (hxparse::cleanPath(p, out, sizeof(out)))

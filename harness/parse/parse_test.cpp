@@ -5,6 +5,7 @@
 #include "hx_battery.h"
 #include "hx_session.h"
 #include "hx_cpu.h"
+#include "hx_usbtap.h"
 #include <cassert>
 #include <cmath>
 #include <cstdio>
@@ -406,6 +407,88 @@ int main()
         const char cut[] = "{\"flood\":true}";
         for (size_t i = 0; i + 1 < sizeof(cut); i++)
             OK(!hxparse::advertBody(cut, cut + i, fl) && !fl);
+    }
+    { // the USB companion's shared cable (hx_usbtap.h): app frames pass untouched, hx lines go to hx_lite
+        struct Run {
+            hxusb::Split s;
+            std::string app, cmd;
+            uint32_t t = 1000;
+            void feed(const std::string &b, uint32_t gap = 1)
+            {
+                for (unsigned char c : b)
+                    s.take(c, t += gap, [this](uint8_t x) { app += (char)x; }, [this](uint8_t x) { cmd += (char)x; });
+            }
+        };
+        auto frame = [](const std::string &body) { return std::string("<") + (char)(body.size() & 255) + (char)(body.size() >> 8) + body; };
+        {
+            Run r;
+            const std::string f = frame(std::string("hx status\n<\0\xff", 14));
+            r.feed(f);
+            OK(r.app == f && r.cmd.empty()); // a frame is opaque, whatever bytes it holds
+        }
+        {
+            Run r;
+            r.feed("hx status\r\n");
+            OK(r.app.empty() && r.cmd == "hx status\n");
+            r.feed("hx pass a<b>c\n"); // a '<' inside an hx line stays in it
+            OK(r.app.empty() && r.cmd == "hx status\nhx pass a<b>c\n");
+        }
+        {
+            Run r;
+            r.feed("junk h<");
+            OK(r.app == "<" && r.cmd.empty() && r.s.state == hxusb::Split::HDR); // "h" then '<': a frame after all
+            r.feed(std::string("\0\0", 2));
+            OK(r.s.state == hxusb::Split::IDLE && r.app == std::string("<\0\0", 3)); // an empty frame
+            r.feed("hxx status\nhh hx web on\n");
+            OK(r.cmd == "hx web on\n");
+        }
+        {
+            Run r;
+            r.feed("hx ssid half");
+            r.feed(frame("A"), 1500); // a second of quiet ends the line, and the frame after it is the app's
+            OK(r.cmd == "hx ssid half\n" && r.app == frame("A"));
+        }
+        {
+            Run r;
+            r.feed("hx " + std::string(400, 'a') + "\n" + frame("BC"));
+            OK(r.cmd.size() == 301 && r.cmd.back() == '\n'); // cut at 300, the rest dropped
+            OK(r.app == frame("BC"));
+        }
+        { // random mixes: every frame arrives whole and in order, every hx line arrives as sent
+            uint32_t seed = 12345;
+            auto rnd = [&seed](uint32_t m) { seed = seed * 1103515245u + 12345u; return (seed >> 8) % m; };
+            for (int round = 0; round < 3000; round++) {
+                Run r;
+                std::string wantApp, wantCmd;
+                for (int k = 0, parts = 1 + rnd(8); k < parts; k++) {
+                    const uint32_t kind = rnd(3);
+                    if (kind == 0) {
+                        std::string body;
+                        for (uint32_t i = 0, n = rnd(200); i < n; i++)
+                            body += (char)rnd(256);
+                        const std::string f = frame(body);
+                        r.feed(f), wantApp += f;
+                    } else if (kind == 1) {
+                        std::string line = "hx ";
+                        for (uint32_t i = 0, n = rnd(40); i < n; i++)
+                            line += (char)(0x20 + rnd(95));
+                        r.feed(line + "\n"), wantCmd += line + "\n";
+                    } else { // junk between frames: no '<', and nothing that could start "hx "
+                        std::string j;
+                        for (uint32_t i = 0, n = rnd(10); i < n; i++) {
+                            char c = (char)rnd(256);
+                            j += (c == '<' || c == 'h') ? '.' : c;
+                        }
+                        r.feed(j);
+                    }
+                }
+                if (r.app != wantApp || r.cmd != wantCmd) {
+                    OK(false);
+                    break;
+                }
+            }
+            OK(true);
+        }
     }
     printf("hx_parse: %d checks passed\n", n);
     return 0;
