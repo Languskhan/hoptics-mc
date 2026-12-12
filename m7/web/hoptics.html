@@ -1557,13 +1557,13 @@ function jumpTo(to,qt){const q=qt.replace(/\.\.$/,""),list=S.chatShown||[];for(l
     if(m.from===to&&splitReply(m.text).body.replace(/\s+/g," ").trim().startsWith(q)){const el=$("chatlog").querySelector(`[data-i="${i}"]`);
       if(el){el.scrollIntoView({block:"center",behavior:"smooth"});el.classList.remove("flash");void el.offsetWidth;el.classList.add("flash")}return}}}
 $("chsel").onchange=()=>{setReply(null);renderChat();$("chatlog").scrollTop=1e9};
-async function sendChat(){const typed=$("chatin").value.replace(/[\r\n]+/g," ").trim();if(!typed)return;const c=chanKeys().find(x=>x.name===$("chsel").value);if(!c)return;
-  const t=(S.reply?replyHead(S.reply):"")+typed;
-  if(new TextEncoder().encode(t).length>140){$("chatnote").textContent="Too long: 140 bytes at most"+(S.reply?", counting the reply heading.":".");return}
 // a message body as DOM nodes: @[Name] as a mention, links and pictures through HxRich, the rest as text (never HTML)
 function richBody(t){const f=document.createDocumentFragment();String(t).split(/(@\[[^\]\n]{1,40}\])/).forEach((p,i)=>{if(!p)return;
     if(i%2){const s=document.createElement("span");s.className="mention";s.textContent="@"+p.slice(2,-1);f.append(s)}else f.append(HxRich.render(p))});return f}
-const fillRich=(log,msgs)=>log.querySelectorAll(".bub[data-i]").forEach(b=>{const m=msgs[+b.dataset.i],d=b.querySelector(".txt");if(m&&d)d.append(richBody(splitReply(m.text).body))});
+const fillRich=(log,msgs)=>log.querySelectorAll("[data-i]").forEach(b=>{const m=msgs[+b.dataset.i],d=b.querySelector(".txt,.mtx");if(m&&d)d.append(richBody(splitReply(m.text).body))});
+async function sendChat(){const typed=$("chatin").value.replace(/[\r\n]+/g," ").trim();if(!typed)return;const c=chanKeys().find(x=>x.name===$("chsel").value);if(!c)return;
+  const t=(S.reply?replyHead(S.reply):"")+typed;
+  if(new TextEncoder().encode(t).length>140){$("chatnote").textContent="Too long: 140 bytes at most"+(S.reply?", counting the reply heading.":".");return}
   $("chatsend").disabled=true;try{const r=await fetch("/api/hx/chat",{method:"POST",body:new URLSearchParams({key:hex(c.key),text:t})});const j=await r.json().catch(()=>({}));
     if(r.ok){CHATSKY.tx();$("chatin").value="";$("chatnote").textContent=(S.reply?"Reply to "+S.reply.from+" sent to ":"Sent to ")+c.name+".";setReply(null);setTimeout(async()=>{await pollChat();renderChat()},1500)}else $("chatnote").textContent="Not sent: "+(j.error||r.status)}
   finally{setTimeout(()=>$("chatsend").disabled=false,5000)}}
@@ -1605,7 +1605,7 @@ function renderDm(){const D=S.dm;$("dmoff").hidden=D.on;$("dmon").hidden=!D.on;i
   const log=$("dmlog"),atEnd=log.scrollTop+log.clientHeight>=log.scrollHeight-20;
   const msgs=sel?[...D.msgs.values()].filter(m=>m.pub===sel).sort((a,b)=>a.seq-b.seq):[];
   const ST=["","sending…","✓ delivered","not confirmed"],sig=(sel||"")+"|"+JSON.stringify(msgs);
-  if(sig!==log.dataset.sig){log.dataset.sig=sig;log.innerHTML=msgs.map(m=>`<div style="align-self:${m.out?"flex-end":"flex-start"};max-width:75%;padding:8px 12px;border-radius:14px;background:${m.out?"rgba(63,214,224,.18)":"rgba(255,255,255,.07)"};border:1px solid var(--faint)">
+  if(sig!==log.dataset.sig){log.dataset.sig=sig;log.innerHTML=msgs.map((m,i)=>`<div data-i="${i}" style="align-self:${m.out?"flex-end":"flex-start"};max-width:75%;padding:8px 12px;border-radius:14px;background:${m.out?"rgba(63,214,224,.18)":"rgba(255,255,255,.07)"};border:1px solid var(--faint)">
     <div style="font-size:12px;color:var(--dim)">${m.t?new Date(m.t*1000).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"}):""}${m.out?" · "+ST[m.st]:m.hops===255?" · direct":` · ${m.hops} hop${m.hops===1?"":"s"}`}</div>
     <div class="mtx" style="white-space:pre-wrap;word-break:break-word"></div></div>`).join("")||(sel?'<p class="dim">No messages yet.</p>':"");fillRich(log,msgs)}
   if(sel&&msgs.length)D.read[sel]=msgs[msgs.length-1].seq;
