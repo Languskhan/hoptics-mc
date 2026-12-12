@@ -12,6 +12,14 @@
 #define HX_BOARD_ID "stationg2"
 #elif defined(HOPTICS_LITE) && defined(HELTEC_RC32)
 #define HX_BOARD_ID "rc32"
+#elif defined(HOPTICS_LITE) && defined(HOPTICS_USB_COMPANION) && defined(HELTEC_V4_R8)
+// the bare boards' USB companion: its own id, so "Check for updates" keeps it on USB builds and an upload of the
+// Bluetooth build (which would leave the app on the cable with nothing to talk to) is refused
+#define HX_BOARD_ID "v4r8bareusb"
+#elif defined(HOPTICS_LITE) && defined(HOPTICS_USB_COMPANION) && defined(HELTEC_LORA_V4)
+#define HX_BOARD_ID "v4bareusb"
+#elif defined(HOPTICS_USB_COMPANION)
+#error "HOPTICS_USB_COMPANION is only made for the bare Heltec V4 and V4-R8 so far"
 #elif defined(HOPTICS_LITE) && defined(HELTEC_V4_R8) // the bare boards: a kit's image must never land on one, nor theirs on a kit
 #define HX_BOARD_ID "v4r8bare"
 #elif defined(HOPTICS_LITE)

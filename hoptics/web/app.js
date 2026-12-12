@@ -1317,6 +1317,8 @@ const Updates = {
     m9: ["builds", "builds-test", "hoptics-mc-elecrow-thinknode-m9-companion/hoptics-mc-elecrow-thinknode-m9-companion/", "latest.json"],
     v4bare: ["heltec-builds", "heltec-test", "v4/", "companion-ble.latest.json"],
     v4r8bare: ["heltec-builds", "heltec-test", "v4r8/", "companion-ble.latest.json"],
+    v4bareusb: ["heltec-builds", "heltec-test", "v4/", "hoptics-usb.latest.json"], // the bare boards' USB companion
+    v4r8bareusb: ["heltec-builds", "heltec-test", "v4r8/", "hoptics-usb.latest.json"],
     rc32: ["rc32-builds", "rc32-beta", "Hoptics_RC32_companion/", "latest.json"],
     stationg2: ["g2-builds", "g2-beta", "Hoptics_G2_companion/", "latest.json"],
   },

@@ -23,6 +23,7 @@ Run what CI runs and add a test for each new input path, including the hostile c
 
 ```
 bash harness/parse/run.sh          # web server text helpers, ASan/UBSan
+bash harness/usbport/run.sh        # the bare boards' USB companion port, against a simulated USB driver
 bash harness/feed/run.sh           # feed parser and WebSocket client
 bash harness/fuzz/run.sh 60        # libFuzzer (needs clang with compiler-rt)
 bash zero/test/run_parse.sh        # Cardputer Zero parsers, ASan/UBSan (after ARCH=host bash zero/build.sh)

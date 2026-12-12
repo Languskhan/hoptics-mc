@@ -2,6 +2,7 @@
 // reads what a browser or a backup file sends. Run: bash harness/fuzz/run.sh [seconds]
 #include "hx_parse.h"
 #include "hx_litecmd.h"
+#include "hx_usbframe.h"
 #include "hx_battery.h"
 #include <stdint.h>
 #include <string.h>
@@ -82,5 +83,25 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
                 (void)(hxlitecmd::okSsid(arg) + hxlitecmd::okPass(arg));
             line.clear();
         }
+    { // the USB companion's port (hx_usbframe.h): any bytes, with gaps where a byte says so; never past its buffers,
+      // and always back in step after a gap
+        hxusbframe::Split sp;
+        uint32_t ms = 0;
+        char out[200];
+        for (size_t i = 0; i < size; i++) {
+            if (data[i] == 0xfe) { // a pause in the stream
+                sp.idle(ms += hxusbframe::GAP_MS + 1);
+                continue;
+            }
+            const hxusbframe::Got g = sp.feed(data[i], ++ms);
+            if (g == hxusbframe::Got::FRAME && sp.frameLen() > hxusbframe::FRAME_MAX)
+                __builtin_trap();
+            if (g == hxusbframe::Got::LINE && i % 3) // sometimes left waiting
+                sp.takeLine(out, sizeof(out));
+        }
+        sp.idle(ms += hxusbframe::GAP_MS + 1);
+        if (sp.st != hxusbframe::Split::IDLE)
+            __builtin_trap();
+    }
     return 0;
 }

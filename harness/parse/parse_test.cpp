@@ -2,6 +2,7 @@
 // time, including what a hostile page could send. Run: bash harness/parse/run.sh (ASan/UBSan, exits non-zero on failure)
 #include "hx_parse.h"
 #include "hx_litecmd.h"
+#include "hx_usbframe.h"
 #include "hx_battery.h"
 #include "hx_session.h"
 #include "hx_cpu.h"
@@ -164,6 +165,151 @@ int main()
         w.clear();
         for (char c : w.buf)
             OK(c == 0); // a password doesn't stay in the buffer
+    }
+
+    { // the USB companion's port (hx_usbframe.h): the apps' frames and the setup lines on one cable, kept apart, and
+      // never stuck whatever arrives
+        using namespace hxusbframe;
+        struct Run {
+            Split sp;
+            std::vector<std::vector<uint8_t>> frames;
+            std::vector<std::string> lines;
+            uint32_t ms = 0;
+            // bytes as they come, 1 ms apart; a line is taken as soon as it is ready (as hx_lite.cpp does)
+            void bytes(const std::string &s)
+            {
+                for (unsigned char c : s) {
+                    const Got g = sp.feed(c, ++ms);
+                    if (g == Got::FRAME)
+                        frames.emplace_back(sp.frame, sp.frame + sp.frameLen());
+                    if (g == Got::LINE) {
+                        char b[200];
+                        if (sp.takeLine(b, sizeof(b)))
+                            lines.emplace_back(b);
+                    }
+                }
+            }
+            void quiet(uint32_t gap) { sp.idle(ms += gap); } // nothing waiting for this long
+        };
+        auto frame = [](const std::string &body) {
+            std::string f = "<";
+            f += (char)(body.size() & 0xFF);
+            f += (char)(body.size() >> 8);
+            return f + body;
+        };
+        {
+            Run r;
+            r.bytes(frame("\x01\x02\x03"));
+            OK(r.frames.size() == 1 && r.frames[0] == std::vector<uint8_t>({1, 2, 3}));
+            r.bytes("hx status\r\n");
+            OK(r.lines.size() == 1 && r.lines[0] == "hx status");
+            // a frame whose bytes look like text, and a line holding '<': each stays what it is
+            r.bytes(frame(std::string("hx web on\n<\x00\x05", 13)));
+            OK(r.frames.size() == 2 && r.frames[1].size() == 13 && r.lines.size() == 1);
+            r.bytes("hx ssid a<b\n");
+            OK(r.lines.size() == 2 && r.lines[1] == "hx ssid a<b" && r.frames.size() == 2);
+            // interleaved without a gap, back to back
+            r.bytes(frame("A") + "hx help\n" + frame("B") + frame("C"));
+            OK(r.frames.size() == 5 && r.lines.size() == 3 && r.lines[2] == "hx help");
+        }
+        { // the longest frame the companion takes, and one past it (dropped whole, never cut short)
+            Run r;
+            r.bytes(frame(std::string(FRAME_MAX, 'x')));
+            OK(r.frames.size() == 1 && r.frames[0].size() == FRAME_MAX);
+            r.bytes(frame(std::string(FRAME_MAX + 1, 'y')) + frame("ok"));
+            OK(r.frames.size() == 2 && r.frames[1] == std::vector<uint8_t>({'o', 'k'})); // and in step after it
+        }
+        { // lengths that can't be a frame: 0 and past MAX_IN. Waiting for '<' again at once, so the next frame is read
+            Run r;
+            r.bytes(std::string("<\x00\x00", 3) + frame("a"));
+            OK(r.frames.size() == 1 && r.frames[0][0] == 'a');
+            r.bytes(std::string("<\xff\xff") + frame("b"));
+            OK(r.frames.size() == 2 && r.frames[1][0] == 'b');
+            r.bytes(std::string("<\x01\x04") + frame("c")); // 1025
+            OK(r.frames.size() == 3);
+            OK(r.sp.dropped == 3);
+        }
+        { // a frame that stops part way (a pulled cable) is dropped after the gap, and the next one is read
+            Run r;
+            r.bytes(std::string("<\x10\x00", 3) + "abc");
+            r.quiet(GAP_MS / 2);
+            OK(r.sp.st == Split::BODY); // not yet: the rest may still come
+            r.quiet(GAP_MS + 1);
+            OK(r.sp.st == Split::IDLE && r.sp.dropped == 1);
+            r.bytes(frame("next"));
+            OK(r.frames.size() == 1 && r.frames[0].size() == 4);
+            // a big promised length (under MAX_IN) only holds things up until the gap
+            r.bytes(std::string("<\xff\x03"));
+            r.quiet(GAP_MS + 1);
+            r.bytes(frame("after"));
+            OK(r.frames.size() == 2);
+        }
+        { // the gap is silence with nothing waiting, never time spent busy: a slow loop doesn't drop a frame
+            Split sp;
+            const std::string f = std::string("<\x03\x00", 3) + "xyz";
+            uint32_t t = 0;
+            OK(sp.feed((uint8_t)f[0], t) == Got::NOTHING);
+            t += 5000; // the loop was away for five seconds; the bytes were waiting the whole time
+            for (size_t i = 1; i + 1 < f.size(); i++)
+                OK(sp.feed((uint8_t)f[i], t) == Got::NOTHING);
+            OK(sp.feed((uint8_t)f.back(), t) == Got::FRAME && sp.frameLen() == 3);
+        }
+        { // lines: only "hx", printable, a password wiped, a half line dropped after the gap
+            Run r;
+            r.bytes("hello\nhxx\nset name x\r\n"); // "hxx" is ours to answer (hx_litecmd says UNKNOWN); the rest are not lines
+            OK(r.lines.size() == 1 && r.lines[0] == "hxx");
+            r.bytes("hx pass abc\x01" "def\n"); // a control byte: not typed, dropped
+            OK(r.lines.size() == 1);
+            for (char c : r.sp.line.buf)
+                OK(c == 0);
+            r.bytes("hx pass half");
+            r.quiet(GAP_MS + 1);
+            OK(r.sp.st == Split::IDLE);
+            for (char c : r.sp.line.buf)
+                OK(c == 0); // a half-typed password doesn't stay either
+            r.bytes(std::string(500, 'h') + "x status\n"); // a run of 'h': only the last one starts the line
+            OK(r.lines.size() == 2 && r.lines[1] == "hx status");
+            r.bytes("hx " + std::string(300, 'z') + "\nhx newpin\n"); // too long: dropped whole, then read on
+            OK(r.lines.size() == 3 && r.lines[2] == "hx newpin");
+            r.bytes("h" + frame("F")); // an 'h' then a frame: the frame is still read
+            OK(r.frames.size() == 1 && r.frames[0][0] == 'F');
+        }
+        { // a line waiting to be taken: the next line isn't started over it, and frames still come through
+            Split sp;
+            uint32_t t = 0;
+            for (char c : std::string("hx status\n"))
+                sp.feed((uint8_t)c, ++t);
+            OK(sp.lineReady);
+            int frames = 0;
+            for (char c : std::string("hx newpin\n") + frame("q"))
+                frames += sp.feed((uint8_t)c, ++t) == Got::FRAME;
+            char b[8];
+            OK(frames == 1 && sp.takeLine(b, sizeof(b)) && !strcmp(b, "hx stat")); // cut to fit the caller's buffer
+            OK(!sp.takeLine(b, sizeof(b)) && !sp.takeLine(nullptr, 4) && !sp.takeLine(b, 0));
+            for (char c : sp.line.buf)
+                OK(c == 0);
+        }
+        { // anything at all, in any order, any gaps: in step afterwards (one clean frame after a gap is always read)
+            uint32_t seed = 12345;
+            auto rnd = [&]() { return seed = seed * 1103515245u + 12345u, (seed >> 16) & 0x7fff; };
+            for (int trial = 0; trial < 2000; trial++) {
+                Run r;
+                const int len = rnd() % 600;
+                std::string junk;
+                for (int i = 0; i < len; i++)
+                    junk += (char)(rnd() % 4 == 0 ? "<hx\n"[rnd() % 4] : rnd() & 0xFF);
+                r.bytes(junk);
+                if (r.sp.lineReady) {
+                    char b[200];
+                    r.sp.takeLine(b, sizeof(b));
+                }
+                r.quiet(GAP_MS + 1);
+                OK(r.sp.st == Split::IDLE);
+                const size_t before = r.frames.size();
+                r.bytes(frame("sync"));
+                OK(r.frames.size() == before + 1 && r.frames.back().size() == 4);
+            }
+        }
     }
     // paths: the root, plain names, slashes tidied
     OK(clean("/") == "/");

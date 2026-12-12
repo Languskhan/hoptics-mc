@@ -19,6 +19,13 @@ namespace hxlog
 {
 namespace
 {
+#ifdef HOPTICS_USB_COMPANION
+// the USB port carries the MeshCore apps' frames and nothing else (hx_usbport.h): the log stays on the board, for the
+// web page's Log tab and the card. Text in the app's stream can make the app wait for a frame that never ends
+constexpr bool TO_USB = false;
+#else
+constexpr bool TO_USB = true;
+#endif
 constexpr size_t RING = 24 * 1024, FILE_MAX = 64 * 1024;
 const char *const CUR = "/hx_log", *const LAST = "/hx_log.1", *const BEFORE = "/hx_log.2";
 char *ring = nullptr;
@@ -58,7 +65,8 @@ void vline(bool kept, const char *fmt, va_list ap)
     if (b[n - 1] != '\n')
         b[n++] = '\n';
     b[n] = 0;
-    Serial.print(b + p);
+    if (TO_USB)
+        Serial.print(b + p);
     if (kept)
         keep(b, n);
 }
@@ -77,6 +85,8 @@ size_t snapshot(char *out, size_t max, size_t &upTo)
 
 void printFile(const char *path, const char *title)
 {
+    if (!TO_USB)
+        return;
     File f = SPIFFS.open(path, FILE_READ);
     if (!f)
         return;

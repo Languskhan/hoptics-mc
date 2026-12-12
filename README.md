@@ -12,7 +12,7 @@ The Hoptics touch interface on **MeshCore**: the same look as [Hoptics MT](https
 | Elecrow ThinkNode M9 | Companion: the Hoptics-MC screens and web page | beta |
 | Heltec V4 + touch kit | Companion: the Hoptics-MC screens and web page | beta |
 | Heltec V4-R8 + Expansion Kit V2 | Companion: the Hoptics-MC screens and web page | beta |
-| Heltec V4 or V4-R8 on its own (0.96" screen or none) | Hoptics-MC Lite companion, plus MeshCore's USB companion, repeater, observer and KISS modem; the Hoptics dashboard roles are in testing | new, untested on hardware |
+| Heltec V4 or V4-R8 on its own (0.96" screen or none) | Hoptics-MC Lite companion over Bluetooth or over USB (both with the web page), plus MeshCore's USB companion, repeater, observer and KISS modem; the Hoptics dashboard roles and the Lite USB companion are in testing | new, untested on hardware |
 | B&Q Station G2 (1.3" screen) | Hoptics-MC Lite companion, the Hoptics dashboard (observer + repeater or room server), and MeshCore's other roles | beta |
 | Heltec RadioCore RC32 (1.08" screen or none) | The Hoptics dashboard (observer + repeater or room server); companion and MeshCore's other roles are in testing | beta |
 | Elecrow ThinkNode M7 (no screen, PoE) | The Hoptics dashboard (observer + repeater or room server), companion and KISS modem: see [m7/README.md](m7/README.md) | stable and beta |
@@ -105,6 +105,15 @@ kits. Use it with the MeshCore apps over Bluetooth as usual; the web page is ext
 - **Without a screen:** hold the button for a second to turn the web page on (two flashes of the LED) or off (one
   long flash); the LED blinks slowly while it joins Wi-Fi. Three clicks make a new PIN (three quick flashes).
   The Bluetooth PIN is 123456, as on MeshCore's own screenless builds, until you set your own in the app.
+- **Hoptics-MC Lite USB** (`hoptics-usb` on the Testers page): the same screens, button and web page, with the MeshCore
+  apps over the USB cable instead of Bluetooth (an app's USB/serial connection, such as the MeshCore web app's). There is no
+  Bluetooth in this build at all, which leaves the board's radio and memory to Wi-Fi and the web page. The same cable
+  takes the `hx` setup lines above: close the app first (one program can have the port open at a time), and the board
+  answers only while no app is talking on it. Nothing else is ever written on that port, so the app's stream stays
+  clean; the device log is on the web page's Log tab. If the computer stops reading (the app closed with the cable in),
+  the board drops what it can't send rather than wait, so the radio never stalls on USB. Its updates come from its own
+  builds: "Check for updates" keeps it on USB, and the Bluetooth build is refused if uploaded (flash it over USB to
+  change).
 - **A firmware update sent from the web page** waits two minutes for the button: the LED blinks fast (and the screen
   asks); click twice to install, hold to turn it down. Two clicks do nothing else on these boards, so an update can't be
   installed by a press meant for something else. A kit's firmware is refused on a bare board, and the other way round.

@@ -114,6 +114,30 @@ On the Heltec kits, the user button is Back.
   returns to the six.
 - Leave it running overnight on USB.
 
+## Bare Heltec V4 / V4-R8: Hoptics-MC Lite USB (testing)
+
+The bare board as a USB companion: the MeshCore app over the cable, the Hoptics web page over Wi-Fi, no Bluetooth.
+Install `hoptics-usb` from the Testers page (erase on the first install). Then, in this order:
+
+1. **Wi-Fi first, app closed.** Use Set up this radio over USB (or a serial terminal at 115200: `hx ssid <name>`, then
+   `hx pass <password>`, then `hx status`). Note the address and PIN, then close the page or terminal.
+2. **The app.** Connect a MeshCore app over its USB/serial connection (for example the MeshCore web app in Chrome or
+   Edge). The
+   small screen's Home page says `< App on USB cable >`. Sync contacts, send and receive a channel message and a direct
+   message.
+3. **Both at once.** With the app connected, open the web page and sign in. Send a channel message from the page and
+   one from the app: both should show in both places. Leave it like this for an hour or more.
+4. **Things that freeze other firmwares** (each should leave the radio and the app working):
+   - close the app with the cable still in, let messages come in for a few minutes, then open the app again
+   - pull the cable in the middle of a contact sync, plug it back in, connect again
+   - sign in to the web page (or reload it) many times while the app is syncing
+   - leave it plugged into a computer with no app open overnight, then connect the app
+   - send `hx status` from a terminal, close it, then connect the app
+5. **Updates.** Web page → Check for updates (Testing) offers USB builds only; an uploaded Bluetooth build is refused.
+
+If anything stops, note the time, then download the log from the web page's Log tab (nothing is printed on the USB port
+in this build) and post it with what you were doing on the Discord.
+
 ## Reporting a problem
 
 Post it in **#bug-reports** on the [Hoptics Discord](https://discord.gg/sPsYFkdVFq) (one post per problem), or open a
