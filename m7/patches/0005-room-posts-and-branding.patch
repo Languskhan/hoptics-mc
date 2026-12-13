@@ -1,8 +1,8 @@
 diff --git a/examples/simple_room_server/MyMesh.cpp b/examples/simple_room_server/MyMesh.cpp
-index 3b4299d..0bdec8d 100644
+index 5ee7e1a..79532e2 100644
 --- a/examples/simple_room_server/MyMesh.cpp
 +++ b/examples/simple_room_server/MyMesh.cpp
-@@ -75,7 +75,10 @@ void MyMesh::storePost(const mesh::Identity &author, const char *postData) {
+@@ -76,7 +76,10 @@ void MyMesh::storePost(const mesh::Identity &author, const char *postData) {
    posts[idx].author = author; // add to cyclic queue
    StrHelper::strncpy(posts[idx].text, postData, MAX_POST_TEXT_LEN);
  
@@ -14,7 +14,7 @@ index 3b4299d..0bdec8d 100644
    MESH_DEBUG_PRINTLN("room.post: storePost idx=%d text=%s", idx, posts[idx].text);
    MESH_DEBUG_PRINTLN("room.post: timestamp=%u", posts[idx].post_timestamp);
    next_post_idx = (next_post_idx + 1) % MAX_UNSYNCED_POSTS;
-@@ -83,7 +86,76 @@ void MyMesh::storePost(const mesh::Identity &author, const char *postData) {
+@@ -84,7 +87,76 @@ void MyMesh::storePost(const mesh::Identity &author, const char *postData) {
    next_push = futureMillis(PUSH_NOTIFY_DELAY_MILLIS);
    _num_posted++; // stats
    MESH_DEBUG_PRINTLN("room.post: next_post_idx=%d num_posted=%d push scheduled", next_post_idx, _num_posted);
@@ -91,7 +91,7 @@ index 3b4299d..0bdec8d 100644
  
  void MyMesh::pushPostToClient(ClientInfo *client, PostInfo &post) {
    MESH_DEBUG_PRINTLN("room.post: pushPostToClient text=%s", post.text);
-@@ -1035,6 +1107,7 @@ void MyMesh::begin(FILESYSTEM *fs) {
+@@ -1048,6 +1120,7 @@ void MyMesh::begin(FILESYSTEM *fs) {
  
    acl.load(_fs, self_id);
    region_map.load(_fs);
@@ -100,7 +100,7 @@ index 3b4299d..0bdec8d 100644
    // establish default-scope
    {
 diff --git a/examples/simple_room_server/MyMesh.h b/examples/simple_room_server/MyMesh.h
-index d3c67b3..4f17367 100644
+index 6913028..c561513 100644
 --- a/examples/simple_room_server/MyMesh.h
 +++ b/examples/simple_room_server/MyMesh.h
 @@ -223,6 +223,10 @@ class MyMesh : public mesh::Mesh, public CommonCLICallbacks
@@ -115,10 +115,10 @@ index d3c67b3..4f17367 100644
    void pushPostToClient(ClientInfo* client, PostInfo& post);
    uint8_t getUnsyncedCount(ClientInfo* client);
 diff --git a/src/helpers/esp32/WebConfigServer.cpp b/src/helpers/esp32/WebConfigServer.cpp
-index 654eefb..c7f5da6 100644
+index 2492364..08607b2 100644
 --- a/src/helpers/esp32/WebConfigServer.cpp
 +++ b/src/helpers/esp32/WebConfigServer.cpp
-@@ -292,7 +292,7 @@ bool WebConfigServer::startSetupMode(char reply[]) {
+@@ -298,7 +298,7 @@ bool WebConfigServer::startSetupMode(char reply[]) {
    // purely so WiFi.scanNetworks() below can populate the SSID picker.
    WiFi.setAutoReconnect(false);
    WiFi.disconnect(false /*keep radio on*/, true /*erase stored AP so it can't reconnect*/);
@@ -128,7 +128,7 @@ index 654eefb..c7f5da6 100644
    bool ap_ok = WiFi.softAP(_ap_ssid, WEBCONFIG_AP_PASSWORD);
  #else
 diff --git a/webui/index.html b/webui/index.html
-index bf0a8f4..22dc928 100644
+index df0c076..c51dc27 100644
 --- a/webui/index.html
 +++ b/webui/index.html
 @@ -3,7 +3,7 @@
@@ -140,7 +140,7 @@ index bf0a8f4..22dc928 100644
  <style>
  :root{
    --bg:#f4f6f8; --card:#fff; --ink:#1a2330; --mut:#66738a; --line:#e2e7ee;
-@@ -211,7 +211,7 @@ body.tab-cli{padding-bottom:0}
+@@ -212,7 +212,7 @@ body.tab-cli{padding-bottom:0}
      <path d="M7.7 7.7a6 6 0 0 0 0 8.6M16.3 7.7a6 6 0 0 1 0 8.6M4.9 4.9a10 10 0 0 0 0 14.2M19.1 4.9a10 10 0 0 1 0 14.2"/>
    </svg>
    <div class="hmeta">
@@ -149,7 +149,7 @@ index bf0a8f4..22dc928 100644
      <div id="h-sub">connecting&hellip;</div>
    </div>
    <span class="badge hide" id="h-badge"></span>
-@@ -578,7 +578,7 @@ body.tab-cli{padding-bottom:0}
+@@ -579,7 +579,7 @@ body.tab-cli{padding-bottom:0}
        <li>Open Safari or Chrome on this device.</li>
        <li>Go to <b style="font-size:17px" id="exit-url">http://192.168.4.1</b></li>
      </ol>
@@ -158,7 +158,7 @@ index bf0a8f4..22dc928 100644
      <p style="text-align:center;margin-top:10px"><a href="#" onclick="document.getElementById('exit-ov').classList.remove('show');return false" style="font-size:13px">Go back</a></p>
    </div>
  </div>
-@@ -669,7 +669,7 @@ function boot(){
+@@ -670,7 +670,7 @@ function boot(){
      setBoardCmds(s.board_cmds);
      // Room servers don't forward traffic (the firmware refuses "set repeat on"), so don't offer a switch that can't work
      $$('[data-k="repeat"]').forEach(function(el){var row=el.closest(".sw");if(row)row.classList.toggle("hide",s.role==="room_server")});
@@ -167,7 +167,7 @@ index bf0a8f4..22dc928 100644
      $("#h-sub").textContent=s.role+" · "+shortVer()+" · "+s.board;
      var b=$("#h-badge");b.classList.remove("hide");
      if(s.mode==="setup"){b.textContent="SETUP";b.classList.add("setup")}else{b.textContent="LAN"}
-@@ -1470,7 +1470,7 @@ function wizardSave(){
+@@ -1471,7 +1471,7 @@ function wizardSave(){
          st.dirty={};
          return;
        }

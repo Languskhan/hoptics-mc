@@ -400,7 +400,7 @@ const HxTheme = (() => {
       under: () => layer(`background:${art.gridScene()} center bottom/cover no-repeat;`),
       over: layer("background:repeating-linear-gradient(0deg,rgba(0,240,255,.035) 0 1px,transparent 1px 3px);"),
       css: "body.hxt .card,body.hxt .tile,body.hxt header,body.hxt nav{box-shadow:0 0 0 1px rgba(0,240,255,.22),0 0 26px rgba(0,240,255,.12),inset 0 0 22px rgba(0,240,255,.05)}" +
-        "body.hxt h1{text-shadow:0 0 12px rgba(0,240,255,.7)}body.hxt nav button.on{box-shadow:inset 0 -2px 0 #ff7a00,0 0 14px rgba(255,122,0,.25)}body.hxt .tile .v{text-shadow:0 0 14px rgba(0,240,255,.45)}",
+        "body.hxt h1{filter:drop-shadow(0 0 6px rgba(0,240,255,.7))}body.hxt nav button.on{box-shadow:inset 0 -2px 0 #ff7a00,0 0 14px rgba(255,122,0,.25)}body.hxt .tile .v{filter:drop-shadow(0 0 7px rgba(0,240,255,.45))}",
       grain: 0.06,
       artUnder: true,
       scene: { line: "#00f0ff", acc: "#ff7a00", text: "#dffcff", soft: "#4f7d88", bg: "#020509", glow: 1 } },
@@ -427,7 +427,7 @@ const HxTheme = (() => {
       // the pentagram fills the middle of the page and glows through the cards' glass; it turns slowly and breathes
       under: () => layer(`left:50%;right:auto;top:50%;height:auto;width:min(96vmin,900px);aspect-ratio:1;margin:calc(min(96vmin,900px) / -2) 0 0 calc(min(96vmin,900px) / -2);opacity:.42;background:${art.pentacle("#d0101c", true)} center/contain no-repeat;animation:hxt-turn 300s linear infinite,hxt-breathe 6s ease-in-out infinite alternate;`),
       over: () => layer(`opacity:.8;background:${art.embers()} 0 0/400px 50% repeat;` + drift("up")),
-      css: () => BLACKLETTER + "body.hxt #name{font-size:34px;color:#f4e7d4;background:none;-webkit-background-clip:border-box;background-clip:border-box}body.hxt h1{font-size:2.1em;line-height:1.05;font-weight:400;letter-spacing:.01em;color:#f4e7d4;text-shadow:0 0 12px rgba(255,40,40,.55),0 2px 0 #000;animation:hxt-flicker 3.2s steps(1) infinite}body.hxt .card h3{font-size:21px;font-weight:400;color:#f2e6d2;text-shadow:0 0 10px rgba(255,40,40,.4)}" +
+      css: () => BLACKLETTER + "body.hxt #name{font-size:34px;color:#f4e7d4;background:none;-webkit-background-clip:border-box;background-clip:border-box}body.hxt h1{font-size:2.1em;line-height:1.05;font-weight:400;letter-spacing:.01em;color:#f4e7d4;filter:drop-shadow(0 0 6px rgba(255,40,40,.55)) drop-shadow(0 2px 0 #000);animation:hxt-flicker 3.2s steps(1) infinite}body.hxt .card h3{font-size:21px;font-weight:400;color:#f2e6d2;text-shadow:0 0 10px rgba(255,40,40,.4)}" +
         // readable: only the big titles are blackletter; small print, numbers, controls and the theme picker stay plain
         "body.hxt .card h3 .sub,body.hxt .card h3 small,body.hxt .hxtp,body.hxt .hxtp *{font-family:var(--font)}" +
         `body.hxt .card,body.hxt .tile{border-top-color:rgba(255,50,40,.8);box-shadow:inset 0 1px 0 rgba(255,80,60,.25),inset 0 -40px 60px -40px rgba(255,40,0,.2),0 18px 40px rgba(0,0,0,.65)}` +
@@ -436,7 +436,7 @@ const HxTheme = (() => {
         `body.hxt header::after{content:'';position:absolute;left:0;right:0;bottom:0;height:22px;pointer-events:none;background:${art.drips("rgba(150,0,10,.9)")} 0 0/300px 22px repeat-x;opacity:.85;filter:drop-shadow(0 2px 2px rgba(0,0,0,.6))}` +
         // the node's picture stands in a turning ring of runes
         `body.hxt .devwrap::before,body.hxt .hx-node-ring::before{content:'';position:absolute;left:50%;top:50%;width:118px;height:118px;margin:-59px 0 0 -59px;background:${art.pentacle("#ff2a2a", true)} center/contain no-repeat;opacity:.85;animation:hxt-turn 40s linear infinite;pointer-events:none;z-index:0}` +
-        "body.hxt .devwrap>*{position:relative;z-index:1}body.hxt .tile .v{color:#fff0e0;text-shadow:0 0 16px rgba(255,60,20,.5)}",
+        "body.hxt .devwrap>*{position:relative;z-index:1}body.hxt .tile .v{color:#fff0e0;filter:drop-shadow(0 0 8px rgba(255,60,20,.5))}",
       scene: { line: "#8a1016", acc: "#ff3b1f", text: "#efe3d0", soft: "#7d6151", bg: "#050202", glow: 1 } },
     { id: "mesh", name: "Hail the Mesh", tag: "The Order of the Eternal Mesh: a pentagram of LoRa chirps, Baphomesh holding a node up for one bar, embers",
       prev: "radial-gradient(circle at 50% 55%,#ff5a1f 0 6%,transparent 7%),radial-gradient(circle at 50% 120%,#ff7a45,#5a1205 45%,#0b0505 75%)", dot: ["#ff5a1f", "#ffb347", "#fbeee0"],
@@ -449,7 +449,7 @@ const HxTheme = (() => {
       under: () => layer(`background:${art.baphomesh()} left 2vw bottom 0/auto min(70vh,620px) no-repeat,${art.chirpStar("#ff5a1f")} center/min(92vmin,860px) no-repeat;opacity:.5;animation:hxt-breathe 5s ease-in-out infinite alternate;`),
       over: () => layer(`opacity:.7;background:${art.embers()} 0 0/400px 50% repeat;` + drift("up")),
       css: () => GOTHIC + "body.hxt #name{font-size:32px;color:#fbeee0;background:none;-webkit-background-clip:border-box;background-clip:border-box}" +
-        "body.hxt h1{font-weight:700;line-height:1.05;color:#fbeee0;text-shadow:0 0 14px rgba(255,59,31,.6),0 2px 0 #000}body.hxt .card h3{font-weight:700;font-size:20px;color:#f6e4cf;text-shadow:0 0 10px rgba(255,59,31,.35)}" +
+        "body.hxt h1{font-weight:700;line-height:1.05;color:#fbeee0;filter:drop-shadow(0 0 7px rgba(255,59,31,.6)) drop-shadow(0 2px 0 #000)}body.hxt .card h3{font-weight:700;font-size:20px;color:#f6e4cf;text-shadow:0 0 10px rgba(255,59,31,.35)}" +
         // readable: only the big titles are blackletter; small print, numbers, controls and the theme picker stay plain
         "body.hxt .card h3 .sub,body.hxt .card h3 small,body.hxt .hxtp,body.hxt .hxtp *{font-family:var(--font)}" +
         "body.hxt .card,body.hxt .tile{border-top-color:rgba(255,122,69,.85);box-shadow:inset 0 1px 0 rgba(255,140,90,.22),inset 0 -40px 60px -40px rgba(255,74,28,.16),0 18px 40px rgba(0,0,0,.6)}" +
@@ -457,7 +457,7 @@ const HxTheme = (() => {
         "body.hxt header::after{content:'\\2726  Hail the Mesh \\00B7  In nomine Repeater, et Companion, et Spiritus Packet \\00B7  ACK-men  \\2726';position:absolute;left:50%;top:1px;transform:translateX(-50%);max-width:calc(100% - 24px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:700 11px/1.1 var(--hfont);letter-spacing:.04em;color:#ffb38a;opacity:.75;pointer-events:none}" +
         // the node's picture stands in a turning ring of chirps
         `body.hxt .devwrap::before,body.hxt .hx-node-ring::before{content:'';position:absolute;left:50%;top:50%;width:122px;height:122px;margin:-61px 0 0 -61px;background:${art.chirpStar("#ff7a45")} center/contain no-repeat;opacity:.9;animation:hxt-turn 60s linear infinite;pointer-events:none;z-index:0}` +
-        "body.hxt .devwrap>*{position:relative;z-index:1}body.hxt .tile .v{color:#fff0e0;text-shadow:0 0 16px rgba(255,90,31,.5)}",
+        "body.hxt .devwrap>*{position:relative;z-index:1}body.hxt .tile .v{color:#fff0e0;filter:drop-shadow(0 0 8px rgba(255,90,31,.5))}",
       scene: { line: "#6a1a0a", acc: "#ff5a1f", text: "#f3e6d8", soft: "#8a6f64", bg: "#0b0505", glow: 1 } },
     { id: "geometry", name: "Geometry", tag: "A Bauhaus poster: big shapes, bold bars and paper grain",
       prev: "radial-gradient(circle at 75% 30%,#f5c518 0 22%,transparent 23%),linear-gradient(135deg,transparent 60%,#2ec4b6 60%),#101418", dot: ["#f5c518", "#2ec4b6", "#ff595e"],
@@ -480,7 +480,7 @@ const HxTheme = (() => {
       wall: "radial-gradient(ellipse at center,#031a08 0%,#000500 75%)",
       under: () => layer(`background:${art.terminalScene()} center bottom/cover no-repeat;`),
       over: layer("background:repeating-linear-gradient(0deg,rgba(0,0,0,.28) 0 1px,transparent 1px 3px),radial-gradient(ellipse at center,transparent 55%,rgba(0,0,0,.6));"),
-      css: "body.hxt{text-shadow:0 0 6px rgba(51,255,102,.28)}body.hxt .card h3::before{content:'> ';color:var(--cyan)}body.hxt .tile .v{text-shadow:0 0 12px rgba(51,255,102,.6)}",
+      css: "body.hxt{text-shadow:0 0 6px rgba(51,255,102,.28)}body.hxt .card h3::before{content:'> ';color:var(--cyan)}body.hxt .tile .v{filter:drop-shadow(0 0 6px rgba(51,255,102,.6))}",
       grain: 0.08,
       artUnder: true,
       scene: { line: "#1f9e3f", acc: "#33ff66", text: "#b6ffc4", soft: "#2f7a45", bg: "#000500", glow: 1 } },
@@ -530,9 +530,9 @@ const HxTheme = (() => {
       under: () => layer(`background:linear-gradient(to bottom,rgba(6,6,14,.15),rgba(6,6,14,0) 40%),${art.street()} center bottom/cover no-repeat;opacity:1;`),
       // rain over the page
       over: layer("opacity:.18;background:repeating-linear-gradient(100deg,transparent 0 22px,rgba(160,220,255,.7) 22px 23px,transparent 23px 61px) 0 0/100% 50%;height:200vh;animation:hxt-down 2.2s linear infinite;will-change:transform;"),
-      css: () => "body.hxt h1{font-style:italic;text-shadow:0 0 6px #ff2e88,0 0 18px rgba(255,46,136,.7),0 0 40px rgba(0,229,255,.35);animation:hxt-flicker 5s steps(1) infinite}" +
+      css: () => "body.hxt h1{font-style:italic;filter:drop-shadow(0 0 3px #ff2e88) drop-shadow(0 0 9px rgba(255,46,136,.7)) drop-shadow(0 0 20px rgba(0,229,255,.35));animation:hxt-flicker 5s steps(1) infinite}" +
         "body.hxt .card,body.hxt .tile{border-top:2px solid #ff2e88;box-shadow:inset 0 1px 0 rgba(0,229,255,.25),0 0 0 1px rgba(0,229,255,.12),0 18px 40px rgba(0,0,0,.6),0 -6px 24px -12px rgba(255,46,136,.6)}" +
-        "body.hxt .card h3{font-style:italic}body.hxt .tile .v{color:#fff;text-shadow:0 0 12px rgba(0,229,255,.6)}" +
+        "body.hxt .card h3{font-style:italic}body.hxt .tile .v{color:#fff;filter:drop-shadow(0 0 6px rgba(0,229,255,.6))}" +
         "",
       grain: .12,
       artUnder: true,

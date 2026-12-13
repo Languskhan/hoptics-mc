@@ -87,6 +87,27 @@ jobs:
           cp ../m7/src/* src/helpers/esp32/
           python ../m7/tools/make_page.py ../m7/web/hoptics.html src/helpers/esp32/HopticsPage.h
 
+      - name: Fix the KISS modem's display flag
+        if: matrix.env == 'Station_G2_kiss_modem'
+        # the observer source drops the screen here with "-U DISPLAY_CLASS": PlatformIO passes a bare -U to the compiler
+        # and keeps the define (the build fails on UITask.h). Take the define out with build_unflags instead
+        run: |
+          python - <<'PY'
+          import re
+          p = "mc/variants/station_g2/platformio.ini"
+          s = open(p).read()
+          m = re.search(r"(?ms)^\[env:Station_G2_kiss_modem\]\n.*?(?=^\[|\Z)", s)
+          assert m, "no Station_G2_kiss_modem section"
+          sec = m.group(0)
+          if "-U DISPLAY_CLASS" in sec:
+              new = sec.replace("  -U DISPLAY_CLASS\n", "").replace("build_flags =", "build_unflags =\n  -D DISPLAY_CLASS\nbuild_flags =", 1)
+              assert "-U DISPLAY_CLASS" not in new and new.count("build_unflags") == 1
+              s = s.replace(sec, new); open(p, "w").write(s)
+              print("display flag moved to build_unflags")
+          else:
+              print("no -U DISPLAY_CLASS: nothing to fix")
+          PY
+
       - name: Tag the image for this board
         if: matrix.src == 'observer' || matrix.src == 'stock'
         run: |

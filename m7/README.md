@@ -37,6 +37,17 @@ with the Hoptics dashboard at `http://<node-ip>/hoptics`.
 - Stats feed for Home Assistant / Prometheus (read-only token); automatic rollback after a bad update
 - Home Assistant discovery (System tab): announces the node and a dozen sensors to one of your own MQTT servers, so it appears as a device with no YAML; a shared public analyzer cannot be picked
 - Web page always on while the network is up; advert at boot
+- Chat: reply button on every channel message (the apps' `@[Name]` + quote format); mesh control strip with traffic
+  lamps and a live ticker; animated mesh graphics
+- Regions card (System): see, add, allow or stop regions, set home and default scope, and ask neighbours which
+  regions they carry
+- Forward rules (System, off by default): airtime reserve, per-type flood caps, path ID sizes, block list, plus
+  MeshCore's hop limits and loop detection
+- HTTPS (System, off by default): TLS in front of the page with the node's own certificate, plain HTTP redirected
+- Per-server MQTT options: packet types each server gets, status interval, area code
+- Mesh link (MQTT tab, off by default): joins two meshes through a server both owners run, signed frames, rate
+  limits, three warnings and a typed confirmation before it turns on
+- Neighbours filter and ping; packet types over time on the Graphs tab
 
 ## How it is built
 
