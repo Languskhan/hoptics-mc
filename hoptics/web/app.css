@@ -157,6 +157,7 @@ border:1px solid var(--line2);box-shadow:0 10px 30px rgba(0,0,0,.35);font-size:1
 .m .meta{display:flex;align-items:center;gap:8px;font-size:12px;margin-bottom:2px}
 .m .meta b{font-weight:650}
 .m .meta span{color:var(--dim)}
+.m .meta .tag.ver{color:var(--green);font-weight:650;border-color:color-mix(in srgb,var(--green) 55%,transparent);background:color-mix(in srgb,var(--green) 12%,transparent)}
 .m .txt{white-space:pre-wrap;word-wrap:break-word;overflow-wrap:anywhere}
 .m .txt a{color:var(--cyan);text-decoration:underline;text-underline-offset:2px}
 .hxpics{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;white-space:normal}
