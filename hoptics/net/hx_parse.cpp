@@ -384,7 +384,7 @@ bool whole(const Value &v, long lo, long hi, long &out)
 bool settingsBody(const char *p, const char *end, Settings &out)
 {
     out = Settings();
-    bool bad = false, seenName = false, seenRadio = false, seenHash = false;
+    bool bad = false, seenName = false, seenRadio = false, seenHash = false, seenFeed = false;
     const bool parsed = object(p, end, [&](const Value &k, const Value &v) {
         if (bad)
             return;
@@ -446,9 +446,16 @@ bool settingsBody(const char *p, const char *end, Settings &out)
             }
             seenHash = true;
             out.hash = (int8_t)n;
+        } else if (is(k, "feed")) {
+            if (seenFeed || v.kind != 'b') {
+                bad = true;
+                return;
+            }
+            seenFeed = true;
+            out.feed = *v.p == 't' ? 1 : 0;
         }
     });
-    if (!parsed || bad || (!out.hasName && !out.hasRadio && out.hash < 0)) {
+    if (!parsed || bad || (!out.hasName && !out.hasRadio && out.hash < 0 && out.feed < 0)) {
         out = Settings();
         return false;
     }

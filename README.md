@@ -105,6 +105,12 @@ kits. Use it with the MeshCore apps over Bluetooth as usual; the web page is ext
 - **Without a screen:** hold the button for a second to turn the web page on (two flashes of the LED) or off (one
   long flash); the LED blinks slowly while it joins Wi-Fi. Three clicks make a new PIN (three quick flashes).
   The Bluetooth PIN is 123456, as on MeshCore's own screenless builds, until you set your own in the app.
+- **Internet feed:** the page's browser connects to the CoreScope feed (SacMesh's by default) by itself. To have the
+  radio pull it too, as the kits do with More → Connect → Live feed, press "Turn it on on the node" on the page's Device
+  tab (Internet feed card), or send `hx feed on` (`hx feed off` to stop, `hx feed server <address>` for another
+  CoreScope). Channel messages the radio didn't hear then come into its chats and the page's Messages (not the
+  MeshCore app), marked as via internet, and a channel message you send says how many observers heard it. Receive only; it uses more memory and
+  power, so it is off until you turn it on.
 - **A firmware update sent from the web page** waits two minutes for the button: the LED blinks fast (and the screen
   asks); click twice to install, hold to turn it down. Two clicks do nothing else on these boards, so an update can't be
   installed by a press meant for something else. A kit's firmware is refused on a bare board, and the other way round.
