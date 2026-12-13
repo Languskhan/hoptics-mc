@@ -67,6 +67,7 @@ jobs:
           pip install -q pillow
           bash harness/build_and_run.sh
           for f in harness/shots/*.json; do python3 -c "import json,sys; json.load(open(sys.argv[1]))" "$f"; done
+          bash harness/sitecheck/reports_test.sh # the testers' report summary, fed the site.json just made
 
       - uses: actions/upload-artifact@v4
         with:

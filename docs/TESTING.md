@@ -117,6 +117,37 @@ On the Heltec kits, the user button is Back.
   returns to the six.
 - Leave it running overnight on USB.
 
+## Testing the site check ("do I need a filter?")
+
+The site check is being tested, and it gets better with every report. It only listens: nothing is transmitted for it.
+
+1. **Put the node where it lives**, on its own antenna and coax, and leave it on for a day. The noise floor is built
+   up over 24 hours, and after a check the node keeps watching 860-960 MHz for 24 hours (a few points a minute).
+2. **Run the check**: More > Radio > Site check on a colour screen, the Site check page on a bare Heltec (hold the
+   button), or the **Site check** tab on the node's web page.
+3. **On the web page's Site check tab**, under **Help test it**, describe your setup (for example "roof mast 20 ft,
+   5 dBi, LMR-400"), pick whether a filter is fitted, and type its make and model if there is one.
+4. **Save test report** downloads a small file. Post it in **#site-check-tests** on the
+   [Hoptics Discord](https://discord.gg/sPsYFkdVFq), with a line on where the node is (a town or area is plenty) and
+   anything nearby (cell tower, water tower, pager or radio site).
+5. **Run it again the next day** and post that one too: by then the 24-hour watch has swept the whole band many times,
+   so the answer is fuller.
+
+**Trying a filter?** That is the most useful test of all:
+
+1. Save a report with no filter, and write down the SNR of two or three repeaters you hear (Nodes or Live page).
+2. Fit the filter, keep everything else the same, and leave it a day.
+3. Save a report at about the same time of day, with the filter picked and named, and note the same repeaters' SNR.
+4. Post both reports and both sets of SNR together, and type the setup text the same way both times.
+
+**What's in the file:** the check's numbers (noise floor over the day, amplifier and gain tests, the scan), your
+board, firmware and radio settings (frequency, bandwidth, spreading factor, power), and what you typed. No node name,
+keys, position, contacts or messages.
+
+For the maintainers: save the files into one folder and run `python3 tools/sitecheck_reports.py FOLDER --csv out.csv`
+for a summary (per board: how the floor compares with physics, the amplifier test, verdicts, signals found,
+before/after pairs).
+
 ## Reporting a problem
 
 Post it in **#bug-reports** on the [Hoptics Discord](https://discord.gg/sPsYFkdVFq) (one post per problem), or open a

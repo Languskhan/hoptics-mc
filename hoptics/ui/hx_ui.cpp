@@ -2546,7 +2546,7 @@ void App::buildMore(lv_obj_t *p)
     lv_obj_add_event_cb(ap, [](lv_event_t *) { self->applyCustom(); }, LV_EVENT_CLICKED, nullptr);
 
     // the site check: does this radio need a filter, which kind, tuned to what (listening only)
-    lv_obj_t *csc = card(moreSec[M_RADIO], "SITE CHECK (EXPERIMENTAL)");
+    lv_obj_t *csc = card(moreSec[M_RADIO], "SITE CHECK (TESTING)");
     lv_obj_t *sh = label(csc, F10, C_DIM,
                          "Do I need a filter, and which? It listens only: the noise floor over the last day, a short gain test and a scan from 860 to 960 "
                          "MHz (about 2 seconds, nothing is sent). Best on the radio where it stays, after a day switched on. "
@@ -5816,7 +5816,7 @@ void App::webSite(std::string &o)
     const hxsite::Report &rp = hxsite::report();
     const hxsite::Result &r = rp.r;
     o.reserve(5120);
-    jsf(o, "{\"ver\":%lu,\"running\":%s,\"done\":%s,\"wait\":%lu", (unsigned long)rp.version, hxsite::pending() ? "true" : "false",
+    jsf(o, "{\"rev\":2,\"ver\":%lu,\"running\":%s,\"done\":%s,\"wait\":%lu", (unsigned long)rp.version, hxsite::pending() ? "true" : "false",
         rp.done ? "true" : "false", (unsigned long)hxsite::waitLeft(lv_tick_get()));
     if (!rp.done) {
         o += '}';
@@ -5842,6 +5842,12 @@ void App::webSite(std::string &o)
     const int n = std::max(0, std::min(rp.nScan, hxsite::MAX_SCAN));
     for (int i = 0; i < n; i++)
         jsf(o, i ? ",%d" : "%d", rp.scan[i]);
+    // the day's noise floor, 5-minute values oldest first: for test reports (the page saves them, nothing is sent)
+    static int16_t hist[hxsite::MAX_NOISE];
+    const int nh = std::max(0, std::min(m.noiseHistory(hist, hxsite::MAX_NOISE), hxsite::MAX_NOISE));
+    o += "],\"hist\":[";
+    for (int i = 0; i < nh; i++)
+        jsf(o, i ? ",%d" : "%d", hist[i]);
     jsf(o, "]},\"tune\":%.3f,\"rejection\":%u,\"rejOver\":%s,\"ratingW\":%.0f,\"agc\":%s,\"ampOff\":%s,\"filters\":[", jsNum(r.tuneMhz),
         (unsigned)r.rejection, r.rejectionOver ? "true" : "false", jsNum(r.ratingW), r.suggestAgc ? "true" : "false",
         r.suggestAmpOff ? "true" : "false");

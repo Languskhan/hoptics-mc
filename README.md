@@ -55,7 +55,7 @@ build by channel (Stable, Beta, Testing) and checks each file before it installs
   `tiles/`); the web page gets a **Files** tab (browse, download, upload, new folder, delete) and a **Backup** of
   the settings, channels and contacts (kept on the card, and brought back from there or from a file); the device
   log is kept on the card too. Without a card everything works as before.
-- **Site check: do I need a filter?** (experimental; More > Radio on the colour screens, the Site check page on a
+- **Site check: do I need a filter?** (being tested: see [Testing the site check](docs/TESTING.md); More > Radio on the colour screens, the Site check page on a
   bare Heltec board's small screen, and a Site check tab on the web page with the full report and the scan as a chart): about two seconds of listening, nothing sent. It reads the
   day's noise floor (its own reading, the median of each 5 minutes, not MeshCore's floor number, which can freeze
   after a big jump), tests the receive amplifier on and in bypass on the Heltec V4.3 / V4-R8 (an amplifier that
@@ -67,7 +67,8 @@ build by channel (Stable, Beta, Testing) and checks each file before it installs
   look for, measured filters that pass your frequency, and when a filter won't help (noise inside 902-928 MHz). It
   also offers MeshCore's periodic AGC reset, and running with the amplifier off when it is overloaded. A guide to
   act on, not a lab measurement: to prove a filter, compare the floor, the repeaters you hear and their SNR at the
-  same hours a day before and a day after fitting it.
+  same hours a day before and a day after fitting it. **Save test report** on the web page's Site check tab saves a
+  file for the community test (no names, keys or position in it).
 - **Settings** (the More tab): quick switches for Wi-Fi, Bluetooth, GPS and sound (tap to flip, hold for
   their page), then six categories, each showing what it's set to: **Radio** (presets or a custom radio, asked
   before they change anything; path hash size; region), **Messages** (auto-add rules, telemetry privacy),

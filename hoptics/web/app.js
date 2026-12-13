@@ -1813,15 +1813,15 @@ const SITE_HELP = [
     "The rejection figure is what brings the strongest signal down to -60 dBm at the radio, rounded up to a 10 dB tier. The node's level readings are coarse, so treat it as a minimum to look for, not a measurement.",
     "What it can't see: a filter already on the board hides what it has removed; the amplifier's own overload point isn't published, so only the amplifier test speaks to it; and the radio chip's overload figures are published only up to 10 MHz away, while cell and pager bands sit 17-42 MHz away.",
   ]],
-  ["Experimental", [
-    "This is a first version. Its thresholds come from the SX1262 data sheet and published testing (CSRA's MeshCore noise-floor figures, RF Index filter sweeps) and will be tuned from the community's before-and-after results. It is a guide to act on, not a lab measurement.",
+  ["Being tested", [
+    "This feature is being tested with the community. Its thresholds come from the SX1262 data sheet and published testing (CSRA's MeshCore noise-floor figures, RF Index filter sweeps), and they will be tuned from the test reports people send in: save one with the button above and post it in the Hoptics Discord. It is a guide to act on, not a lab measurement.",
   ]],
 ];
 V.site = {
   rep: null, polling: 0,
   build() {
     const v = $("v-site"), grid = el("div", "grid");
-    const pill = el("span", "pill", "EXPERIMENTAL"); pill.style.setProperty("--c", css("--amber"));
+    const pill = el("span", "pill", "TESTING"); pill.style.setProperty("--c", css("--amber"));
     const top = card("Site check: do I need a filter?", "c12", pill);
     this.head = top.appendChild(el("div", "sitehead"));
     this.verdict = this.head.appendChild(el("div", "siteverdict"));
@@ -1831,7 +1831,18 @@ V.site = {
     this.btn.onclick = () => this.run();
     this.note = el("span", "muted", "Listens for about 2 seconds, then watches for 24 hours. Nothing is sent.");
     row.append(this.btn, this.note); top.append(row);
-    const sc = card("Scan, 860-960 MHz", "c8", el("span", "dim", "level in each 1 MHz step"));
+    // help test it: the tester saves a report file and posts it; the node sends nothing anywhere
+    const tc0 = card("Help test it", "c12");
+    tc0.append(el("p", "muted", "The site check is being tested. Every report helps tune it. Run the check (best after the node has been on a day), fill in the boxes below, save the report and post the file in the Hoptics Discord's site check testing channel. If you fit a filter later, save one report before and one a day after, at about the same time of day."));
+    tc0.append(el("p", "muted", "The file holds the check's numbers, the noise floor over the day, your board, firmware and radio settings, and what you type here. No node name, keys, position, contacts or messages."));
+    const tr = el("div", "siterow");
+    this.tSetup = el("input"); this.tSetup.maxLength = 60; this.tSetup.placeholder = "Your setup (e.g. roof mast 20 ft, 5 dBi, LMR-400)"; this.tSetup.autocomplete = "off";
+    this.tFilter = el("select");
+    for (const [k, t] of [["none", "No filter"], ["wideband", "Whole-band filter"], ["cavity", "Cavity filter"], ["notch", "Notch filter"], ["other", "Other filter"]]) { const o = el("option", "", t); o.value = k; this.tFilter.append(o); }
+    this.tModel = el("input"); this.tModel.maxLength = 40; this.tModel.placeholder = "Filter make and model (if any)"; this.tModel.autocomplete = "off";
+    const sv = el("button", "btn", "Save test report"); sv.onclick = () => this.saveReport();
+    tr.append(this.tSetup, this.tFilter, this.tModel, sv); tc0.append(tr);
+    const sc = card("Scan, 860-960 MHz", "c8", el("span", "dim", "level on a 250 kHz grid"));
     this.chart = new Chart(sc.appendChild(el("div")), { height: 230, type: "line", unit: " dBm", xTime: false, xFmt: (x) => Math.round(x) + " MHz", empty: "Run the check to see the scan" });
     const mc = card("Measurements", "c4"); this.meas = mc.appendChild(el("div", "kvlist"));
     const tc = card("What the node says", "c6"); this.text = tc.appendChild(el("div", "sitetext"));
@@ -1842,8 +1853,27 @@ V.site = {
       for (const p of ps) d.append(el("p", "", p));
       this.help.append(d);
     }
-    grid.append(top, sc, mc, tc, fc, hc); v.append(grid);
+    grid.append(top, tc0, sc, mc, tc, fc, hc); v.append(grid);
     this.load();
+  },
+  saveReport() {
+    const r = this.rep;
+    if (!r || !r.done) { toast("Run the check first"); return; }
+    // plain text only, cut to length: it goes in a file other people will read
+    const clip = (x, k) => String(x == null ? "" : x).replace(/[\u0000-\u001f\u007f]/g, " ").slice(0, k);
+    const n = me(), rd = (S.snap && S.snap.radio) || {};
+    const num = (x) => (Number.isFinite(x) ? x : null);
+    const out = {
+      format: "hoptics-sitecheck-report", v: 1, saved: new Date().toISOString(),
+      fw: clip(n.fw, 64), board: clip(n.board, 64),
+      radio: { freq: num(rd.freq), bw: num(rd.bw), sf: num(rd.sf), cr: num(rd.cr), tx: num(rd.tx), floor: num(rd.floor) },
+      tester: { setup: clip(this.tSetup.value, 60), filter: clip(this.tFilter.value, 12), filterModel: clip(this.tModel.value, 40) },
+      check: r,
+    };
+    const slug = clip(n.board, 30).replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "") || "node";
+    const a = el("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(out, null, 1)], { type: "application/json" }));
+    a.download = "hoptics-sitecheck-" + slug + "-" + new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-") + ".json"; a.click();
+    toast("Report saved. Post the file in the Discord's site check testing channel.");
   },
   async load() {
     try { const r = await API.site(); if (r) { this.rep = r; this.show(); } } catch (e) { /* the next look tries again */ }

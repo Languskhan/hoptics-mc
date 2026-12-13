@@ -660,7 +660,7 @@ void oledRows(char rows[8][22])
     for (int i = 0; i < 8; i++)
         rows[i][0] = 0;
     snprintf(rows[0], 22, "SITE CHECK");
-    snprintf(rows[1], 22, "Experimental");
+    snprintf(rows[1], 22, "Testing: help us!");
     if (asked) {
         snprintf(rows[3], 22, "Listening...");
         snprintf(rows[4], 22, "about 2 seconds,");
