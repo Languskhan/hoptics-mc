@@ -1052,6 +1052,15 @@ esp_err_t onCert(httpd_req_t *r)
     httpd_resp_set_hdr(r, "Content-Disposition", "attachment; filename=\"hoptics.crt\"");
     return httpd_resp_send(r, (const char *)d, n);
 }
+// /hoptics and /hoptics/: where the M7 dashboard and Hoptics MT keep their page. Here the page is at /, so send them there
+// (a fixed relative address: nothing from the request goes into the reply)
+esp_err_t onOldPath(httpd_req_t *r)
+{
+    httpd_resp_set_status(r, "301 Moved Permanently");
+    httpd_resp_set_hdr(r, "Location", "/");
+    httpd_resp_set_hdr(r, "Cache-Control", "no-store");
+    return httpd_resp_send(r, nullptr, 0);
+}
 
 // HTTPS: anything on port 80 goes to the same place on https://
 esp_err_t onPlain(httpd_req_t *r)
@@ -1111,7 +1120,7 @@ bool start(uint16_t port, const char *tlsHost)
     c.stack_size = 6144;
     c.max_open_sockets = 7; // a browser opens up to 6 at once; fewer made it drop live requests (page flapping)
     c.lru_purge_enable = true;
-    c.max_uri_handlers = 28; // 3 files, 22 API calls, the certificate, and room to spare
+    c.max_uri_handlers = 30; // 3 files, 22 API calls, the certificate, 2 old page addresses, and room to spare
     c.recv_wait_timeout = 10; // an update arrives over a slow link sometimes
     c.max_resp_headers = 12;
     c.core_id = secure ? 0 : tskNO_AFFINITY; // HTTPS: handshakes are heavy maths, kept off the core the screen and radio run on
@@ -1148,6 +1157,9 @@ bool start(uint16_t port, const char *tlsHost)
                                {"/api/remote", HTTP_POST, onRemote, nullptr},
                                {"/api/remote", HTTP_GET, onRemoteState, nullptr}};
     for (const auto &u : api)
+        httpd_register_uri_handler(srv, &u);
+    const httpd_uri_t old[] = {{"/hoptics", HTTP_GET, onOldPath, nullptr}, {"/hoptics/", HTTP_GET, onOldPath, nullptr}};
+    for (const auto &u : old)
         httpd_register_uri_handler(srv, &u);
     if (secure) {
         const httpd_uri_t cert = {"/hoptics.crt", HTTP_GET, onCert, nullptr};
