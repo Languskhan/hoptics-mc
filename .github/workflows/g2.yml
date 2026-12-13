@@ -6,9 +6,9 @@ name: Build Station G2 roles
 #   Hoptics_G2_repeater_observer, Hoptics_G2_room_observer
 #                   the Hoptics dashboard (m7/: agessaman's MeshCore observer firmware (MIT) at m7/OBSERVER_PIN with
 #                   m7/patches and m7/src): observer, observer + repeater, observer + room server
-#   Hoptics_G2_companion
-#                   Hoptics-MC Lite (this repo: MeshCore at MESHCORE_PIN + hoptics/): Bluetooth companion with the
-#                   Hoptics-MC web page
+#   Hoptics_G2_companion, Hoptics_G2_usb_companion
+#                   Hoptics-MC Lite (this repo: MeshCore at MESHCORE_PIN + hoptics/): companion over Bluetooth, or
+#                   over USB, with the Hoptics-MC web page
 #   Station_G2_*    the observer firmware's own G2 roles, built as they are (the ESP-NOW bridge from stock MeshCore at
 #                   MESHCORE_PIN, as for the RC32)
 # Every image carries HXBOARD:stationg2, and every image has its TX power capped in the radio driver at the board's
@@ -36,6 +36,7 @@ jobs:
           - { env: Hoptics_G2_repeater_observer,       src: dash }
           - { env: Hoptics_G2_room_observer,           src: dash }
           - { env: Hoptics_G2_companion,               src: hoptics, pio: hoptics_station_g2_companion }
+          - { env: Hoptics_G2_usb_companion,           src: hoptics, pio: hoptics_station_g2_usb_companion }
           - { env: Station_G2_companion_radio_usb,     src: observer }
           - { env: Station_G2_repeater,                src: observer }
           - { env: Station_G2_room_server,             src: observer }
@@ -159,7 +160,7 @@ jobs:
         run: |
           cd out
           # a whole set or nothing: the dashboard offers every one of these
-          for d in Hoptics_G2_repeater_observer Hoptics_G2_room_observer Hoptics_G2_companion Station_G2_companion_radio_usb \
+          for d in Hoptics_G2_repeater_observer Hoptics_G2_room_observer Hoptics_G2_companion Hoptics_G2_usb_companion Station_G2_companion_radio_usb \
                    Station_G2_repeater Station_G2_room_server Station_G2_repeater_bridge_espnow Station_G2_kiss_modem; do
             [ -s "$d/$d.update.bin" ] && [ -s "$d/$d.factory.bin" ] && [ -s "$d/SHA256SUMS.txt" ] || { echo "missing $d, not publishing"; exit 1; }
           done
