@@ -13,12 +13,13 @@ name: Build Station G2 roles
 #                   MESHCORE_PIN, as for the RC32)
 # Every image carries HXBOARD:stationg2, and every image has its TX power capped in the radio driver at the board's
 # MAX_LORA_TX_POWER (tools/tx_cap.py): the G2's amplifier is damaged by more, and stock command lines don't check.
-# A push to main publishes to g2-builds; a pull request from this repository or a manual run to g2-beta.
+# A push to main publishes to g2-builds; a pull request from this repository labelled "testers", or a manual run, to g2-beta.
 on:
   push:
     branches: [main]
     paths: ['hoptics/**', 'patches/**', 'platformio.local.ini', 'MESHCORE_PIN', 'm7/**', 'tools/tx_cap.py', '.github/workflows/g2.yml']
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
     paths: ['.github/workflows/g2.yml', 'm7/**', 'hoptics/**', 'platformio.local.ini', 'tools/tx_cap.py']
   workflow_dispatch:
 
@@ -147,7 +148,8 @@ jobs:
   # the images, on a branch of their own (replaced on every build): the dashboard and the flasher page install from it
   publish:
     needs: build
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    # pull requests publish only when labelled "testers", so one PR's test build can't be pushed off by another's
+    if: github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.labels.*.name, 'testers'))
     runs-on: ubuntu-latest
     env:
       DEST: ${{ github.event_name == 'push' && github.ref_name == 'main' && 'g2-builds' || 'g2-beta' }}
