@@ -778,20 +778,27 @@ bool UITask::siteAmpTest(int16_t &off, int16_t &on, float &gainDb, float &nfDb)
         return false;
 #endif
     constexpr int PAIRS = 5;
-    const bool was = board.loRaFEMControl.isLNAEnabled();
+    // the FEM directly, as the boards' own LNA setter does (setLNAEnable, then setRxModeEnable to apply it): the V4-R8
+    // board keeps that setter private
+    auto &fem = board.loRaFEMControl;
+    const auto lna = [&](bool on) {
+        fem.setLNAEnable(on);
+        fem.setRxModeEnable();
+    };
+    const bool was = fem.isLNAEnabled();
     int16_t a[PAIRS], b[PAIRS], d[PAIRS];
     bool ok = true;
     for (int i = 0; ok && i < PAIRS; i++) {
-        board.setLoRaFemLnaEnabled(false);
+        lna(false);
         delay(5);
         ok = levelNow(a[i], 16, 1500);
-        board.setLoRaFemLnaEnabled(true);
+        lna(true);
         delay(5);
         ok = ok && levelNow(b[i], 16, 1500);
         if (ok)
             d[i] = (int16_t)(b[i] - a[i]);
     }
-    board.setLoRaFemLnaEnabled(was); // always back as it was
+    lna(was); // always back as it was
     if (ok) {
         int order[PAIRS];
         for (int i = 0; i < PAIRS; i++)

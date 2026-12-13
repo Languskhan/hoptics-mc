@@ -344,7 +344,7 @@ Result analyze(const Input &in)
                     bool top = true; // the highest within 1 MHz (ties: the first)
                     for (int j = 0; j < ns && top; j++)
                         if (j != i && outside(j, fj) && std::fabs(fj - f) <= 1.0f &&
-                            (in.scan[j] > in.scan[i] || (in.scan[j] == in.scan[i] && j < i)))
+                            (in.scan[j] > in.scan[i] || (j < i && in.scan[j] == in.scan[i])))
                             top = false;
                     if (!top)
                         continue;
