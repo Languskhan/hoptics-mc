@@ -20,7 +20,7 @@ static int fails = 0;
 
 // peaks are given in dB over the scan's flat level: -105 + 60 is -45 dBm in each slice
 // a day of noise floor readings around 'floor', a gain step, and a flat scan at 'band' with an optional peak
-static Input site(int floor, int boosted, int saving, int band, float peakAt = 0, int peakDb = 0, int peakWidth = 1)
+static Input site(int floor, int boosted, int saving, int band, float peakAt = 0, int peakDb = 0, float peakWidth = 1)
 {
     Input in;
     in.freq = 910.525f;
@@ -31,20 +31,21 @@ static Input site(int floor, int boosted, int saving, int band, float peakAt = 0
     in.hasGain = true;
     in.gainBoosted = (int16_t)boosted;
     in.gainSaving = (int16_t)saving;
-    in.nScan = SCAN_POINTS;
-    for (int i = 0; i < SCAN_POINTS; i++) {
+    in.nScan = GRID_POINTS; // the whole grid, as after a day of watching
+    for (int i = 0; i < GRID_POINTS; i++) {
         const float f = SCAN_START + SCAN_STEP * i;
         in.scan[i] = (int16_t)band;
         if (peakDb && std::fabs(f - peakAt) < peakWidth / 2.0f + 0.01f)
             in.scan[i] = (int16_t)(band + peakDb);
     }
+    in.sweeps = 20;
     in.agcKnown = true;
     return in;
 }
 
 static void show(const char *name, const Result &r)
 {
-    char b[1200];
+    char b[2000];
     describe(r, b, sizeof(b));
     printf("--- %s\n%s\n", name, b);
 }
@@ -88,11 +89,12 @@ int main()
         CHECK(matchFilters(r, f, 4) == 3);
     }
     { // one pager at 930: a notch
-        Result r = analyze(site(-106, -106, -109, -110, 930, 75, 1));
+        // a narrow signal shows in the 2-3 overlapping 500 kHz slices around it on the 250 kHz grid
+        Result r = analyze(site(-106, -106, -109, -110, 930, 75, 0.5f));
         show("pager", r);
         CHECK(r.verdict == Verdict::Notch);
         CHECK(r.peakIsolated);
-        CHECK(r.peakDbm == -35);
+        CHECK(r.peakDbm >= -35 && r.peakDbm <= -33);
         CHECK(r.rejection == 30);
     }
     { // noisy, but nothing outside the band and no overload: in-band noise
@@ -122,7 +124,7 @@ int main()
         const Filter *f[4];
         CHECK(r.verdict == Verdict::Cavity);
         CHECK(matchFilters(r, f, 4) == 0);
-        char b[1200];
+        char b[2000];
         describe(r, b, sizeof(b));
         CHECK(strstr(b, "927.875") != nullptr);
     }
@@ -148,8 +150,8 @@ int main()
         CHECK(r.peakDbm >= -47 && r.peakDbm <= -44);
         CHECK(r.verdict == Verdict::WideBand);
         // one narrow carrier at the same slice level is not
-        Result n = analyze(site(-100, -100, -106, -105, 870, 47, 1));
-        CHECK(n.peakDbm == -58);
+        Result n = analyze(site(-100, -100, -106, -105, 870, 47, 0.5f));
+        CHECK(n.peakDbm >= -58 && n.peakDbm <= -56);
         CHECK(n.verdict != Verdict::WideBand && n.verdict != Verdict::Notch);
     }
     { // the noise bands follow the bandwidth: kTB + 6 dB is -120 dBm at 62.5 kHz, -117 at 125, -114 at 250, -111 at 500
@@ -198,7 +200,7 @@ int main()
         Result r = analyze(in);
         CHECK(r.level == Level::Quiet); // a G2 reading -104 is as quiet as it gets
         CHECK(r.verdict == Verdict::NoFilter);
-        char b[1200];
+        char b[2000];
         describe(r, b, sizeof(b));
         CHECK(strstr(b, "receive amplifier") != nullptr);
     }
@@ -336,6 +338,169 @@ int main()
         report().radioBusy = false;
     }
 
+
+    // ---- the reliability work (Dec 2026): the amplifier test, the noise sampler, the 24-hour watch, intermod
+    { // the amplifier test against the one field report (MeshCore PR #2140, a Heltec V4.3): -116 dBm in bypass, -87 with
+      // the 23 dB amplifier on. A clean amplifier would read about -94: 7 dB over, so overloaded
+        const float ex = ampExcess(-116, -87, 62.5f, 23.0f, 2.0f);
+        CHECK(ex > 6.5f && ex < 7.8f);
+        // a clean one: quiet site, chip floor -120 in bypass; on = 23 + kTB + 2.04 dB = about -101
+        CHECK(std::fabs(ampExcess(-120, -101, 62.5f, 23.0f, 2.0f)) < 1.0f);
+        // outside noise well above both: on = off + gain
+        CHECK(std::fabs(ampExcess(-100, -77, 62.5f, 23.0f, 2.0f)) < 0.5f);
+        // nonsense in: 0
+        CHECK(ampExcess(-116, -87, 62.5f, std::numeric_limits<float>::quiet_NaN(), 2.0f) == 0.0f);
+        CHECK(ampExcess(-116, -87, std::numeric_limits<float>::infinity(), 23.0f, 2.0f) > 6.5f); // bandwidth falls back
+        CHECK(ampExcess(0, -87, 62.5f, 23.0f, 2.0f) == 0.0f);
+        CHECK(ampExcess(-116, 900, 62.5f, 23.0f, 2.0f) == 0.0f);
+        CHECK(ampExcess(-116, -87, 62.5f, -3.0f, 2.0f) == 0.0f);
+    }
+    { // an overloaded amplifier with a strong signal near the band: a cavity, and run with the amplifier off meanwhile
+        Input in = site(-100, -100, -100, -105, 890, 60, 10);
+        in.lnaDb = 23, in.lnaNf = 2;
+        in.hasAmp = true, in.ampOff = -116, in.ampOn = -87, in.ampGain = 23, in.ampNf = 2;
+        Result r = analyze(in);
+        show("amplifier overloaded, cell site", r);
+        CHECK(r.amp == Amp::Overload);
+        CHECK(r.verdict == Verdict::Cavity);
+        CHECK(r.suggestAmpOff);
+        // overloaded, but nothing outside the band: not a filter verdict
+        Input q = site(-100, -100, -100, -105);
+        q.lnaDb = 23, q.lnaNf = 2;
+        q.hasAmp = true, q.ampOff = -116, q.ampOn = -87, q.ampGain = 23, q.ampNf = 2;
+        Result m = analyze(q);
+        show("amplifier overloaded, nothing outside", m);
+        CHECK(m.verdict == Verdict::Maybe);
+        CHECK(m.suggestAmpOff);
+        // a clean amplifier test at a quiet site: no filter, high confidence
+        Input c = site(-99, -99, -99, -99);
+        c.lnaDb = 23, c.lnaNf = 2;
+        c.hasAmp = true, c.ampOff = -120, c.ampOn = -101, c.ampGain = 23, c.ampNf = 2;
+        Result k = analyze(c);
+        CHECK(k.amp == Amp::Clean);
+        CHECK(k.verdict == Verdict::NoFilter);
+        CHECK(k.confidence == Confidence::High);
+    }
+    { // behind an amplifier the chip's gain step is not counted: it can't make a filter verdict on its own
+        Input in = site(-100, -100, -106, -105);
+        in.lnaDb = 17, in.lnaNf = 2; // floor -107: -100 is "some noise", not quiet
+        Result r = analyze(in);
+        CHECK(r.gain == Gain::Overload);
+        CHECK(r.verdict != Verdict::Cavity && r.verdict != Verdict::WideBand && r.verdict != Verdict::Notch);
+        char b[2000];
+        describe(r, b, sizeof(b));
+        CHECK(strstr(b, "not counted") != nullptr);
+    }
+    { // intermod: 929.75 and 948.75 MHz make 2 x 929.75 - 948.75 = 910.75, inside 910.525 +- (31 kHz + 250 kHz)
+        Input in = site(-104, -104, -104, -110);
+        for (int i = 0; i < GRID_POINTS; i++) {
+            const float f = SCAN_START + SCAN_STEP * i;
+            if (std::fabs(f - 929.75f) < 0.01f || std::fabs(f - 948.75f) < 0.01f)
+                in.scan[i] = -40;
+        }
+        Result r = analyze(in);
+        show("intermod", r);
+        CHECK(r.im);
+        CHECK(std::fabs(r.imF1 - 929.75f) < 0.01f && std::fabs(r.imF2 - 948.75f) < 0.01f);
+        CHECK(r.imDbm == -110); // 2 x -40 + -40 + 10
+        CHECK(r.verdict == Verdict::Cavity || r.verdict == Verdict::Notch || r.verdict == Verdict::WideBand);
+        // the same pair on another channel misses it
+        in.freq = 915.0f;
+        CHECK(!analyze(in).im);
+        // too weak to matter: -60 each gives -170 dBm
+        Input w = site(-104, -104, -104, -110);
+        for (int i = 0; i < GRID_POINTS; i++) {
+            const float f = SCAN_START + SCAN_STEP * i;
+            if (std::fabs(f - 929.75f) < 0.01f || std::fabs(f - 948.75f) < 0.01f)
+                w.scan[i] = -60;
+        }
+        CHECK(!analyze(w).im);
+    }
+    { // a quick look only (no full sweep behind it): never high confidence
+        Input in = site(-117, -117, -115, -110);
+        in.sweeps = 0;
+        CHECK(analyze(in).confidence == Confidence::Medium);
+    }
+    { // a very strong signal: more than the 60 dB tier
+        Result r = analyze(site(-100, -100, -106, -105, 865, 100, 8)); // about +5 dBm in all
+        CHECK(r.rejection == 60 && r.rejectionOver);
+        char b[2000];
+        describe(r, b, sizeof(b));
+        CHECK(strstr(b, "more than 60 dB") != nullptr);
+    }
+    { // the noise sampler: the median, not the mean, and nothing kept between takes
+        NoiseSampler s;
+        for (int i = 0; i < 100; i++)
+            s.add(-110.0f);
+        for (int i = 0; i < 40; i++)
+            s.add(-80.0f); // packets on the air: under half the time, so they don't move the median
+        CHECK(s.take() == -110);
+        CHECK(s.n == 0 && s.take() == 0); // cleared
+        for (int i = 0; i < 5; i++)
+            s.add(-100.0f);
+        CHECK(s.take(10) == 0); // too few
+        s.add(std::numeric_limits<float>::quiet_NaN());
+        s.add(-1e9f);
+        s.add(1e9f);
+        s.add(std::numeric_limits<float>::infinity());
+        CHECK(s.n == 0);
+        for (int i = 0; i < 20; i++)
+            s.add(-150.0f); // under the range: kept at -140
+        CHECK(s.take() == -140);
+        for (int i = 0; i < 20; i++)
+            s.add(-110.25f);
+        const int16_t h = s.take();
+        CHECK(h == -110 || h == -111);
+        for (int i = 0; i < 70000; i++) // more than a bin holds: no wrap
+            s.add(-100.0f);
+        CHECK(s.take() == -100);
+    }
+    { // the watch: what counts, the chunks, a fresh start after 24 h, and readings that don't fit
+        watchStart(1000);
+        CHECK(watchActive(1000) && watchActive(1000 + WATCH_MS - 1) && !watchActive(1000 + WATCH_MS));
+        const int16_t once[1] = {-30}, quiet[1] = {-105};
+        watchStore(10, 1, once, 1);
+        watchStore(10, 1, quiet, 1); // strong once, then gone: the latest counts
+        int16_t lv[GRID_POINTS];
+        CHECK(watchLevels(lv, GRID_POINTS) == GRID_POINTS);
+        CHECK(lv[10] == -105);
+        watchStore(10, 1, once, 1); // strong a second time: the highest counts from now on
+        watchStore(10, 1, quiet, 1);
+        watchLevels(lv, GRID_POINTS);
+        CHECK(lv[10] == -30);
+        CHECK(lv[11] == 0); // never read
+        const int16_t q4[3] = {-100, -101, -102};
+        watchStore(1, 4, q4, 3); // a quick look: every 4th point
+        watchLevels(lv, GRID_POINTS);
+        CHECK(lv[1] == -100 && lv[5] == -101 && lv[9] == -102 && lv[2] == 0);
+        // hostile: off the grid, a bad stride, nonsense values
+        const int16_t junk[4] = {0, 500, -32768, -90};
+        watchStore(-5, 1, junk, 4);
+        watchStore(GRID_POINTS - 1, 1000, junk, 4);
+        watchStore(0, 0, junk, 4);
+        watchStore(0, 1, nullptr, 4);
+        watchStore(397, 1, junk, 4); // 397..400: only the last value is a reading
+        watchStore(399, 1, q4, 3);   // 399, 400, then off the end
+        watchLevels(lv, GRID_POINTS);
+        CHECK(lv[397] == 0 && lv[398] == 0 && lv[399] == -100 && lv[GRID_POINTS - 1] == -101); // the latest, not the max: never strong
+        CHECK(watchLevels(nullptr, 10) == 0 && watchLevels(lv, -1) == 0 && watchLevels(lv, 5) == 5);
+        // chunks walk the grid and count sweeps
+        const uint16_t sw = watch().sweeps;
+        int first = -1, total = 0, chunks = 0;
+        while (watch().sweeps == sw && chunks < 1000) {
+            const int n = watchNextChunk(first);
+            CHECK(n >= 1 && n <= WATCH_CHUNK && first >= 0 && first + n <= GRID_POINTS);
+            total += n, chunks++;
+        }
+        CHECK(watch().sweeps == sw + 1 && total == GRID_POINTS);
+        // still running: a new check keeps what is there; after 24 h it starts afresh
+        watchStart(2000);
+        watchLevels(lv, GRID_POINTS);
+        CHECK(lv[10] == -30);
+        watchStart(2000 + WATCH_MS);
+        watchLevels(lv, GRID_POINTS);
+        CHECK(lv[10] == 0 && watch().sweeps == 0);
+    }
     printf(fails ? "%d FAILED\n" : "site check: all passed\n", fails);
     return fails ? 1 : 0;
 }

@@ -319,6 +319,13 @@ class Model
     virtual bool siteGainStep(int16_t &boosted, int16_t &saving) { (void)boosted, (void)saving; return false; }
     // the level (dBm) in a 500 kHz slice at start + i * step MHz, for up to max points; how many it measured (0 = none)
     virtual int siteScan(float start, float step, int16_t *out, int max) { (void)start, (void)step, (void)out, (void)max; return 0; }
+    // the level (dBm) with the receive amplifier in bypass and on, and that amplifier's gain and noise figure; false:
+    // this board can't switch it, or the band was too busy to tell. Leaves it as it was
+    virtual bool siteAmpTest(int16_t &off, int16_t &on, float &gainDb, float &nfDb)
+    {
+        (void)off, (void)on, (void)gainDb, (void)nfDb;
+        return false;
+    }
 
     // a file the screens keep their own data in (chat history), written whole each time; false: no storage
     virtual bool saveData(const char *name, const std::string &data)
