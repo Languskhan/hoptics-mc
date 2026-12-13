@@ -71,9 +71,12 @@ build by channel (Stable, Beta, Testing) and checks each file before it installs
 
 ## Web page themes and chart styles
 
-The companion page and the Hoptics dashboard (M7, G2, RC32, Heltec) share one look and one set of 12 themes, picked
+The companion page and the Hoptics dashboard (M7, G2, RC32, Heltec) share one look and one set of 21 themes, picked
 with the palette button at the top of the page: **Hoptics** (default), **Grid Runner**, **Outrun**, **Hellfire**,
-**Hail the Mesh**, **Geometry**, **Terminal**, **Prism**, **Dracula**, **Nord**, **Tokyo Night** and **Catppuccin Mocha**. Each changes the
+**Hail the Mesh**, **Geometry**, **Terminal**, **Prism**, **Dracula**, **Nord**, **Tokyo Night**, **Catppuccin Mocha**,
+**Daylight**, **High Contrast**, **Night Ops**, **Vintage Shack**, **Topo**, **Sonar**, **Mount Struggle**, **8-Bit Mesh** and
+**Winter Lights**. Daylight, Topo, Vintage Shack and Mount Struggle are light; High Contrast is built for low vision (no motion,
+no blur, thick outlines, Atkinson Hyperlegible); Night Ops keeps everything dim red for night vision. Each changes the
 colours, glass, type, card shapes, the background art and the 3D valley behind the page. Charts carry the chart styles
 from Hoptics Scope (stacked and line time charts, week heatmap, packet flow, honeycomb, radar, bars), switched per card.
 Both are saved in your browser only: each person who opens the page picks their own, and nothing is sent to the node.
