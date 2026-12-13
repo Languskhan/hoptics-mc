@@ -5837,7 +5837,7 @@ void App::webSite(std::string &o)
     jsf(o, ",\"im\":{\"hit\":%s,\"f1\":%.2f,\"f2\":%.2f,\"dbm\":%d,\"over\":%d}", r.im ? "true" : "false", jsNum(r.imF1), jsNum(r.imF2),
         r.imDbm, r.imOver);
     jsf(o, ",\"scan\":{\"sweeps\":%d,\"start\":%.2f,\"step\":%.2f,\"base\":%d,\"peak\":%.1f,\"excess\":%d,\"dbm\":%d,\"strong\":%d,\"isolated\":%s,\"pts\":[",
-        (double)hxsite::SCAN_START, (double)hxsite::SCAN_STEP, r.scanned ? r.baseline : 0, jsNum(r.peakMhz), r.peakExcess, r.scanned ? r.peakDbm : 0,
+        (int)r.sweeps, (double)hxsite::SCAN_START, (double)hxsite::SCAN_STEP, r.scanned ? r.baseline : 0, jsNum(r.peakMhz), r.peakExcess, r.scanned ? r.peakDbm : 0,
         hxsite::STRONG_DBM, r.peakIsolated ? "true" : "false");
     const int n = std::max(0, std::min(rp.nScan, hxsite::MAX_SCAN));
     for (int i = 0; i < n; i++)
