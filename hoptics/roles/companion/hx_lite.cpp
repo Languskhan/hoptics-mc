@@ -250,6 +250,11 @@ void status(hx::Model &m)
         Serial.printf("hx: certificate %s\n", w.fp);
     }
     // straight to the port, never into the kept log (the page can download that)
+    const hx::FeedStatus f = m.feed();
+    static const char *const says[] = {"off", "on, waiting for Wi-Fi", "on, connecting", "on, live", "on, not connected"};
+    const unsigned st = (unsigned)f.state < sizeof(says) / sizeof(says[0]) ? (unsigned)f.state : 0;
+    Serial.printf("hx: internet feed %s (%s)%s%s\n", says[st], f.server, f.state == hx::FeedStatus::FAILED && f.error[0] ? ": " : "",
+                  f.state == hx::FeedStatus::FAILED ? f.error : "");
     Serial.printf("hx: web pin %s\n", w.pin);
 #ifdef HOPTICS_USB
     Serial.println("hx: app link USB (this cable)");
@@ -308,8 +313,21 @@ void command(hx::Model &m, const char *line)
         }
         break;
     }
+    case hxlitecmd::FEED_ON:
+    case hxlitecmd::FEED_OFF: // the radio's own connection to the live feed, as on the kits (More > Connect > Live feed)
+        m.setFeed(cmd == hxlitecmd::FEED_ON);
+        Serial.println(cmd == hxlitecmd::FEED_ON ? "hx: ok, internet feed on (it starts once Wi-Fi is up; receive only)"
+                                                 : "hx: ok, internet feed off");
+        break;
+    case hxlitecmd::FEED_SERVER:
+        if (!hxlitecmd::okFeedServer(arg) || !m.setFeedServer(arg))
+            Serial.println("hx: error, give a CoreScope address like scope.sacmesh.org or wss://host/ws");
+        else
+            Serial.println("hx: ok, feed server saved");
+        break;
     case hxlitecmd::HELP:
-        Serial.println("hx: commands: hx status | hx ssid <name> | hx pass <password> | hx web on | hx web off | hx newpin | hx tz <minutes from UTC>");
+        Serial.println("hx: commands: hx status | hx ssid <name> | hx pass <password> | hx web on | hx web off | hx newpin | hx tz <minutes from UTC>"
+                       " | hx feed on | hx feed off | hx feed server <address>");
         break;
     default:
         Serial.println("hx: error, no such command ('hx help' lists them)");

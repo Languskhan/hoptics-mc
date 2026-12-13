@@ -118,7 +118,8 @@ bool sendBody(const char *p, const char *end, int &channel, bool &room, uint8_t 
 // POST /api/settings: {"name":"...","radio":{"freq":909.875,"bw":62.5,"sf":9,"cr":5,"tx":22},"hash":1}, each part
 // optional but at least one there. name: 1-31 bytes of UTF-8, not only spaces. radio: all five fields, freq 150-2500
 // MHz, bw one of LoRa's bandwidths, sf 5-12, cr 5-8, tx -9 to 30 dBm (the board's own limit is checked when it is
-// applied). hash: the path hash size, 0-2 (1, 2 or 3 bytes). A field given twice, or of the wrong kind: false
+// applied). hash: the path hash size, 0-2 (1, 2 or 3 bytes). feed: true or false, the node's own connection to the live
+// feed. A field given twice, or of the wrong kind: false
 struct Settings {
     bool hasName = false, hasRadio = false;
     char name[32] = "";
@@ -126,6 +127,7 @@ struct Settings {
     uint8_t sf = 0, cr = 0;
     int8_t tx = 0;
     int8_t hash = -1; // -1: not given
+    int8_t feed = -1; // -1: not given, 0 off, 1 on
 };
 bool settingsBody(const char *p, const char *end, Settings &out);
 // POST /api/advert: {"flood":true} (out to the whole mesh) or {"flood":false} (zero hop: only nodes in direct range).
