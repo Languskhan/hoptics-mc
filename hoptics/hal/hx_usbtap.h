@@ -83,6 +83,66 @@ struct Split {
     }
 };
 
+// the app's replies going out. MeshCore writes each frame as a 3-byte header ('>', length low, high) and then the
+// body. A computer that holds the port open without reading (no app running, a stuck terminal) would make every
+// write wait in the USB driver and stall the radio. So a frame goes out whole or not at all: its header waits at
+// most WAIT_MS for room, and if none comes the port counts as stalled and frames are dropped at once, with no more
+// waiting, until there is room again. Other writes never wait. The host tests run it: harness/parse
+struct Guard {
+    static constexpr uint32_t WAIT_MS = 20;
+    bool stalled = false;
+    uint16_t pending = 0; // body bytes still to come after a header that went out (their room is already there)
+    uint16_t skip = 0;    // body bytes still to come after a header that was dropped
+    uint32_t dropped = 0; // frames (or other writes) not sent
+
+    // room() = free bytes in the driver, out(b, n) = write them, now() = ms clock, nap() = wait a moment.
+    // Returns n: the caller (MeshCore's ArduinoSerialInterface) never has to retry
+    template <class Room, class Out, class Now, class Nap>
+    size_t write(const uint8_t *b, size_t n, Room room, Out out, Now now, Nap nap)
+    {
+        if (!b || !n)
+            return 0;
+        const size_t all = n;
+        if (skip) { // the rest of a dropped frame
+            const size_t k = n < skip ? n : skip;
+            skip -= (uint16_t)k, b += k, n -= k;
+            if (!n)
+                return all;
+        }
+        if (pending) { // the rest of a frame whose header went out
+            const size_t k = n < pending ? n : pending;
+            out(b, k);
+            pending -= (uint16_t)k, b += k, n -= k;
+            if (!n)
+                return all;
+        }
+        if (n == 3 && b[0] == '>') {
+            const uint16_t len = (uint16_t)(b[1] | (b[2] << 8));
+            const size_t whole = 3 + (size_t)len;
+            if (!stalled && room() < whole) { // the app is reading: room comes back within a few ms
+                const uint32_t t0 = now();
+                while (room() < whole && now() - t0 < WAIT_MS)
+                    nap();
+            }
+            if (room() >= whole) {
+                stalled = false;
+                out(b, 3);
+                pending = len;
+            } else {
+                stalled = true;
+                dropped++;
+                skip = len;
+            }
+            return all;
+        }
+        if (room() >= n) // anything else: only if it fits now
+            out(b, n);
+        else
+            dropped++;
+        return all;
+    }
+};
+
 #ifdef ARDUINO
 Stream &tap();  // for the MeshCore app interface, in place of Serial
 int cmdRead();  // the next byte of an hx line, -1 when there is none

@@ -489,6 +489,91 @@ int main()
             }
             OK(true);
         }
+        { // replies going out (hx_usbtap.h Guard): whole frames or nothing, and a port nobody reads never stalls the loop
+            struct Port {
+                size_t cap = 256, used = 0;
+                bool reading = false;
+                uint32_t t = 0;
+                std::string sent;
+            };
+            auto frame = [](uint16_t len, char fill) {
+                std::string f = {'>', (char)(len & 0xFF), (char)(len >> 8)};
+                return std::make_pair(f, std::string(len, fill));
+            };
+            auto send = [](hxusb::Guard &g, Port &p, const std::string &hdr, const std::string &body) {
+                auto room = [&] { return p.cap - p.used; };
+                bool over = false;
+                auto out = [&](const uint8_t *b, size_t n) {
+                    over |= n > p.cap - p.used; // never more than fits: the driver would wait
+                    p.used += n;
+                    p.sent.append((const char *)b, n);
+                };
+                auto now = [&] { return p.t; };
+                auto nap = [&] {
+                    p.t++;
+                    if (p.reading)
+                        p.used = p.used > 64 ? p.used - 64 : 0; // the app reads 64 bytes a ms
+                };
+                const size_t a = g.write((const uint8_t *)hdr.data(), hdr.size(), room, out, now, nap);
+                const size_t b = g.write((const uint8_t *)body.data(), body.size(), room, out, now, nap);
+                return a == hdr.size() && b == body.size() && !over;
+            };
+            { // an app that reads: every frame goes out whole, in order
+                hxusb::Guard g;
+                Port p;
+                p.reading = true;
+                std::string want;
+                for (int i = 0; i < 20; i++) {
+                    auto f = frame(176, (char)('a' + i));
+                    OK(send(g, p, f.first, f.second));
+                    want += f.first + f.second;
+                }
+                OK(p.sent == want && g.dropped == 0 && !g.stalled && g.pending == 0 && g.skip == 0);
+            }
+            { // nobody reads: the first frame that doesn't fit waits WAIT_MS once, the rest are dropped at once
+                hxusb::Guard g;
+                Port p;
+                auto f = frame(176, 'x');
+                OK(send(g, p, f.first, f.second)); // fits
+                const std::string first = p.sent;
+                const uint32_t t0 = p.t;
+                OK(send(g, p, f.first, f.second)); // no room: waits, then gives up
+                OK(g.stalled && g.dropped == 1 && p.t - t0 == hxusb::Guard::WAIT_MS && p.sent == first);
+                const uint32_t t1 = p.t;
+                for (int i = 0; i < 50; i++)
+                    OK(send(g, p, f.first, f.second));
+                OK(p.t == t1 && g.dropped == 51 && p.sent == first && g.skip == 0); // no more waiting, no half frames
+                auto small = frame(10, 's'); // a small one still fits in what's left
+                OK(send(g, p, small.first, small.second) && p.sent == first + small.first + small.second);
+                OK(!g.stalled);
+                p.used = 0; // the computer reads again: frames go out whole
+                OK(send(g, p, f.first, f.second) && p.sent == first + small.first + small.second + f.first + f.second);
+            }
+            { // odd writes: one byte at a time through a frame, other text, empty writes
+                hxusb::Guard g;
+                Port p;
+                auto room = [&] { return p.cap - p.used; };
+                auto out = [&](const uint8_t *b, size_t n) {
+                    p.used += n;
+                    p.sent.append((const char *)b, n);
+                };
+                auto now = [&] { return p.t; };
+                auto nap = [&] { p.t++; };
+                OK(g.write(nullptr, 5, room, out, now, nap) == 0);
+                const uint8_t h[3] = {'>', 4, 0};
+                OK(g.write(h, 3, room, out, now, nap) == 3 && g.pending == 4);
+                for (char c : std::string("abcd"))
+                    OK(g.write((const uint8_t *)&c, 1, room, out, now, nap) == 1);
+                OK(p.sent == std::string(">\4\0abcd", 7) && g.pending == 0);
+                p.used = p.cap - 2;
+                OK(g.write((const uint8_t *)"xyz", 3, room, out, now, nap) == 3 && g.dropped == 1 && p.t == 0); // never waits
+                const uint8_t big[3] = {'>', 0xFF, 0xFF}; // a length past anything real: dropped, its body skipped
+                OK(g.write(big, 3, room, out, now, nap) == 3 && g.skip == 0xFFFF && g.stalled);
+                std::string junk(70000, 'j');
+                OK(g.write((const uint8_t *)junk.data(), junk.size(), room, out, now, nap) == junk.size());
+                OK(g.skip == 0 && p.sent == std::string(">\4\0abcd", 7));
+            }
+        }
     }
     printf("hx_parse: %d checks passed\n", n);
     return 0;

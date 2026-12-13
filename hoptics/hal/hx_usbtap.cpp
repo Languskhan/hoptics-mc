@@ -32,6 +32,7 @@ template <uint16_t N> struct Ring {
 Ring<2048> app;
 Ring<512> cmd;
 Split split;
+Guard guard;
 
 void pump()
 {
@@ -62,8 +63,13 @@ class Tap : public Stream {
         pump();
         return app.peek();
     }
-    size_t write(uint8_t c) override { return Serial.write(c); }
-    size_t write(const uint8_t *b, size_t n) override { return Serial.write(b, n); }
+    size_t write(uint8_t c) override { return write(&c, 1); }
+    size_t write(const uint8_t *b, size_t n) override
+    {
+        return guard.write(
+            b, n, [] { return (size_t)(Serial.availableForWrite() > 0 ? Serial.availableForWrite() : 0); },
+            [](const uint8_t *p, size_t k) { Serial.write(p, k); }, [] { return (uint32_t)millis(); }, [] { delay(1); });
+    }
     void flush() override { Serial.flush(); }
 };
 Tap theTap;
