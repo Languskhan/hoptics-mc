@@ -167,3 +167,9 @@ uint16_t ZeroBoard::getBattMilliVolts()
 
 } // namespace hr
 
+
+// MeshCore 1.19 declares LocationProvider::sendSentence() without defining it (the boards' GPS classes override it).
+// The ESP32 builds have no RTTI, so nothing needs it there; here CommonGpsPrefs pulls in the class's type info, which
+// the compiler puts next to that function. The Zero has no GPS on this link, so it does nothing.
+#include <helpers/sensors/LocationProvider.h>
+void LocationProvider::sendSentence(const char *) {}
