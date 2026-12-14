@@ -1844,8 +1844,14 @@ bool UITask::writeData(const char *name, const std::string &data)
 
 bool UITask::loadData(const char *name, std::string &out) const
 {
-    char path[32];
+    char path[32], tmp[36];
     snprintf(path, sizeof(path), "/hx_%s", name);
+    snprintf(tmp, sizeof(tmp), "%s.new", path);
+    // writeData removes the old file before renaming the new one in (SPIFFS can't rename over a file). Power lost
+    // between the two leaves only the .new copy, which was written and closed by then: take it, so the data
+    // isn't lost. The readers check what they load, so a damaged copy keeps what reads cleanly.
+    if (!SPIFFS.exists(path) && SPIFFS.exists(tmp) && !SPIFFS.rename(tmp, path))
+        return false;
     if (!SPIFFS.exists(path))
         return false;
     File f = SPIFFS.open(path, FILE_READ);
