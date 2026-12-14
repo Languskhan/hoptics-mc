@@ -39,7 +39,7 @@ $CXX $CXXF -c "$R/hoptics/ui/hx_ui.cpp" -o "$B/obj/hx_ui.o"
 $CXX $CXXF -c "$R/hoptics/ui/map/hx_tiles.cpp" -o "$B/obj/hx_tiles.o"
 $CXX $CXXF -c "$R/hoptics/ui/hx_sitecheck.cpp" -o "$B/obj/hx_sitecheck.o"
 $CXX $CXXF -I"$B/boot" -c "$R/hoptics/ui/hx_bootscreen.cpp" -o "$B/obj/hx_boot.o"
-for f in hx_link hx_gps hx_mt hx_sdr zero_model zero_dash zero_wf zero_tools zero_text zero_main; do $CXX $CXXF -c "$Z/$f.cpp" -o "$B/obj/$f.o"; done
+for f in hx_link hx_gps hx_mt hx_sdr zero_model zero_dash zero_dash_pages zero_wf zero_tools zero_text zero_main; do $CXX $CXXF -c "$Z/$f.cpp" -o "$B/obj/$f.o"; done
 LINK="-pie -static-libstdc++ -static-libgcc"; [ "$ARCH" = arm64 ] && LINK="-static-pie"; [ "$ARCH" = asan ] && LINK="-pie"
 $CXX $OPT $OPTL $LINK -Wl,-z,relro,-z,now -o "$B/hoptics-zero" \
   "$B"/obj/hx_*.o "$B"/obj/zero_*.o "$B"/obj/font_*.o "$B/liblvgl.a" "$B/libpngdec.a" -lm -pthread

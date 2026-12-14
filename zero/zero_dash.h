@@ -1,8 +1,12 @@
 // Hoptics Zero: the HDMI dashboard. A second screen on a TV, drawn at the TV's own resolution in the Hoptics Glass
 // look. MeshCore alone: one wide MeshCore layout. A Meshtastic radio connected: two sections side by side, MeshCore
 // (cyan) and Meshtastic (green), each with its own numbers, chart and lists; it switches by itself. Filled from what
-// the radios hear and from the packet log (the last 24 hours are read back at start). View only: the Zero's own
-// screen stays the controls. MIT licence, see LICENSE.
+// the radios hear and from the packet log (the last 24 hours are read back at start).
+// Pages: Deck (that layout, every tile, row and chart clickable), Nodes (every node heard, sorted and filtered) and a
+// Node page (24 h of signal, how it reaches you, details, actions) for MeshCore and Meshtastic nodes alike.
+// Controls: a USB or Bluetooth mouse (a pointer), and keys: ctrl+T hands the keyboards (the Zero's own included) to
+// the TV and back. Arrows move a highlight to the nearest control that way, OK clicks, ESC goes back, TAB steps.
+// MIT licence, see LICENSE.
 #pragma once
 #include "hx_model.h"
 #include "zero_wf.h"
@@ -11,12 +15,14 @@
 #include <deque>
 #include <functional>
 #include <map>
+#include <memory>
 #include <string>
 #include <vector>
 
 namespace hz
 {
 class ZeroModel;
+void initDashStyles(int ring); // the controls' shared styles (key highlight, hover, press, chosen), once
 
 class Dashboard
 {
@@ -39,11 +45,47 @@ class Dashboard
     void tick(uint32_t ms);                                        // refreshes the screen about once a second
     bool logLine(const char *line, size_t n, uint32_t since);     // for tests: one packet-log line, as read back
 
+    // ---- controls ----
+    enum Key { K_UP, K_DOWN, K_LEFT, K_RIGHT, K_OK, K_BACK, K_TAB, K_PGUP, K_PGDN, K_PAGE1, K_PAGE2 };
+    void key(Key k);                 // while the TV has the keys
+    bool keysOn() const { return keys; }
+    void setKeys(bool on);           // ctrl+T; the header says who has them
+    std::function<void(bool)> keysChanged; // so the Zero's screen can say so too
+    void mouseMove(int dx, int dy);  // relative, in the mouse's own counts
+    void mouseButton(bool down);
+    void mouseWheel(int clicks);     // scrolls the list under the pointer (Nodes pages)
+    void pointTo(int x, int y);      // absolute (tests, and pointers that report a position)
+    // actions that happen on the Zero's own screen (main wires them to the app)
+    std::function<void(const uint8_t key[6])> openOnZero; // the node's page there
+    std::function<void(const uint8_t key[6])> chatOnZero; // its direct chat there (the keys go back to the Zero)
+    // for tests: the page shown and the control with the highlight
+    int pageShown() const { return page; }
+    lv_obj_t *focusedObj() const { return focused; }
+    void openNodePage(const std::string &key); // a node by its key in nodes ("Name", "MT Name")
+    static std::string nodeKey(const std::string &from, int *hops = nullptr); // "MT Name 2h" -> "MT Name" (and 2)
+
   private:
+    // 24 hours of signal per node: 96 slots of 15 minutes, each the average of what was heard in it
+    struct SigSlot {
+        uint32_t slot = 0; // t / 900 of what it holds
+        uint16_t n = 0;
+        int32_t rssiSum = 0, snr4Sum = 0;
+    };
+    using SigRing = std::array<SigSlot, 96>;
     struct Node {
         std::string name;
         uint32_t count = 0, last = 0, first = 0;
         int bestSnr4 = -128;
+        int lastRssi = 0, lastSnr4 = 0, hops = -1;
+        int64_t rssiSum = 0;  // for the average (packets with a signal)
+        uint32_t rssiN = 0;
+        std::string lastType;
+        int ring = -1;        // its signal ring (rings[]), -1: none (past the cap)
+        // how it reaches us. MeshCore: direct, or the repeater each flood came through last (the busiest few).
+        // Meshtastic: hops (0, 1, 2, 3+), as Meshtastic carries no route
+        uint32_t direct = 0;
+        std::vector<std::pair<std::string, uint32_t>> via;
+        std::array<uint32_t, 4> hopHist{};
     };
     struct Row {
         uint32_t t;
@@ -55,6 +97,7 @@ class Dashboard
     };
     struct Rows {
         std::vector<lv_obj_t *> r;
+        std::vector<std::string> to; // the node each row opens ("" = none)
     };
     // the widgets of one layout (built again when the layout changes)
     struct Ui {
@@ -67,16 +110,19 @@ class Dashboard
         // each section's notices (MC, MT): unread messages, nodes new this hour, a radio that dropped out
         lv_obj_t *mail[2] = {}, *fresh[2] = {}, *down[2] = {};
         lv_obj_t *wfNote = nullptr; // the waterfall's last decoded packet
+        lv_obj_t *rateNote[2] = {};  // a chart's readout: the point clicked or picked with the arrows
+        lv_obj_t *rateTitle[2] = {};
     };
     enum { MC = 0, MT = 1 };
 
     void build(bool split);
     void add(uint32_t t, const std::string &type, const std::string &from, int rssi, int snr4, const std::string &lastHop,
-             bool live);
+             int hops, bool live);
     void render();
     void fillMc(uint32_t now);
     void fillMt(uint32_t now);
-    void fillList(Rows &rows, const std::vector<std::string> &lines, const std::vector<lv_color_t> &colors);
+    void fillList(Rows &rows, const std::vector<std::string> &lines, const std::vector<lv_color_t> &colors,
+                  const std::vector<std::string> &to = {});
     std::string systemLine();
     lv_obj_t *card(lv_obj_t *parent, int x, int y, int w, int h, const char *title, lv_color_t accent);
     Tile tile(lv_obj_t *parent, int x, int y, int w, int h, const char *title, lv_color_t accent, lv_color_t valColor);
@@ -87,6 +133,75 @@ class Dashboard
     void notices(uint32_t now);
     int px(int v) const { return v * H / 540; } // layout units (a 960x540 design) to pixels
     uint32_t sum24(const std::array<uint32_t, 24> &a, uint32_t hour) const;
+
+    // ---- pages and controls (zero_dash_pages.cpp) ----
+    enum Page { P_DECK = 0, P_NODES, P_NODE, P_COUNT };
+    void buildHeader();
+    void deckControls(); // the Deck's tiles, rows and charts made clickable, and its chart buttons
+    void buildNodes();
+    void buildNode();
+    void show(int p, bool remember = true);
+    void back();
+    void renderNodes(uint32_t now);
+    void renderNode(uint32_t now);
+    void nodeRows(uint32_t now);
+    void act(lv_obj_t *o, int pg, std::function<void()> f); // clickable, focusable, on page pg (-1: the header)
+    void focus(lv_obj_t *o);
+    void moveFocus(int dx, int dy);
+    void stepFocus(int dir);
+    std::vector<lv_obj_t *> candidates() const;
+    lv_obj_t *button(lv_obj_t *parent, const char *text, lv_color_t c, int pg, std::function<void()> f);
+    void chartPick(int which, int step);         // the arrows on a focused rate chart
+    void chartNote(int which);
+    bool contactFor(const std::string &key, hx::Contact &c) const;
+    lv_obj_t *pageObj[P_COUNT] = {};
+    int page = P_DECK;
+    std::vector<int> history;
+    std::vector<lv_obj_t *> focusable[P_COUNT + 1]; // [P_COUNT]: the header
+    std::vector<std::unique_ptr<std::function<void()>>> actions, oldActions;
+    lv_obj_t *focused = nullptr;
+    bool keys = false;
+    lv_obj_t *keysChip = nullptr, *tabs[2] = {};
+    // the pointer
+    lv_indev_t *ptr = nullptr;
+    lv_obj_t *cursor = nullptr;
+    std::vector<uint8_t> cursorPx;
+    lv_image_dsc_t cursorImg{};
+    int ptX = 0, ptY = 0;
+    bool ptDown = false, ptSeen = false, ptRelease = false; // a quick click: held until LVGL has read the press
+    uint32_t ptMovedAt = 0;
+    static void readPointer(lv_indev_t *in, lv_indev_data_t *d);
+    // the Deck's rate charts: last hour per minute, or 24 h per hour; bars or lines; a picked point
+    int rateRange = 0, rateStyle = 0, ratePick[2] = {-1, -1};
+    lv_obj_t *rateBtn[2][2] = {};
+    uint32_t rateSig = 0, noiseSig = 0; // what the charts last showed: redrawn only when it changes
+    std::vector<std::array<uint32_t, 2>> rateData; // what the rate charts show (MeshCore, Meshtastic), oldest first
+    uint32_t rateT0 = 0;                           // the first point's start (unix)
+    void applyRateMode();
+    // Nodes: filter (0 all, 1 MeshCore, 2 Meshtastic), sort (0 recent, 1 most heard, 2 strongest, 3 name), first row
+    int nFilter = 0, nSort = 0, nFirst = 0, nTotal = 0;
+    std::vector<std::string> nOrder;
+    uint32_t nodesVer = 0, nodesShownVer = ~0u, nodesShownAt = 0;
+    static constexpr int kRows = 16;
+    struct NodeRow {
+        lv_obj_t *row = nullptr, *proto = nullptr, *name = nullptr, *type = nullptr, *heard = nullptr, *count = nullptr,
+                 *rssi = nullptr, *snr = nullptr, *reach = nullptr;
+    };
+    std::array<NodeRow, kRows> nRows{};
+    lv_obj_t *nCount = nullptr, *nFoot = nullptr, *nFilterBtn[3] = {}, *nSortBtn[4] = {}, *floodBtn = nullptr;
+    uint32_t floodArmed = 0, nMsgAt = 0; // a flood advert waiting for its second click; an advert's result shown
+    // the Node page
+    std::string nodeShown;
+    lv_obj_t *ndName = nullptr, *ndProto = nullptr, *ndSub = nullptr, *ndChart = nullptr, *ndChartNote = nullptr, *ndMark = nullptr;
+    lv_chart_series_t *ndRssi = nullptr, *ndSnr = nullptr;
+    std::array<lv_obj_t *, 11> ndKey{}, ndVal{};
+    std::array<lv_obj_t *, 5> ndBarLbl{}, ndBar{}, ndBarVal{};
+    lv_obj_t *ndReachTitle = nullptr, *ndReachNote = nullptr;
+    lv_obj_t *ndOpen = nullptr, *ndChat = nullptr, *ndReset = nullptr, *ndNote = nullptr;
+    uint32_t nodeSig = 0;
+    int ndPick = -1; // the signal chart's picked quarter hour
+    std::vector<SigRing> rings;
+    static constexpr size_t kRings = 800; // nodes with a signal history (the busiest stay: first come, first kept)
 
     ZeroModel &model;
     lv_display_t *disp = nullptr;
