@@ -28,6 +28,7 @@ bash harness/fuzz/run.sh 60        # libFuzzer (needs clang with compiler-rt)
 bash zero/test/run_parse.sh        # Cardputer Zero parsers, ASan/UBSan (after ARCH=host bash zero/build.sh)
 node harness/web/core_test.js      # the page's crypto and decoder
 node harness/web/scene_test.js     # chat links and pictures
+node harness/web/theme_feed_test.js # what the page hands the themes (node name, SNR)
 for f in hoptics/web/*.js; do node --check "$f"; done
 ```
 
