@@ -2,6 +2,9 @@
 "use strict";
 const DEMO = window.HX_DEMO || null;
 const store = (k, v) => { try { if (v === undefined) return localStorage.getItem("hx_" + k); localStorage.setItem("hx_" + k, v); } catch (e) { return null; } };
+// "Verified": a channel message you sent that this many different live-feed observers heard (0 = off; this browser only)
+const verifyAt = () => { const v = store("verify"); return v !== null && ["0", "1", "2", "3", "5"].includes(v) ? Number(v) : 2; };
+const verified = (m) => { const n = verifyAt(); return !!(m.me && !m.fail && n && (m.ob || 0) >= n); };
 
 // ------------------------------------------------------------------ talking to the node
 const API = DEMO ? DEMO.api : {
@@ -436,6 +439,22 @@ const UI = {
 // ------------------------------------------------------------------ views
 const V = {};
 const card = (title, cls, extra) => { const c = el("section", "card " + (cls || "")); const h = el("h3"); h.append(title); if (extra) { h.append(el("span", "grow")); h.append(extra); } c.append(h); return c; };
+// chart styles from Hoptics Scope (charts.js, shared with the Hoptics dashboard): a card keeps its classic chart and
+// offers the others; the pick is kept per card in this browser. A style is rebuilt only when its data changes, so
+// hovering a chart isn't interrupted by the refresh.
+const STY = [];
+function styleCard(c, classic, key, styles, build, sig) {
+  const e = { sig, at: "" }, h = c.querySelector("h3");
+  e.st = HxCharts.styled(key, classic ? [["classic", "Classic"], ...styles] : styles, (s) => {
+    if (classic) classic.hidden = s !== "classic";
+    if (s === "classic") { setTimeout(() => charts.forEach((x) => x.draw()), 0); return el("span"); }
+    e.at = sig(); return build(s);
+  });
+  if (!h.querySelector(".grow")) h.append(el("span", "grow"));
+  h.append(e.st.seg); c.append(e.st.body); STY.push(e); return e;
+}
+function refreshStyled() { for (const e of STY) { if (e.st.style === "classic") continue; const g = e.sig(); if (g !== e.at) { e.st.redraw(); e.at = g; } } }
+function restyle() { for (const e of STY) if (e.st.style !== "classic") { e.at = ""; e.st.redraw(); } }
 function seg(opts, cur, on) { const s = el("div", "seg"); for (const [v, t] of opts) { const b = el("button", v === cur ? "on" : "", t); b.onclick = () => { s.querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b)); on(v); }; s.append(b); } return s; }
 const lastHour = () => S.packets.filter((p) => nowS() - p.t < 3600);
 
@@ -448,9 +467,15 @@ V.overview = {
     T("tNodes", "Nodes heard", "--cyan"); T("tRate", "Packets / min", "--green"); T("tNoise", "Noise floor", "--violet"); T("tBatt", "Battery", "--amber"); T("tAir", "Airtime sent", "--pink");
     const grid = el("div", "grid"); grid.style.marginTop = "14px";
     const tr = card("Traffic", "c8", seg([["30m", "30 min"], ["24h", "24 h"]], this.range, (r) => { this.range = r; this.render(); }));
-    this.traffic = new Chart(tr.appendChild(el("div")), { height: 220, type: "bar", stacked: true, unit: "" });
+    const trBox = tr.appendChild(el("div"));
+    this.traffic = new Chart(trBox, { height: 220, type: "bar", stacked: true, unit: "" });
+    this.trS = []; this.trSig = "";
+    styleCard(tr, trBox, "mctraffic", [["stack", "Stacked"], ["lines", "Lines"]], (s) => HxCharts.timeChart(this.trS, { stack: s === "stack", height: 220, fmt: (v) => HxCharts.num(v) }), () => this.trSig);
     const mix = card("Packet types", "c4", el("span", "dim", "last hour"));
-    this.mix = new Donut(mix.appendChild(el("div")), { size: 160, label: "packets" });
+    const mixBox = mix.appendChild(el("div"));
+    this.mix = new Donut(mixBox, { size: 160, label: "packets" });
+    this.mixItems = []; this.mixSig = "";
+    styleCard(mix, mixBox, "mcmix", [["bars", "Bars"]], () => HxCharts.bars(this.mixItems.map((x) => ({ label: x.n, value: x.v, tone: x.c, onClick: () => UI.go("live") }))), () => this.mixSig);
     const sig = card("Signal of packets this radio heard", "c6");
     this.sig = new Chart(sig.appendChild(el("div")), { height: 230, type: "scatter", xTime: false, unit: " dB", xFmt: (x) => Math.round(x) + " dBm", yFmt: (y) => fmtNum(y), legend: true,
       tipRows: (p) => [["RSSI", Math.round(p[0]) + " dBm"], ["SNR", p[1].toFixed(1) + " dB"]] });
@@ -464,7 +489,22 @@ V.overview = {
     this.recent = rm.appendChild(el("div"));
     this.envCard = card("Sensors on this radio", "c4", el("span", "dim", "every 30 s"));
     this.env = this.envCard.appendChild(el("div")); this.envCard.hidden = true;
-    grid.append(tr, mix, sig, hops, busy, noise, rm, this.envCard);
+    // nodes around this radio, as a honeycomb or on a radar: coloured by how recently each was heard
+    const near = card("Nodes around this radio", "c12", el("span", "dim hide-s", "heard in the last 24 h"));
+    const AGE = { good: "Heard in the last hour", warn: "In the last 6 hours", bad: "In the last 24 hours" };
+    const nearList = () => {
+      const now = nowS(), me = myPos();
+      return [...S.nodes.values()].filter((n) => n.last && now - n.last < 86400).sort((a, b) => b.last - a.last).slice(0, 200).map((n) => {
+        const age = now - n.last, tone = age < 3600 ? "good" : age < 21600 ? "warn" : "bad", name = n.name || n.key.slice(0, 8).toUpperCase();
+        const rows = [["Heard", ago(n.last)], ...(n.hops >= 0 ? [["Hops", n.hops === 0 ? "direct" : String(n.hops)]] : [])];
+        return { name, tone, rows, sub: rows, big: n.type === 2, halo: n.contact, ...HxCharts.place(me, n), onClick: () => UI.go("nodes") };
+      });
+    };
+    styleCard(near, null, "mcnear", [["honey", "Honeycomb"], ["radar", "Radar"]], (s) => s === "radar"
+      ? HxCharts.radar(nearList(), { size: 380, sweep: !matchMedia("(prefers-reduced-motion: reduce)").matches })
+      : HxCharts.honeycomb(nearList(), { words: AGE, cols: 20 }),
+    () => { const now = Math.floor(nowS() / 60), p = myPos(); let k = 0, c = 0; for (const n of S.nodes.values()) if (n.last && nowS() - n.last < 86400) { c++; k += n.last; } return c + ":" + k + ":" + now + ":" + (p ? p.lat + "," + p.lon : ""); });
+    grid.append(tr, mix, sig, hops, busy, noise, rm, this.envCard, near);
     v.append(tiles, grid);
   },
   render() {
@@ -493,15 +533,19 @@ V.overview = {
       const rfS = [], netS = [], pm = d.perMin || [];
       for (let i = 0; i < 30; i++) { const mm = m - 29 + i; rfS.push([mm * 60, pm.length === 30 ? pm[i] : S.rfMin.get(mm) || 0]); netS.push([mm * 60, S.netMin.get(mm) || 0]); }
       this.traffic.set([{ name: "This radio", color: "--cyan", data: rfS }, { name: "Internet (other observers)", color: "--violet", data: netS }], { type: "bar", stacked: true, unit: "" });
+      this.trS = [{ name: "This radio", color: "--cyan", points: rfS }, { name: "Internet (other observers)", color: "--violet", points: netS }];
     } else {
       const step = h.step || 300, end = h.end || now, n = (h.rx || []).length, rx = [], tx = [];
       for (let i = 0; i < n; i++) { const t = end - (n - 1 - i) * step; rx.push([t, h.rx[i]]); tx.push([t, (h.tx || [])[i] || 0]); }
       this.traffic.set([{ name: "Heard", color: "--cyan", data: rx }, { name: "Sent", color: "--pink", data: tx }], { type: "area", stacked: false, unit: " / 5 min" });
+      this.trS = [{ name: "Heard", color: "--cyan", points: rx }, { name: "Sent", color: "--pink", points: tx }];
     }
+    this.trSig = this.range + ":" + this.trS.map((x) => x.points.map((q) => q[1]).join(",")).join("|");
     // mix
     const cnt = {};
     for (const p of lastHour()) cnt[p.type] = (cnt[p.type] || 0) + 1;
-    this.mix.set(Object.entries(cnt).sort((a, b) => b[1] - a[1]).map(([t, v]) => ({ n: PT_NAME[t] || t, v, c: PT_COLOR[t] || "--muted" })));
+    this.mixItems = Object.entries(cnt).sort((a, b) => b[1] - a[1]).map(([t, v]) => ({ n: PT_NAME[t] || t, v, c: PT_COLOR[t] || "--muted" }));
+    this.mix.set(this.mixItems); this.mixSig = JSON.stringify(this.mixItems);
     // signal scatter by type
     const by = {};
     for (const p of S.packets) if (p.src !== "net" && p.rssi && p.snr !== null && p.snr !== undefined) { (by[p.type] = by[p.type] || []).push([p.rssi, p.snr, (p.from || PT_NAME[p.type] || p.type) + "  ·  " + clock(p.t)]); if (Object.values(by).flat().length > 300) break; }
@@ -532,6 +576,7 @@ V.overview = {
       const tx = el("div", "", x.x); tx.style.cssText = "overflow:hidden;text-overflow:ellipsis;white-space:nowrap";
       t.append(top, tx); r.append(avatar(x.f, x.f), t); this.recent.append(r);
     }
+    refreshStyled();
   },
 };
 function chanName(i) {
@@ -777,8 +822,16 @@ V.messages = {
     wrap.append(left, right); c.append(wrap); v.append(c);
     // the reach log (as on Hoptics MT): every channel message sent from this node, how far it got, as a table and a CSV
     const csv = el("button", "btn sm", "Download CSV"); csv.onclick = () => this.csv();
-    const rc = card("Reach log", "", csv);
-    rc.append(el("p", "muted", "Your channel messages: how many times this radio heard a repeater pass each one on, the most hops a copy had travelled, and the observers on the live feed that logged it. Repeaters out of this radio's earshot aren't counted."));
+    const vs = el("select"); vs.title = "Mark a sent message Verified when this many observers on the live feed heard it";
+    vs.style.cssText = "background:var(--card2);border:1px solid var(--line);border-radius:10px;color:var(--text);padding:4px 8px;font:inherit;font-size:12px;margin-right:6px";
+    for (const [v, t] of [[0, "Verified: off"], [1, "Verified at 1 observer"], [2, "Verified at 2 observers"], [3, "Verified at 3 observers"], [5, "Verified at 5 observers"]]) {
+      const o = el("option", "", t); o.value = String(v); vs.append(o);
+    }
+    vs.value = String(verifyAt());
+    vs.onchange = () => { store("verify", vs.value); this.sig = this.rsig = ""; this.render(); };
+    const tools = el("span"); tools.append(vs, csv);
+    const rc = card("Reach log", "", tools);
+    rc.append(el("p", "muted", "Your channel messages: how many times this radio heard a repeater pass each one on, the most hops a copy had travelled, and the observers on the live feed that logged it. Repeaters out of this radio's earshot aren't counted. ✓ Verified means at least the chosen number of different observers logged it (needs the live feed on; the radio counts up to 8)."));
     const sc = el("div", "scroll"); sc.style.maxHeight = "320px";
     const t = el("table", "tbl"), th = el("thead"), hr = el("tr");
     for (const [n, cls] of [["Sent", ""], ["Channel", "hide-s"], ["Message", ""], ["Repeats", ""], ["Farthest", ""], ["Observers", "hide-s"]]) hr.append(el("th", cls, n));
@@ -787,22 +840,22 @@ V.messages = {
   sent() { return S.msgs.filter((m) => m.me).sort((a, b) => b.t - a.t); },
   renderReach() {
     const ms = this.sent();
-    const sig = ms.length + ":" + ms.map((m) => m.t + "." + (m.rp || 0) + "." + (m.fh || 0) + "." + (m.ob || 0)).join(",");
+    const sig = verifyAt() + ":" + ms.length + ":" + ms.map((m) => m.t + "." + (m.rp || 0) + "." + (m.fh || 0) + "." + (m.ob || 0)).join(",");
     if (sig === this.rsig) return;
     this.rsig = sig; this.rtb.replaceChildren();
     if (!ms.length) { const r = el("tr"), d = el("td", "dim", "Nothing sent yet: send a channel message and its reach shows here."); d.colSpan = 6; r.append(d); this.rtb.append(r); return; }
     for (const m of ms.slice(0, 200)) {
       const r = el("tr");
       r.append(el("td", "", ago(m.t)), el("td", "hide-s", chanName(m.c)), el("td", "", m.x.length > 60 ? m.x.slice(0, 60) + "…" : m.x),
-        el("td", "", m.fail ? "not sent" : String(m.rp || 0)), el("td", "", m.rp ? m.fh + " hop" + (m.fh === 1 ? "" : "s") : "-"), el("td", "hide-s", String(m.ob || 0)));
+        el("td", "", m.fail ? "not sent" : String(m.rp || 0)), el("td", "", m.rp ? m.fh + " hop" + (m.fh === 1 ? "" : "s") : "-"), el("td", "hide-s", String(m.ob || 0) + (verified(m) ? " ✓" : "")));
       this.rtb.append(r);
     }
   },
   // a spreadsheet of the log; a cell that starts like a formula is quoted so a spreadsheet won't run it
   csv() {
     const cell = (v) => { let s = String(v ?? ""); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return '"' + s.replace(/"/g, '""') + '"'; };
-    const rows = [["sent_utc", "channel", "message", "repeats", "farthest_hops", "observers", "not_sent"]];
-    for (const m of this.sent()) rows.push([new Date(m.t * 1000).toISOString(), chanName(m.c), m.x, m.rp || 0, m.fh || 0, m.ob || 0, m.fail ? 1 : 0]);
+    const rows = [["sent_utc", "channel", "message", "repeats", "farthest_hops", "observers", "verified", "not_sent"]];
+    for (const m of this.sent()) rows.push([new Date(m.t * 1000).toISOString(), chanName(m.c), m.x, m.rp || 0, m.fh || 0, m.ob || 0, verified(m) ? 1 : 0, m.fail ? 1 : 0]);
     const a = el("a"); a.href = URL.createObjectURL(new Blob([rows.map((r) => r.map(cell).join(",")).join("\r\n") + "\r\n"], { type: "text/csv" }));
     a.download = "hoptics-mc-reach-" + new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-") + ".csv"; a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 10000);
@@ -824,7 +877,7 @@ V.messages = {
     this.input.placeholder = cur ? "Message " + cur.n : "Message";
     const ms = S.msgs.filter((m) => m.c === UI.chan).sort((a, b) => a.t - b.t);
     // the list is only re-drawn when what's in it changes: a button under the pointer stays put
-    const sig = UI.chan + ":" + ms.length + ":" + (ms.length ? ms[ms.length - 1].s + "/" + ms[ms.length - 1].t : "") + ":" + (me().name || "") +
+    const sig = verifyAt() + ":" + UI.chan + ":" + ms.length + ":" + (ms.length ? ms[ms.length - 1].s + "/" + ms[ms.length - 1].t : "") + ":" + (me().name || "") +
       ":" + ms.filter((m) => m.me).map((m) => (m.rp || 0) + "." + (m.fh || 0) + "." + (m.ob || 0)).join(",");
     this.renderReach();
     if (sig === this.sig && this.box.childElementCount) return;
@@ -847,6 +900,7 @@ V.messages = {
           meta.append(t);
         } else { const t = el("span", "tag", "sent"); t.title = "No repeater heard passing it on yet"; meta.append(t); }
         if (m.ob) { const t = el("span", "tag net", m.ob + " observer" + (m.ob > 1 ? "s" : "")); t.title = "Observers on the live feed that heard it"; meta.append(t); }
+        if (verified(m)) { const t = el("span", "tag ok ver", "✓ Verified"); t.title = m.ob + " different observers on the live feed heard it (Verified at " + verifyAt() + "; change it in the Reach log)"; meta.append(t); }
       } else if (m.net) meta.append(el("span", "tag net", "via internet"));
       else if (m.h !== undefined && m.h !== null && m.h >= 0) meta.append(el("span", "tag", m.h === 0 ? "direct" : m.h + " hop" + (m.h > 1 ? "s" : "")));
       if (!m.me && m.f) { // reply: the box starts with their @[Name], as in the MeshCore apps
@@ -1432,7 +1486,14 @@ V.device = {
     // where a log goes: the Hoptics Discord's #bug-reports (a link the owner follows; nothing is sent from the page)
     const dc = el("a", "btn sm", "Report a problem on Discord"); dc.href = "https://discord.gg/sPsYFkdVFq"; dc.target = "_blank"; dc.rel = "noopener noreferrer";
     dc.title = "Download the log first, then post it with what happened in #bug-reports";
-    sw.append(this.feedBtn, logBtn, dc); net.append(sw);
+    // the node's own connection to the feed (as on a kit's More > Connect > Live feed): brings channel messages the radio
+    // didn't hear into its chats (not the phone app). The only way to turn it on for a board with no menus
+    this.nodeFeedBtn = el("button", "btn sm"); this.nodeFeedBtn.onclick = async () => {
+      const on = !(S.snap.feed && S.snap.feed.device);
+      this.nodeFeedBtn.disabled = true; const a = await API.settings({ feed: on }); this.nodeFeedBtn.disabled = false;
+      toast(a && a.ok ? (on ? "The node's own feed is on: it connects once its Wi-Fi is up" : "The node's own feed is off") : "Couldn't change it: " + ((a && a.error) || "try again"));
+    };
+    sw.append(this.feedBtn, this.nodeFeedBtn, logBtn, dc); net.append(sw);
     const fw = card("Firmware update", "c6", el("span", "dim", "over Wi-Fi, on trial"));
     this.fwInfo = fw.appendChild(el("div", "kvlist"));
     const note = el("p", "muted", "Choose the file ending in .update.bin for this board. The node checks it, then asks on its own screen before installing, so someone has to be at the node to tap Install (on a bare Heltec board: to click its button twice). It then restarts into the update and keeps it after a healthy minute; if it doesn't start properly, the node goes back to the build it has now by itself.");
@@ -1604,10 +1665,11 @@ V.device = {
     this.load.set([{ name: "Screen", color: "--violet", data: xy(h.lvgl, (v) => v) }]);
     this.net.replaceChildren();
     const box = el("div", "kvlist");
-    for (const [k, v] of [["Server", (d.feed && d.feed.url) || "-"], ["In this browser", !Feed.want() ? "off" : S.feedState === "refused" ? "refused: the server doesn't accept browsers from other sites (the node's own screen can still show it)" : S.feedState], ["Packets this visit", String(S.feedCount)], ["On the node's own screen", d.feed && d.feed.device ? (d.feed.error ? "on, not connected: " + d.feed.error : "on") : "off (saves the node's processor)"]]) box.append(el("span", "", k), el("span", "", v));
+    for (const [k, v] of [["Server", (d.feed && d.feed.url) || "-"], ["In this browser", !Feed.want() ? "off" : S.feedState === "refused" ? "refused: the server doesn't accept browsers from other sites (turn it on on the node itself below)" : S.feedState], ["Packets this visit", String(S.feedCount)], ["On the node itself", d.feed && d.feed.device ? (d.feed.error ? "on, not connected: " + d.feed.error : "on") : "off (saves the node's processor)"]]) box.append(el("span", "", k), el("span", "", v));
     this.net.append(el("p", "muted", "The page connects your browser to the CoreScope server itself, so the internet feed costs the node nothing. Channel messages are decoded here with the channels the node shares with this page."), box);
     this.net.firstChild.style.cssText = "margin:0 0 10px;font-size:12.5px";
     this.feedBtn.textContent = Feed.want() ? "Turn the internet feed off here" : "Turn the internet feed on here";
+    this.nodeFeedBtn.textContent = d.feed && d.feed.device ? "Turn it off on the node" : "Turn it on on the node";
     this.net.append(this.feedBtn.parentNode);
     kv(this.fwInfo, [["Running", (n.fw || "-") + (n.built ? ", built " + n.built : "")], ["App slot", n.slot],
       ["State", n.trial === undefined ? "" : n.trial ? "on trial: kept after a healthy minute" : "kept"]]);
@@ -1895,7 +1957,10 @@ function showLogin() {
   const first = document.querySelector(".pin input"); if (first) setTimeout(() => first.focus(), 50);
 }
 // the background and header art (scene.js), in this page's colours
-const sceneColors = () => ({ line: css("--cyan"), acc: css("--cyan"), text: css("--text"), soft: css("--muted"), bg: css("--bg"), glow: document.body.classList.contains("day") ? 0.35 : 1 });
+// themes (hoptics/web/themes.js, shared with the Hoptics dashboard): picked per browser. Hoptics keeps day / night;
+// the other themes are dark, so day mode is put aside while one is on and comes back with Hoptics.
+HxTheme.init({ page: "mc" });
+const sceneColors = () => HxTheme.scene(() => ({ line: css("--cyan"), acc: css("--cyan"), text: css("--text"), soft: css("--muted"), bg: css("--bg"), glow: document.body.classList.contains("day") ? 0.35 : 1 }));
 HxScene.backdrop($("bg"), sceneColors);
 HxScene.badge($("mark"), sceneColors);
 function loginNote(t) { const e = $("loginErr"); if (e) e.textContent = t; }
@@ -1927,9 +1992,15 @@ function buildShell() {
     b.onclick = () => UI.go(v); nav.append(b);
   }
   const theme = () => { const day = document.body.classList.contains("day"); $("themeBtn").replaceChildren(svgIcon(day ? "M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z" : "M12 4V2m0 20v-2m8-8h2M2 12h2m13.7-5.7 1.4-1.4M4.9 19.1l1.4-1.4m0-11.4L4.9 4.9m14.2 14.2-1.4-1.4M12 7a5 5 0 1 1 0 10 5 5 0 0 1 0-10z")); };
-  if (store("day") === "1") document.body.classList.add("day");
-  theme();
-  $("themeBtn").onclick = () => { document.body.classList.toggle("day"); store("day", document.body.classList.contains("day") ? "1" : "0"); theme(); charts.forEach((c) => c.draw()); HxScene.recolor(); UI.render(); };
+  const dayFits = () => HxTheme.current === "hoptics";
+  if (store("day") === "1" && dayFits()) document.body.classList.add("day");
+  theme(); $("themeBtn").classList.toggle("hidden", !dayFits());
+  HxTheme.button($("themePick"));
+  document.addEventListener("hxtheme", () => {
+    document.body.classList.toggle("day", dayFits() && store("day") === "1"); $("themeBtn").classList.toggle("hidden", !dayFits()); theme();
+    charts.forEach((c) => c.draw()); HxScene.recolor(); restyle(); if (S.snap) UI.render();
+  });
+  $("themeBtn").onclick = () => { document.body.classList.toggle("day"); store("day", document.body.classList.contains("day") ? "1" : "0"); theme(); charts.forEach((c) => c.draw()); HxScene.recolor(); restyle(); UI.render(); };
   $("logoutBtn").onclick = async () => { await API.logout(); showLogin(); };
   window.addEventListener("hashchange", () => { if (S.snap) UI.go(location.hash.slice(1)); });
   document.addEventListener("visibilitychange", () => { if (!document.hidden && S.snap) Poll.tick(); });

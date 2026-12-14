@@ -744,6 +744,12 @@ int main(int argc, char **argv)
     if (fileFb)
         fcntl(0, F_SETFL, fcntl(0, F_GETFL, 0) | O_NONBLOCK);
     uint32_t rescanAt = monoMs() + 5000;
+    // the home screen (the M5Stack launcher or Ground0) can still be drawing as Hoptics starts, or start later in the
+    // boot and draw once before it's paused: the whole screen is drawn again a few times early on, so nothing it left
+    // stays until something moves over it
+    static const uint32_t kRepaint[] = {1000, 2000, 3000, 4500, 6000, 8000, 10000, 15000, 20000, 30000};
+    const uint32_t startedAt = monoMs();
+    size_t repaintNext = 0;
     while (!gQuit) {
         std::vector<pollfd> pf;
         std::vector<int> fds;
@@ -757,6 +763,11 @@ int main(int argc, char **argv)
         const uint32_t wait = lv_timer_handler();
         ::poll(pf.data(), pf.size(), (int)std::min<uint32_t>(wait, 15));
         const uint32_t ms = monoMs();
+        if (repaintNext < sizeof(kRepaint) / sizeof(kRepaint[0]) && ms - startedAt >= kRepaint[repaintNext]) {
+            ++repaintNext;
+            lv_obj_invalidate(lv_display_get_screen_active(disp));
+            lv_obj_invalidate(lv_display_get_layer_top(disp));
+        }
         readKeys(app, model);
         // tests on a PC: keys from stdin (1-6 tabs, u d l r arrows, e enter, b back, a advert, p snapshot; the TV: T keys
         // to the TV and back, x tab, P its snapshot, @X,Y; points there, [ ] press and release, + - the wheel)

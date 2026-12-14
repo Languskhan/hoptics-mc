@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths-ignore: ['m7/**', '.github/workflows/m7.yml']
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
   release:
     types: [published]
   workflow_dispatch:
@@ -88,6 +89,9 @@ jobs:
 
       - name: Radio links, Meshtastic, dashboard log and QR/alert text, hostile input included (ASan/UBSan)
         run: bash zero/test/run_parse.sh
+
+      - name: Home screen (M5Stack launcher / Ground0) entry, installer scripts, units and the sudo rule
+        run: sh zero/test/launcher_test.sh
 
       - name: Hoptics Radio (MeshCore on the cap) in simulation, ASan/UBSan, two radios on a pretend air
         run: |
@@ -277,10 +281,11 @@ jobs:
 
   # every main build also lands on the "builds" branch (one commit, replaced each time), so tools and the
   # website can fetch the latest test firmware over plain git
-  # and every pull request from this repo lands on "builds-test" (replaced each time), for testers and the test kit
+  # and a pull request from this repo labelled "testers" lands on "builds-test" (replaced each time), for testers and the test kit
   publish-builds:
     needs: build
-    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
+    # pull requests publish only when labelled "testers"
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.labels.*.name, 'testers'))
     runs-on: ubuntu-latest
     env:
       DEST: ${{ github.event_name == 'pull_request' && 'builds-test' || 'builds' }}

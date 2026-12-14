@@ -6,13 +6,14 @@ name: Build Heltec V4 roles
 #                   agessaman's MeshCore observer firmware (MIT) at m7/OBSERVER_PIN, built as it is, as for the M7's roles
 # The images are published to a branch of their own (replaced each time), at <board>/<role>.factory.bin (first install,
 # at 0x0) and <board>/<role>.update.bin: a push to main to heltec-builds (the flasher page), a pull request from this
-# repository or a manual run to heltec-test (the testers' page). A pull request from a fork only builds.
+# repository labelled "testers" or a manual run to heltec-test (the testers' page). A pull request from a fork only builds.
 on:
   push:
     branches: [main]
     paths: ['hoptics/**', 'patches/**', 'platformio.local.ini', 'MESHCORE_PIN', 'm7/**', '.github/workflows/heltec.yml']
   pull_request:
-    paths: ['.github/workflows/heltec.yml', 'm7/**']
+    types: [opened, synchronize, reopened, labeled]
+    paths: ['.github/workflows/heltec.yml', 'm7/**', 'hoptics/**', 'patches/**', 'platformio.local.ini', 'MESHCORE_PIN']
   workflow_dispatch:
 
 permissions:
@@ -147,7 +148,8 @@ jobs:
   # the images, on a branch of their own (replaced on every build): the flasher page installs straight from it
   publish:
     needs: build
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    # pull requests publish only when labelled "testers", so one PR's test build can't be pushed off by another's
+    if: github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.labels.*.name, 'testers'))
     runs-on: ubuntu-latest
     env:
       DEST: ${{ github.event_name == 'push' && github.ref_name == 'main' && 'heltec-builds' || 'heltec-test' }}

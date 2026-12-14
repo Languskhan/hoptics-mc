@@ -63,7 +63,7 @@ our() { local o="$B/obj/$1.o"; shift; "$CXX" $OURF -c "$@" -o "$o"; objs+=("$o")
 # MeshCore: the core, the helpers the companion uses, and the companion itself
 for f in Dispatcher Identity Mesh Packet Utils; do cxx "mc_$f" "$MC/src/$f.cpp"; done
 for f in BaseChatMesh AdvertDataHelpers TxtDataHelpers IdentityStore TransportKeyStore RegionMap StaticPoolPacketManager \
-         ConfigSerializer DynamicConfigSerializer CommonRadioPrefs; do
+         ConfigSerializer DynamicConfigSerializer CommonRadioPrefs CommonGpsPrefs; do
   [ -f "$MC/src/helpers/$f.cpp" ] && cxx "mch_$f" "$MC/src/helpers/$f.cpp"
 done
 cxx mc_MyMesh "$MC/examples/companion_radio/MyMesh.cpp"
