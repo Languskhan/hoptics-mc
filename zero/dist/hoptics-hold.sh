@@ -6,9 +6,11 @@
 # screen is woken.
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
 (
+  n=0
   while :; do
     pkill -STOP -f M5CardputerZero
-    sleep 3
+    # every second while the boot settles (Hoptics redraws its screen over that time), every 3 after
+    if [ "$n" -lt 30 ]; then n=$((n + 1)); sleep 1; else sleep 3; fi
   done
 ) </dev/null >/dev/null 2>&1 &
 exit 0

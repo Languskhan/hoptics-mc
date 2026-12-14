@@ -707,7 +707,7 @@ int main(int argc, char **argv)
     // the home screen (the M5Stack launcher or Ground0) can still be drawing as Hoptics starts, or start later in the
     // boot and draw once before it's paused: the whole screen is drawn again a few times early on, so nothing it left
     // stays until something moves over it
-    static const uint32_t kRepaint[] = {1500, 4000, 10000, 30000};
+    static const uint32_t kRepaint[] = {1000, 2000, 3000, 4500, 6000, 8000, 10000, 15000, 20000, 30000};
     const uint32_t startedAt = monoMs();
     size_t repaintNext = 0;
     while (!gQuit) {
