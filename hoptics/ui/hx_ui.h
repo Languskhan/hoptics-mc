@@ -53,6 +53,9 @@ class App : public Ui
 
     enum Tab { T_HOME, T_MAP, T_LIVE, T_NODES, T_CHATS, T_MORE, T_COUNT };
     void selectTab(int t);
+    // from another screen (the Zero's TV): a node's page, or a direct chat, opened here
+    void showNode(const uint8_t key[6]) { openNode(key); }
+    void showChat(const ConvKey &k) { openChat(k); }
     bool screenOn(void) const { return awake; }
     // unread messages for another screen (the Zero's TV dashboard), over the chats pick() accepts: direct and
     // channel counts, and the chat with the newest unread message
