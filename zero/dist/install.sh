@@ -140,6 +140,7 @@ done
 # the home screen (the M5Stack launcher or Ground0): Hoptics in its list of apps, and a sudo rule that lets the Zero's
 # user start Hoptics from it, and lets Ground0's radio switch start and stop Hoptics Radio. Nothing else is allowed.
 install -m 0755 -o root -g root hoptics-open.sh /usr/local/lib/hoptics-zero/hoptics-open.sh
+install -m 0755 -o root -g root hoptics-hold.sh /usr/local/lib/hoptics-zero/hoptics-hold.sh
 ln -sfn /usr/local/lib/hoptics-zero/hoptics-open.sh /usr/local/bin/hoptics-open
 install -m 0755 -o root -g root hoptics-uninstall.sh /usr/local/lib/hoptics-zero/hoptics-uninstall.sh
 ln -sfn /usr/local/lib/hoptics-zero/hoptics-uninstall.sh /usr/local/bin/hoptics-zero-uninstall

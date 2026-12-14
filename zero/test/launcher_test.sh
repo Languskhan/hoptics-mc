@@ -11,7 +11,7 @@ ok() { echo "ok   $1"; }
 bad() { echo "FAIL $1"; fails=$((fails + 1)); }
 check() { if eval "$2"; then ok "$1"; else bad "$1"; fi; }
 
-for f in install.sh hoptics-open.sh hoptics-uninstall.sh hoptics-update.sh hoptics-tv.sh hoptics-cap-pins.sh; do
+for f in install.sh hoptics-open.sh hoptics-hold.sh hoptics-uninstall.sh hoptics-update.sh hoptics-tv.sh hoptics-cap-pins.sh; do
   check "$f parses" "sh -n '$D/$f'"
 done
 
@@ -37,6 +37,8 @@ ok "updater accepts every file name"
 
 # --- the units: the radio gives way to MeshZero and MeshZero to it
 check "radio conflicts with MeshZero" "grep -Eq '^Conflicts=.*meshzero\.service' '$D/hoptics-radio.service'"
+check "the home screen is kept paused while Hoptics runs" "grep -q '^ExecStartPost=+-/usr/local/lib/hoptics-zero/hoptics-hold.sh' '$D/hoptics-zero.service' && grep -q 'hoptics-hold.sh /usr/local/lib/hoptics-zero/hoptics-hold.sh' '$D/install.sh'"
+check "and woken after it stops" "grep -q '^ExecStopPost=+-/usr/bin/pkill -CONT -f M5CardputerZero' '$D/hoptics-zero.service'"
 check "radio conflicts with MeshCoreRPI" "grep -Eq '^Conflicts=.*raspberrypimc-companion\.service' '$D/hoptics-radio.service'"
 if command -v systemd-analyze >/dev/null; then
   mkdir -p "$T/units"

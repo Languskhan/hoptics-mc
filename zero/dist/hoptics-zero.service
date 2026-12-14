@@ -3,8 +3,8 @@ Description=Hoptics Zero (Hoptics-MC on the Cardputer Zero's screen and keyboard
 # Hoptics Radio drives the cap's LoRa radio; Hoptics Zero talks to it on 127.0.0.1:5000
 After=hoptics-radio.service
 Wants=hoptics-radio.service
-# after the user session that runs the home screen (the M5Stack launcher or Ground0) has started, so the home screen
-# is already there to be paused below and can't start drawing over Hoptics later in the boot
+# after the user session that runs the home screen (the M5Stack launcher or Ground0) has started, so it's usually
+# there to be paused below (hoptics-hold.sh catches it when it isn't)
 After=user@1000.service
 
 [Service]
@@ -19,6 +19,8 @@ StateDirectoryMode=0700
 # the stock M5Stack launcher draws on the same LCD: pause it while Hoptics runs, wake it after ("+": as root)
 ExecStartPre=+-/usr/bin/pkill -STOP -f M5CardputerZero
 ExecStart=/usr/local/bin/hoptics-zero $HOPTICS_ARGS
+# and keep it paused: a home screen that starts later in the boot, or comes back after a crash, is paused again
+ExecStartPost=+-/usr/local/lib/hoptics-zero/hoptics-hold.sh
 ExecStopPost=+-/usr/bin/pkill -CONT -f M5CardputerZero
 Restart=on-failure
 RestartSec=5
