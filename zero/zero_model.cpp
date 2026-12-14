@@ -141,7 +141,7 @@ const char *ZeroModel::linkSummary()
     for (auto &l : mtLinks) {
         if (!summary.empty())
             summary += "  ";
-        summary += l->name() + (l->up() ? ": up" : ": down");
+        summary += l->name() + (l->up() ? ": up" : everUp.count("mt:" + l->name()) && everUp["mt:" + l->name()] ? ": down" : ": not connected");
     }
     for (auto &l : links) {
         if (!summary.empty())
@@ -151,18 +151,21 @@ const char *ZeroModel::linkSummary()
     return summary.c_str();
 }
 
-std::string ZeroModel::linksDown(bool meshtastic) const
+std::string ZeroModel::linksDown(bool meshtastic, bool droppedOnly) const
 {
     std::string s;
-    if (meshtastic) {
+    auto check = [&](const std::string &name, bool up) {
+        bool &seen = everUp[(meshtastic ? "mt:" : "mc:") + name];
+        seen = seen || up;
+        if (!up && (seen || !droppedOnly))
+            s += (s.empty() ? "" : ", ") + name;
+    };
+    if (meshtastic)
         for (auto &l : mtLinks)
-            if (!l->up())
-                s += (s.empty() ? "" : ", ") + l->name();
-    } else {
+            check(l->name(), l->up());
+    else
         for (auto &l : links)
-            if (!l->up())
-                s += (s.empty() ? "" : ", ") + l->name();
-    }
+            check(l->name(), l->up());
     return s;
 }
 

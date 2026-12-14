@@ -39,7 +39,9 @@ class ZeroModel : public hx::Model
         return k.dm ? (k.key[0] == 'M' && k.key[1] == 'T') : k.channel == kMtChan;
     }
     const char *linkSummary(); // "cap: up  usb0: down"
-    std::string linksDown(bool meshtastic) const; // radios configured but not connected (names), "" when all are up
+    // radios configured but not connected (names), "" when all are up. droppedOnly: only those that were up at some
+    // point since start (one never plugged in isn't an alarm)
+    std::string linksDown(bool meshtastic, bool droppedOnly = false) const;
 
     // hx::Model
     hx::Role role() const override { return hx::Role::Companion; }
@@ -159,6 +161,7 @@ class ZeroModel : public hx::Model
     std::vector<Full> incoming; // a contact list being received
     ChannelSlot channels[40];
     uint32_t cver = 1;
+    mutable std::map<std::string, bool> everUp; // each radio link: up at some point since start
     hx::Stats st;
     std::deque<Cmd> q;
     bool inFlight = false;

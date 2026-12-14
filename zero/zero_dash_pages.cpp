@@ -911,6 +911,8 @@ void Dashboard::nodeRows(uint32_t now)
             snprintf(b, sizeof(b), "direct");
         else if (n.hops > 0)
             snprintf(b, sizeof(b), "%d hop%s", n.hops, n.hops == 1 ? "" : "s");
+        else if (n.relayed)
+            snprintf(b, sizeof(b), "relays to you"); // a repeater heard only by what it sent on
         else
             snprintf(b, sizeof(b), "-");
         setTxt(r.reach, b);

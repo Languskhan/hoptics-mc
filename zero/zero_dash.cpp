@@ -915,9 +915,11 @@ void Dashboard::notices(uint32_t now)
         if (fresh)
             snprintf(b, sizeof(b), LV_SYMBOL_BELL " %u new node%s", fresh, fresh == 1 ? "" : "s");
         showPill(ui.fresh[pr], b);
-        std::string dn = model.linksDown(pr == MT);
-        if (!ui.split) { // one section: a Meshtastic radio that is set up but unplugged shows here too
-            const std::string mt = model.linksDown(true);
+        // a radio that dropped out: red. One set up but never connected since start (a USB radio left unplugged)
+        // isn't an alarm: the header's link line says so quietly
+        std::string dn = model.linksDown(pr == MT, true);
+        if (!ui.split) { // one section: a Meshtastic radio that dropped out shows here too
+            const std::string mt = model.linksDown(true, true);
             dn += (dn.empty() || mt.empty() ? "" : ", ") + mt;
         }
         showPill(ui.down[pr], dn.empty() ? std::string() : LV_SYMBOL_WARNING " offline " + utf8Cut(dn.c_str(), 24));
@@ -977,12 +979,13 @@ void Dashboard::render()
     const int bat = model.batteryPercent();
     char clock[16];
     strftime(clock, sizeof(clock), "%H:%M:%S", &lt);
+    const std::string nm = utf8Cut(model.nodeName(), 24); // whole characters: an emoji is never cut in half
     if (bat > 100)
-        snprintf(b, sizeof(b), "%.24s   charging   %s", model.nodeName(), clock);
+        snprintf(b, sizeof(b), "%s   charging   %s", nm.c_str(), clock);
     else if (bat >= 0)
-        snprintf(b, sizeof(b), "%.24s   %d%%   %s", model.nodeName(), bat, clock);
+        snprintf(b, sizeof(b), "%s   %d%%   %s", nm.c_str(), bat, clock);
     else
-        snprintf(b, sizeof(b), "%.24s   %s", model.nodeName(), clock);
+        snprintf(b, sizeof(b), "%s   %s", nm.c_str(), clock);
     setText(hdrRight, b);
     notices(now);
 

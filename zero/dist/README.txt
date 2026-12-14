@@ -39,13 +39,13 @@ hoptics-zero). Plug the TV in before or after: one plugged in later shows the da
 shows packets per minute (MeshCore and Meshtastic), the noise floor over 24 hours, the most-heard nodes, the
 repeaters you hear through, and a live list. It starts from the packet log, so the last 24 hours are there right
 away. Add --hdmi-mirror to show the Zero's screens instead.
-Next to each section's title, tabs show unread messages (who from, never the text), new nodes and a radio that's
-offline.
+Next to each section's title, tabs show unread messages (who from, never the text), new nodes and a radio that
+dropped out (one set up but never plugged in only says "not connected" in the top line).
 
 Using the TV: the dashboard has two pages, Deck (the overview) and Nodes (every node heard in 24 hours), and each
 node has its own page. Plug a USB mouse into the Zero (or use a Bluetooth one already paired) and click anything: a
 tile opens the Nodes page filtered or sorted to match, a name opens that node, a point on a chart shows its time
-and counts. The wheel scrolls the Nodes list, the right button goes back. A cursor shows while the mouse moves.
+and counts. The wheel scrolls the Nodes list, the right button goes back. A cursor shows while the mouse is in use and hides after 30 seconds at rest.
 Keyboards: ctrl+T on the Zero hands its keys to the TV (the header says "Keys on the TV"); ctrl+T again, or ESC
 on the Deck, gives them back. A USB or Bluetooth keyboard works the same way. With the keys on the TV:
   arrows               move the highlight (on a chart: pick a point)
