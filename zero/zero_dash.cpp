@@ -661,42 +661,70 @@ void Dashboard::relay(Node &nd, uint32_t t, int rssi, int snr4)
 
 // the one repeater whose key starts with this hash (hex). sure: the hash has two or more bytes (one byte is
 // shared too often to put what it relayed on that repeater for good; it's still shown, as a likely name)
+// the contact list's repeaters, by key and by name, made again when the list changes size or a minute passes (it's
+// asked for every Last hop row and node every second: looking through every contact each time is too slow on the Zero)
+void Dashboard::repeaterIndex() const
+{
+    const uint32_t t = lv_tick_get();
+    if (repIndexAt && repIndexCount == model.contactCount() && t - repIndexAt < 60000)
+        return;
+    repIndexAt = t | 1;
+    repIndexCount = model.contactCount();
+    repKeys.clear();
+    repNames.clear();
+    hashNames.clear();
+    hx::Contact c;
+    for (size_t k = 0; k < model.contactCount(); k++)
+        if (model.contactAt(k, c) && c.type == hx::NodeType::Repeater) {
+            repKeys.push_back({{c.key[0], c.key[1], c.key[2]}, c.name});
+            repNames.insert(c.name);
+        }
+}
+
 std::string Dashboard::repeaterName(const std::string &hash, bool *sure) const
 {
     if (sure)
         *sure = false;
+    repeaterIndex();
+    if (auto it = hashNames.find(hash); it != hashNames.end()) {
+        if (sure)
+            *sure = !it->second.empty() && hash.size() >= 4;
+        return it->second;
+    }
+    const std::string who = repeaterLookup(hash);
+    if (hashNames.size() < 2000)
+        hashNames[hash] = who;
+    if (sure)
+        *sure = !who.empty() && hash.size() >= 4;
+    return who;
+}
+
+std::string Dashboard::repeaterLookup(const std::string &hash) const
+{
     const size_t n = std::min<size_t>(3, hash.size() / 2);
     if (!n || hash.size() != 2 * n)
         return "";
     uint8_t pre[3] = {};
     for (size_t k = 0; k < n; k++) {
+        if (!isxdigit((unsigned char)hash[2 * k]) || !isxdigit((unsigned char)hash[2 * k + 1]))
+            return ""; // hex only (no sign, no spaces)
         const char h[3] = {hash[2 * k], hash[2 * k + 1], 0};
-        char *end = nullptr;
-        const unsigned long v = strtoul(h, &end, 16);
-        if (!end || *end)
-            return "";
-        pre[k] = (uint8_t)v;
+        pre[k] = (uint8_t)strtoul(h, nullptr, 16);
     }
     std::string who;
-    hx::Contact c;
-    for (size_t k = 0; k < model.contactCount(); k++)
-        if (model.contactAt(k, c) && c.type == hx::NodeType::Repeater && !memcmp(c.key, pre, n)) {
+    for (auto &rk : repKeys)
+        if (!memcmp(rk.first.data(), pre, n)) {
             if (!who.empty())
                 return ""; // two repeaters share it
-            who = c.name;
+            who = rk.second;
         }
-    if (sure)
-        *sure = !who.empty() && n >= 2;
     return who;
 }
 
 bool Dashboard::isRepeater(const std::string &name) const
 {
-    hx::Contact c;
-    for (size_t k = 0; k < model.contactCount(); k++)
-        if (model.contactAt(k, c) && c.type == hx::NodeType::Repeater && name == c.name)
-            return true;
-    return false;
+    repeaterIndex();
+    return repNames.count(name) != 0;
 }
 
 // relays heard by a hash nobody was known for yet: once a contact list names its repeater (two or more bytes,
@@ -1037,7 +1065,7 @@ void Dashboard::render()
     // noise: the model keeps a reading every 5 minutes
     if (ui.noiseChart) {
         int16_t nh[288];
-        const int n = model.noiseHistory(nh, 288);
+        const int n = model.noiseTimeline(nh, 288); // the time it was off shows as a gap
         uint32_t sig = 2166136261u ^ (uint32_t)n;
         for (int i = 0; i < n; i++)
             sig = (sig ^ (uint16_t)nh[i]) * 16777619u;
@@ -1045,14 +1073,15 @@ void Dashboard::render()
             noiseSig = sig;
             for (int i = 0; i < 288; i++) {
                 const int src = i - (288 - n);
-                lv_chart_set_value_by_id(ui.noiseChart, ui.serNoise, (uint32_t)i, src >= 0 ? nh[src] : LV_CHART_POINT_NONE);
+                lv_chart_set_value_by_id(ui.noiseChart, ui.serNoise, (uint32_t)i, src >= 0 && nh[src] ? nh[src] : LV_CHART_POINT_NONE);
             }
             lv_chart_refresh(ui.noiseChart);
             if (ui.noiseNote) {
-                if (n > 1) {
-                    int lo = 0, hi = -200;
-                    for (int i = 0; i < n; i++)
-                        lo = std::min<int>(lo, nh[i]), hi = std::max<int>(hi, nh[i]);
+                int lo = 0, hi = -200, got = 0;
+                for (int i = 0; i < n; i++)
+                    if (nh[i])
+                        lo = std::min<int>(lo, nh[i]), hi = std::max<int>(hi, nh[i]), got++;
+                if (got > 1) {
                     snprintf(b, sizeof(b), "%d to %d", lo, hi);
                 } else {
                     snprintf(b, sizeof(b), "a reading every 5 min");

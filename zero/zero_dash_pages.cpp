@@ -1159,7 +1159,9 @@ void Dashboard::renderNode(uint32_t now)
         // one bar per repeater (its one- and two-byte hashes together), named when one known repeater has the hash
         std::vector<std::pair<std::string, uint32_t>> named;
         for (auto &vh : via) {
-            const std::string w = repeaterName(vh.first);
+            std::string w = repeaterName(vh.first);
+            if (w == nodeShown)
+                w.clear(); // a node never relays its own packet to us: the hash is another repeater's, one we don't know
             const std::string who = "via " + (w.empty() ? vh.first : w);
             auto it = std::find_if(named.begin(), named.end(), [&](auto &x) { return x.first == who; });
             if (it != named.end())

@@ -2,13 +2,50 @@
 #include "zero_dash.h"
 #include "zero_model.h"
 #include <cstdio>
+#include <ctime>
+#include <sys/stat.h>
 #include <cstring>
 #include <random>
 #include <string>
+static void writeNoise(const char *dir, uint32_t t, const int16_t *v, int n, size_t extra = 0) {
+    mkdir(dir, 0700);
+    std::string p = std::string(dir) + "/noise.bin";
+    FILE *f = fopen(p.c_str(), "wb");
+    fwrite(&t, 4, 1, f);
+    fwrite(v, 2, (size_t)n, f);
+    for (size_t i = 0; i < extra; i++) fputc(0x41, f);
+    fclose(f);
+}
+
 int main() {
+    int nf = 0;
+    { // the noise history across a restart: an hour off is 12 empty readings, the site check never sees them
+        const int16_t v[3] = {-100, -101, -99};
+        writeNoise("/tmp/hz-noise-test", (uint32_t)time(nullptr) - 3600, v, 3);
+        hz::ZeroModel nm("/tmp/hz-noise-test");
+        int16_t tl[288], h[288];
+        const int a = nm.noiseTimeline(tl, 288), b = nm.noiseHistory(h, 288);
+        if (a != 15 || tl[0] != -100 || tl[2] != -99 || tl[3] != 0 || tl[14] != 0 || b != 3 || h[2] != -99) { printf("noise timeline %d %d\n", a, b); nf++; }
+        int16_t two[2];
+        if (nm.noiseHistory(two, 2) != 2 || two[0] != -101 || two[1] != -99) { printf("noise: not the newest readings\n"); nf++; }
+        writeNoise("/tmp/hz-noise-test", (uint32_t)time(nullptr) - 90000, v, 3); // over a day off: fresh
+        hz::ZeroModel nm2("/tmp/hz-noise-test");
+        if (nm2.noiseTimeline(tl, 288) != 0) { printf("noise: a day-old history kept\n"); nf++; }
+        int16_t big[300];
+        for (int i = 0; i < 300; i++) big[i] = (int16_t)(i % 3 ? -90 : 32767); // too many, and out-of-range values
+        writeNoise("/tmp/hz-noise-test", (uint32_t)time(nullptr) - 300 * 500, big, 288, 1); // odd size: ignored
+        hz::ZeroModel nm3("/tmp/hz-noise-test");
+        if (nm3.noiseTimeline(tl, 288) != 0) { printf("noise: an odd-sized file read\n"); nf++; }
+        writeNoise("/tmp/hz-noise-test", (uint32_t)time(nullptr) - 300 * 200, big, 288);
+        hz::ZeroModel nm4("/tmp/hz-noise-test");
+        const int c = nm4.noiseTimeline(tl, 288);
+        int bad = 0;
+        for (int i = 0; i < c; i++) bad += tl[i] != 0 && (tl[i] > -20 || tl[i] < -150);
+        if (c > 288 || bad) { printf("noise: %d readings, %d out of range\n", c, bad); nf++; }
+    }
     hz::ZeroModel m("/tmp/hz-dash-test");
     hz::Dashboard d(m);
-    int fails = 0;
+    int fails = nf;
     const char *good = "{\"t\":1796400000,\"via\":\"cap\",\"type\":\"ADVERT\",\"hops\":2,\"hs\":1,\"path\":\"a17c\",\"rssi\":-90,\"snr\":5.25,\"name\":\"Folsom\"}";
     fails += !d.logLine(good, strlen(good), 0);
     const char *bad[] = {"", "{", "{\"t\":", "{\"t\":-5,\"type\":\"X\"}", "{\"t\":1e99,\"type\":\"ADVERT\"}", "{\"t\":1,\"type\":\"", "\"t\":1,\"type\":\"A\",\"path\":\"zzzzzzz\",\"hs\":99",

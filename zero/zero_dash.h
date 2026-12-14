@@ -15,6 +15,7 @@
 #include <deque>
 #include <functional>
 #include <map>
+#include <set>
 #include <memory>
 #include <string>
 #include <vector>
@@ -138,6 +139,13 @@ class Dashboard
     void mergeHops();                                       // relays by hash, credited to their repeater once known
     std::string repeaterName(const std::string &hash, bool *sure = nullptr) const; // the one repeater with that hash
     bool isRepeater(const std::string &name) const;
+    std::string repeaterLookup(const std::string &hash) const;
+    void repeaterIndex() const;
+    mutable std::vector<std::pair<std::array<uint8_t, 3>, std::string>> repKeys; // repeaters: key's first bytes, name
+    mutable std::set<std::string> repNames;
+    mutable std::map<std::string, std::string> hashNames; // hash -> its one repeater ("" none or shared)
+    mutable size_t repIndexCount = 0;
+    mutable uint32_t repIndexAt = 0;
     void render();
     void fillMc(uint32_t now);
     void fillMt(uint32_t now);

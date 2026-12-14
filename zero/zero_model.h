@@ -78,6 +78,7 @@ class ZeroModel : public hx::Model
     bool contactKeyHex(const uint8_t key[6], char out[65]) const override;
     int joinHashChannel(const char *name) override;
     int noiseHistory(int16_t *out, int max) const override;
+    int noiseTimeline(int16_t *out, int max) const; // a slot every 5 minutes, newest last; 0 where none was taken
     bool saveData(const char *name, const std::string &data) override;
     bool loadData(const char *name, std::string &out) const override;
     int uiPref(const char *key, int def) const override;

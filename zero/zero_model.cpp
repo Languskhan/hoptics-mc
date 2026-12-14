@@ -97,14 +97,23 @@ ZeroModel::ZeroModel(std::string dataDir) : dir(std::move(dataDir))
         uint32_t t;
         memcpy(&t, d.data(), 4);
         const uint32_t n = now();
-        if (n && t <= n && n - t < 3600) { // older than an hour: a gap the chart would hide, so start fresh
+        if (n && t <= n && n - t < 86400) { // within the chart's 24 hours: kept, with the time it was off as a gap
             int16_t tmp[288];
             const int cnt = (int)((d.size() - 4) / 2);
             memcpy(tmp, d.data() + 4, (size_t)cnt * 2);
             noiseN = 0;
             for (int i = 0; i < cnt; i++)
-                if (tmp[i] <= -20 && tmp[i] >= -150)
+                if ((tmp[i] <= -20 && tmp[i] >= -150) || tmp[i] == 0) // 0: a gap, kept as one
                     noise[noiseN++] = tmp[i];
+            // one empty reading per 5 minutes it was off (the next real one comes in at start), oldest dropped
+            int gaps = std::min<int>(288, (int)((n - t) / 300));
+            if (gaps > 0) {
+                const int keep = std::max(0, std::min(noiseN, 288 - gaps));
+                memmove(noise, noise + (noiseN - keep), sizeof(noise[0]) * (size_t)keep);
+                noiseN = keep;
+                while (gaps-- > 0 && noiseN < 288)
+                    noise[noiseN++] = 0;
+            }
         }
     }
 }
@@ -1414,7 +1423,18 @@ std::vector<std::string> ZeroModel::serialPorts() const
     return v;
 }
 
-int ZeroModel::noiseHistory(int16_t *out, int max) const
+int ZeroModel::noiseHistory(int16_t *out, int max) const // readings only (the site check's statistics)
+{
+    // the newest `max` readings, oldest first; the gaps of time it was off are left out
+    int n = 0;
+    for (int i = noiseN - 1; i >= 0 && n < max; i--)
+        if (noise[i])
+            out[n++] = noise[i];
+    std::reverse(out, out + n);
+    return n;
+}
+
+int ZeroModel::noiseTimeline(int16_t *out, int max) const // every 5 minutes, newest last; 0: no reading then
 {
     const int n = std::min(max, noiseN);
     memcpy(out, noise + (noiseN - n), sizeof(int16_t) * (size_t)n);
