@@ -102,6 +102,33 @@ int main() {
         fails += nodes == 0; // the random walk reached a node's page
         printf("dash walk: node pages %d, actions on the Zero %d\n", nodes, opened);
     }
+    // whose signal: a flood's signal is the last repeater's, not the sender's. Heard direct, the sender's own
+    {
+        hz::ZeroModel m2("/tmp/hz-dash-test2");
+        hz::Dashboard d2(m2);
+        const unsigned now = (unsigned)time(nullptr);
+        char l[400];
+        snprintf(l, sizeof(l), "{\"t\":%u,\"type\":\"ADVERT\",\"hops\":3,\"hs\":2,\"path\":\"a1b2c3d494d1\",\"rssi\":-41,\"snr\":11,\"name\":\"Far\"}", now - 100);
+        d2.logLine(l, strlen(l), 0);
+        snprintf(l, sizeof(l), "{\"t\":%u,\"type\":\"ADVERT\",\"hops\":0,\"rssi\":-97,\"snr\":-2,\"name\":\"Near\"}", now - 90);
+        d2.logLine(l, strlen(l), 0);
+        snprintf(l, sizeof(l), "{\"t\":%u,\"type\":\"GROUP_TEXT\",\"hops\":2,\"hs\":2,\"path\":\"0f5a94d1\",\"rssi\":-40,\"snr\":10}", now - 80);
+        d2.logLine(l, strlen(l), 0);
+        snprintf(l, sizeof(l), "{\"t\":%u,\"type\":\"ADVERT\",\"hops\":1,\"hs\":2,\"path\":\"94d1\",\"rssi\":-39,\"snr\":9,\"name\":\"Far\"}", now - 7 * 86400);
+        d2.logLine(l, strlen(l), 0); // a week old: none of the 24 h numbers
+        const auto far = d2.seen("Far"), near = d2.seen("Near"), hop = d2.seen("94d1", true), stale = d2.seen("a1b2", true);
+        if (!far.found || far.lastRssi != 0 || far.own24 != 1) { printf("relayed: the sender got the repeater's signal (%d)\n", far.lastRssi); fails++; }
+        if (!near.found || near.lastRssi != -97) { printf("direct: the sender's own signal missing\n"); fails++; }
+        if (!hop.found || hop.relay24 != 2 || hop.lastRssi != -40) { printf("relays by hash: %u, %d\n", hop.relay24, hop.lastRssi); fails++; }
+        if (stale.found) { printf("a hash not last on the path was credited\n"); fails++; }
+        // hostile paths: odd lengths, not hex, a hash size the path doesn't fit, huge hop counts
+        const char *paths[] = {"9", "zz", "94d", "94d1ff", "\xF0\x9F\x9F", "", "0000000000000000000000000000000000"};
+        for (const char *p : paths)
+            for (int hs = 0; hs <= 4; hs++) {
+                snprintf(l, sizeof(l), "{\"t\":%u,\"type\":\"TEXT\",\"hops\":%d,\"hs\":%d,\"path\":\"%s\",\"rssi\":-50,\"snr\":1}", now - 5, hs * 7, hs, p);
+                d2.logLine(l, strlen(l), 0);
+            }
+    }
     printf(fails ? "%d FAILED\n" : "dash tests: ok\n", fails);
     return fails;
 }

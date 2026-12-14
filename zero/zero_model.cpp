@@ -327,6 +327,18 @@ ZeroModel::Full *ZeroModel::byPrefix(const uint8_t key[6])
             return &f;
     return nullptr;
 }
+ZeroModel::Full *ZeroModel::repeaterByHash(const uint8_t *h, size_t n)
+{
+    Full *found = nullptr;
+    for (auto &f : contacts)
+        if (f.c.type == hx::NodeType::Repeater && n && n <= 6 && !memcmp(f.c.key, h, n)) {
+            if (found)
+                return nullptr; // two repeaters share it: can't say which
+            found = &f;
+        }
+    return found;
+}
+
 const ZeroModel::Full *ZeroModel::byPrefix(const uint8_t key[6]) const
 {
     return const_cast<ZeroModel *>(this)->byPrefix(key);
@@ -444,6 +456,17 @@ void ZeroModel::onFrame(size_t link, const uint8_t *p, size_t n)
                 c->c.lastHeard = pk.time;
                 cver++;
             }
+        // a flood came through a repeater: what we heard was that repeater's own transmission, so it was heard
+        // just now. Only a hash of two or more bytes that matches one known repeater counts (one byte is too often
+        // shared to say whose it was)
+        if (link == 0 && !pk.direct && pk.pathLen > 0 && pk.hashSize >= 2 && pk.hashSize <= 3) {
+            const size_t at = (size_t)(pk.pathLen - 1) * pk.hashSize;
+            if (at + pk.hashSize <= sizeof(pk.path))
+                if (Full *c = repeaterByHash(pk.path + at, pk.hashSize)) {
+                    c->c.lastHeard = pk.time;
+                    cver++;
+                }
+        }
         logPacket(pk, links[link]->name());
         if (ui)
             ui->onPacket(pk);

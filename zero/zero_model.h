@@ -12,7 +12,7 @@
 #include <string>
 #include <vector>
 
-#define HZ_VERSION "0.13.0-beta" // the one place the version is set (build.sh reads it for the Download page)
+#define HZ_VERSION "0.13.1-beta" // the one place the version is set (build.sh reads it for the Download page)
 
 namespace hz
 {
@@ -140,6 +140,7 @@ class ZeroModel : public hx::Model
     void parseContact(Reader &r);
     Full *byPrefix(const uint8_t key[6]);
     const Full *byPrefix(const uint8_t key[6]) const;
+    Full *repeaterByHash(const uint8_t *h, size_t n); // the one repeater whose key starts with h (none if 0 or 2+)
     void requestAll();
     std::string path(const char *name) const;
     void loadPrefs();
