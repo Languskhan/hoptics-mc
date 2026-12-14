@@ -10,6 +10,8 @@ Hoptics-MC is MIT-licensed (see `LICENSE`). The firmware it builds also contains
 | [Noto Emoji](https://github.com/googlefonts/noto-emoji) (Google) | SIL OFL 1.1 | The emoji in messages and names (`hoptics/ui/fonts`, licence alongside). |
 | [UnifrakturMaguntia](https://fonts.google.com/specimen/UnifrakturMaguntia) (Peter Wiegel) | SIL OFL 1.1 | Hellfire's blackletter titles on the web pages (embedded in `hoptics/web/themes.js`). |
 | [Grenze Gotisch](https://github.com/Omnibus-Type/Grenze-Gotisch) (Omnibus-Type) | SIL OFL 1.1 | Hail the Mesh's blackletter titles on the web pages (Bold, latin, embedded in `hoptics/web/themes.js`). |
+| [Atkinson Hyperlegible](https://www.brailleinstitute.org/freefont/) (Braille Institute of America) | SIL OFL 1.1 | High Contrast's text on the web pages (Regular, latin, embedded in `hoptics/web/themes.js`). |
+| [Press Start 2P](https://github.com/codeman38/PressStart2P) (codeman38) | SIL OFL 1.1 | 8-Bit Mesh's titles on the web pages (latin, embedded in `hoptics/web/themes.js`). |
 | [PNGdec](https://github.com/bitbank2/PNGdec) 1.1.7 (Larry Bank) | Apache-2.0 | Decoding the street map's tiles. |
 | [OpenStreetMap](https://www.openstreetmap.org/copyright) map data and tiles | ODbL / CC BY-SA | The street map, downloaded on the radio while it's in view; credited on the map. |
 | [RadioLib](https://github.com/jgromes/RadioLib), Arduino-ESP32, and MeshCore's own dependencies | MIT / LGPL-2.1 / Apache-2.0 | As pulled in by MeshCore. |
