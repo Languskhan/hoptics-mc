@@ -7,7 +7,7 @@ First time: set your region in More > Radio > Preset. Coming from MeshCoreRPI? T
 its identity, contacts and channels over; for another MeshCore companion use --import-from <its data folder>.
 Logs: journalctl -u hoptics-radio -u hoptics-zero -f
 
-Install:  tar xzf hoptics-zero.tar.gz && cd hoptics-zero && sudo ./install.sh
+Install:  tar xzf hoptics-zero.tar.gz && cd hoptics-zero && sudo ./install.sh   (Ground0 or the stock launcher: see "The home screen")
 
 Keys (the Cardputer Zero's printed legends)
   fn + F / X / Z / C   up, down, left, right       OK (Enter)   select / send
@@ -22,6 +22,7 @@ Keys (the Cardputer Zero's printed legends)
   ctrl + F             field flasher
   ctrl + W             RTL-SDR waterfall
   ctrl + D             the TV: Hoptics or the Pi desktop (see "The TV and the Pi desktop" below)
+  ctrl + Q             close Hoptics and go to the home screen (the radio keeps running)
 
 Two radios at once: plug a MeshCore companion board into USB, then add to /etc/hoptics-zero/hoptics-zero.env:
   HOPTICS_ARGS=--radio cap=tcp:127.0.0.1:5000 --radio usb0=serial:/dev/ttyACM0
@@ -80,5 +81,20 @@ and every file name in it, keeps the programs it replaces in /usr/local/lib/hopt
 installer, which keeps your settings, data and the radio's identity. Hoptics restarts by itself. What it did:
 journalctl -u hoptics-update. A Zero installed before 0.11 needs this installer run once to get the updater.
 
-Going back to the stock Zero: sudo systemctl disable --now hoptics-zero hoptics-radio. The M5Stack launcher comes
-back, and the desktop starts at boot as usual again.
+The home screen (the M5Stack launcher or Ground0)
+Hoptics is in the home screen's list of apps. ctrl+Q closes Hoptics and goes to the home screen; pick Hoptics there
+to come back. The radio keeps running either way, so the node stays on the mesh and the phone app stays connected.
+At boot Hoptics has the screen. To have the home screen at boot instead (Hoptics opens from it), run the installer
+with --boot launcher; --boot hoptics puts it back. Updates keep your choice.
+MeshZero (the stock Zero's Meshtastic service on the cap) is turned off at install: only one program can drive the
+cap's radio. Whatever starts MeshZero later (Ground0's M key, or by hand) stops Hoptics Radio cleanly instead
+of fighting over the radio; opening Hoptics starts Hoptics Radio again and stops MeshZero.
+Ground0: the installer points Ground0's radio switch at Hoptics Radio (radio_unit=hoptics-radio.service in
+~/.config/ground0/settings, unless you've set one), so the MESH/FREE chip shows Hoptics Radio, and radio apps from
+the Store (MeshCore, CardMesh and the rest) get the cap when they open and give it back to Hoptics Radio when they
+close. Installed Ground0 after Hoptics? Opening Hoptics from Ground0 once sets it up; Ground0 uses it from its next
+start. Apps that need MeshZero itself (1999 Online) won't find it while Hoptics is installed.
+
+Going back to the stock Zero: sudo hoptics-zero-uninstall. It removes Hoptics, turns MeshZero back on if Hoptics
+turned it off, and gives the home screen back. The radio's identity (/var/lib/hoptics-radio) and Hoptics' data
+(/var/lib/hoptics-zero) are kept, so installing again brings the same node back; delete them yourself to wipe them.

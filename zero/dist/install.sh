@@ -1,20 +1,42 @@
 #!/bin/sh
 # Installs (or updates) Hoptics Zero on the Cardputer Zero: Hoptics Radio (MeshCore, driving the Cap LoRa-1262) and
-# Hoptics Zero (the screens).  sudo ./install.sh [--import-from DIR]
+# Hoptics Zero (the screens).  sudo ./install.sh [--import-from DIR] [--boot hoptics|launcher]
 # Keeps /etc/hoptics-zero/hoptics-zero.env, the data in /var/lib/hoptics-zero and the radio's identity, contacts and
 # channels in /var/lib/hoptics-radio on an update. --import-from DIR: on the first install, carry the radio's identity,
 # contacts and channels over from another MeshCore companion's data folder (MeshCoreRPI's is found by itself).
+# --boot hoptics (the default): Hoptics has the screen from boot. --boot launcher: the home screen (the M5Stack launcher
+# or Ground0) comes up at boot and Hoptics opens from it; the radio runs from boot either way. Updates keep the choice.
 set -eu
 [ "$(id -u)" = 0 ] || { echo "run it with sudo: sudo ./install.sh"; exit 1; }
 cd "$(dirname "$0")"
 IMPORT=""
+BOOT=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --import-from) [ $# -ge 2 ] || { echo "--import-from needs a folder"; exit 2; }; IMPORT="$2"; shift 2 ;;
-    *) echo "unknown option: $1 (sudo ./install.sh [--import-from DIR])"; exit 2 ;;
+    --boot) [ $# -ge 2 ] && case "$2" in hoptics|launcher) true ;; *) false ;; esac || { echo "--boot needs hoptics or launcher"; exit 2; }
+      BOOT="$2"; shift 2 ;;
+    *) echo "unknown option: $1 (sudo ./install.sh [--import-from DIR] [--boot hoptics|launcher])"; exit 2 ;;
   esac
 done
 [ "$(uname -m)" = aarch64 ] || { echo "this build is for the Cardputer Zero (aarch64), not $(uname -m)"; exit 1; }
+install -d -m 0755 /etc/hoptics-zero
+# the Zero's own user (the one the home screen runs as, pi on a stock Zero): who ran sudo, else the one found the first
+# time (an update from ctrl+U runs as root with nobody's sudo)
+OWNER=""
+case "${SUDO_USER:-}" in ''|root) ;; *) OWNER=$SUDO_USER ;; esac
+[ -n "$OWNER" ] || OWNER=$(head -c 32 /etc/hoptics-zero/launcher-user 2>/dev/null | tr -cd 'a-z0-9_-')
+[ -n "$OWNER" ] || OWNER=pi
+printf '%s' "$OWNER" | grep -Eq '^[a-z_][a-z0-9_-]{0,31}$' && id "$OWNER" >/dev/null 2>&1 || { echo "can't tell which user the Zero's home screen runs as (tried $OWNER): run this with sudo from that user"; exit 1; }
+printf '%s\n' "$OWNER" > /etc/hoptics-zero/launcher-user
+# where Hoptics opens at boot: what this install was asked for, else what the last one was, else Hoptics
+[ -n "$BOOT" ] || BOOT=$(head -c 16 /etc/hoptics-zero/boot 2>/dev/null | tr -cd 'a-z')
+case "$BOOT" in hoptics|launcher) ;; *) BOOT=hoptics ;; esac
+APPS=/usr/share/APPLaunch
+if [ "$BOOT" = launcher ] && [ ! -d "$APPS/applications" ]; then
+  echo "--boot launcher: no M5Stack launcher or Ground0 here to open Hoptics from; using --boot hoptics"; BOOT=hoptics
+fi
+printf '%s\n' "$BOOT" > /etc/hoptics-zero/boot
 id hoptics >/dev/null 2>&1 || useradd --system --no-create-home --home-dir /var/lib/hoptics-zero --shell /usr/sbin/nologin hoptics
 for g in video input tty dialout plugdev; do getent group "$g" >/dev/null && usermod -aG "$g" hoptics; done
 install -m 0755 -o root -g root hoptics-zero /usr/local/bin/hoptics-zero
@@ -38,7 +60,19 @@ if [ ! -e /dev/spidev0.1 ] || [ ! -e /dev/i2c-1 ]; then
     echo "SPI or I2C is off and raspi-config isn't here: turn both on, reboot, then run this again"; exit 1
   fi
 fi
-# only one program can drive the cap's radio: a MeshCoreRPI companion is stopped (it can be started again later)
+# only one program can drive the cap's radio. MeshZero (the stock Zero's mesh service, Meshtastic on the cap) holds it
+# from boot and would leave Hoptics Radio hearing but never sending: it's turned off (hoptics-zero-uninstall turns it
+# back on). Hoptics Radio's service conflicts with it, so whatever starts it later stops Hoptics Radio cleanly instead
+# of the two fighting over the radio's pins.
+if systemctl is-enabled meshzero >/dev/null 2>&1 || systemctl is-active meshzero >/dev/null 2>&1; then
+  systemctl disable --now meshzero >/dev/null 2>&1 || true
+  touch /etc/hoptics-zero/meshzero-was-on
+  echo "turned MeshZero off: Hoptics Radio drives the cap now (sudo hoptics-zero-uninstall turns it back on)."
+fi
+if systemctl -q is-active meshtasticd 2>/dev/null; then
+  echo "note: meshtasticd is running. If it's set up for the cap's radio (not a USB one), stop it: sudo systemctl disable --now meshtasticd"
+fi
+# a MeshCoreRPI companion is stopped too (it can be started again later)
 OLD=/var/lib/raspberrypimc/userdata
 if systemctl is-enabled raspberrypimc-companion >/dev/null 2>&1 || systemctl is-active raspberrypimc-companion >/dev/null 2>&1; then
   systemctl disable --now raspberrypimc-companion >/dev/null 2>&1 || true
@@ -84,9 +118,7 @@ if systemctl -q is-active lightdm 2>/dev/null; then
   chmod 0644 /run/hoptics-tv/owner
 fi
 # builds for the field flasher: you copy them in (as pi), Hoptics only reads them
-OWNER=${SUDO_USER:-pi}
 install -d -m 2750 -o "$OWNER" -g hoptics /var/lib/hoptics-firmware
-install -d -m 0755 /etc/hoptics-zero
 [ -f /etc/hoptics-zero/hoptics-zero.env ] || install -m 0644 hoptics-zero.env /etc/hoptics-zero/hoptics-zero.env
 install -m 0644 hoptics-zero.env /etc/hoptics-zero/hoptics-zero.env.example
 # the 0.1 settings file had only the cap: add the phone-app relay that 0.2 turns on by default
@@ -105,8 +137,33 @@ for t in esptool:esptool rpicam-still:rpicam-apps zbarimg:zbar-tools python3:pyt
 done
 [ -z "$missing" ] || echo "optional tools not installed:$missing  (field flasher: esptool; QR scan: rpicam-apps zbar-tools; #alerts: python3; RTL-SDR waterfall: rtl-sdr)
   to add them: sudo apt install$missing"
+# the home screen (the M5Stack launcher or Ground0): Hoptics in its list of apps, and a sudo rule that lets the Zero's
+# user start Hoptics from it, and lets Ground0's radio switch start and stop Hoptics Radio. Nothing else is allowed.
+install -m 0755 -o root -g root hoptics-open.sh /usr/local/lib/hoptics-zero/hoptics-open.sh
+ln -sfn /usr/local/lib/hoptics-zero/hoptics-open.sh /usr/local/bin/hoptics-open
+install -m 0755 -o root -g root hoptics-uninstall.sh /usr/local/lib/hoptics-zero/hoptics-uninstall.sh
+ln -sfn /usr/local/lib/hoptics-zero/hoptics-uninstall.sh /usr/local/bin/hoptics-zero-uninstall
+S=/usr/bin/systemctl
+printf '# Hoptics Zero: the home screen opens Hoptics, and Ground0 hands the LoRa cap to and from Hoptics Radio\n%s ALL=(root) NOPASSWD: %s start hoptics-zero.service, %s start hoptics-radio.service, %s stop hoptics-radio.service\n' \
+  "$OWNER" "$S" "$S" "$S" > /etc/hoptics-zero/sudoers.tmp
+if command -v visudo >/dev/null && visudo -cqf /etc/hoptics-zero/sudoers.tmp; then
+  install -m 0440 -o root -g root /etc/hoptics-zero/sudoers.tmp /etc/sudoers.d/hoptics-zero
+else
+  echo "note: couldn't add the sudo rule, so the home screen can't open Hoptics (it still starts at boot)"
+fi
+rm -f /etc/hoptics-zero/sudoers.tmp
+if [ -d "$APPS/applications" ]; then
+  install -d -m 0755 "$APPS/share/images"
+  install -m 0644 -o root -g root hoptics_100.png "$APPS/share/images/hoptics_100.png"
+  install -m 0644 -o root -g root hoptics-zero.desktop "$APPS/applications/hoptics-zero.desktop"
+fi
+# Ground0's radio switch: Hoptics Radio in MeshZero's place (as the Zero's user, in its own settings file; an update
+# from ctrl+U can't reach home folders, and Hoptics does this itself the next time it's opened from the home screen)
+home=$(getent passwd "$OWNER" | cut -d: -f6)
+[ -z "$home" ] || runuser -u "$OWNER" -- env HOME="$home" sh /usr/local/lib/hoptics-zero/hoptics-open.sh --link-ground0 2>/dev/null || true
 systemctl daemon-reload
-systemctl enable hoptics-radio hoptics-zero >/dev/null
+systemctl enable hoptics-radio >/dev/null
+if [ "$BOOT" = hoptics ]; then systemctl enable hoptics-zero >/dev/null; else systemctl disable hoptics-zero >/dev/null 2>&1 || true; fi
 systemctl enable --now hoptics-update.path >/dev/null 2>&1 || echo "note: the updater (ctrl+U) couldn't be turned on"
 systemctl enable --now hoptics-tv.path >/dev/null 2>&1 || echo "note: the TV switch (ctrl+D) couldn't be turned on"
 if [ -n "$REBOOT" ]; then
@@ -122,7 +179,7 @@ if command -v ss >/dev/null && ss -ltnH 'sport = :5000' 2>/dev/null | grep -q .;
   exit 1
 fi
 systemctl restart hoptics-radio
-systemctl restart hoptics-zero
+if [ "$BOOT" = hoptics ]; then systemctl restart hoptics-zero; else systemctl try-restart hoptics-zero; fi
 sleep 2
 systemctl --no-pager --lines=4 status hoptics-radio || true
 systemctl --no-pager --lines=4 status hoptics-zero || true
@@ -130,4 +187,9 @@ echo
 echo "Hoptics Zero installed. Logs: journalctl -u hoptics-radio -u hoptics-zero -f   Settings: /etc/hoptics-zero/hoptics-zero.env"
 echo "First time? Set your region in More > Radio > Preset before you advert or send: the radio sends no adverts by itself."
 echo "TV (--hdmi): ctrl+D on the Zero gives the TV to the Pi desktop and back (over SSH: sudo hoptics-tv desktop|hoptics)."
-echo "To stop Hoptics and get the stock M5Stack launcher back: sudo systemctl disable --now hoptics-zero hoptics-radio"
+if [ "$BOOT" = hoptics ]; then
+  echo "Hoptics has the screen from boot; ctrl+Q goes to the home screen, and Hoptics is in its list of apps to come back."
+else
+  echo "Hoptics opens from the home screen (it's in the list of apps); ctrl+Q goes back. The radio runs from boot."
+fi
+echo "Change that: sudo ./install.sh --boot launcher (or --boot hoptics). To remove Hoptics: sudo hoptics-zero-uninstall"

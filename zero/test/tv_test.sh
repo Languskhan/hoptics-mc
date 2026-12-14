@@ -102,6 +102,13 @@ boot; echo '# HOPTICS_ARGS=--hdmi auto' > "$T/etc/hoptics-zero/hoptics-zero.env"
 boot; rm "$T/etc/hoptics-zero/hoptics-zero.env"; check "no settings file" 0
 boot; mkdir -p "$T/run/hoptics-tv"; echo desktop > "$OWN"; check "the desktop was chosen" 0
 boot; touch "$S/fail"; check "systemctl failing" 0
+# when the desktop starts it has the TV, written down for a Hoptics opened later; held back, nothing is written
+boot; rm "$S/zero-enabled"; check "Hoptics opens from the home screen" 0
+[ "$(cat "$OWN" 2>/dev/null)" = desktop ] || { echo "FAIL may-start: a desktop that starts should own the TV"; fails=$((fails + 1)); }
+boot; check "booting, Hoptics on the TV (again)" 1
+[ ! -e "$OWN" ] || { echo "FAIL may-start: a desktop held back shouldn't own the TV"; fails=$((fails + 1)); }
+boot; mkdir -p "$T/run/hoptics-tv"; echo hoptics > "$OWN"; echo running > "$S/system-state"; check "started by hand after Hoptics had it" 0
+[ "$(cat "$OWN")" = desktop ] || { echo "FAIL may-start: the desktop started by hand should own the TV"; fails=$((fails + 1)); }
 
 if [ $fails != 0 ]; then echo "$fails FAILED"; exit 1; fi
 echo "tv switch tests: ok"

@@ -3,6 +3,9 @@ Description=Hoptics Zero (Hoptics-MC on the Cardputer Zero's screen and keyboard
 # Hoptics Radio drives the cap's LoRa radio; Hoptics Zero talks to it on 127.0.0.1:5000
 After=hoptics-radio.service
 Wants=hoptics-radio.service
+# after the user session that runs the home screen (the M5Stack launcher or Ground0) has started, so the home screen
+# is already there to be paused below and can't start drawing over Hoptics later in the boot
+After=user@1000.service
 
 [Service]
 Type=simple
