@@ -109,6 +109,28 @@ int main() {
         int opened = 0, nodes = 0;
         d.openOnZero = [&opened](const uint8_t *) { opened++; };
         d.chatOnZero = [&opened, &d](const uint8_t *) { opened++; d.setKeys(true); };
+        // the Messages page: hostile chats (control characters, broken UTF-8, very long text), more than it shows
+        int reads = 0, msgPages = 0;
+        d.replyOnZero = [&opened, &d](const hx::ConvKey &) { opened++; d.setKeys(true); };
+        d.chats = [](size_t max) {
+            std::vector<hz::Dashboard::ChatItem> v;
+            for (size_t i = 0; i < 40 && v.size() < max; i++) {
+                hz::Dashboard::ChatItem c;
+                c.key.dm = i % 2, c.key.channel = (uint8_t)i, c.key.key[0] = (uint8_t)i;
+                c.title = i == 0 ? std::string(5000, 'T') : i == 1 ? "\x1b[31m\r\n#ff0000 \xF0\x9F" : "chat " + std::to_string(i);
+                c.unread = (unsigned)(i % 3), c.last = 2000000000u - (uint32_t)i, c.mt = i % 4 == 0;
+                v.push_back(c);
+            }
+            return v;
+        };
+        d.chatLines = [&reads](const hx::ConvKey &k, size_t max, bool read, std::vector<hz::Dashboard::ChatLine> &out) {
+            out.clear();
+            reads += read;
+            for (size_t i = 0; i < 200 && out.size() < max; i++)
+                out.push_back({i % 2 ? std::string(3000, '\x07') : "From \xE2\x82", std::string(k.channel % 2 ? 9000 : 3, 'x') + "\xF0\x9F\x98",
+                               (uint32_t)i, i % 3 == 0});
+            return k.channel != 7; // one chat that's gone
+        };
         std::mt19937 r2(9);
         for (int i = 0; i < 6000; i++) {
             const unsigned what = r2() % 10;
@@ -124,9 +146,10 @@ int main() {
                 d.mouseMove((int)(r2() % 200000) - 100000, (int)(r2() % 200000) - 100000);
             if (!d.keysOn())
                 d.setKeys(true);
-            if (d.pageShown() < 0 || d.pageShown() > 2)
+            if (d.pageShown() < 0 || d.pageShown() > 3)
                 fails++;
             nodes += d.pageShown() == 2;
+            msgPages += d.pageShown() == 3;
             if (i % 50 == 0) {
                 d.tick(5000 + (uint32_t)i * 40);
                 lv_timer_handler();
@@ -136,8 +159,11 @@ int main() {
             d.openNodePage(n), d.tick(1), lv_timer_handler();
         d.openNodePage("nobody at all"), lv_timer_handler();
         d.openNodePage(""), lv_timer_handler();
-        fails += nodes == 0; // the random walk reached a node's page
-        printf("dash walk: node pages %d, actions on the Zero %d\n", nodes, opened);
+        fails += nodes == 0;             // the random walk reached a node's page
+        fails += msgPages == 0 || !reads; // and Messages, which read what it showed
+        d.openMessages(1), lv_timer_handler();
+        fails += d.pageShown() != 3;
+        printf("dash walk: node pages %d, messages %d (reads %d), actions on the Zero %d\n", nodes, msgPages, reads, opened);
     }
     // whose signal: a flood's signal is the last repeater's, not the sender's. Heard direct, the sender's own
     {

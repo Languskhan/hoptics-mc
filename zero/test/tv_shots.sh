@@ -31,6 +31,24 @@ for day in sorted({time.strftime("%Y-%m-%d", time.gmtime(l["t"])) for l in lines
         for l in lines:
             if time.strftime("%Y-%m-%d", time.gmtime(l["t"])) == day: f.write(json.dumps(l, separators=(",", ":"), ensure_ascii=False) + "\n")
 P
+# chats on the Zero: a channel with unread lines (an emoji, a hostile one with control characters, a long one) and a
+# read direct chat, for the TV's Messages page
+python3 - "$D/chats" <<'C'
+import struct, sys, time
+now = int(time.time()); o = bytearray(b"HXC2")
+def s(t): b = t.encode(); o.extend(struct.pack("<H", len(b)) + b)
+def conv(dm, ch, key, title, unread, lines):
+    o.extend(struct.pack("<BB", dm, ch) + key); s(title); o.extend(struct.pack("<HIH", unread, lines[-1][2], len(lines)))
+    for frm, text, t, mine in lines:
+        o_line(frm, text, t, mine)
+def o_line(frm, text, t, mine):
+    s(frm); s(text); o.extend(struct.pack("<IBBbBB", t, mine, 4 if mine else 0, -1 if mine else 2, 0, 0))
+conv(0, 0, bytes(6), "Public", 2, [("Auburn W6EK", "Net check-in tonight at 7 \U0001F4FB", now - 900, 0),
+     ("", "Copy, I'll be on.", now - 800, 1), ("Hilltop Base", "Bell\x07 and\r\nnew line\x1b[31m red? #ff0000 recolor", now - 300, 0),
+     ("SacMesh Room", "A long one: " + "the mesh is looking good from up here " * 12, now - 120, 0)])
+conv(1, 0, bytes.fromhex("1111aabbccdd"), "Folsom Ridge Rptr", 0, [("Folsom Ridge Rptr", "Battery 4.1 V, all good", now - 7200, 0)])
+open(sys.argv[1], "wb").write(o)
+C
 python3 "$Z/test/mock_companion.py" $PC > "$OUT/mock.log" 2>&1 & M1=$!
 python3 "$Z/test/mock_meshtastic.py" $PM > "$OUT/mockmt.log" 2>&1 & M2=$!
 trap 'kill $M1 $M2 2>/dev/null' EXIT
@@ -50,6 +68,10 @@ STEPS=(
   "node-pick:@700,400;[]rrrr"    # its signal chart: a point picked
   "back-deck:bbb"                # ESC back to the Deck, and the keys back to the Zero
   "node-hop:@500,788;[]"         # a repeater from Last hop, clicked: what it relayed, its signal, its emoji name
+  "deck-again:@383,40;[]"        # the Deck tab
+  "msgs-mail:@340,110;[]"        # MeshCore's unread pill: Messages, on the newest unread chat (read now: the pill goes)
+  "msgs-dm:@200,511;[]"          # another chat, clicked
+  "msgs-tab:@630,40;[]"          # the Messages tab in the header
 )
 {
   sleep 6

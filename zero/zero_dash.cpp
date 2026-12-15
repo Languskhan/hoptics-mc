@@ -321,6 +321,7 @@ void Dashboard::build(bool split)
     deckControls();
     buildNodes();
     buildNode();
+    buildMsgs();
     lv_screen_load(scr);
     if (old)
         lv_obj_delete(old);
@@ -328,6 +329,7 @@ void Dashboard::build(bool split)
     lv_display_set_default(prev);
     renderAt = 0;
     rateSig = noiseSig = nodeSig = 0;
+    mSig.clear();
     nodesShownVer = ~0u;
     show(page, false);
 }
@@ -932,7 +934,7 @@ void showPill(lv_obj_t *p, const std::string &text)
         lv_label_set_text(p, text.c_str());
     lv_obj_remove_flag(p, LV_OBJ_FLAG_HIDDEN);
 }
-// "4 unread, last KJ6WEG" (who, never what: the messages stay on the Zero's own screen)
+// "4 unread, last KJ6WEG" (who; a click shows them on the Messages page)
 std::string mailText(const Dashboard::Unread &u)
 {
     const unsigned n = u.n;
@@ -1114,6 +1116,8 @@ void Dashboard::render()
         renderNodes(now);
     else if (page == P_NODE)
         renderNode(now);
+    else if (page == P_MSGS)
+        renderMsgs(false);
 }
 
 void Dashboard::fillMc(uint32_t now)

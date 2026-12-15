@@ -58,8 +58,25 @@ class Dashboard
     void pointTo(int x, int y);      // absolute (tests, and pointers that report a position)
     // actions that happen on the Zero's own screen (main wires them to the app)
     std::function<void(const uint8_t key[6])> openOnZero; // the node's page there
-    std::function<void(bool mt)> openUnread;              // the newest unread conversation, on the Zero
     std::function<void(const uint8_t key[6])> chatOnZero; // its direct chat there (the keys go back to the Zero)
+    std::function<void(const hx::ConvKey &k)> replyOnZero; // any chat there, to answer it (the keys go too)
+    // the Zero's chats, read on the TV's Messages page (main wires them to the app)
+    struct ChatItem {
+        hx::ConvKey key;
+        std::string title;
+        unsigned unread = 0;
+        uint32_t last = 0;
+        bool mt = false;
+    };
+    struct ChatLine {
+        std::string from, text;
+        uint32_t t = 0;
+        bool mine = false;
+    };
+    std::function<std::vector<ChatItem>(size_t max)> chats; // newest first
+    // a chat's newest lines, oldest first; read: shown on the TV, so its unread count clears. False: no such chat
+    std::function<bool(const hx::ConvKey &k, size_t max, bool read, std::vector<ChatLine> &out)> chatLines;
+    void openMessages(int pr = -1); // the Messages page: the newest chat with unread messages (of MC / MT), else the newest
     // for tests: the page shown and the control with the highlight
     int pageShown() const { return page; }
     lv_obj_t *focusedObj() const { return focused; }
@@ -167,7 +184,7 @@ class Dashboard
     uint32_t sum24(const std::array<uint32_t, 24> &a, uint32_t hour) const;
 
     // ---- pages and controls (zero_dash_pages.cpp) ----
-    enum Page { P_DECK = 0, P_NODES, P_NODE, P_COUNT };
+    enum Page { P_DECK = 0, P_NODES, P_NODE, P_MSGS, P_COUNT };
     void buildHeader();
     void deckControls(); // the Deck's tiles, rows and charts made clickable, and its chart buttons
     void buildNodes();
@@ -176,6 +193,8 @@ class Dashboard
     void back();
     void renderNodes(uint32_t now);
     void renderNode(uint32_t now);
+    void buildMsgs();
+    void renderMsgs(bool force);
     void nodeRows(uint32_t now);
     void act(lv_obj_t *o, int pg, std::function<void()> f); // clickable, focusable, on page pg (-1: the header)
     void focus(lv_obj_t *o);
@@ -193,7 +212,7 @@ class Dashboard
     std::vector<std::unique_ptr<std::function<void()>>> actions, oldActions;
     lv_obj_t *focused = nullptr;
     bool keys = false;
-    lv_obj_t *keysChip = nullptr, *tabs[2] = {};
+    lv_obj_t *keysChip = nullptr, *tabs[3] = {};
     // the pointer
     lv_indev_t *ptr = nullptr;
     lv_obj_t *cursor = nullptr;
@@ -233,6 +252,15 @@ class Dashboard
     lv_obj_t *ndOpen = nullptr, *ndChat = nullptr, *ndReset = nullptr, *ndNote = nullptr;
     uint32_t nodeSig = 0;
     int ndPick = -1; // the signal chart's picked quarter hour
+    // the Messages page: the chats down the left, the chosen one's newest lines on the right
+    static constexpr int kChatRows = 12, kMsgLines = 14;
+    std::vector<ChatItem> mChats;
+    hx::ConvKey mShown;
+    bool mHave = false;
+    std::array<lv_obj_t *, kChatRows> mRow{};
+    std::array<lv_obj_t *, kMsgLines> mLine{};
+    lv_obj_t *mTitle = nullptr, *mSub = nullptr, *mEmpty = nullptr, *mReply = nullptr;
+    std::string mSig; // what the page last showed: drawn again only when it changes
     std::vector<SigRing> rings;
     static constexpr size_t kRings = 800; // nodes with a signal history (the busiest stay: first come, first kept)
 

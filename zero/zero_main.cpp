@@ -764,17 +764,25 @@ int main(int argc, char **argv)
             return hz::Dashboard::Unread{u.dm + u.chan, u.from};
         };
         dash.openOnZero = [](const uint8_t key[6]) { gApp->showNode(key); };
-        dash.openUnread = [](bool mt) {
-            bool (*pick)(const hx::ConvKey &) = mt ? [](const hx::ConvKey &k) { return hz::ZeroModel::isMeshtastic(k); }
-                                                   : [](const hx::ConvKey &k) { return !hz::ZeroModel::isMeshtastic(k); };
-            if (!gApp->openNewestUnread(pick)) { // none unread any more: the Chats tab
-                const bool wasOn = gApp->screenOn();
-                gApp->key(hx::K_GOTO + hx::App::T_CHATS);
-                if (!wasOn) // a key on a dark screen only wakes it: a second one goes to the tab
-                    gApp->key(hx::K_GOTO + hx::App::T_CHATS);
-            }
-            gDash->setKeys(false); // reading and answering happen on the Zero: the keys go with them
-            gApp->toast("The newest unread chat is open on the Zero.");
+        dash.chats = [](size_t max) {
+            std::vector<hz::Dashboard::ChatItem> v;
+            for (const auto &c : gApp->chatsWhere([](const hx::ConvKey &) { return true; }, max))
+                v.push_back({c.key, c.title, c.unread, c.last, hz::ZeroModel::isMeshtastic(c.key)});
+            return v;
+        };
+        dash.chatLines = [](const hx::ConvKey &k, size_t max, bool read, std::vector<hz::Dashboard::ChatLine> &out) {
+            std::vector<hx::App::PeekLine> v;
+            out.clear();
+            if (!gApp->chatPeek(k, max, read, v))
+                return false;
+            for (auto &l : v)
+                out.push_back({std::move(l.from), std::move(l.text), l.time, l.mine});
+            return true;
+        };
+        dash.replyOnZero = [](const hx::ConvKey &k) {
+            gApp->showChat(k);
+            gDash->setKeys(false); // typing happens on the Zero: the keys go with the chat
+            gApp->toast("The chat is open here: type your reply.");
         };
         dash.chatOnZero = [](const uint8_t key[6]) {
             hx::ConvKey k;

@@ -41,13 +41,16 @@ hoptics-zero). Plug the TV in before or after: one plugged in later shows the da
 shows packets per minute (MeshCore and Meshtastic), the noise floor over 24 hours, the most-heard nodes, the
 repeaters you hear through, and a live list. It starts from the packet log, so the last 24 hours are there right
 away. Add --hdmi-mirror to show the Zero's screens instead.
-Next to each section's title, tabs show unread messages (who from, never the text), new nodes and a radio that
-dropped out (one set up but never plugged in only says "not connected" in the top line).
-Click the unread tab and the newest unread chat opens on the Zero (where it's read and answered). Click the new
-nodes tab and Nodes shows only the nodes first heard in the last hour (the New filter).
+Next to each section's title, tabs show unread messages (who from), new nodes and a radio that dropped out (one
+set up but never plugged in only says "not connected" in the top line).
+Click the unread tab and the Messages page opens on the newest unread chat. Click the new nodes tab and Nodes shows
+only the nodes first heard in the last hour (the New filter).
+Messages (a tab in the header too): your chats down the left, newest first, and the chosen one's latest lines on
+the right. Click a chat to read it; showing it marks it read on the Zero too. Message text shows on the TV, so
+anyone in the room can read it. "Reply on the Zero" opens the chat on the Zero, with the keys, to type an answer.
 
-Using the TV: the dashboard has two pages, Deck (the overview) and Nodes (every node heard in 24 hours), and each
-node has its own page. Plug a USB mouse into the Zero (or use a Bluetooth one already paired) and click anything: a
+Using the TV: the dashboard has three pages, Deck (the overview), Nodes (every node heard in 24 hours) and
+Messages, and each node has its own page. Plug a USB mouse into the Zero (or use a Bluetooth one already paired) and click anything: a
 tile opens the Nodes page filtered or sorted to match, a name opens that node, a point on a chart shows its time
 and counts. The wheel scrolls the Nodes list, the right button goes back. A cursor shows while the mouse is in use and hides after 30 seconds at rest.
 Keyboards: ctrl+T on the Zero hands its keys to the TV (the header says "Keys on the TV"); ctrl+T again, or ESC
