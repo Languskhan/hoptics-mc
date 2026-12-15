@@ -29,6 +29,7 @@ bash zero/test/run_parse.sh        # Cardputer Zero parsers, ASan/UBSan (after A
 sh zero/test/launcher_test.sh      # Cardputer Zero home-screen entry, installer scripts, units, sudo rule
 node harness/web/core_test.js      # the page's crypto and decoder
 node harness/web/scene_test.js     # chat links and pictures
+node harness/web/theme_feed_test.js # what the page hands the themes (node name, SNR)
 for f in hoptics/web/*.js; do node --check "$f"; done
 ```
 
