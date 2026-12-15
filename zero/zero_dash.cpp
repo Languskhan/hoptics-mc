@@ -1167,7 +1167,10 @@ void Dashboard::fillMc(uint32_t now)
     setText(ui.mcNoise.sub, st.noiseFloor > -95 ? "high: interference nearby" : st.noiseFloor ? "the cap's receiver" : "waiting");
     snprintf(b, sizeof(b), st.lastRssi ? "%d dBm" : "-", st.lastRssi);
     setText(ui.mcSignal.val, b);
-    snprintf(b, sizeof(b), "SNR %+.1f dB  rx %u  tx %u", st.lastSnr4 / 4.0, (unsigned)st.rx, (unsigned)st.tx);
+    if (st.lastRssi)
+        snprintf(b, sizeof(b), "SNR %+.1f dB  rx %u  tx %u", st.lastSnr4 / 4.0, (unsigned)st.rx, (unsigned)st.tx);
+    else
+        snprintf(b, sizeof(b), "nothing heard yet  tx %u", (unsigned)st.tx);
     setText(ui.mcSignal.sub, b);
     if (st.airtimeTxMs != 0xFFFFFFFFu)
         snprintf(b, sizeof(b), "%u s", (unsigned)(st.airtimeTxMs / 1000));

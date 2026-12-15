@@ -668,8 +668,10 @@ void ZeroModel::onFrame(size_t link, const uint8_t *p, size_t n)
             const uint32_t txs = r.u32();
             if (r.ok) {
                 st.noiseFloor = nf;
-                st.lastRssi = rs;
-                st.lastSnr4 = sn;
+                // the last packet's levels: until one is heard the chip's status register holds leftovers
+                // (SNR +29 dB after a reboot), so nothing counts before then (rx comes in the frame after)
+                st.lastRssi = st.rx ? rs : 0;
+                st.lastSnr4 = st.rx ? sn : 0;
                 st.airtimeTxMs = txs > 4000000 ? 0xFFFFFFFFu : txs * 1000;
             }
         } else if (t == 2) {
@@ -679,6 +681,8 @@ void ZeroModel::onFrame(size_t link, const uint8_t *p, size_t n)
             const uint32_t rf = r.u32(), rd = r.u32();
             if (r.ok) {
                 st.rx = rx;
+                if (!rx)
+                    st.lastRssi = 0, st.lastSnr4 = 0;
                 st.tx = tx;
                 st.rxFlood = rf;
                 st.rxDirect = rd;

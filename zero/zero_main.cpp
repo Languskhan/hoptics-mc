@@ -162,6 +162,44 @@ void tvModeset()
         fprintf(stderr, "[zero] TV: can't set its mode again: %s\n", strerror(errno));
 }
 
+// a small text file, whole (sysfs and /proc): empty when it can't be read
+std::string readSmall(const char *path, size_t max)
+{
+    std::string out;
+    const int fd = open(path, O_RDONLY | O_CLOEXEC);
+    if (fd < 0)
+        return out;
+    char b[1024];
+    for (ssize_t n; out.size() < max && (n = read(fd, b, sizeof(b))) > 0;)
+        out.append(b, std::min((size_t)n, max - out.size()));
+    close(fd);
+    return out;
+}
+
+// will the TV crop the dashboard (its EDID offers nothing as big as the framebuffer, and no video= forces a mode)?
+bool tvCropped()
+{
+    if (gHdmi.fd < 0 || !gHdmi.v.xres)
+        return false;
+    DIR *d = opendir("/sys/class/drm");
+    if (!d)
+        return false;
+    std::string conn;
+    while (dirent *e = readdir(d)) {
+        const char *n = e->d_name;
+        const size_t len = strlen(n);
+        if (len > 9 && !strncmp(n, "card", 4) && !strcmp(n + len - 9, "-HDMI-A-1")) {
+            conn = std::string("/sys/class/drm/") + n;
+            break;
+        }
+    }
+    closedir(d);
+    if (conn.empty() || readSmall((conn + "/status").c_str(), 64).compare(0, 9, "connected"))
+        return false;
+    const std::string cmd = readSmall("/proc/cmdline", 8192), modes = readSmall((conn + "/modes").c_str(), 16384);
+    return hz::tvCropRisk(cmd.c_str(), modes.c_str(), gHdmi.w, gHdmi.h);
+}
+
 // the TV's framebuffer now: still the size Hoptics laid the dashboard out for?
 bool tvSizeChanged()
 {
@@ -939,6 +977,17 @@ int main(int argc, char **argv)
         app.loop(ms);
         if (dashOn)
             dash.tick(ms);
+        // once, after the TV settled: a TV whose EDID can't show the framebuffer gets a cropped dashboard. Tell how
+        // to fix it (Hoptics can't change the boot settings itself)
+        static uint32_t cropCheckAt = monoMs() + 8000;
+        if (cropCheckAt && (int32_t)(ms - cropCheckAt) > 0) {
+            cropCheckAt = 0;
+            if (!fileFb && dashOn && tvCropped()) {
+                fprintf(stderr, "[zero] TV: its EDID offers nothing as big as %dx%d, so the picture is cropped. Fix: "
+                                "sudo hoptics-tv-mode 1080p, then reboot\n", gHdmi.w, gHdmi.h);
+                app.toast("TV cropped? Run sudo hoptics-tv-mode 1080p and reboot.");
+            }
+        }
         for (uint32_t &at : tvModesetAt)
             if (at && (int32_t)(ms - at) > 0) {
                 at = 0;
