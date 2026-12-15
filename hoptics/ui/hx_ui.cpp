@@ -5659,18 +5659,48 @@ App::Unread App::unreadWhere(bool (*pick)(const ConvKey &)) const
     return u;
 }
 
-bool App::openNewestUnread(bool (*pick)(const ConvKey &))
+std::vector<App::ChatPeek> App::chatsWhere(bool (*pick)(const ConvKey &), size_t max) const
 {
-    const Conv *best = nullptr;
+    std::vector<ChatPeek> v;
     for (const Conv &c : convs)
-        if (c.unread && pick(c.key) && (!best || c.last >= best->last))
-            best = &c;
-    if (!best)
-        return false;
-    const ConvKey k = best->key; // a copy: opening it can change the list
-    wake();                      // asked from elsewhere (the TV): the screen comes on to show it
-    openChat(k);
-    return true;
+        if (pick(c.key) && !c.lines.empty()) {
+            ChatPeek p; // set one by one: the ESP32 boards build this as C++11
+            p.key = c.key;
+            p.title = c.title.empty() ? convTitle(c.key) : c.title;
+            p.unread = c.unread;
+            p.last = c.last;
+            v.push_back(p);
+        }
+    std::stable_sort(v.begin(), v.end(), [](const ChatPeek &a, const ChatPeek &b) { return a.last > b.last; });
+    if (v.size() > max)
+        v.resize(max);
+    return v;
+}
+
+bool App::chatPeek(const ConvKey &k, size_t max, bool read, std::vector<PeekLine> &out)
+{
+    out.clear();
+    for (Conv &c : convs) {
+        if (!(c.key == k))
+            continue;
+        const size_t from = c.lines.size() > max ? c.lines.size() - max : 0;
+        for (size_t i = from; i < c.lines.size(); i++) {
+            PeekLine l;
+            l.from = c.lines[i].from;
+            l.text = c.lines[i].text;
+            l.time = c.lines[i].time;
+            l.mine = c.lines[i].mine;
+            out.push_back(l);
+        }
+        if (read && c.unread) {
+            c.unread = 0;
+            chatsChanged();
+            dirtyChats = true; // the Zero's chat list and badges catch up
+            refreshStatus();
+        }
+        return true;
+    }
+    return false;
 }
 
 void App::loop(uint32_t ms)

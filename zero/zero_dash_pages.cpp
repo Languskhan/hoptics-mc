@@ -1,4 +1,4 @@
-// Hoptics Zero: the TV dashboard's pages (Deck, Nodes, Node) and its controls: a mouse pointer, and keys that move a
+// Hoptics Zero: the TV dashboard's pages (Deck, Nodes, Node, Messages) and its controls: a mouse pointer, and keys that move a
 // highlight to the nearest control in the direction pressed. Everything clickable is reachable with the keys alone.
 // MIT licence, see LICENSE.
 #include "zero_dash.h"
@@ -480,6 +480,7 @@ void Dashboard::show(int p, bool remember)
         }
     setOn(tabs[0], p == P_DECK);
     setOn(tabs[1], p == P_NODES || p == P_NODE);
+    setOn(tabs[2], p == P_MSGS);
     // the highlight: the page's first control (the Node page: its first action), or none
     if (focused && std::find(focusable[P_COUNT].begin(), focusable[P_COUNT].end(), focused) == focusable[P_COUNT].end())
         focus(nullptr);
@@ -501,6 +502,8 @@ void Dashboard::show(int p, bool remember)
     } else if (p == P_NODE) {
         nodeSig = 0;
         renderNode(now);
+    } else if (p == P_MSGS) {
+        renderMsgs(true);
     }
     // the Nodes page starts on its first node, not on the advert buttons
     if (keys && p == P_NODES && nTotal > nFirst && nRows[0].row)
@@ -559,6 +562,7 @@ void Dashboard::buildHeader()
     lv_obj_set_style_pad_right(t, px(6), 0);
     tabs[0] = button(row, "Deck", TEXT, -1, [this] { show(P_DECK); });
     tabs[1] = button(row, "Nodes", TEXT, -1, [this] { show(P_NODES); });
+    tabs[2] = button(row, LV_SYMBOL_ENVELOPE "  Messages", TEXT, -1, [this] { openMessages(); });
     keysChip = button(row, keys ? LV_SYMBOL_KEYBOARD "  Keys on the TV   ctrl+T" : LV_SYMBOL_KEYBOARD "  Keys on the Zero   ctrl+T",
                       MUTED, -1, [this] { setKeys(!keys); });
     setOn(keysChip, keys);
@@ -593,14 +597,10 @@ void Dashboard::deckControls()
         });
     if (lv_obj_t *c = card(ui.mcContacts))
         act(c, pg, [this] { nFilter = ui.split ? 1 : 0, nSort = 3, nFirst = 0, show(P_NODES); });
-    // the notice tabs: unread messages open the newest conversation on the Zero (where they're read and answered),
-    // new nodes open Nodes showing only those
+    // the notice tabs: unread messages open Messages on the newest unread chat, new nodes open Nodes showing only those
     for (int pr = MC; pr <= MT; pr++) {
         if (ui.mail[pr])
-            act(ui.mail[pr], pg, [this, pr] {
-                if (openUnread)
-                    openUnread(pr == MT);
-            });
+            act(ui.mail[pr], pg, [this, pr] { openMessages(pr); });
         if (ui.fresh[pr])
             act(ui.fresh[pr], pg, [this] { nFilter = 3, nSort = 0, nFirst = 0, show(P_NODES); });
     }
@@ -881,7 +881,7 @@ void Dashboard::renderNodes(uint32_t now)
         setTxt(nCount, b);
     }
     nodeRows(now);
-    if (floodArmed && lv_tick_get() - floodArmed > 5000) { // not confirmed in time: back to a plain button
+    if (floodArmed && (int32_t)(lv_tick_get() - floodArmed) > 5000) { // not confirmed in time: back to a plain button
         floodArmed = 0;
         lv_label_set_text(lv_obj_get_child(floodBtn, 0), LV_SYMBOL_SHUFFLE "  Flood advert");
     }
@@ -941,7 +941,7 @@ void Dashboard::nodeRows(uint32_t now)
         snprintf(b, sizeof(b), "Nothing heard in the last 24 hours%s", nFilter ? " with this filter" : "");
     else
         b[0] = 0;
-    if (nMsgAt && lv_tick_get() - nMsgAt > 6000)
+    if (nMsgAt && (int32_t)(lv_tick_get() - nMsgAt) > 6000)
         nMsgAt = 0;
     if (!nMsgAt)
         setTxt(nFoot, b);
@@ -1254,6 +1254,207 @@ void Dashboard::renderNode(uint32_t now)
         setTxt(ndKey[i], i < d.size() ? d[i].first.c_str() : "");
         setTxt(ndVal[i], i < d.size() ? d[i].second.c_str() : "");
     }
+}
+
+// ---- Messages ----
+namespace
+{
+// a chat line for the screen: control characters become spaces (a line stays one paragraph), long ones are cut
+std::string screenText(const std::string &in, size_t max)
+{
+    std::string o = utf8Cut(in.c_str(), max);
+    for (char &ch : o)
+        if ((uint8_t)ch < 0x20 || ch == 0x7f)
+            ch = ' ';
+    if (o.size() < in.size())
+        o += "...";
+    return o;
+}
+
+// the same chat (as ConvKey's ==, which lives with the app: this file is also built without it, for tests)
+bool sameChat(const hx::ConvKey &a, const hx::ConvKey &b)
+{
+    return a.dm == b.dm && (a.dm ? memcmp(a.key, b.key, 6) == 0 : a.channel == b.channel);
+}
+
+void keySig(std::string &s, const hx::ConvKey &k)
+{
+    char b[24];
+    snprintf(b, sizeof(b), "%d.%u.%02x%02x%02x%02x%02x%02x|", k.dm, k.channel, k.key[0], k.key[1], k.key[2], k.key[3],
+             k.key[4], k.key[5]);
+    s += b;
+}
+} // namespace
+
+void Dashboard::openMessages(int pr)
+{
+    mHave = false;
+    if (chats) {
+        const auto v = chats(64);
+        const ChatItem *pick = nullptr;
+        for (const ChatItem &c : v) // the newest with something unread (of that protocol, when asked)
+            if (c.unread && (pr < 0 || c.mt == (pr == MT))) {
+                pick = &c;
+                break;
+            }
+        for (size_t i = 0; !pick && i < v.size(); i++) // else the newest of that protocol, else the newest
+            if (pr < 0 || v[i].mt == (pr == MT))
+                pick = &v[i];
+        if (!pick && !v.empty())
+            pick = &v[0];
+        if (pick)
+            mShown = pick->key, mHave = true;
+    }
+    if (page == P_MSGS)
+        renderMsgs(true);
+    else
+        show(P_MSGS);
+}
+
+void Dashboard::buildMsgs()
+{
+    lv_obj_t *pg = pageObj[P_MSGS];
+    const int P = P_MSGS;
+    lv_obj_t *top = lv_obj_create(pg);
+    lv_obj_remove_style_all(top);
+    lv_obj_set_size(top, px(936), px(30));
+    lv_obj_set_pos(top, px(12), px(46));
+    lv_obj_set_flex_flow(top, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(top, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(top, px(10), 0);
+    lv_obj_remove_flag(top, LV_OBJ_FLAG_SCROLLABLE);
+    button(top, LV_SYMBOL_LEFT "  Back", TEXT, P, [this] { back(); });
+    mkLabel(top, fHead, TEXT, "Messages");
+    mSub = mkLabel(top, fBody, MUTED, "");
+    lv_obj_set_flex_grow(mSub, 1);
+    mReply = button(top, LV_SYMBOL_EDIT "  Reply on the Zero", CYAN, P, [this] {
+        if (mHave && replyOnZero)
+            replyOnZero(mShown);
+    });
+
+    // the chats, newest first: a click shows one
+    lv_obj_t *lc = card(pg, 12, 84, 300, 444, "CHATS", CYAN);
+    const int rowH = (444 - 34) / kChatRows;
+    for (int i = 0; i < kChatRows; i++) {
+        lv_obj_t *l = mkLabel(lc, fList, TEXT, "");
+        lv_obj_set_pos(l, -px(3), px(19 + i * rowH));
+        lv_obj_set_width(l, px(290));
+        lv_obj_set_style_pad_hor(l, px(4), 0);
+        lv_obj_set_style_pad_ver(l, px(3), 0);
+        lv_obj_set_style_radius(l, px(5), 0);
+        lv_obj_set_style_border_width(l, 1, LV_STATE_CHECKED);
+        lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+        lv_obj_add_style(l, &stOn, LV_STATE_CHECKED);
+        act(l, P, [this, i] {
+            if ((size_t)i < mChats.size()) {
+                mShown = mChats[(size_t)i].key, mHave = true;
+                renderMsgs(true);
+            }
+        });
+        lv_obj_add_flag(l, LV_OBJ_FLAG_HIDDEN);
+        mRow[(size_t)i] = l;
+    }
+
+    // the chosen chat: its newest lines, the newest at the bottom (older ones go off the top)
+    lv_obj_t *rc = card(pg, 324, 84, 624, 444, nullptr, VIOLET);
+    mTitle = mkLabel(rc, fBody, TEXT, "");
+    lv_obj_set_width(mTitle, px(600));
+    lv_label_set_long_mode(mTitle, LV_LABEL_LONG_DOT);
+    lv_obj_t *box = lv_obj_create(rc);
+    lv_obj_remove_style_all(box);
+    lv_obj_set_pos(box, 0, px(32));
+    lv_obj_set_size(box, px(608), px(444 - 16 - 32));
+    lv_obj_set_flex_flow(box, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(box, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+    lv_obj_set_style_pad_row(box, px(7), 0);
+    lv_obj_remove_flag(box, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_remove_flag(box, LV_OBJ_FLAG_CLICKABLE);
+    for (int i = 0; i < kMsgLines; i++) {
+        lv_obj_t *l = mkLabel(box, fBody, TEXT, "");
+        lv_obj_set_width(l, lv_pct(100));
+        lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
+        lv_obj_add_flag(l, LV_OBJ_FLAG_HIDDEN);
+        mLine[(size_t)i] = l;
+    }
+    mEmpty = mkLabel(rc, fBody, MUTED, "No messages yet. They show here as they arrive.");
+    lv_obj_center(mEmpty);
+}
+
+void Dashboard::renderMsgs(bool force)
+{
+    if (!mTitle)
+        return;
+    mChats = chats ? chats(kChatRows) : std::vector<ChatItem>();
+    if (!mHave && !mChats.empty())
+        mShown = mChats[0].key, mHave = true;
+    std::vector<ChatLine> lines;
+    if (mHave && !(chatLines && chatLines(mShown, kMsgLines, true, lines)))
+        mHave = false; // gone (cleared on the Zero)
+    // drawn again only when something changed
+    std::string sig;
+    unsigned unreadAll = 0;
+    for (const ChatItem &c : mChats) {
+        keySig(sig, c.key);
+        sig += c.title + "|" + std::to_string(c.unread) + "|" + std::to_string(c.last) + "\n";
+        unreadAll += c.unread;
+    }
+    if (mHave)
+        keySig(sig, mShown);
+    for (const ChatLine &l : lines)
+        sig += std::to_string(l.t) + l.from + "|" + l.text + "\n";
+    if (!force && sig == mSig)
+        return;
+    mSig.swap(sig);
+
+    char b[96];
+    snprintf(b, sizeof(b), "%zu chat%s%s", mChats.size(), mChats.size() == 1 ? "" : "s",
+             unreadAll ? (", " + std::to_string(unreadAll) + " unread").c_str() : "");
+    setTxt(mSub, b);
+    const uint32_t now = (uint32_t)time(nullptr);
+    for (size_t i = 0; i < mRow.size(); i++) {
+        lv_obj_t *l = mRow[i];
+        if (i >= mChats.size()) {
+            lv_obj_add_flag(l, LV_OBJ_FLAG_HIDDEN);
+            continue;
+        }
+        const ChatItem &c = mChats[i];
+        std::string t = c.unread ? std::to_string(c.unread) + " new  " : std::string();
+        t += screenText(c.title, 40) + "   " + agoText(now, c.last);
+        setTxt(l, t.c_str());
+        lv_obj_set_style_text_color(l, c.unread ? AMBER : c.mt ? GREEN : CYAN, 0);
+        setOn(l, mHave && sameChat(c.key, mShown));
+        lv_obj_remove_flag(l, LV_OBJ_FLAG_HIDDEN);
+    }
+    std::string title;
+    if (mHave) {
+        for (const ChatItem &c : mChats)
+            if (sameChat(c.key, mShown))
+                title = screenText(c.title, 60);
+        if (title.empty())
+            title = "Chat";
+    }
+    setTxt(mTitle, title.c_str());
+    if (mHave)
+        lv_obj_remove_flag(mReply, LV_OBJ_FLAG_HIDDEN);
+    else
+        lv_obj_add_flag(mReply, LV_OBJ_FLAG_HIDDEN);
+    for (size_t i = 0; i < mLine.size(); i++) {
+        lv_obj_t *l = mLine[i];
+        if (i >= lines.size()) {
+            lv_obj_add_flag(l, LV_OBJ_FLAG_HIDDEN);
+            continue;
+        }
+        const ChatLine &m = lines[i];
+        const std::string t = clockText(m.t) + "   " + (m.mine ? std::string("You") : screenText(m.from, 32)) + ":  " +
+                              screenText(m.text, 300);
+        setTxt(l, t.c_str());
+        lv_obj_set_style_text_color(l, m.mine ? lv_color_mix(CYAN, TEXT, 140) : TEXT, 0);
+        lv_obj_remove_flag(l, LV_OBJ_FLAG_HIDDEN);
+    }
+    if (lines.empty())
+        lv_obj_remove_flag(mEmpty, LV_OBJ_FLAG_HIDDEN);
+    else
+        lv_obj_add_flag(mEmpty, LV_OBJ_FLAG_HIDDEN);
 }
 
 } // namespace hz
