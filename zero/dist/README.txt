@@ -41,6 +41,11 @@ hoptics-zero). Plug the TV in before or after: one plugged in later shows the da
 shows packets per minute (MeshCore and Meshtastic), the noise floor over 24 hours, the most-heard nodes, the
 repeaters you hear through, and a live list. It starts from the packet log, so the last 24 hours are there right
 away. Add --hdmi-mirror to show the Zero's screens instead.
+TV showing only a zoomed-in corner? Some TVs don't offer 1080p to the Zero, so HDMI falls back to a smaller mode
+under the 1080p picture (Hoptics says so on the Zero about 8 seconds after the TV comes on). Fix it with
+sudo hoptics-tv-mode 1080p (or 720p), then sudo reboot. It backs up the boot line first (cmdline.txt.hoptics-bak);
+sudo hoptics-tv-mode auto takes it out again, and plain hoptics-tv-mode shows what's set. The installer's
+--tv-mode 1080p does the same.
 Next to each section's title, tabs show unread messages (who from), new nodes and a radio that dropped out (one
 set up but never plugged in only says "not connected" in the top line).
 Click the unread tab and the Messages page opens on the newest unread chat. Click the new nodes tab and Nodes shows

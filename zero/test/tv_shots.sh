@@ -46,7 +46,7 @@ def o_line(frm, text, t, mine):
 conv(0, 0, bytes(6), "Public", 2, [("Auburn W6EK", "Net check-in tonight at 7 \U0001F4FB", now - 900, 0),
      ("", "Copy, I'll be on.", now - 800, 1), ("Hilltop Base", "Bell\x07 and\r\nnew line\x1b[31m red? #ff0000 recolor", now - 300, 0),
      ("SacMesh Room", "A long one: " + "the mesh is looking good from up here " * 12, now - 120, 0)])
-conv(1, 0, bytes.fromhex("1111aabbccdd"), "Folsom Ridge Rptr", 0, [("Folsom Ridge Rptr", "Battery 4.1 V, all good", now - 7200, 0)])
+conv(1, 0, bytes.fromhex("1111aabbccdd"), "Folsom Ridge Rptr", 0, [("Folsom Ridge Rptr", "Battery 4.1 V, all good", now - 2 * 86400, 0)])
 open(sys.argv[1], "wb").write(o)
 C
 python3 "$Z/test/mock_companion.py" $PC > "$OUT/mock.log" 2>&1 & M1=$!

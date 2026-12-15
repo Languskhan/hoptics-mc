@@ -1,22 +1,27 @@
 #!/bin/sh
 # Installs (or updates) Hoptics Zero on the Cardputer Zero: Hoptics Radio (MeshCore, driving the Cap LoRa-1262) and
-# Hoptics Zero (the screens).  sudo ./install.sh [--import-from DIR] [--boot hoptics|launcher]
+# Hoptics Zero (the screens).  sudo ./install.sh [--import-from DIR] [--boot hoptics|launcher] [--tv-mode 1080p|720p|auto]
 # Keeps /etc/hoptics-zero/hoptics-zero.env, the data in /var/lib/hoptics-zero and the radio's identity, contacts and
 # channels in /var/lib/hoptics-radio on an update. --import-from DIR: on the first install, carry the radio's identity,
 # contacts and channels over from another MeshCore companion's data folder (MeshCoreRPI's is found by itself).
 # --boot hoptics (the default): Hoptics has the screen from boot. --boot launcher: the home screen (the M5Stack launcher
 # or Ground0) comes up at boot and Hoptics opens from it; the radio runs from boot either way. Updates keep the choice.
+# --tv-mode 1080p|720p: for a TV that shows only a zoomed-in corner of the dashboard, force that HDMI mode at boot
+# (auto takes it out again); the same as sudo hoptics-tv-mode later. Takes a reboot.
 set -eu
 [ "$(id -u)" = 0 ] || { echo "run it with sudo: sudo ./install.sh"; exit 1; }
 cd "$(dirname "$0")"
 IMPORT=""
 BOOT=""
+TVMODE=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --import-from) [ $# -ge 2 ] || { echo "--import-from needs a folder"; exit 2; }; IMPORT="$2"; shift 2 ;;
     --boot) [ $# -ge 2 ] && case "$2" in hoptics|launcher) true ;; *) false ;; esac || { echo "--boot needs hoptics or launcher"; exit 2; }
       BOOT="$2"; shift 2 ;;
-    *) echo "unknown option: $1 (sudo ./install.sh [--import-from DIR] [--boot hoptics|launcher])"; exit 2 ;;
+    --tv-mode) [ $# -ge 2 ] && case "$2" in 1080p|720p|auto) true ;; *) false ;; esac || { echo "--tv-mode needs 1080p, 720p or auto"; exit 2; }
+      TVMODE="$2"; shift 2 ;;
+    *) echo "unknown option: $1 (sudo ./install.sh [--import-from DIR] [--boot hoptics|launcher] [--tv-mode 1080p|720p|auto])"; exit 2 ;;
   esac
 done
 [ "$(uname -m)" = aarch64 ] || { echo "this build is for the Cardputer Zero (aarch64), not $(uname -m)"; exit 1; }
@@ -142,6 +147,11 @@ done
 install -m 0755 -o root -g root hoptics-open.sh /usr/local/lib/hoptics-zero/hoptics-open.sh
 install -m 0755 -o root -g root hoptics-hold.sh /usr/local/lib/hoptics-zero/hoptics-hold.sh
 ln -sfn /usr/local/lib/hoptics-zero/hoptics-open.sh /usr/local/bin/hoptics-open
+install -m 0755 -o root -g root hoptics-tv-mode.sh /usr/local/lib/hoptics-zero/hoptics-tv-mode.sh
+ln -sfn /usr/local/lib/hoptics-zero/hoptics-tv-mode.sh /usr/local/bin/hoptics-tv-mode
+if [ -n "$TVMODE" ]; then
+  sh /usr/local/lib/hoptics-zero/hoptics-tv-mode.sh "$TVMODE" || echo "couldn't set the TV mode (see above)"
+fi
 install -m 0755 -o root -g root hoptics-uninstall.sh /usr/local/lib/hoptics-zero/hoptics-uninstall.sh
 ln -sfn /usr/local/lib/hoptics-zero/hoptics-uninstall.sh /usr/local/bin/hoptics-zero-uninstall
 S=/usr/bin/systemctl

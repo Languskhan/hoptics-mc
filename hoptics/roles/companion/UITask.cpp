@@ -678,8 +678,10 @@ hx::Stats UITask::stats() const
 #endif
     s.airtimeTxMs = the_mesh.getTotalAirTime();
     s.uptimeS = millis() / 1000;
-    s.lastRssi = (int16_t)radio_driver.getLastRSSI();
-    s.lastSnr4 = (int8_t)(radio_driver.getLastSNR() * 4);
+    if (s.rx) { // until a packet is heard the chip's status register holds leftovers, not a reading
+        s.lastRssi = (int16_t)radio_driver.getLastRSSI();
+        s.lastSnr4 = (int8_t)(radio_driver.getLastSNR() * 4);
+    }
     return s;
 }
 
