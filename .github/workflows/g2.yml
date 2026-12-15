@@ -13,12 +13,13 @@ name: Build Station G2 roles
 #                   MESHCORE_PIN, as for the RC32)
 # Every image carries HXBOARD:stationg2, and every image has its TX power capped in the radio driver at the board's
 # MAX_LORA_TX_POWER (tools/tx_cap.py): the G2's amplifier is damaged by more, and stock command lines don't check.
-# A push to main publishes to g2-builds; a pull request from this repository or a manual run to g2-beta.
+# A push to main publishes to g2-builds; a pull request from this repository labelled "testers", or a manual run, to g2-beta.
 on:
   push:
     branches: [main]
     paths: ['hoptics/**', 'patches/**', 'platformio.local.ini', 'MESHCORE_PIN', 'm7/**', 'tools/tx_cap.py', '.github/workflows/g2.yml']
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
     paths: ['.github/workflows/g2.yml', 'm7/**', 'hoptics/**', 'platformio.local.ini', 'tools/tx_cap.py']
   workflow_dispatch:
 
@@ -86,6 +87,27 @@ jobs:
           cp ../m7/src/* src/helpers/esp32/
           python ../m7/tools/make_page.py ../m7/web/hoptics.html src/helpers/esp32/HopticsPage.h
 
+      - name: Fix the KISS modem's display flag
+        if: matrix.env == 'Station_G2_kiss_modem'
+        # the observer source drops the screen here with "-U DISPLAY_CLASS": PlatformIO passes a bare -U to the compiler
+        # and keeps the define (the build fails on UITask.h). Take the define out with build_unflags instead
+        run: |
+          python - <<'PY'
+          import re
+          p = "mc/variants/station_g2/platformio.ini"
+          s = open(p).read()
+          m = re.search(r"(?ms)^\[env:Station_G2_kiss_modem\]\n.*?(?=^\[|\Z)", s)
+          assert m, "no Station_G2_kiss_modem section"
+          sec = m.group(0)
+          if "-U DISPLAY_CLASS" in sec:
+              new = sec.replace("  -U DISPLAY_CLASS\n", "").replace("build_flags =", "build_unflags =\n  -D DISPLAY_CLASS\nbuild_flags =", 1)
+              assert "-U DISPLAY_CLASS" not in new and new.count("build_unflags") == 1
+              s = s.replace(sec, new); open(p, "w").write(s)
+              print("display flag moved to build_unflags")
+          else:
+              print("no -U DISPLAY_CLASS: nothing to fix")
+          PY
+
       - name: Tag the image for this board
         if: matrix.src == 'observer' || matrix.src == 'stock'
         run: |
@@ -147,7 +169,8 @@ jobs:
   # the images, on a branch of their own (replaced on every build): the dashboard and the flasher page install from it
   publish:
     needs: build
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    # pull requests publish only when labelled "testers", so one PR's test build can't be pushed off by another's
+    if: github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.labels.*.name, 'testers'))
     runs-on: ubuntu-latest
     env:
       DEST: ${{ github.event_name == 'push' && github.ref_name == 'main' && 'g2-builds' || 'g2-beta' }}
@@ -167,7 +190,10 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add -A
-          git commit -qm "Station G2 images from ${GITHUB_SHA::7}"
+          # a pull request is named by its own head commit, not GitHub's test merge, so a later main build can tell its
+          # test build belongs to an open pull request and keeps it (below)
+          SRC="${{ github.event.pull_request.head.sha || github.sha }}"
+          git commit -qm "Station G2 images from ${SRC::7}"
           git push -qf "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${GITHUB_REPOSITORY}.git" "$DEST"
           # a new g2-builds also becomes g2-beta, unless g2-beta holds the build of a pull request that is still open: testers never get
           # an older build than the g2-builds channel (the pages compare version and build stamp, tools/build_stamp.sh)

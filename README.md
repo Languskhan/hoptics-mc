@@ -37,7 +37,7 @@ build by channel (Stable, Beta, Testing) and checks each file before it installs
 - **Live feed** (optional, off by default): over Wi-Fi, what your region's observers hear, from a CoreScope
   server's public live feed. The radio decodes those packets with its own channel keys, so your channels keep
   coming in when the radio can't hear the mesh, the map draws routes across the whole region, and a channel
-  message you send says how many observers heard it. (Without the feed, a channel message you send still says how
+  message you send says how many observers heard it. On the web page it is marked **✓ Verified** once at least 2 different observers heard it (change it to 1, 3 or 5, or turn it off, at the top of the Reach log; saved in that browser). (Without the feed, a channel message you send still says how
   many times the radio heard repeaters pass it on, and how many hops the farthest copy had travelled.) Receive only: nothing is sent over the internet.
 - **Web page** (optional, off by default): over Wi-Fi the radio serves a dashboard to phones and computers on the
   same network, signed in with a 6-digit PIN shown on the radio. Live traffic, a street map with live routes,
@@ -71,9 +71,12 @@ build by channel (Stable, Beta, Testing) and checks each file before it installs
 
 ## Web page themes and chart styles
 
-The companion page and the Hoptics dashboard (M7, G2, RC32, Heltec) share one look and one set of 11 themes, picked
+The companion page and the Hoptics dashboard (M7, G2, RC32, Heltec) share one look and one set of 21 themes, picked
 with the palette button at the top of the page: **Hoptics** (default), **Grid Runner**, **Outrun**, **Hellfire**,
-**Geometry**, **Terminal**, **Prism**, **Dracula**, **Nord**, **Tokyo Night** and **Catppuccin Mocha**. Each changes the
+**Hail the Mesh**, **Geometry**, **Terminal**, **Prism**, **Dracula**, **Nord**, **Tokyo Night**, **Catppuccin Mocha**,
+**Daylight**, **High Contrast**, **Night Ops**, **Vintage Shack**, **Topo**, **Sonar**, **Mount Struggle**, **8-Bit Mesh** and
+**Winter Lights**. Daylight, Topo, Vintage Shack and Mount Struggle are light; High Contrast is built for low vision (no motion,
+no blur, thick outlines, Atkinson Hyperlegible); Night Ops keeps everything dim red for night vision. Each changes the
 colours, glass, type, card shapes, the background art and the 3D valley behind the page. Charts carry the chart styles
 from Hoptics Scope (stacked and line time charts, week heatmap, packet flow, honeycomb, radar, bars), switched per card.
 Both are saved in your browser only: each person who opens the page picks their own, and nothing is sent to the node.
@@ -105,6 +108,12 @@ kits. Use it with the MeshCore apps over Bluetooth as usual; the web page is ext
 - **Without a screen:** hold the button for a second to turn the web page on (two flashes of the LED) or off (one
   long flash); the LED blinks slowly while it joins Wi-Fi. Three clicks make a new PIN (three quick flashes).
   The Bluetooth PIN is 123456, as on MeshCore's own screenless builds, until you set your own in the app.
+- **Internet feed:** the page's browser connects to the CoreScope feed (SacMesh's by default) by itself. To have the
+  radio pull it too, as the kits do with More → Connect → Live feed, press "Turn it on on the node" on the page's Device
+  tab (Internet feed card), or send `hx feed on` (`hx feed off` to stop, `hx feed server <address>` for another
+  CoreScope). Channel messages the radio didn't hear then come into its chats and the page's Messages (not the
+  MeshCore app), marked as via internet, and a channel message you send says how many observers heard it. Receive only; it uses more memory and
+  power, so it is off until you turn it on.
 - **A firmware update sent from the web page** waits two minutes for the button: the LED blinks fast (and the screen
   asks); click twice to install, hold to turn it down. Two clicks do nothing else on these boards, so an update can't be
   installed by a press meant for something else. A kit's firmware is refused on a bare board, and the other way round.

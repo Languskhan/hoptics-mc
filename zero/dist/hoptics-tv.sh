@@ -14,16 +14,22 @@ REQ=/var/lib/hoptics-zero/tv-request
 ENV=/etc/hoptics-zero/hoptics-zero.env
 
 if [ "${1:-}" = may-start ]; then
-  # any doubt and the desktop starts: this only holds it back while booting, for a Hoptics set up to use the TV
+  # any doubt and the desktop starts: this only holds it back while booting, for a Hoptics set up to use the TV.
+  # When the desktop does start, it has the TV: that's written down, so a Hoptics opened later from the home screen
+  # leaves the TV to it (ctrl+D hands it over) instead of both drawing on it.
+  go() {
+    { mkdir -p "$RUN" && printf 'desktop\n' > "$RUN/owner.tmp" && chmod 0644 "$RUN/owner.tmp" && mv -f "$RUN/owner.tmp" "$RUN/owner"; } 2>/dev/null || true
+    exit 0
+  }
   [ "$(head -c 16 "$RUN/owner" 2>/dev/null)" = desktop ] && exit 0
-  systemctl -q is-enabled hoptics-zero.service 2>/dev/null || exit 0
-  grep -Eq '^[[:space:]]*HOPTICS_ARGS=.*--hdmi' "$ENV" 2>/dev/null || exit 0
+  systemctl -q is-enabled hoptics-zero.service 2>/dev/null || go
+  grep -Eq '^[[:space:]]*HOPTICS_ARGS=.*--hdmi' "$ENV" 2>/dev/null || go
   case "$(systemctl is-system-running 2>/dev/null)" in
     initializing|starting)
       echo "hoptics-tv: the TV is Hoptics' at boot (ctrl+D on the Zero, or sudo hoptics-tv desktop, starts the desktop)"
       exit 1 ;;
   esac
-  exit 0
+  go
 fi
 
 set -eu

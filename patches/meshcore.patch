@@ -1,8 +1,8 @@
 diff --git a/examples/companion_radio/MyMesh.cpp b/examples/companion_radio/MyMesh.cpp
-index f32ea67..bdaae89 100644
+index 2ca0c97..614bbd5 100644
 --- a/examples/companion_radio/MyMesh.cpp
 +++ b/examples/companion_radio/MyMesh.cpp
-@@ -288,7 +288,22 @@ uint8_t MyMesh::getExtraAckTransmitCount() const {
+@@ -289,7 +289,22 @@ uint8_t MyMesh::getExtraAckTransmitCount() const {
    return _prefs.multi_acks;
  }
  
@@ -25,7 +25,7 @@ index f32ea67..bdaae89 100644
    if (_serial->isConnected() && len + 3 <= MAX_FRAME_SIZE) {
      int i = 0;
      out_frame[i++] = PUSH_CODE_LOG_RX_DATA;
-@@ -552,6 +567,9 @@ void MyMesh::onSignedMessageRecv(const ContactInfo &from, mesh::Packet *pkt, uin
+@@ -539,6 +554,9 @@ void MyMesh::onSignedMessageRecv(const ContactInfo &from, mesh::Packet *pkt, uin
    markConnectionActive(from);
    // from.sync_since change needs to be persisted
    dirty_contacts_expiry = futureMillis(LAZY_CONTACTS_WRITE_DELAY);
@@ -36,10 +36,10 @@ index f32ea67..bdaae89 100644
  }
  
 diff --git a/examples/companion_radio/MyMesh.h b/examples/companion_radio/MyMesh.h
-index 944790d..a0d1c3f 100644
+index 28694b8..4266949 100644
 --- a/examples/companion_radio/MyMesh.h
 +++ b/examples/companion_radio/MyMesh.h
-@@ -88,6 +88,11 @@ struct AdvertPath {
+@@ -85,6 +85,11 @@ struct AdvertPath {
  };
  
  class MyMesh : public BaseChatMesh, public DataStoreHost {
@@ -49,9 +49,9 @@ index 944790d..a0d1c3f 100644
 +  void logTx(mesh::Packet* packet, int len) override;
 +#endif
  public:
-   class Listener {
-     public:
-@@ -290,4 +295,11 @@ private:
+   MyMesh(mesh::Radio &radio, mesh::RNG &rng, mesh::RTCClock &rtc, SimpleMeshTables &tables, DataStore& store);
+ 
+@@ -266,4 +271,11 @@ private:
    AdvertPath advert_paths[ADVERT_PATH_TABLE_SIZE]; // circular table
  };
  
@@ -64,11 +64,11 @@ index 944790d..a0d1c3f 100644
  extern MyMesh the_mesh;
 +#endif
 diff --git a/examples/companion_radio/main.cpp b/examples/companion_radio/main.cpp
-index 839d495..7a241be 100644
+index 57a33c1..b722486 100644
 --- a/examples/companion_radio/main.cpp
 +++ b/examples/companion_radio/main.cpp
 @@ -114,11 +114,18 @@ MultiSerialInterface interface_manager;
- 
+ /* GLOBAL OBJECTS */
  StdRNG fast_rng;
  SimpleMeshTables tables;
 +#ifdef HOPTICS_UI
@@ -86,8 +86,8 @@ index 839d495..7a241be 100644
    while (1) ;
  }
  
-@@ -132,8 +139,18 @@ void halt() {
-   bool wifi_enabled = false;   // set at boot from prefs; false also when the effective SSID is blank
+@@ -136,8 +143,18 @@ void halt() {
+ static void loopDuringDisplayRefresh();
  #endif
  
 +#ifdef HOPTICS_UI
@@ -105,7 +105,7 @@ index 839d495..7a241be 100644
    board.begin();
  
  #ifdef HAS_EXTERNAL_WATCHDOG
-@@ -152,8 +169,10 @@ void setup() {
+@@ -156,8 +173,10 @@ void setup() {
      disp->endFrame();
    }
  #endif
@@ -116,7 +116,7 @@ index 839d495..7a241be 100644
  
    fast_rng.begin(radio_driver.getRngSeed());
  
-@@ -179,8 +198,10 @@ void setup() {
+@@ -183,8 +202,10 @@ void setup() {
    the_mesh.begin();
  #elif defined(ESP32)
    SPIFFS.begin(true);
@@ -127,7 +127,7 @@ index 839d495..7a241be 100644
  #else
    #error "need to define filesystem"
  #endif
-@@ -275,7 +296,9 @@ void setup() {
+@@ -315,7 +336,9 @@ void setup() {
  #endif
  
    the_mesh.startInterface(interface_manager);
@@ -137,10 +137,10 @@ index 839d495..7a241be 100644
  
  #if ENV_INCLUDE_GPS == 1
    the_mesh.applyGpsPrefs();
-@@ -284,9 +307,11 @@ void setup() {
- #ifdef DISPLAY_CLASS
-   ui_task.begin(disp, &sensors, the_mesh.getNodePrefs());  // still want to pass this in as dependency, as prefs might be moved
-   the_mesh.setListener(&ui_task);
+@@ -327,9 +350,11 @@ void setup() {
+ #ifdef EINK_REFRESH_LOOP
+   if (disp != NULL) disp->setBusyHook(loopDuringDisplayRefresh);
+ #endif
 +  HX_STEP(7);
  #endif
  
@@ -148,9 +148,9 @@ index 839d495..7a241be 100644
 +  HX_STEP(8);
  }
  
- void loop() {
+ // Work that must keep running even while the UI is blocked (e.g. by an e-ink refresh).
 diff --git a/src/helpers/radiolib/RadioLibWrappers.cpp b/src/helpers/radiolib/RadioLibWrappers.cpp
-index e4d2ba1..bdd784c 100644
+index 0faeeba..e9f5867 100644
 --- a/src/helpers/radiolib/RadioLibWrappers.cpp
 +++ b/src/helpers/radiolib/RadioLibWrappers.cpp
 @@ -125,6 +125,10 @@ bool RadioLibWrapper::isInRecvMode() const {
@@ -165,10 +165,10 @@ index e4d2ba1..bdd784c 100644
    int len = 0;
    if (state & STATE_INT_READY) {
 diff --git a/src/helpers/radiolib/RadioLibWrappers.h b/src/helpers/radiolib/RadioLibWrappers.h
-index 77dd931..c082381 100644
+index 02ce834..c219fce 100644
 --- a/src/helpers/radiolib/RadioLibWrappers.h
 +++ b/src/helpers/radiolib/RadioLibWrappers.h
-@@ -62,6 +62,10 @@ public:
+@@ -66,6 +66,10 @@ public:
    void triggerNoiseFloorCalibrate(int threshold) override;
    void setCADEnabled(bool enable) override { _cad_enabled = enable; }
    void resetAGC() override;
@@ -180,10 +180,10 @@ index 77dd931..c082381 100644
    void loop() override;
  
 diff --git a/src/helpers/sensors/EnvironmentSensorManager.cpp b/src/helpers/sensors/EnvironmentSensorManager.cpp
-index 0dc892c..32efd7f 100644
+index d038031..5b6db54 100644
 --- a/src/helpers/sensors/EnvironmentSensorManager.cpp
 +++ b/src/helpers/sensors/EnvironmentSensorManager.cpp
-@@ -219,8 +219,15 @@ static RAK12500LocationProvider RAK12500_provider;
+@@ -169,8 +169,15 @@ static RAK12035_SoilMoisture RAK12035;
  
  static void scanI2CBus(TwoWire* wire, bool found[128]) {
    for (uint8_t addr = 0x08; addr < 0x78; addr++) {
@@ -199,25 +199,21 @@ index 0dc892c..32efd7f 100644
    }
  }
  
-@@ -624,11 +631,17 @@ static const size_t SENSOR_TABLE_SIZE = (sizeof(SENSOR_TABLE) / sizeof(SENSOR_TA
+@@ -580,7 +587,13 @@ static const size_t SENSOR_TABLE_SIZE = (sizeof(SENSOR_TABLE) / sizeof(SENSOR_TA
  
  bool EnvironmentSensorManager::begin() {
    #if ENV_INCLUDE_GPS
 +  #ifdef HOPTICS_UI
 +  Serial.println("hoptics: sensors: GPS");
 +  #endif
-   #ifdef RAK_WISBLOCK_GPS
-   rakGPSInit();
-   #else
    initBasicGPS();
-   #endif
 +  #ifdef HOPTICS_UI
 +  Serial.printf("hoptics: sensors: GPS %s\n", gps_detected ? "found" : "not found");
 +  #endif
    #endif
  
    #if ENV_PIN_SDA && ENV_PIN_SCL
-@@ -660,6 +673,9 @@ bool EnvironmentSensorManager::begin() {
+@@ -612,6 +625,9 @@ bool EnvironmentSensorManager::begin() {
        MESH_DEBUG_PRINTLN("%s not detected at I2C address %02X", def.name, def.address);
        continue;
      }
@@ -227,26 +223,28 @@ index 0dc892c..32efd7f 100644
      uint8_t n = def.init(TELEM_WIRE, def.address);
      if (n == 0) {
        MESH_DEBUG_PRINTLN("%s found at %02X but failed to initialize", def.name, def.address);
-diff --git a/src/helpers/sensors/MicroNMEALocationProvider.h b/src/helpers/sensors/MicroNMEALocationProvider.h
-index 37ef576..0ef02c8 100644
---- a/src/helpers/sensors/MicroNMEALocationProvider.h
-+++ b/src/helpers/sensors/MicroNMEALocationProvider.h
-@@ -22,6 +22,13 @@
-     #endif
- #endif
+diff --git a/src/helpers/sensors/NmeaGpsDriver.h b/src/helpers/sensors/NmeaGpsDriver.h
+index 9beacdc..9cca475 100644
+--- a/src/helpers/sensors/NmeaGpsDriver.h
++++ b/src/helpers/sensors/NmeaGpsDriver.h
+@@ -204,6 +204,15 @@ class NmeaGpsDriver : public GpsDriver {
+ public:
+     NmeaGpsDriver() = default;
  
 +#ifdef HOPTICS_GPS_EN_ACTIVE
-+    // Hoptics-MC: a board whose GPS enable level is only known once it has started (ThinkNode M9: v1.0 low, v1.1 high)
-+    int hoptics_gps_en_active(void);
-+    #undef GPS_EN_ACTIVE
-+    #define GPS_EN_ACTIVE (hoptics_gps_en_active())
++    // Hoptics-MC: a board whose GPS enable level is only known once it has started (ThinkNode M9: v1.0 low, v1.1
++    // high). The driver is built before the board is identified, so the board sets the level once it knows.
++    void setEnableActive(int active) {
++        _enableActive = active;
++        if (_enablePin != -1 && !_started) digitalWrite(_enablePin, !_enableActive);   // stays off until begin()
++    }
 +#endif
 +
- #ifndef GPS_RESET
-     #ifdef PIN_GPS_RESET
-         #define GPS_RESET PIN_GPS_RESET
+     NmeaGpsDriver(UART_TYPE& serial, int txPin = PIN_GPS_TX, int rxPin = PIN_GPS_RX,
+                   int resetPin = GPS_RESET, int enablePin = GPS_EN,
+                   RefCountedDigitalPin* peripheralPower = nullptr,
 diff --git a/variants/lilygo_tdeck/target.cpp b/variants/lilygo_tdeck/target.cpp
-index d20c56a..b635f57 100644
+index 74026a2..aad05c9 100644
 --- a/variants/lilygo_tdeck/target.cpp
 +++ b/variants/lilygo_tdeck/target.cpp
 @@ -4,7 +4,13 @@
@@ -324,10 +322,30 @@ index bf55863..f23f919 100644
    // power on screen
    pinMode(VEXT_ENABLE, OUTPUT);
 diff --git a/variants/thinknode_m9/target.cpp b/variants/thinknode_m9/target.cpp
-index 3cbd7d7..f0a7383 100644
+index aa1cc5b..6e87e0d 100644
 --- a/variants/thinknode_m9/target.cpp
 +++ b/variants/thinknode_m9/target.cpp
-@@ -53,6 +53,25 @@ bool radio_init() {
+@@ -12,6 +12,9 @@ AutoDiscoverRTCClock rtc_clock(fallback_clock);
+ #ifdef ENV_INCLUDE_GPS
+ #include <helpers/sensors/MicroNMEALocationProvider.h>
+ NmeaGpsDriver gps_driver(Serial1);
++#ifdef HOPTICS_GPS_EN_ACTIVE
++int hoptics_gps_en_active(void);   // ThinkNodeM9Board.cpp
++#endif
+ MicroNMEALocationProvider nmea(gps_driver, &rtc_clock);
+ EnvironmentSensorManager sensors = EnvironmentSensorManager(nmea);
+ #else
+@@ -46,6 +49,9 @@ static const Module::RfSwitchMode_t rfswitch_table[] = {
+ #endif
+ 
+ bool radio_init() {
++#if defined(ENV_INCLUDE_GPS) && defined(HOPTICS_GPS_EN_ACTIVE)
++  gps_driver.setEnableActive(hoptics_gps_en_active());   // board.begin() has identified the M9 revision by now
++#endif
+   rtc_clock.begin(Wire);
+   
+ #ifdef LR11X0_DIO3_TCXO_VOLTAGE
+@@ -55,6 +61,25 @@ bool radio_init() {
  #endif
    
    int status = radio.begin(LORA_FREQ, LORA_BW, LORA_SF, LORA_CR, RADIOLIB_LR11X0_LORA_SYNC_WORD_PRIVATE, LORA_TX_POWER, 16, tcxo);

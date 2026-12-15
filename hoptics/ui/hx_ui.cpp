@@ -997,7 +997,7 @@ void App::onPacket(const Packet &pk)
 {
     if (pk.viaNet) { // the live feed: on the map only (the Live tab is what this radio hears)
         mapPacket(pk);
-        if (tab == T_MAP)
+        if (awake && tab == T_MAP) // dark screen: the 2 s refresh catches up when it wakes
             refreshMapStrip();
         return;
     }
@@ -1010,7 +1010,7 @@ void App::onPacket(const Packet &pk)
         perMin[29]++;
     dirtyLive = true;
     mapPacket(pk);
-    if (tab == T_MAP)
+    if (awake && tab == T_MAP)
         refreshMapStrip();
 }
 
@@ -1994,8 +1994,10 @@ std::string App::webJoin(const char *name)
     return b;
 }
 
-std::string App::webSettings(const char *name, const Radio *radio, int hash)
+std::string App::webSettings(const char *name, const Radio *radio, int hash, int feed)
 {
+    if (feed >= 0 && !m.feedSupported())
+        return "{\"error\":\"This node has no internet feed\"}";
     int32_t was = -1;
     if (hash >= 0 && !m.getSetting("hash_mode", was))
         return "{\"error\":\"This radio has no path hash setting\"}";
@@ -2006,6 +2008,8 @@ std::string App::webSettings(const char *name, const Radio *radio, int hash)
         return "{\"error\":\"The path hash size wasn't saved\"}";
     if (name && !m.setNodeName(name))
         return "{\"error\":\"The name wasn't saved\"}";
+    if (feed >= 0)
+        m.setFeed(feed == 1); // last: it can't fail, and the rest is already saved
     return "{\"ok\":true}";
 }
 
@@ -4186,15 +4190,44 @@ void App::mapZoom(float factor)
 void App::mapPacket(const Packet &pk)
 {
     Contact c;
-    // resolve each path hash to the most recently heard contact whose key starts with it
+    // resolve each path hash to the most recently heard contact whose key starts with it. A small index (key prefix,
+    // last heard, slot) is kept, so a packet with several hops doesn't read every contact once per hop; it is made
+    // again when the contacts change or after 2 s, and a slot that no longer matches falls back to the full search.
+    struct HashEnt {
+        uint8_t key[6];
+        uint32_t lastHeard;
+        uint16_t idx;
+    };
+    static std::vector<HashEnt> hix;
+    static uint32_t hixVer = 0, hixAt = 0;
+    const uint32_t tnow = lv_tick_get();
+    if (hixVer != m.contactsVersion() || tnow - hixAt >= 2000 || hix.empty()) {
+        hixVer = m.contactsVersion(), hixAt = tnow;
+        hix.clear();
+        Contact x;
+        for (size_t i = 0; i < m.contactCount() && i <= 0xffff; i++)
+            if (m.contactAt(i, x)) {
+                HashEnt e;
+                memcpy(e.key, x.key, 6);
+                e.lastHeard = x.lastHeard;
+                e.idx = (uint16_t)i;
+                hix.push_back(e);
+            }
+    }
     auto byHash = [&](const uint8_t *h, int hs, Contact &out) {
-        bool found = false;
-        uint32_t best = 0;
+        hs = std::min(hs, 6);
+        const HashEnt *best = nullptr;
+        for (const auto &e : hix)
+            if (!memcmp(e.key, h, hs) && (!best || e.lastHeard > best->lastHeard))
+                best = &e;
+        if (best && m.contactAt(best->idx, out) && !memcmp(out.key, h, hs))
+            return true;
+        bool found = false; // the index is out of date: search them all, as before
+        uint32_t bestHeard = 0;
         Contact x;
         for (size_t i = 0; i < m.contactCount(); i++)
-            if (m.contactAt(i, x) && !memcmp(x.key, h, hs) && (!found || x.lastHeard > best)) {
-                out = x, best = x.lastHeard, found = true;
-            }
+            if (m.contactAt(i, x) && !memcmp(x.key, h, hs) && (!found || x.lastHeard > bestHeard))
+                out = x, bestHeard = x.lastHeard, found = true;
         return found;
     };
     Flight f;
@@ -4260,7 +4293,7 @@ void App::mapPacket(const Packet &pk)
     f.start = lv_tick_get();
     flights[flightNext] = f;
     flightNext = (flightNext + 1) % 8;
-    if (tab == T_MAP && mapObj)
+    if (awake && tab == T_MAP && mapObj)
         lv_obj_invalidate(mapObj);
 }
 
@@ -4375,21 +4408,33 @@ void App::mapDraw(lv_event_t *e)
     line(layer, ox + mx, oy, ox + mx, oy + h, 1, C_LINE, LV_OPA_30);
     line(layer, ox, oy + my, ox + w, oy + my, 1, C_LINE, LV_OPA_30);
 
-    // gather the placed nodes once
+    // the placed nodes: gathered again only when the contacts or the view change, or every 2 s for fresh "heard" ages
+    // (this draw runs ~30 times a second while a packet flies, and reading every contact each frame was most of it)
     struct P {
         int32_t x, y;
         Contact c;
     };
-    std::vector<P> placed;
-    Contact c;
-    for (size_t i = 0; i < m.contactCount(); i++)
-        if (m.contactAt(i, c) && c.hasPos) {
-            P p;
-            if (mapXY(c.lat, c.lon, p.x, p.y) && p.x > -40 && p.y > -40 && p.x < w + 40 && p.y < h + 40) {
-                p.c = c;
-                placed.push_back(p);
+    static std::vector<P> placed;
+    static struct {
+        uint32_t ver = 0, at = 0;
+        int z = -1;
+        double cx = 0, cy = 0;
+        int32_t w = 0, h = 0;
+    } pk;
+    if (pk.ver != m.contactsVersion() || pk.z != mapZ || pk.cx != mapCX || pk.cy != mapCY || pk.w != w || pk.h != h ||
+        t - pk.at >= 2000) {
+        pk.ver = m.contactsVersion(), pk.z = mapZ, pk.cx = mapCX, pk.cy = mapCY, pk.w = w, pk.h = h, pk.at = t;
+        placed.clear();
+        Contact c;
+        for (size_t i = 0; i < m.contactCount(); i++)
+            if (m.contactAt(i, c) && c.hasPos) {
+                P p;
+                if (mapXY(c.lat, c.lon, p.x, p.y) && p.x > -40 && p.y > -40 && p.x < w + 40 && p.y < h + 40) {
+                    p.c = c;
+                    placed.push_back(p);
+                }
             }
-        }
+    }
     auto where = [&](const uint8_t key[6], int32_t &x, int32_t &y) {
         for (auto &p : placed)
             if (!memcmp(p.c.key, key, 6)) {
@@ -5300,6 +5345,13 @@ void App::wake(void)
     lastInput = lv_tick_get();
     if (!awake) {
         awake = true;
+        // drawing was off while dark: everything is drawn once, with the numbers brought up to date first
+        if (lv_display_t *d = lv_display_get_default()) {
+            lv_display_enable_invalidation(d, true);
+            lv_obj_invalidate(lv_screen_active());
+        }
+        lastTick = lastSlow = lv_tick_get() - 5000;
+        dirtyLive = dirtyChats = true;
         m.setBacklight((uint8_t)m.uiPref("bright", 200));
     }
 }
@@ -5607,6 +5659,50 @@ App::Unread App::unreadWhere(bool (*pick)(const ConvKey &)) const
     return u;
 }
 
+std::vector<App::ChatPeek> App::chatsWhere(bool (*pick)(const ConvKey &), size_t max) const
+{
+    std::vector<ChatPeek> v;
+    for (const Conv &c : convs)
+        if (pick(c.key) && !c.lines.empty()) {
+            ChatPeek p; // set one by one: the ESP32 boards build this as C++11
+            p.key = c.key;
+            p.title = c.title.empty() ? convTitle(c.key) : c.title;
+            p.unread = c.unread;
+            p.last = c.last;
+            v.push_back(p);
+        }
+    std::stable_sort(v.begin(), v.end(), [](const ChatPeek &a, const ChatPeek &b) { return a.last > b.last; });
+    if (v.size() > max)
+        v.resize(max);
+    return v;
+}
+
+bool App::chatPeek(const ConvKey &k, size_t max, bool read, std::vector<PeekLine> &out)
+{
+    out.clear();
+    for (Conv &c : convs) {
+        if (!(c.key == k))
+            continue;
+        const size_t from = c.lines.size() > max ? c.lines.size() - max : 0;
+        for (size_t i = from; i < c.lines.size(); i++) {
+            PeekLine l;
+            l.from = c.lines[i].from;
+            l.text = c.lines[i].text;
+            l.time = c.lines[i].time;
+            l.mine = c.lines[i].mine;
+            out.push_back(l);
+        }
+        if (read && c.unread) {
+            c.unread = 0;
+            chatsChanged();
+            dirtyChats = true; // the Zero's chat list and badges catch up
+            refreshStatus();
+        }
+        return true;
+    }
+    return false;
+}
+
 void App::loop(uint32_t ms)
 {
     (void)ms;
@@ -5637,6 +5733,11 @@ void App::loop(uint32_t ms)
         m.setBacklight(0);
         if (m.uiPref("lock", 0))
             lock(); // ready before the screen comes back on
+        lv_refr_now(nullptr); // the lock screen is drawn before drawing stops
+        // nothing is drawn while the backlight is off: a dark panel was still being sent every changed label and
+        // map frame over SPI (shared with the radio and the SD card on some boards)
+        if (lv_display_t *d = lv_display_get_default())
+            lv_display_enable_invalidation(d, false);
     }
     keyLightTick(t);
     rmTick(); // answers a repeater being managed never sent

@@ -1,11 +1,13 @@
 [Unit]
 Description=Hoptics Radio (MeshCore companion radio for the Cap LoRa-1262)
 Before=hoptics-zero.service
-# only one program can drive the cap's radio
-Conflicts=raspberrypimc-companion.service
-# no cap fitted, or no antenna: give up after 5 tries in 2 minutes instead of retrying forever (the log says why)
+# only one program can drive the cap's radio: starting one of these stops Hoptics Radio cleanly, and starting Hoptics
+# Radio stops them (MeshZero is the stock Zero's own Meshtastic service; Ground0's radio switch can start it)
+Conflicts=raspberrypimc-companion.service meshzero.service
+# no cap fitted, or no antenna: give up after 10 tries in 2 minutes instead of retrying forever (the log says why).
+# 10, not 5: Ground0's radio switch starts and stops it too, and a few quick toggles must not lock it out
 StartLimitIntervalSec=120
-StartLimitBurst=5
+StartLimitBurst=10
 
 [Service]
 Type=simple
