@@ -413,7 +413,7 @@ void Dashboard::begin(lv_display_t *d, const std::string &dataDir)
     initDashStyles(px(2) < 2 ? 2 : px(2));
     // the pointer: a mouse moves it (mouseMove), shown only while the mouse is in use
     {
-        const int cw = std::max(12, px(9)), chh = std::max(18, px(14));
+        const int cw = std::max(14, px(13)), chh = std::max(21, px(20)); // 26x40 on 1080p: easy to find across a room
         cursorPx.assign((size_t)cw * chh * 4, 0);
         for (int y = 0; y < chh; y++)
             for (int x = 0; x < cw; x++) {
@@ -840,7 +840,7 @@ uint32_t Dashboard::sum24(const std::array<uint32_t, 24> &a, uint32_t hour) cons
 // ---- drawing ----
 void Dashboard::tick(uint32_t ms)
 {
-    if (cursor && ptMovedAt && lv_tick_get() - ptMovedAt > 30000 && !ptDown) { // the mouse rests: the pointer hides
+    if (cursor && ptMovedAt && (int32_t)(lv_tick_get() - ptMovedAt) > 30000 && !ptDown) { // the mouse rests: the pointer hides
         ptMovedAt = 0;
         lv_obj_add_flag(cursor, LV_OBJ_FLAG_HIDDEN);
     }

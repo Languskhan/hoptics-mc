@@ -881,7 +881,7 @@ void Dashboard::renderNodes(uint32_t now)
         setTxt(nCount, b);
     }
     nodeRows(now);
-    if (floodArmed && lv_tick_get() - floodArmed > 5000) { // not confirmed in time: back to a plain button
+    if (floodArmed && (int32_t)(lv_tick_get() - floodArmed) > 5000) { // not confirmed in time: back to a plain button
         floodArmed = 0;
         lv_label_set_text(lv_obj_get_child(floodBtn, 0), LV_SYMBOL_SHUFFLE "  Flood advert");
     }
@@ -941,7 +941,7 @@ void Dashboard::nodeRows(uint32_t now)
         snprintf(b, sizeof(b), "Nothing heard in the last 24 hours%s", nFilter ? " with this filter" : "");
     else
         b[0] = 0;
-    if (nMsgAt && lv_tick_get() - nMsgAt > 6000)
+    if (nMsgAt && (int32_t)(lv_tick_get() - nMsgAt) > 6000)
         nMsgAt = 0;
     if (!nMsgAt)
         setTxt(nFoot, b);

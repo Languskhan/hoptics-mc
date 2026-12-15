@@ -69,10 +69,20 @@ python3 - "$OUT" "${STEPS[@]}" <<'P'
 import sys, glob, struct
 from PIL import Image
 out, names = sys.argv[1], [s.split(":")[0] for s in sys.argv[2:]]
+# the last place each step pointed to (none: the step only used keys)
+pts = [tuple(map(int, s.split(":", 1)[1].rsplit("@", 1)[1].split(";")[0].split(","))) if "@" in s else None for s in sys.argv[2:]]
+bad = []
 fs = sorted(glob.glob(out + "/tv.raw.*"), key=lambda f: int(f.rsplit(".", 1)[1]))
 for i, f in enumerate(fs):
     d = open(f, "rb").read(); im = Image.frombytes("RGB", (1920, 1080), bytes(
         b for (c,) in struct.iter_unpack("<H", d[:1920 * 1080 * 2]) for b in (((c >> 11) & 31) * 255 // 31, ((c >> 5) & 63) * 255 // 63, (c & 31) * 255 // 31)))
     im.save("%s/%02d-%s.png" % (out, i, names[i] if i < len(names) else "extra"))
+    # a step that points somewhere must show the pointer there (its white fill, just below and right of the tip)
+    if i < len(pts) and pts[i]:
+        x, y = pts[i]; px = im.load()
+        if not any(min(px[x + dx, y + dy]) >= 230 for dx in range(2, 12) for dy in range(6, 30)):
+            bad.append(names[i])
 print(len(fs), "TV shots in", out)
+if bad:
+    sys.exit("the pointer is missing after: " + ", ".join(bad))
 P
