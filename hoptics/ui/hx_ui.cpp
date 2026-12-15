@@ -5668,6 +5668,7 @@ bool App::openNewestUnread(bool (*pick)(const ConvKey &))
     if (!best)
         return false;
     const ConvKey k = best->key; // a copy: opening it can change the list
+    wake();                      // asked from elsewhere (the TV): the screen comes on to show it
     openChat(k);
     return true;
 }

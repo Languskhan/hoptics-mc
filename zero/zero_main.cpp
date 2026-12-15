@@ -767,8 +767,12 @@ int main(int argc, char **argv)
         dash.openUnread = [](bool mt) {
             bool (*pick)(const hx::ConvKey &) = mt ? [](const hx::ConvKey &k) { return hz::ZeroModel::isMeshtastic(k); }
                                                    : [](const hx::ConvKey &k) { return !hz::ZeroModel::isMeshtastic(k); };
-            if (!gApp->openNewestUnread(pick))
+            if (!gApp->openNewestUnread(pick)) { // none unread any more: the Chats tab
+                const bool wasOn = gApp->screenOn();
                 gApp->key(hx::K_GOTO + hx::App::T_CHATS);
+                if (!wasOn) // a key on a dark screen only wakes it: a second one goes to the tab
+                    gApp->key(hx::K_GOTO + hx::App::T_CHATS);
+            }
             gDash->setKeys(false); // reading and answering happen on the Zero: the keys go with them
             gApp->toast("The newest unread chat is open on the Zero.");
         };
@@ -812,6 +816,9 @@ int main(int argc, char **argv)
     if (fileFb)
         fcntl(0, F_SETFL, fcntl(0, F_GETFL, 0) | O_NONBLOCK);
     uint32_t rescanAt = monoMs() + 5000;
+    // the TV's mode set again 2 and 6 seconds in: a desktop that was just stopped may still have held HDMI when the
+    // first try was made at start
+    uint32_t tvModesetAt[2] = {monoMs() + 2000, monoMs() + 6000};
     // the home screen (the M5Stack launcher or Ground0) can still be drawing as Hoptics starts, or start later in the
     // boot and draw once before it's paused: the whole screen is drawn again a few times early on, so nothing it left
     // stays until something moves over it
@@ -924,6 +931,15 @@ int main(int argc, char **argv)
         app.loop(ms);
         if (dashOn)
             dash.tick(ms);
+        for (uint32_t &at : tvModesetAt)
+            if (at && (int32_t)(ms - at) > 0) {
+                at = 0;
+                if (!fileFb && dashOn && !tvSizeChanged()) {
+                    tvModeset();
+                    lv_obj_invalidate(lv_display_get_screen_active(gTvDisp));
+                    lv_obj_invalidate(lv_display_get_layer_sys(gTvDisp));
+                }
+            }
         if (!fileFb && (int32_t)(ms - rescanAt) > 0) { // a USB or Bluetooth keyboard plugged in later
             rescanAt = ms + 5000;
             scanKeyboards();
