@@ -1445,7 +1445,17 @@ void Dashboard::renderMsgs(bool force)
             continue;
         }
         const ChatLine &m = lines[i];
-        const std::string t = clockText(m.t) + "   " + (m.mine ? std::string("You") : screenText(m.from, 32)) + ":  " +
+        // today's lines by the clock; older ones with their date too (a 21:05 from yesterday isn't today's)
+        std::string when = clockText(m.t);
+        if (m.t && m.t < now && now - m.t > 18 * 3600) {
+            tm g;
+            const time_t tt = m.t;
+            char d[16];
+            localtime_r(&tt, &g);
+            strftime(d, sizeof(d), "%b %d ", &g);
+            when = d + when;
+        }
+        const std::string t = when + "   " + (m.mine ? std::string("You") : screenText(m.from, 32)) + ":  " +
                               screenText(m.text, 300);
         setTxt(l, t.c_str());
         lv_obj_set_style_text_color(l, m.mine ? lv_color_mix(CYAN, TEXT, 140) : TEXT, 0);

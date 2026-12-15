@@ -9,7 +9,7 @@
 set -eu
 CMD=${HOPTICS_CMDLINE:-/boot/firmware/cmdline.txt} # (another file: the tests)
 MARK=${HOPTICS_TVMODE_MARK:-/etc/hoptics-zero/tv-mode}
-[ -f "$CMD" ] || CMD=/boot/cmdline.txt
+[ -n "${HOPTICS_CMDLINE:-}" ] || [ -f "$CMD" ] || CMD=/boot/cmdline.txt # (an older Pi OS keeps it there)
 cur() { tr ' ' '\n' < "$CMD" | grep '^video=HDMI-A-1' || true; }
 if [ $# -eq 0 ]; then
   v=$(cur)
@@ -34,7 +34,7 @@ NEW=$(printf '%s\n' "$LINE" | tr ' ' '\n' | grep -v '^video=HDMI-A-1' | tr '\n' 
 if [ "$NEW" = "$LINE" ]; then
   echo "already set: ${TOKEN:-auto}"; exit 0
 fi
-[ -e "$CMD.hoptics-bak" ] || cp -p "$CMD" "$CMD.hoptics-bak"
+[ -e "$CMD.hoptics-bak" ] || cp "$CMD" "$CMD.hoptics-bak" # (no -p: the boot partition is FAT, it has no owners)
 tmp="$CMD.hoptics-new"
 printf '%s\n' "$NEW" > "$tmp"
 sync "$tmp" 2>/dev/null || sync

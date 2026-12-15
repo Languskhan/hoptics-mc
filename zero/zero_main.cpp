@@ -177,6 +177,7 @@ std::string readSmall(const char *path, size_t max)
 }
 
 // will the TV crop the dashboard (its EDID offers nothing as big as the framebuffer, and no video= forces a mode)?
+// Every HDMI-A-1 connector is looked at (one per DRM card): the connected one decides
 bool tvCropped()
 {
     if (gHdmi.fd < 0 || !gHdmi.v.xres)
@@ -184,20 +185,19 @@ bool tvCropped()
     DIR *d = opendir("/sys/class/drm");
     if (!d)
         return false;
-    std::string conn;
+    std::vector<std::string> conns;
     while (dirent *e = readdir(d)) {
         const char *n = e->d_name;
         const size_t len = strlen(n);
-        if (len > 9 && !strncmp(n, "card", 4) && !strcmp(n + len - 9, "-HDMI-A-1")) {
-            conn = std::string("/sys/class/drm/") + n;
-            break;
-        }
+        if (len > 9 && len < 64 && !strncmp(n, "card", 4) && !strcmp(n + len - 9, "-HDMI-A-1") && conns.size() < 8)
+            conns.push_back(std::string("/sys/class/drm/") + n);
     }
     closedir(d);
-    if (conn.empty() || readSmall((conn + "/status").c_str(), 64).compare(0, 9, "connected"))
-        return false;
-    const std::string cmd = readSmall("/proc/cmdline", 8192), modes = readSmall((conn + "/modes").c_str(), 16384);
-    return hz::tvCropRisk(cmd.c_str(), modes.c_str(), gHdmi.w, gHdmi.h);
+    const std::string cmd = readSmall("/proc/cmdline", 8192);
+    for (const std::string &c : conns)
+        if (!readSmall((c + "/status").c_str(), 64).compare(0, 9, "connected"))
+            return hz::tvCropRisk(cmd.c_str(), readSmall((c + "/modes").c_str(), 16384).c_str(), gHdmi.w, gHdmi.h);
+    return false;
 }
 
 // the TV's framebuffer now: still the size Hoptics laid the dashboard out for?
