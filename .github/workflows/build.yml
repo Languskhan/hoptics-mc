@@ -33,6 +33,7 @@ jobs:
       - name: Web page crypto and packet decoder
         run: |
           node harness/web/core_test.js
+          node harness/web/theme_feed_test.js
           node harness/web/scene_test.js
           for f in hoptics/web/*.js; do node --check "$f"; done
 
@@ -89,6 +90,9 @@ jobs:
 
       - name: Radio links, Meshtastic, dashboard log and QR/alert text, hostile input included (ASan/UBSan)
         run: bash zero/test/run_parse.sh
+
+      - name: Home screen (M5Stack launcher / Ground0) entry, installer scripts, units and the sudo rule
+        run: sh zero/test/launcher_test.sh
 
       - name: Hoptics Radio (MeshCore on the cap) in simulation, ASan/UBSan, two radios on a pretend air
         run: |

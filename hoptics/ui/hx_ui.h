@@ -53,7 +53,13 @@ class App : public Ui
 
     enum Tab { T_HOME, T_MAP, T_LIVE, T_NODES, T_CHATS, T_MORE, T_COUNT };
     void selectTab(int t);
-    bool screenOn(void) const { return awake; }
+    // from another screen (the Zero's TV): a node's page, or a direct chat, opened here
+    void showNode(const uint8_t key[6]) { openNode(key); }
+    void showChat(const ConvKey &k)
+    {
+        wake(); // asked from elsewhere: the screen comes on to show it
+        openChat(k);
+    }
     // unread messages for another screen (the Zero's TV dashboard), over the chats pick() accepts: direct and
     // channel counts, and the chat with the newest unread message
     struct Unread {
@@ -61,6 +67,22 @@ class App : public Ui
         std::string from;
     };
     Unread unreadWhere(bool (*pick)(const ConvKey &)) const;
+    // the chats pick() accepts for another screen (the Zero's TV), newest first, at most max
+    struct ChatPeek {
+        ConvKey key;
+        std::string title;
+        unsigned unread = 0;
+        uint32_t last = 0;
+    };
+    std::vector<ChatPeek> chatsWhere(bool (*pick)(const ConvKey &), size_t max) const;
+    // a chat's newest lines (at most max, oldest first); read: shown there, so its unread count clears as if
+    // opened here. False when there is no such chat
+    struct PeekLine {
+        std::string from, text;
+        uint32_t time = 0;
+        bool mine = false;
+    };
+    bool chatPeek(const ConvKey &k, size_t max, bool read, std::vector<PeekLine> &out);
     // a firmware update came in from the web page: asks on the screen before it is installed (Model::updateAnswer)
     void askUpdate(unsigned kb);
     void askUpdateGone(void); // nobody answered in time: the question goes

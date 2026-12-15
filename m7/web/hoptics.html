@@ -1342,6 +1342,7 @@ function renderLinks(){const el=$("nlinks"),id=S.self&&S.self.id,src=regSrc();if
 function renderOverview(){safe(renderLinks);
   const st=S.stats,sf=S.self;if(!st)return;
   $("name").textContent=sf&&sf.name?sf.name:BRD().brand;
+  if(window.HxTheme&&HxTheme.feed)safe(()=>HxTheme.feed({name:sf&&sf.name,snr:st.snr}));
   $("hsub").textContent=(sf?"v"+sf.version+" · ":"")+"up "+dur(st.uptime_s);
   const fresh=Date.now()-(S.okAt||0)<12000;$("live").classList.toggle("on",fresh);$("onair").classList.toggle("off",!fresh);$("onair").textContent=fresh?"MESH LIVE":"OFFLINE";document.querySelector(".m7wrap").classList.toggle("off",!fresh);
   const rn=roleNow();$("hlive").textContent=(fresh?"Live":"Offline")+(S.viewer?" · view only":"");
