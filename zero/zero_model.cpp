@@ -2,6 +2,7 @@
 // time (the companion answers in order), so each answer belongs to the command that is waiting. MIT licence.
 #include "zero_model.h"
 #include <algorithm>
+#include <climits>
 #include <cctype>
 #include <cerrno>
 #include <cstdio>
@@ -1501,8 +1502,11 @@ void ZeroModel::loadPrefs()
             e = s.size();
         const std::string line = s.substr(i, e - i);
         const size_t eq = line.find('=');
-        if (eq != std::string::npos && eq > 0 && eq < 32)
-            prefs[line.substr(0, eq)] = atoi(line.c_str() + eq + 1);
+        if (eq != std::string::npos && eq > 0 && eq < 32) {
+            // a number, clamped to what an int holds (atoi on a huge value is undefined)
+            const long v = strtol(line.c_str() + eq + 1, nullptr, 10);
+            prefs[line.substr(0, eq)] = (int)std::max<long>(INT32_MIN, std::min<long>(INT32_MAX, v));
+        }
         i = e + 1;
     }
 }

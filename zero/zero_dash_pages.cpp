@@ -1169,9 +1169,9 @@ void Dashboard::renderNode(uint32_t now)
             if (w == nodeShown)
                 w.clear(); // a node never relays its own packet to us: the hash is another repeater's, one we don't know
             const std::string who = "via " + (w.empty() ? vh.first : w);
-            auto it = std::find_if(named.begin(), named.end(), [&](auto &x) { return x.first == who; });
-            if (it != named.end())
-                it->second += vh.second;
+            auto have = std::find_if(named.begin(), named.end(), [&](auto &x) { return x.first == who; });
+            if (have != named.end())
+                have->second += vh.second;
             else
                 named.push_back({who, vh.second});
         }
