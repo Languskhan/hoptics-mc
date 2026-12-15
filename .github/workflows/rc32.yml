@@ -167,7 +167,10 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add -A
-          git commit -qm "Heltec RC32 images from ${GITHUB_SHA::7}"
+          # a pull request is named by its own head commit, not GitHub's test merge, so a later main build can tell its
+          # test build belongs to an open pull request and keeps it (below)
+          SRC="${{ github.event.pull_request.head.sha || github.sha }}"
+          git commit -qm "Heltec RC32 images from ${SRC::7}"
           git push -qf "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${GITHUB_REPOSITORY}.git" "$DEST"
           # a new rc32-builds also becomes rc32-beta, unless rc32-beta holds the build of a pull request that is still open: testers never get
           # an older build than the rc32-builds channel (the pages compare version and build stamp, tools/build_stamp.sh)

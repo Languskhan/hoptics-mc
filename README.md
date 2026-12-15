@@ -37,7 +37,7 @@ build by channel (Stable, Beta, Testing) and checks each file before it installs
 - **Live feed** (optional, off by default): over Wi-Fi, what your region's observers hear, from a CoreScope
   server's public live feed. The radio decodes those packets with its own channel keys, so your channels keep
   coming in when the radio can't hear the mesh, the map draws routes across the whole region, and a channel
-  message you send says how many observers heard it. (Without the feed, a channel message you send still says how
+  message you send says how many observers heard it. On the web page it is marked **✓ Verified** once at least 2 different observers heard it (change it to 1, 3 or 5, or turn it off, at the top of the Reach log; saved in that browser). (Without the feed, a channel message you send still says how
   many times the radio heard repeaters pass it on, and how many hops the farthest copy had travelled.) Receive only: nothing is sent over the internet.
 - **Web page** (optional, off by default): over Wi-Fi the radio serves a dashboard to phones and computers on the
   same network, signed in with a 6-digit PIN shown on the radio. Live traffic, a street map with live routes,
@@ -78,9 +78,12 @@ build by channel (Stable, Beta, Testing) and checks each file before it installs
 
 ## Web page themes and chart styles
 
-The companion page and the Hoptics dashboard (M7, G2, RC32, Heltec) share one look and one set of 12 themes, picked
+The companion page and the Hoptics dashboard (M7, G2, RC32, Heltec) share one look and one set of 21 themes, picked
 with the palette button at the top of the page: **Hoptics** (default), **Grid Runner**, **Outrun**, **Hellfire**,
-**Hail the Mesh**, **Geometry**, **Terminal**, **Prism**, **Dracula**, **Nord**, **Tokyo Night** and **Catppuccin Mocha**. Each changes the
+**Hail the Mesh**, **Geometry**, **Terminal**, **Prism**, **Dracula**, **Nord**, **Tokyo Night**, **Catppuccin Mocha**,
+**Daylight**, **High Contrast**, **Night Ops**, **Vintage Shack**, **Topo**, **Sonar**, **Mount Struggle**, **8-Bit Mesh** and
+**Winter Lights**. Daylight, Topo, Vintage Shack and Mount Struggle are light; High Contrast is built for low vision (no motion,
+no blur, thick outlines, Atkinson Hyperlegible); Night Ops keeps everything dim red for night vision. Each changes the
 colours, glass, type, card shapes, the background art and the 3D valley behind the page. Charts carry the chart styles
 from Hoptics Scope (stacked and line time charts, week heatmap, packet flow, honeycomb, radar, bars), switched per card.
 Both are saved in your browser only: each person who opens the page picks their own, and nothing is sent to the node.
