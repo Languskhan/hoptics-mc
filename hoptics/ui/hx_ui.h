@@ -64,6 +64,8 @@ class App : public Ui
         std::string from;
     };
     Unread unreadWhere(bool (*pick)(const ConvKey &)) const;
+    // opens the conversation with the newest unread message among those picked; false when none is unread
+    bool openNewestUnread(bool (*pick)(const ConvKey &));
     // a firmware update came in from the web page: asks on the screen before it is installed (Model::updateAnswer)
     void askUpdate(unsigned kb);
     void askUpdateGone(void); // nobody answered in time: the question goes
