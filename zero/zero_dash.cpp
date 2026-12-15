@@ -501,8 +501,10 @@ bool Dashboard::logLine(const char *line, size_t n, uint32_t since)
 }
 
 void Dashboard::add(uint32_t t, const std::string &type, const std::string &from, int rssi, int snr4,
-                    const std::string &lastHop, int hops, bool live)
+                    const std::string &lastHop_, int hops, bool live)
 {
+    // a TRACE's path holds the SNR each hop measured, not their hashes: there's no last repeater to name in it
+    const std::string lastHop = type == "TRACE" ? std::string() : lastHop_;
     const int pr = from.rfind("MT ", 0) == 0 ? MT : MC;
     const uint32_t hour = t / 3600;
     const int hi = (int)(hour % 24);
@@ -528,7 +530,7 @@ void Dashboard::add(uint32_t t, const std::string &type, const std::string &from
     }
     // the newest few for Live (read back from the log too, so it isn't empty after a restart)
     if (live || t + 3600 > (uint32_t)time(nullptr)) {
-        recent[pr].push_front({t, type, from, rssi});
+        recent[pr].push_front({t, type, from, rssi, pr == MC && hops > 0 ? lastHop : std::string()});
         if (recent[pr].size() > 8)
             recent[pr].pop_back();
     }
@@ -673,12 +675,27 @@ void Dashboard::repeaterIndex() const
     repKeys.clear();
     repNames.clear();
     hashNames.clear();
+    nameTypes.clear();
     hx::Contact c;
-    for (size_t k = 0; k < model.contactCount(); k++)
-        if (model.contactAt(k, c) && c.type == hx::NodeType::Repeater) {
+    for (size_t k = 0; k < model.contactCount(); k++) {
+        if (!model.contactAt(k, c))
+            continue;
+        nameTypes.emplace(c.name, c.type); // the first contact of a name, as contactFor finds it
+        if (c.type == hx::NodeType::Repeater) {
             repKeys.push_back({{c.key[0], c.key[1], c.key[2]}, c.name});
             repNames.insert(c.name);
         }
+    }
+}
+
+bool Dashboard::typeOf(const std::string &name, hx::NodeType &t) const
+{
+    repeaterIndex();
+    auto it = nameTypes.find(name);
+    if (it == nameTypes.end())
+        return false;
+    t = it->second;
+    return true;
 }
 
 std::string Dashboard::repeaterName(const std::string &hash, bool *sure) const

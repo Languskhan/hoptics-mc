@@ -414,7 +414,8 @@ void readKeys(hx::App &app, hz::ZeroModel &model)
                 // a move comes as X and Y events closed by a report: added up and moved once per report, so a
                 // diagonal moves as one step (and is sped up as one)
                 if (e.type == EV_REL && (e.code == REL_X || e.code == REL_Y) && e.value > -10000 && e.value < 10000) {
-                    (e.code == REL_X ? gKbds[i].mdx : gKbds[i].mdy) += e.value;
+                    int &acc = e.code == REL_X ? gKbds[i].mdx : gKbds[i].mdy;
+                    acc = std::max(-20000, std::min(20000, acc + e.value)); // a device that never ends its report
                     continue;
                 }
                 if (e.type == EV_SYN && e.code == SYN_REPORT && (gKbds[i].mdx || gKbds[i].mdy)) {

@@ -107,6 +107,7 @@ class Dashboard
         uint32_t t;
         std::string type, from;
         int rssi;
+        std::string hop; // MeshCore floods: the last repeater's hash (whose signal rssi is), "" when heard direct
     };
     struct Tile {
         lv_obj_t *val = nullptr, *sub = nullptr;
@@ -143,6 +144,8 @@ class Dashboard
     void repeaterIndex() const;
     mutable std::vector<std::pair<std::array<uint8_t, 3>, std::string>> repKeys; // repeaters: key's first bytes, name
     mutable std::set<std::string> repNames;
+    mutable std::map<std::string, hx::NodeType> nameTypes; // every contact's type, by name (the Nodes rows)
+    bool typeOf(const std::string &name, hx::NodeType &t) const;
     mutable std::map<std::string, std::string> hashNames; // hash -> its one repeater ("" none or shared)
     mutable size_t repIndexCount = 0;
     mutable uint32_t repIndexAt = 0;

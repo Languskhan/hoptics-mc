@@ -580,10 +580,16 @@ void Dashboard::deckControls()
         act(c, pg, [this] { nFilter = ui.split ? 1 : 0, nSort = 0, nFirst = 0, show(P_NODES); });
     if (lv_obj_t *c = card(ui.mcPackets))
         act(c, pg, [this] { nFilter = ui.split ? 1 : 0, nSort = 1, nFirst = 0, show(P_NODES); });
-    if (lv_obj_t *c = card(ui.mcSignal))
+    if (lv_obj_t *c = card(ui.mcSignal)) // the radio that sent what was heard last: a flood's last repeater, or the sender
         act(c, pg, [this] {
-            if (!recent[MC].empty())
-                openNodePage(nodeKey(recent[MC].front().from));
+            if (recent[MC].empty())
+                return;
+            const Row &r = recent[MC].front();
+            const std::string rep = r.hop.empty() ? std::string() : repeaterName(r.hop);
+            if (!rep.empty())
+                openNodePage(rep);
+            else if (r.hop.empty() && !r.from.empty())
+                openNodePage(nodeKey(r.from));
         });
     if (lv_obj_t *c = card(ui.mcContacts))
         act(c, pg, [this] { nFilter = ui.split ? 1 : 0, nSort = 3, nFirst = 0, show(P_NODES); });
@@ -872,7 +878,6 @@ void Dashboard::renderNodes(uint32_t now)
 void Dashboard::nodeRows(uint32_t now)
 {
     char b[96];
-    hx::Contact c;
     for (int i = 0; i < kRows; i++) {
         NodeRow &r = nRows[(size_t)i];
         const int k = nFirst + i;
@@ -891,7 +896,8 @@ void Dashboard::nodeRows(uint32_t now)
         setTxt(r.proto, mt ? "MT" : "MC");
         lv_obj_set_style_text_color(r.proto, mt ? GREEN : CYAN, 0);
         setTxt(r.name, utf8Cut(n.name.c_str() + (mt ? 3 : 0), 30).c_str());
-        setTxt(r.type, contactFor(n.name, c) ? typeWord(c.type) : "-");
+        hx::NodeType ty;
+        setTxt(r.type, typeOf(n.name, ty) ? typeWord(ty) : "-");
         setTxt(r.heard, agoText(now, n.last).c_str());
         snprintf(b, sizeof(b), "%u", (unsigned)n.heard24(now));
         setTxt(r.count, b);

@@ -471,7 +471,8 @@ void ZeroModel::onFrame(size_t link, const uint8_t *p, size_t n)
         // a flood came through a repeater: what we heard was that repeater's own transmission, so it was heard
         // just now. Only a hash of two or more bytes that matches one known repeater counts (one byte is too often
         // shared to say whose it was)
-        if (link == 0 && !pk.direct && pk.pathLen > 0 && pk.hashSize >= 2 && pk.hashSize <= 3) {
+        if (link == 0 && !pk.direct && pk.type != hx::PktType::Trace && pk.pathLen > 0 && pk.hashSize >= 2 &&
+            pk.hashSize <= 3) { // (a TRACE's path is the SNRs each hop measured, not hashes)
             const size_t at = (size_t)(pk.pathLen - 1) * pk.hashSize;
             if (at + pk.hashSize <= sizeof(pk.path))
                 if (Full *c = repeaterByHash(pk.path + at, pk.hashSize)) {

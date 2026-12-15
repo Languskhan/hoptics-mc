@@ -153,6 +153,9 @@ int main() {
         d2.logLine(l, strlen(l), 0);
         snprintf(l, sizeof(l), "{\"t\":%u,\"type\":\"ADVERT\",\"hops\":1,\"hs\":2,\"path\":\"94d1\",\"rssi\":-39,\"snr\":9,\"name\":\"Far\"}", now - 7 * 86400);
         d2.logLine(l, strlen(l), 0); // a week old: none of the 24 h numbers
+        snprintf(l, sizeof(l), "{\"t\":%u,\"type\":\"TRACE\",\"hops\":2,\"hs\":2,\"path\":\"28309999\",\"rssi\":-60,\"snr\":3}", now - 70);
+        d2.logLine(l, strlen(l), 0); // a TRACE's path is SNRs, not hashes: no repeater "9999"
+        if (d2.seen("9999", true).found) { printf("a TRACE's SNRs taken for a repeater's hash\n"); fails++; }
         const auto far = d2.seen("Far"), near = d2.seen("Near"), hop = d2.seen("94d1", true), stale = d2.seen("a1b2", true);
         if (!far.found || far.lastRssi != 0 || far.own24 != 1) { printf("relayed: the sender got the repeater's signal (%d)\n", far.lastRssi); fails++; }
         if (!near.found || near.lastRssi != -97) { printf("direct: the sender's own signal missing\n"); fails++; }
