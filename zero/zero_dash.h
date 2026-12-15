@@ -15,6 +15,7 @@
 #include <deque>
 #include <functional>
 #include <map>
+#include <set>
 #include <memory>
 #include <string>
 #include <vector>
@@ -63,6 +64,13 @@ class Dashboard
     lv_obj_t *focusedObj() const { return focused; }
     void openNodePage(const std::string &key); // a node by its key in nodes ("Name", "MT Name")
     static std::string nodeKey(const std::string &from, int *hops = nullptr); // "MT Name 2h" -> "MT Name" (and 2)
+    // for tests: what was heard from a node (by its key), or relayed by a hash no repeater was named for yet
+    struct Seen {
+        bool found = false;
+        uint32_t own24 = 0, relay24 = 0;
+        int lastRssi = 0;
+    };
+    Seen seen(const std::string &key, bool byHash = false) const;
 
   private:
     // 24 hours of signal per node: 96 slots of 15 minutes, each the average of what was heard in it
@@ -74,9 +82,14 @@ class Dashboard
     using SigRing = std::array<SigSlot, 96>;
     struct Node {
         std::string name;
-        uint32_t count = 0, last = 0, first = 0;
+        uint32_t count = 0, last = 0, first = 0; // count: its own packets (all time); last, first: anything heard
+        uint32_t relayed = 0;                    // packets it relayed to us (a repeater: the last hop of a flood)
+        // what was heard from it per hour, the last 24 (its own packets and what it relayed): the 24 h numbers
+        std::array<uint32_t, 24> hHour{};
+        std::array<uint16_t, 24> hOwn{}, hRelay{};
         int bestSnr4 = -128;
         int lastRssi = 0, lastSnr4 = 0, hops = -1;
+        uint32_t sigAt = 0;   // when the last signal was heard (its own, direct, or a relay)
         int64_t rssiSum = 0;  // for the average (packets with a signal)
         uint32_t rssiN = 0;
         std::string lastType;
@@ -86,11 +99,15 @@ class Dashboard
         uint32_t direct = 0;
         std::vector<std::pair<std::string, uint32_t>> via;
         std::array<uint32_t, 4> hopHist{};
+        uint32_t own24(uint32_t now) const, relay24(uint32_t now) const;
+        uint32_t heard24(uint32_t now) const { return own24(now) + relay24(now); }
+        void hourAdd(uint32_t t, bool relay);
     };
     struct Row {
         uint32_t t;
         std::string type, from;
         int rssi;
+        std::string hop; // MeshCore floods: the last repeater's hash (whose signal rssi is), "" when heard direct
     };
     struct Tile {
         lv_obj_t *val = nullptr, *sub = nullptr;
@@ -118,6 +135,20 @@ class Dashboard
     void build(bool split);
     void add(uint32_t t, const std::string &type, const std::string &from, int rssi, int snr4, const std::string &lastHop,
              int hops, bool live);
+    void signal(Node &nd, uint32_t t, int rssi, int snr4); // a transmission of its own was heard with this signal
+    void relay(Node &nd, uint32_t t, int rssi, int snr4);  // it relayed a flood to us, heard with this signal
+    void mergeHops();                                       // relays by hash, credited to their repeater once known
+    std::string repeaterName(const std::string &hash, bool *sure = nullptr) const; // the one repeater with that hash
+    bool isRepeater(const std::string &name) const;
+    std::string repeaterLookup(const std::string &hash) const;
+    void repeaterIndex() const;
+    mutable std::vector<std::pair<std::array<uint8_t, 3>, std::string>> repKeys; // repeaters: key's first bytes, name
+    mutable std::set<std::string> repNames;
+    mutable std::map<std::string, hx::NodeType> nameTypes; // every contact's type, by name (the Nodes rows)
+    bool typeOf(const std::string &name, hx::NodeType &t) const;
+    mutable std::map<std::string, std::string> hashNames; // hash -> its one repeater ("" none or shared)
+    mutable size_t repIndexCount = 0;
+    mutable uint32_t repIndexAt = 0;
     void render();
     void fillMc(uint32_t now);
     void fillMt(uint32_t now);
@@ -168,6 +199,7 @@ class Dashboard
     std::vector<uint8_t> cursorPx;
     lv_image_dsc_t cursorImg{};
     int ptX = 0, ptY = 0;
+    float ptFx = 0, ptFy = 0; // the part of a pixel a slow move hasn't made up yet
     bool ptDown = false, ptSeen = false, ptRelease = false; // a quick click: held until LVGL has read the press
     uint32_t ptMovedAt = 0;
     static void readPointer(lv_indev_t *in, lv_indev_data_t *d);
@@ -228,6 +260,9 @@ class Dashboard
     std::map<uint32_t, std::pair<uint32_t, uint32_t>> perMin;            // minute -> (MeshCore, Meshtastic)
     std::map<std::string, Node> nodes;                                   // by name ("MT ..." for Meshtastic)
     std::map<std::string, uint32_t> lastHops;                            // MeshCore: the repeater a flood came through
+    std::map<std::string, Node> hopRaw;                                  // relays by hash, not yet put to a repeater
+    std::map<std::string, std::string> hopName;                          // hash -> the repeater it was put to
+    size_t hopContacts = 0;                                              // contacts known when hashes were last tried
     std::array<std::deque<Row>, 2> recent;
     uint32_t renderAt = 0;
 };

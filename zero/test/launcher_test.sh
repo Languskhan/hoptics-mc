@@ -1,6 +1,6 @@
 #!/bin/sh
 # Checks the pieces that put Hoptics on the Cardputer Zero's home screen (the M5Stack launcher and Ground0) and the
-# installer's shell scripts, on a PC: no root, no Zero, no systemd needed.   sh zero/test/launcher_test.sh
+# installer's shell scripts, on a PC: no root, no Zero, no systemd needed. MIT licence.   sh zero/test/launcher_test.sh
 set -eu
 Z=$(cd "$(dirname "$0")/.." && pwd)
 D="$Z/dist"

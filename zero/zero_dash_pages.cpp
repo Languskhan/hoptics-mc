@@ -10,6 +10,10 @@
 #include <cstring>
 #include <ctime>
 
+LV_FONT_DECLARE(hx_emoji_16)
+LV_FONT_DECLARE(hx_emoji_18)
+LV_FONT_DECLARE(hx_emoji_24)
+
 namespace hz
 {
 
@@ -148,6 +152,21 @@ std::string Dashboard::nodeKey(const std::string &from, int *hops)
     if (hops)
         *hops = h;
     return key;
+}
+
+Dashboard::Seen Dashboard::seen(const std::string &key, bool byHash) const
+{
+    Seen r;
+    const auto &m = byHash ? hopRaw : nodes;
+    auto it = m.find(key);
+    if (it == m.end())
+        return r;
+    const uint32_t now = (uint32_t)time(nullptr);
+    r.found = true;
+    r.own24 = it->second.own24(now);
+    r.relay24 = it->second.relay24(now);
+    r.lastRssi = it->second.lastRssi;
+    return r;
 }
 
 bool Dashboard::contactFor(const std::string &key, hx::Contact &c) const
@@ -381,11 +400,18 @@ void Dashboard::mouseMove(int dx, int dy)
 {
     if (!cursor)
         return;
-    // a little acceleration: slow moves are precise, a flick crosses the screen
-    const int sp = std::abs(dx) + std::abs(dy);
-    const int mul = sp > 24 ? 3 : sp > 8 ? 2 : 1;
-    ptX = std::max(0, std::min(W - 1, ptX + dx * mul * W / 1920));
-    ptY = std::max(0, std::min(H - 1, ptY + dy * mul * H / 1080));
+    if (dx < -2000 || dx > 2000 || dy < -2000 || dy > 2000)
+        return;
+    // smooth acceleration on the move's speed (one report): slow moves are 1:1 and precise, a flick crosses the
+    // screen. Fractions carry over, so slow moves on a smaller TV still move, and nothing jumps
+    const float sp = std::sqrt((float)(dx * dx + dy * dy));
+    const float gain = std::min(3.f, 1.f + std::max(0.f, sp - 4.f) * 0.08f);
+    ptFx += dx * gain * W / 1920.f;
+    ptFy += dy * gain * H / 1080.f;
+    const int mx = (int)ptFx, my = (int)ptFy;
+    ptFx -= (float)mx, ptFy -= (float)my;
+    ptX = std::max(0, std::min(W - 1, ptX + mx));
+    ptY = std::max(0, std::min(H - 1, ptY + my));
     ptMovedAt = lv_tick_get() | 1;
     if (lv_obj_has_flag(cursor, LV_OBJ_FLAG_HIDDEN))
         lv_obj_remove_flag(cursor, LV_OBJ_FLAG_HIDDEN);
@@ -554,11 +580,19 @@ void Dashboard::deckControls()
         act(c, pg, [this] { nFilter = ui.split ? 1 : 0, nSort = 0, nFirst = 0, show(P_NODES); });
     if (lv_obj_t *c = card(ui.mcPackets))
         act(c, pg, [this] { nFilter = ui.split ? 1 : 0, nSort = 1, nFirst = 0, show(P_NODES); });
-    if (lv_obj_t *c = card(ui.mcSignal))
+    if (lv_obj_t *c = card(ui.mcSignal)) // the radio that sent what was heard last: a flood's last repeater, or the sender
         act(c, pg, [this] {
-            if (!recent[MC].empty())
-                openNodePage(nodeKey(recent[MC].front().from));
+            if (recent[MC].empty())
+                return;
+            const Row &r = recent[MC].front();
+            const std::string rep = r.hop.empty() ? std::string() : repeaterName(r.hop);
+            if (!rep.empty())
+                openNodePage(rep);
+            else if (r.hop.empty() && !r.from.empty())
+                openNodePage(nodeKey(r.from));
         });
+    if (lv_obj_t *c = card(ui.mcContacts))
+        act(c, pg, [this] { nFilter = ui.split ? 1 : 0, nSort = 3, nFirst = 0, show(P_NODES); });
     if (lv_obj_t *c = card(ui.mtNodes))
         act(c, pg, [this] { nFilter = 2, nSort = 0, nFirst = 0, show(P_NODES); });
     if (lv_obj_t *c = card(ui.mtPackets))
@@ -817,7 +851,7 @@ void Dashboard::renderNodes(uint32_t now)
         auto avg = [](const Node *n) { return n->rssiN ? (int)(n->rssiSum / (int64_t)n->rssiN) : -999; };
         switch (nSort) {
         case 0: std::sort(v.begin(), v.end(), [](auto a, auto b) { return a->last > b->last; }); break;
-        case 1: std::sort(v.begin(), v.end(), [](auto a, auto b) { return a->count > b->count; }); break;
+        case 1: std::sort(v.begin(), v.end(), [now](auto a, auto b) { return a->heard24(now) > b->heard24(now); }); break;
         case 2: std::sort(v.begin(), v.end(), [&](auto a, auto b) { return avg(a) > avg(b); }); break;
         default: std::sort(v.begin(), v.end(), [](auto a, auto b) { return a->name < b->name; }); break;
         }
@@ -844,7 +878,6 @@ void Dashboard::renderNodes(uint32_t now)
 void Dashboard::nodeRows(uint32_t now)
 {
     char b[96];
-    hx::Contact c;
     for (int i = 0; i < kRows; i++) {
         NodeRow &r = nRows[(size_t)i];
         const int k = nFirst + i;
@@ -863,14 +896,16 @@ void Dashboard::nodeRows(uint32_t now)
         setTxt(r.proto, mt ? "MT" : "MC");
         lv_obj_set_style_text_color(r.proto, mt ? GREEN : CYAN, 0);
         setTxt(r.name, utf8Cut(n.name.c_str() + (mt ? 3 : 0), 30).c_str());
-        setTxt(r.type, contactFor(n.name, c) ? typeWord(c.type) : "-");
+        hx::NodeType ty;
+        setTxt(r.type, typeOf(n.name, ty) ? typeWord(ty) : "-");
         setTxt(r.heard, agoText(now, n.last).c_str());
-        snprintf(b, sizeof(b), "%u", (unsigned)n.count);
+        snprintf(b, sizeof(b), "%u", (unsigned)n.heard24(now));
         setTxt(r.count, b);
+        // its own signal: heard direct, or relaying. A node only ever heard through repeaters has none of its own
         if (n.lastRssi)
             snprintf(b, sizeof(b), "%d dBm  %+.1f", n.lastRssi, n.lastSnr4 / 4.0);
         else
-            snprintf(b, sizeof(b), "-");
+            snprintf(b, sizeof(b), n.hops > 0 ? "via repeaters" : "-");
         setTxt(r.rssi, b);
         lv_obj_set_style_text_color(r.rssi, !n.lastRssi ? MUTED : n.lastSnr4 >= 20 ? GREEN : n.lastSnr4 >= 0 ? TEXT : AMBER, 0);
         if (n.bestSnr4 > -128)
@@ -882,6 +917,8 @@ void Dashboard::nodeRows(uint32_t now)
             snprintf(b, sizeof(b), "direct");
         else if (n.hops > 0)
             snprintf(b, sizeof(b), "%d hop%s", n.hops, n.hops == 1 ? "" : "s");
+        else if (n.relayed)
+            snprintf(b, sizeof(b), "relays to you"); // a repeater heard only by what it sent on
         else
             snprintf(b, sizeof(b), "-");
         setTxt(r.reach, b);
@@ -912,7 +949,8 @@ void Dashboard::buildNode()
     lv_obj_set_style_pad_column(top, px(10), 0);
     lv_obj_remove_flag(top, LV_OBJ_FLAG_SCROLLABLE);
     button(top, LV_SYMBOL_LEFT "  Back", TEXT, P, [this] { back(); });
-    ndName = mkLabel(top, fHead, TEXT, "");
+    // a name can carry emoji: the emoji font, its biggest size here (the heading font has no emoji)
+    ndName = mkLabel(top, H >= 900 ? &hx_emoji_24 : H >= 700 ? &hx_emoji_18 : &hx_emoji_16, TEXT, "");
     ndProto = mkLabel(top, fSmall, CYAN, "");
     lv_obj_set_style_border_width(ndProto, 1, 0);
     lv_obj_set_style_radius(ndProto, LV_RADIUS_CIRCLE, 0);
@@ -984,7 +1022,7 @@ void Dashboard::buildNode()
     // details
     lv_obj_t *dc = card(pg, 624, 84, 324, 292, "DETAILS", lv_color_hex(0x60A5FA));
     for (size_t i = 0; i < ndKey.size(); i++) {
-        const int y = 22 + (int)i * 24;
+        const int y = 22 + (int)i * 22;
         ndKey[i] = mkLabel(dc, fSmall, MUTED, "");
         lv_obj_set_pos(ndKey[i], 0, px(y + 2));
         ndVal[i] = mkLabel(dc, fBody, TEXT, "");
@@ -1063,7 +1101,7 @@ void Dashboard::renderNode(uint32_t now)
         setTxt(ndNote, "Not a contact yet: heard only. Its advert adds it.");
 
     // the signal chart and the details change only when it was heard again, or a point is picked
-    const uint32_t sig = (n ? n->count * 2654435761u + n->last : 1) ^ (uint32_t)(ndPick + 7) ^ (now / 900);
+    const uint32_t sig = (n ? (n->count + n->relayed) * 2654435761u + n->last : 1) ^ (uint32_t)(ndPick + 7) ^ (now / 900);
     if (sig == nodeSig)
         return;
     nodeSig = sig;
@@ -1105,7 +1143,9 @@ void Dashboard::renderNode(uint32_t now)
         lv_obj_set_style_text_color(ndChartNote, MUTED, 0);
     } else {
         lv_obj_add_flag(ndMark, LV_OBJ_FLAG_HIDDEN);
-        snprintf(b, sizeof(b), n && n->ring < 0 ? "not kept for this many nodes" : "nothing heard with a signal yet");
+        snprintf(b, sizeof(b), n && n->ring < 0 && n->rssiN ? "not kept for this many nodes"
+                               : n && n->hops > 0 ? "heard only through repeaters: their signal, not its own"
+                                                  : "nothing heard with a signal yet");
         lv_obj_set_style_text_color(ndChartNote, MUTED, 0);
     }
     setTxt(ndChartNote, b);
@@ -1122,20 +1162,22 @@ void Dashboard::renderNode(uint32_t now)
         bars.push_back({"Direct", n->direct});
         auto via = n->via;
         std::sort(via.begin(), via.end(), [](auto &a, auto &d) { return a.second > d.second; });
-        hx::Contact r;
-        for (size_t i = 0; i < via.size() && bars.size() < 5; i++) {
-            std::string who = "via " + via[i].first;
-            uint8_t pre[3] = {};
-            const size_t hb = std::min<size_t>(3, via[i].first.size() / 2);
-            for (size_t k = 0; k < hb; k++)
-                pre[k] = (uint8_t)strtoul(via[i].first.substr(2 * k, 2).c_str(), nullptr, 16);
-            for (size_t k = 0; k < model.contactCount(); k++)
-                if (model.contactAt(k, r) && r.type == hx::NodeType::Repeater && hb && !memcmp(r.key, pre, hb)) {
-                    who = std::string("via ") + r.name;
-                    break;
-                }
-            bars.push_back({who, via[i].second});
+        // one bar per repeater (its one- and two-byte hashes together), named when one known repeater has the hash
+        std::vector<std::pair<std::string, uint32_t>> named;
+        for (auto &vh : via) {
+            std::string w = repeaterName(vh.first);
+            if (w == nodeShown)
+                w.clear(); // a node never relays its own packet to us: the hash is another repeater's, one we don't know
+            const std::string who = "via " + (w.empty() ? vh.first : w);
+            auto have = std::find_if(named.begin(), named.end(), [&](auto &x) { return x.first == who; });
+            if (have != named.end())
+                have->second += vh.second;
+            else
+                named.push_back({who, vh.second});
         }
+        std::sort(named.begin(), named.end(), [](auto &a, auto &d) { return a.second > d.second; });
+        for (size_t i = 0; i < named.size() && bars.size() < 5; i++)
+            bars.push_back(named[i]);
         setTxt(ndReachTitle, "HOW IT REACHES YOU   (direct, or the last repeater)");
         setTxt(ndReachNote, known && c.pathLen >= 0 ? (c.pathLen == 0 ? "Messages to it go direct." : "Messages to it follow a learned path.")
                                                    : "No learned path yet: the next message to it floods.");
@@ -1167,9 +1209,12 @@ void Dashboard::renderNode(uint32_t now)
         snprintf(b, sizeof(b), f, v);
         return std::string(b);
     };
-    d.push_back({"Packets, 24 h", n ? num("%.0f", n->count) : "0"});
+    d.push_back({"Its packets, 24 h", n ? num("%.0f", n->own24(now)) : "0"});
+    if (n && n->relayed)
+        d.push_back({"Relayed to you, 24 h", num("%.0f", n->relay24(now))});
     d.push_back({"First heard", n ? clockText(n->first) + "  (" + agoText(now, n->first) + ")" : "-"});
-    d.push_back({"Last signal", n && n->lastRssi ? num("%.0f dBm", n->lastRssi) + num("  %+.1f dB", n->lastSnr4 / 4.0) : "-"});
+    d.push_back({"Last signal", n && n->lastRssi ? num("%.0f dBm", n->lastRssi) + num("  %+.1f dB", n->lastSnr4 / 4.0)
+                                : n && n->hops > 0 ? "only via repeaters" : "-"});
     d.push_back({"Average RSSI", n && n->rssiN ? num("%.0f dBm", (double)(n->rssiSum / (int64_t)n->rssiN)) : "-"});
     d.push_back({"Best SNR", n && n->bestSnr4 > -128 ? num("%+.1f dB", n->bestSnr4 / 4.0) : "-"});
     d.push_back({"Last packet", n && !n->lastType.empty() ? n->lastType : "-"});

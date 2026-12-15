@@ -190,6 +190,7 @@ struct Kbd {
     int fd;
     std::string path;
     bool mouse = false; // moves the TV's pointer (a mouse, or the mouse half of a combo receiver)
+    int mdx = 0, mdy = 0; // a move being added up until its report ends
 };
 hz::Dashboard *gDash = nullptr; // the TV's dashboard, when there is one
 std::vector<Kbd> gKbds;
@@ -410,8 +411,16 @@ void readKeys(hx::App &app, hz::ZeroModel &model)
         for (ssize_t j = 0; n > 0 && j < n / (ssize_t)sizeof(input_event); j++) {
             const input_event &e = ev[j];
             if (gKbds[i].mouse && gDash) {
+                // a move comes as X and Y events closed by a report: added up and moved once per report, so a
+                // diagonal moves as one step (and is sped up as one)
                 if (e.type == EV_REL && (e.code == REL_X || e.code == REL_Y) && e.value > -10000 && e.value < 10000) {
-                    gDash->mouseMove(e.code == REL_X ? e.value : 0, e.code == REL_Y ? e.value : 0);
+                    int &acc = e.code == REL_X ? gKbds[i].mdx : gKbds[i].mdy;
+                    acc = std::max(-20000, std::min(20000, acc + e.value)); // a device that never ends its report
+                    continue;
+                }
+                if (e.type == EV_SYN && e.code == SYN_REPORT && (gKbds[i].mdx || gKbds[i].mdy)) {
+                    gDash->mouseMove(gKbds[i].mdx, gKbds[i].mdy);
+                    gKbds[i].mdx = gKbds[i].mdy = 0;
                     continue;
                 }
                 if (e.type == EV_REL && e.code == REL_WHEEL && e.value > -100 && e.value < 100) {

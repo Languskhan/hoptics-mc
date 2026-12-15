@@ -16,8 +16,10 @@ for t in range(now - 86400, now - 60, 37):
     hour = time.localtime(t).tm_hour; busy = 0.45 + 0.4 * (8 <= hour <= 22)
     if random.random() > busy: continue
     n, r, s = random.choice(mc)
-    hops = random.choice([0, 0, 1, 2]); hs = 1
-    path = "".join(random.choice(["a1", "7c", "3e"]) for _ in range(hops))
+    hops = random.choice([0, 0, 1, 2]); hs = random.choice([1, 2, 2])
+    # the last hop: a known repeater (one or two bytes of its key) or one nobody knows
+    pool = ["11", "22", "55", "7c"] if hs == 1 else ["1111", "2222", "5555", "7c3e"]
+    path = "".join(random.choice(pool) for _ in range(hops))
     lines.append({"t": t, "via": "cap", "type": random.choice(["ADVERT", "GROUP_TEXT", "TEXT", "ACK", "PATH"]), "hops": hops,
                   "hs": hs, "path": path, "rssi": r + random.randint(-6, 6), "snr": s + random.randint(-8, 8) / 4, "name": n})
     if random.random() < 0.5:
@@ -47,6 +49,7 @@ STEPS=(
   "node-mc:ddde"                 # with the keys: down to a MeshCore node, OK
   "node-pick:@700,400;[]rrrr"    # its signal chart: a point picked
   "back-deck:bbb"                # ESC back to the Deck, and the keys back to the Zero
+  "node-hop:@500,788;[]"         # a repeater from Last hop, clicked: what it relayed, its signal, its emoji name
 )
 {
   sleep 6

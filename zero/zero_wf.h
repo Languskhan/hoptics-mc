@@ -16,6 +16,9 @@ class Waterfall
     // (a packet the radio decoded just now)
     void line(const float *db, int n, float floor, uint32_t mark);
     void forget() { canvas = nullptr; } // its screen was deleted
+    // draw at most this often (ms): lines still go in at their own rate, the picture catches up on the next draw.
+    // The TV's waterfall is big: drawn every line, it takes the time the pointer and the rest of the page need
+    void setMinRedraw(uint32_t ms) { minMs = ms; }
 
   private:
     lv_obj_t *canvas = nullptr;
@@ -23,5 +26,6 @@ class Waterfall
     int w = 0, h = 0;
     uint16_t markC = 0;
     int markLeft = 0;
+    uint32_t minMs = 0, drawnAt = 0;
 };
 } // namespace hz

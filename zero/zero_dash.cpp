@@ -342,6 +342,7 @@ void Dashboard::waterfallCard(int x, int y, int w, int h)
     lv_obj_align(ui.wfNote, LV_ALIGN_TOP_RIGHT, 0, px(1));
     const int top = px(22), axis = px(14), cw = px(w) - 2 * px(8), ch = px(h) - 2 * px(8) - top - axis;
     wf.create(c, cw, ch);
+    wf.setMinRedraw(200); // 5 a second: smooth to the eye, and the pointer keeps moving freely
     lv_obj_set_pos(wf.obj(), 0, top);
     const double half = sdrRate / 2e6;
     const double fs[3] = {sdrCenter - half, sdrCenter, sdrCenter + half};
@@ -500,8 +501,10 @@ bool Dashboard::logLine(const char *line, size_t n, uint32_t since)
 }
 
 void Dashboard::add(uint32_t t, const std::string &type, const std::string &from, int rssi, int snr4,
-                    const std::string &lastHop, int hops, bool live)
+                    const std::string &lastHop_, int hops, bool live)
 {
+    // a TRACE's path holds the SNR each hop measured, not their hashes: there's no last repeater to name in it
+    const std::string lastHop = type == "TRACE" ? std::string() : lastHop_;
     const int pr = from.rfind("MT ", 0) == 0 ? MT : MC;
     const uint32_t hour = t / 3600;
     const int hi = (int)(hour % 24);
@@ -525,8 +528,9 @@ void Dashboard::add(uint32_t t, const std::string &type, const std::string &from
                 perMin.erase(perMin.begin());
         }
     }
-    if (live) {
-        recent[pr].push_front({t, type, from, rssi});
+    // the newest few for Live (read back from the log too, so it isn't empty after a restart)
+    if (live || t + 3600 > (uint32_t)time(nullptr)) {
+        recent[pr].push_front({t, type, from, rssi, pr == MC && hops > 0 ? lastHop : std::string()});
         if (recent[pr].size() > 8)
             recent[pr].pop_back();
     }
@@ -540,18 +544,18 @@ void Dashboard::add(uint32_t t, const std::string &type, const std::string &from
             const bool newest = t >= nd.last;
             nd.name = key;
             nd.count++;
+            nd.hourAdd(t, false);
             nd.first = nd.first ? std::min(nd.first, t) : t;
             nd.last = std::max(nd.last, t);
-            nd.bestSnr4 = std::max(nd.bestSnr4, snr4);
             if (newest) {
-                nd.lastRssi = rssi, nd.lastSnr4 = snr4, nd.lastType = type;
+                nd.lastType = type;
                 if (hops >= 0)
                     nd.hops = hops;
             }
-            if (rssi) {
-                nd.rssiSum += rssi;
-                nd.rssiN++;
-            }
+            // the signal is the last transmitter's: the sender's own only when it was heard direct. A relayed
+            // packet's signal belongs to the repeater that sent it on (below)
+            if (hops == 0)
+                signal(nd, t, rssi, snr4);
             // how it reached us
             if (pr == MT) {
                 if (hops >= 0)
@@ -565,26 +569,232 @@ void Dashboard::add(uint32_t t, const std::string &type, const std::string &from
                 else if (nd.via.size() < 8)
                     nd.via.push_back({lastHop, 1});
             }
-            // 24 h of signal, in 15-minute slots
-            if (nd.ring < 0 && rings.size() < kRings) {
-                nd.ring = (int)rings.size();
-                rings.emplace_back();
-            }
-            if (nd.ring >= 0 && rssi) {
-                SigSlot &sl = rings[(size_t)nd.ring][(t / 900) % 96];
-                if (sl.slot != t / 900)
-                    sl = SigSlot{t / 900, 0, 0, 0};
-                if (sl.n < 0xFFFF) {
-                    sl.n++;
-                    sl.rssiSum += rssi;
-                    sl.snr4Sum += snr4;
-                }
-            }
             nodesVer++;
         }
     }
     if (pr == MC && !lastHop.empty() && (lastHops.size() < 500 || lastHops.count(lastHop)))
         lastHops[lastHop]++;
+    // a flood: what we heard was the last repeater sending it on, so that repeater was heard, with this signal
+    if (pr == MC && hops > 0 && !lastHop.empty()) {
+        auto hn = hopName.find(lastHop);
+        if (hn != hopName.end()) {
+            auto it = nodes.find(hn->second);
+            if (it != nodes.end() || nodes.size() < 3000) {
+                Node &rp = nodes[hn->second];
+                rp.name = hn->second;
+                relay(rp, t, rssi, snr4);
+            }
+        } else if (hopRaw.size() < 500 || hopRaw.count(lastHop)) {
+            relay(hopRaw[lastHop], t, rssi, snr4);
+        }
+        nodesVer++;
+    }
+}
+
+void Dashboard::Node::hourAdd(uint32_t t, bool relay)
+{
+    const uint32_t hour = t / 3600;
+    const size_t i = hour % 24;
+    if (hHour[i] != hour) {
+        if (hHour[i] > hour) // older than what the slot holds: outside the last 24 h of what was heard
+            return;
+        hHour[i] = hour, hOwn[i] = 0, hRelay[i] = 0;
+    }
+    uint16_t &c = relay ? hRelay[i] : hOwn[i];
+    if (c < 0xFFFF)
+        c++;
+}
+
+uint32_t Dashboard::Node::own24(uint32_t now) const
+{
+    uint32_t s = 0;
+    for (size_t i = 0; i < 24; i++)
+        if (hHour[i] + 24 > now / 3600 && hHour[i] <= now / 3600)
+            s += hOwn[i];
+    return s;
+}
+
+uint32_t Dashboard::Node::relay24(uint32_t now) const
+{
+    uint32_t s = 0;
+    for (size_t i = 0; i < 24; i++)
+        if (hHour[i] + 24 > now / 3600 && hHour[i] <= now / 3600)
+            s += hRelay[i];
+    return s;
+}
+
+void Dashboard::signal(Node &nd, uint32_t t, int rssi, int snr4)
+{
+    if (!rssi)
+        return;
+    if (t >= nd.sigAt)
+        nd.lastRssi = rssi, nd.lastSnr4 = snr4, nd.sigAt = t;
+    nd.bestSnr4 = std::max(nd.bestSnr4, snr4);
+    nd.rssiSum += rssi;
+    nd.rssiN++;
+    // 24 h of signal, in 15-minute slots
+    if (nd.ring < 0 && rings.size() < kRings) {
+        nd.ring = (int)rings.size();
+        rings.emplace_back();
+    }
+    if (nd.ring >= 0) {
+        SigSlot &sl = rings[(size_t)nd.ring][(t / 900) % 96];
+        if (sl.slot != t / 900) {
+            if (sl.slot > t / 900)
+                return; // older than what the slot holds
+            sl = SigSlot{t / 900, 0, 0, 0};
+        }
+        if (sl.n < 0xFFFF) {
+            sl.n++;
+            sl.rssiSum += rssi;
+            sl.snr4Sum += snr4;
+        }
+    }
+}
+
+void Dashboard::relay(Node &nd, uint32_t t, int rssi, int snr4)
+{
+    nd.relayed++;
+    nd.hourAdd(t, true);
+    nd.first = nd.first ? std::min(nd.first, t) : t;
+    nd.last = std::max(nd.last, t);
+    signal(nd, t, rssi, snr4);
+}
+
+// the one repeater whose key starts with this hash (hex). sure: the hash has two or more bytes (one byte is
+// shared too often to put what it relayed on that repeater for good; it's still shown, as a likely name)
+// the contact list's repeaters, by key and by name, made again when the list changes size or a minute passes (it's
+// asked for every Last hop row and node every second: looking through every contact each time is too slow on the Zero)
+void Dashboard::repeaterIndex() const
+{
+    const uint32_t t = lv_tick_get();
+    if (repIndexAt && repIndexCount == model.contactCount() && t - repIndexAt < 60000)
+        return;
+    repIndexAt = t | 1;
+    repIndexCount = model.contactCount();
+    repKeys.clear();
+    repNames.clear();
+    hashNames.clear();
+    nameTypes.clear();
+    hx::Contact c;
+    for (size_t k = 0; k < model.contactCount(); k++) {
+        if (!model.contactAt(k, c))
+            continue;
+        nameTypes.emplace(c.name, c.type); // the first contact of a name, as contactFor finds it
+        if (c.type == hx::NodeType::Repeater) {
+            repKeys.push_back({{c.key[0], c.key[1], c.key[2]}, c.name});
+            repNames.insert(c.name);
+        }
+    }
+}
+
+bool Dashboard::typeOf(const std::string &name, hx::NodeType &t) const
+{
+    repeaterIndex();
+    auto it = nameTypes.find(name);
+    if (it == nameTypes.end())
+        return false;
+    t = it->second;
+    return true;
+}
+
+std::string Dashboard::repeaterName(const std::string &hash, bool *sure) const
+{
+    if (sure)
+        *sure = false;
+    repeaterIndex();
+    if (auto it = hashNames.find(hash); it != hashNames.end()) {
+        if (sure)
+            *sure = !it->second.empty() && hash.size() >= 4;
+        return it->second;
+    }
+    const std::string who = repeaterLookup(hash);
+    if (hashNames.size() < 2000)
+        hashNames[hash] = who;
+    if (sure)
+        *sure = !who.empty() && hash.size() >= 4;
+    return who;
+}
+
+std::string Dashboard::repeaterLookup(const std::string &hash) const
+{
+    const size_t n = std::min<size_t>(3, hash.size() / 2);
+    if (!n || hash.size() != 2 * n)
+        return "";
+    uint8_t pre[3] = {};
+    for (size_t k = 0; k < n; k++) {
+        if (!isxdigit((unsigned char)hash[2 * k]) || !isxdigit((unsigned char)hash[2 * k + 1]))
+            return ""; // hex only (no sign, no spaces)
+        const char h[3] = {hash[2 * k], hash[2 * k + 1], 0};
+        pre[k] = (uint8_t)strtoul(h, nullptr, 16);
+    }
+    std::string who;
+    for (auto &rk : repKeys)
+        if (!memcmp(rk.first.data(), pre, n)) {
+            if (!who.empty())
+                return ""; // two repeaters share it
+            who = rk.second;
+        }
+    return who;
+}
+
+bool Dashboard::isRepeater(const std::string &name) const
+{
+    repeaterIndex();
+    return repNames.count(name) != 0;
+}
+
+// relays heard by a hash nobody was known for yet: once a contact list names its repeater (two or more bytes,
+// one repeater only), what it relayed goes on that repeater's page and row, signal history included
+void Dashboard::mergeHops()
+{
+    if (hopRaw.empty() || model.contactCount() == hopContacts)
+        return;
+    hopContacts = model.contactCount();
+    for (auto it = hopRaw.begin(); it != hopRaw.end();) {
+        bool sure = false;
+        const std::string who = repeaterName(it->first, &sure);
+        if (!sure || (nodes.size() >= 3000 && !nodes.count(who))) {
+            ++it;
+            continue;
+        }
+        Node &rp = nodes[who];
+        const Node &h = it->second;
+        rp.name = who;
+        rp.relayed += h.relayed;
+        rp.first = rp.first ? std::min(rp.first, h.first) : h.first;
+        rp.last = std::max(rp.last, h.last);
+        for (size_t i = 0; i < 24; i++) {
+            if (h.hHour[i] > rp.hHour[i])
+                rp.hHour[i] = h.hHour[i], rp.hOwn[i] = 0, rp.hRelay[i] = 0;
+            if (h.hHour[i] == rp.hHour[i])
+                rp.hRelay[i] = (uint16_t)std::min<uint32_t>(0xFFFF, (uint32_t)rp.hRelay[i] + h.hRelay[i]);
+        }
+        if (h.sigAt >= rp.sigAt && h.lastRssi)
+            rp.lastRssi = h.lastRssi, rp.lastSnr4 = h.lastSnr4, rp.sigAt = h.sigAt;
+        rp.bestSnr4 = std::max(rp.bestSnr4, h.bestSnr4);
+        rp.rssiSum += h.rssiSum;
+        rp.rssiN += h.rssiN;
+        if (h.ring >= 0) {
+            if (rp.ring < 0) {
+                rp.ring = h.ring; // its history moves over whole
+            } else {
+                SigRing &dst = rings[(size_t)rp.ring];
+                const SigRing &src = rings[(size_t)h.ring];
+                for (size_t i = 0; i < 96; i++) {
+                    if (!src[i].n)
+                        continue;
+                    if (src[i].slot > dst[i].slot)
+                        dst[i] = src[i];
+                    else if (src[i].slot == dst[i].slot && (uint32_t)dst[i].n + src[i].n <= 0xFFFF)
+                        dst[i].n = (uint16_t)(dst[i].n + src[i].n), dst[i].rssiSum += src[i].rssiSum, dst[i].snr4Sum += src[i].snr4Sum;
+                }
+            }
+        }
+        hopName[it->first] = who;
+        it = hopRaw.erase(it);
+        nodesVer++;
+    }
 }
 
 void Dashboard::onPacket(const hx::Packet &p, const char *via, const char *kind)
@@ -630,7 +840,7 @@ uint32_t Dashboard::sum24(const std::array<uint32_t, 24> &a, uint32_t hour) cons
 // ---- drawing ----
 void Dashboard::tick(uint32_t ms)
 {
-    if (cursor && ptMovedAt && lv_tick_get() - ptMovedAt > 8000 && !ptDown) { // the mouse rests: the pointer hides
+    if (cursor && ptMovedAt && lv_tick_get() - ptMovedAt > 30000 && !ptDown) { // the mouse rests: the pointer hides
         ptMovedAt = 0;
         lv_obj_add_flag(cursor, LV_OBJ_FLAG_HIDDEN);
     }
@@ -750,9 +960,11 @@ void Dashboard::notices(uint32_t now)
         if (fresh)
             snprintf(b, sizeof(b), LV_SYMBOL_BELL " %u new node%s", fresh, fresh == 1 ? "" : "s");
         showPill(ui.fresh[pr], b);
-        std::string dn = model.linksDown(pr == MT);
-        if (!ui.split) { // one section: a Meshtastic radio that is set up but unplugged shows here too
-            const std::string mt = model.linksDown(true);
+        // a radio that dropped out: red. One set up but never connected since start (a USB radio left unplugged)
+        // isn't an alarm: the header's link line says so quietly
+        std::string dn = model.linksDown(pr == MT, true);
+        if (!ui.split) { // one section: a Meshtastic radio that dropped out shows here too
+            const std::string mt = model.linksDown(true, true);
             dn += (dn.empty() || mt.empty() ? "" : ", ") + mt;
         }
         showPill(ui.down[pr], dn.empty() ? std::string() : LV_SYMBOL_WARNING " offline " + utf8Cut(dn.c_str(), 24));
@@ -804,6 +1016,7 @@ void Dashboard::render()
 {
     const uint32_t now = (uint32_t)time(nullptr);
     char b[160];
+    mergeHops();
     setText(hdrLinks, systemLine().c_str());
     tm lt;
     const time_t tt = now;
@@ -811,12 +1024,13 @@ void Dashboard::render()
     const int bat = model.batteryPercent();
     char clock[16];
     strftime(clock, sizeof(clock), "%H:%M:%S", &lt);
+    const std::string nm = utf8Cut(model.nodeName(), 24); // whole characters: an emoji is never cut in half
     if (bat > 100)
-        snprintf(b, sizeof(b), "%.24s   charging   %s", model.nodeName(), clock);
+        snprintf(b, sizeof(b), "%s   charging   %s", nm.c_str(), clock);
     else if (bat >= 0)
-        snprintf(b, sizeof(b), "%.24s   %d%%   %s", model.nodeName(), bat, clock);
+        snprintf(b, sizeof(b), "%s   %d%%   %s", nm.c_str(), bat, clock);
     else
-        snprintf(b, sizeof(b), "%.24s   %s", model.nodeName(), clock);
+        snprintf(b, sizeof(b), "%s   %s", nm.c_str(), clock);
     setText(hdrRight, b);
     notices(now);
 
@@ -868,7 +1082,7 @@ void Dashboard::render()
     // noise: the model keeps a reading every 5 minutes
     if (ui.noiseChart) {
         int16_t nh[288];
-        const int n = model.noiseHistory(nh, 288);
+        const int n = model.noiseTimeline(nh, 288); // the time it was off shows as a gap
         uint32_t sig = 2166136261u ^ (uint32_t)n;
         for (int i = 0; i < n; i++)
             sig = (sig ^ (uint16_t)nh[i]) * 16777619u;
@@ -876,14 +1090,15 @@ void Dashboard::render()
             noiseSig = sig;
             for (int i = 0; i < 288; i++) {
                 const int src = i - (288 - n);
-                lv_chart_set_value_by_id(ui.noiseChart, ui.serNoise, (uint32_t)i, src >= 0 ? nh[src] : LV_CHART_POINT_NONE);
+                lv_chart_set_value_by_id(ui.noiseChart, ui.serNoise, (uint32_t)i, src >= 0 && nh[src] ? nh[src] : LV_CHART_POINT_NONE);
             }
             lv_chart_refresh(ui.noiseChart);
             if (ui.noiseNote) {
-                if (n > 1) {
-                    int lo = 0, hi = -200;
-                    for (int i = 0; i < n; i++)
-                        lo = std::min<int>(lo, nh[i]), hi = std::max<int>(hi, nh[i]);
+                int lo = 0, hi = -200, got = 0;
+                for (int i = 0; i < n; i++)
+                    if (nh[i])
+                        lo = std::min<int>(lo, nh[i]), hi = std::max<int>(hi, nh[i]), got++;
+                if (got > 1) {
                     snprintf(b, sizeof(b), "%d to %d", lo, hi);
                 } else {
                     snprintf(b, sizeof(b), "a reading every 5 min");
@@ -931,9 +1146,8 @@ void Dashboard::fillMc(uint32_t now)
         heard++;
         mtN += isMt;
     }
-    for (size_t k = 0; k < model.contactCount(); k++)
-        if (model.contactAt(k, c) && c.type == hx::NodeType::Repeater && c.key[0] != 'M' && c.lastHeard + 86400 > now)
-            rep++;
+    for (const Node *n : mc) // repeaters among them: heard by their adverts or by what they relayed
+        rep += isRepeater(n->name);
     snprintf(b, sizeof(b), "%u", ui.split ? heard - mtN : heard);
     setText(ui.mcNodes.val, b);
     if (ui.split)
@@ -976,11 +1190,11 @@ void Dashboard::fillMc(uint32_t now)
         auto &v = ui.split ? mc : mc;
         if (!ui.split)
             v.insert(v.end(), mt.begin(), mt.end());
-        std::sort(v.begin(), v.end(), [](const Node *a, const Node *d) { return a->count > d->count; });
+        std::sort(v.begin(), v.end(), [now](const Node *a, const Node *d) { return a->heard24(now) > d->heard24(now); });
         std::vector<std::string> lines, to;
         std::vector<lv_color_t> cols;
         for (size_t i = 0; i < v.size() && i < 8; i++) {
-            snprintf(b, sizeof(b), "%-4u %s  %s", (unsigned)v[i]->count, utf8Cut(v[i]->name.c_str(), 24).c_str(), ago(now, v[i]->last).c_str());
+            snprintf(b, sizeof(b), "%-4u %s  %s", (unsigned)v[i]->heard24(now), utf8Cut(v[i]->name.c_str(), 24).c_str(), ago(now, v[i]->last).c_str());
             lines.push_back(b);
             cols.push_back(v[i]->name.rfind("MT ", 0) == 0 ? GREEN : TEXT);
             to.push_back(v[i]->name);
@@ -989,27 +1203,41 @@ void Dashboard::fillMc(uint32_t now)
             lines.push_back("nothing heard yet");
         fillList(ui.mcMost, lines, cols, to);
     }
-    // heard through: the last hop's hash, named when a known repeater's key starts with it
+    // heard through: the repeater each flood came through last, by its hash. Hashes of one repeater (one byte
+    // from some senders, two from others) count together under its name; a hash two known repeaters share stays
+    // a hash
     {
-        std::vector<std::pair<std::string, uint32_t>> v(lastHops.begin(), lastHops.end());
-        std::sort(v.begin(), v.end(), [](auto &a, auto &d) { return a.second > d.second; });
+        struct Via {
+            std::string who, hashes;
+            uint32_t n = 0;
+        };
+        std::vector<Via> v;
+        for (auto &kv : lastHops) {
+            const std::string who = repeaterName(kv.first);
+            auto it = who.empty() ? v.end() : std::find_if(v.begin(), v.end(), [&](const Via &x) { return x.who == who; });
+            if (it == v.end()) {
+                v.push_back({who, kv.first, kv.second});
+            } else {
+                it->n += kv.second;
+                if (it->hashes.size() < 12)
+                    it->hashes += " " + kv.first;
+            }
+        }
+        std::sort(v.begin(), v.end(), [](const Via &a, const Via &d) { return a.n > d.n; });
         std::vector<std::string> lines, to;
+        std::vector<lv_color_t> cols;
         for (size_t i = 0; i < v.size() && i < 8; i++) {
-            std::string who;
-            uint8_t pre[3] = {};
-            const size_t hb = std::min<size_t>(3, v[i].first.size() / 2);
-            for (size_t k = 0; k < hb; k++)
-                pre[k] = (uint8_t)strtoul(v[i].first.substr(2 * k, 2).c_str(), nullptr, 16);
-            for (size_t k = 0; k < model.contactCount() && who.empty(); k++)
-                if (model.contactAt(k, c) && c.type == hx::NodeType::Repeater && !memcmp(c.key, pre, hb))
-                    who = c.name;
-            snprintf(b, sizeof(b), "%-5u %s  %s", (unsigned)v[i].second, v[i].first.c_str(), utf8Cut(who.c_str(), 20).c_str());
+            // its count, its hash (the first one seen) and its name: the row is narrow, the name matters most
+            const std::string h1 = v[i].hashes.substr(0, v[i].hashes.find(' '));
+            snprintf(b, sizeof(b), "%-5u %-4s %s", (unsigned)v[i].n, h1.c_str(),
+                     v[i].who.empty() ? "unknown" : utf8Cut(v[i].who.c_str(), 22).c_str());
             lines.push_back(b);
-            to.push_back(who);
+            cols.push_back(v[i].who.empty() ? MUTED : TEXT);
+            to.push_back(v[i].who);
         }
         if (lines.empty())
             lines.push_back("no flood packets yet");
-        fillList(ui.mcHops, lines, {}, to);
+        fillList(ui.mcHops, lines, cols, to);
     }
     // live: MeshCore (and Meshtastic too in the one wide layout), newest first
     {
@@ -1102,10 +1330,10 @@ void Dashboard::fillMt(uint32_t now)
         b[0] = 0;
     setText(ui.mtRelay.sub, b);
 
-    std::sort(v.begin(), v.end(), [](const Node *a, const Node *d) { return a->count > d->count; });
+    std::sort(v.begin(), v.end(), [now](const Node *a, const Node *d) { return a->heard24(now) > d->heard24(now); });
     std::vector<std::string> lines, to;
     for (size_t i = 0; i < v.size() && i < 8; i++) {
-        snprintf(b, sizeof(b), "%-4u %s  %s", (unsigned)v[i]->count, utf8Cut(v[i]->name.c_str() + 3, 24).c_str(), ago(now, v[i]->last).c_str());
+        snprintf(b, sizeof(b), "%-4u %s  %s", (unsigned)v[i]->heard24(now), utf8Cut(v[i]->name.c_str() + 3, 24).c_str(), ago(now, v[i]->last).c_str());
         lines.push_back(b);
         to.push_back(v[i]->name);
     }

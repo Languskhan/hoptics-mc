@@ -2,6 +2,7 @@
 // time (the companion answers in order), so each answer belongs to the command that is waiting. MIT licence.
 #include "zero_model.h"
 #include <algorithm>
+#include <climits>
 #include <cctype>
 #include <cerrno>
 #include <cstdio>
@@ -97,14 +98,23 @@ ZeroModel::ZeroModel(std::string dataDir) : dir(std::move(dataDir))
         uint32_t t;
         memcpy(&t, d.data(), 4);
         const uint32_t n = now();
-        if (n && t <= n && n - t < 3600) { // older than an hour: a gap the chart would hide, so start fresh
+        if (n && t <= n && n - t < 86400) { // within the chart's 24 hours: kept, with the time it was off as a gap
             int16_t tmp[288];
             const int cnt = (int)((d.size() - 4) / 2);
             memcpy(tmp, d.data() + 4, (size_t)cnt * 2);
             noiseN = 0;
             for (int i = 0; i < cnt; i++)
-                if (tmp[i] <= -20 && tmp[i] >= -150)
+                if ((tmp[i] <= -20 && tmp[i] >= -150) || tmp[i] == 0) // 0: a gap, kept as one
                     noise[noiseN++] = tmp[i];
+            // one empty reading per 5 minutes it was off (the next real one comes in at start), oldest dropped
+            int gaps = std::min<int>(288, (int)((n - t) / 300));
+            if (gaps > 0) {
+                const int keep = std::max(0, std::min(noiseN, 288 - gaps));
+                memmove(noise, noise + (noiseN - keep), sizeof(noise[0]) * (size_t)keep);
+                noiseN = keep;
+                while (gaps-- > 0 && noiseN < 288)
+                    noise[noiseN++] = 0;
+            }
         }
     }
 }
@@ -141,7 +151,7 @@ const char *ZeroModel::linkSummary()
     for (auto &l : mtLinks) {
         if (!summary.empty())
             summary += "  ";
-        summary += l->name() + (l->up() ? ": up" : ": down");
+        summary += l->name() + (l->up() ? ": up" : everUp.count("mt:" + l->name()) && everUp["mt:" + l->name()] ? ": down" : ": not connected");
     }
     for (auto &l : links) {
         if (!summary.empty())
@@ -151,18 +161,21 @@ const char *ZeroModel::linkSummary()
     return summary.c_str();
 }
 
-std::string ZeroModel::linksDown(bool meshtastic) const
+std::string ZeroModel::linksDown(bool meshtastic, bool droppedOnly) const
 {
     std::string s;
-    if (meshtastic) {
+    auto check = [&](const std::string &name, bool up) {
+        bool &seen = everUp[(meshtastic ? "mt:" : "mc:") + name];
+        seen = seen || up;
+        if (!up && (seen || !droppedOnly))
+            s += (s.empty() ? "" : ", ") + name;
+    };
+    if (meshtastic)
         for (auto &l : mtLinks)
-            if (!l->up())
-                s += (s.empty() ? "" : ", ") + l->name();
-    } else {
+            check(l->name(), l->up());
+    else
         for (auto &l : links)
-            if (!l->up())
-                s += (s.empty() ? "" : ", ") + l->name();
-    }
+            check(l->name(), l->up());
     return s;
 }
 
@@ -327,6 +340,18 @@ ZeroModel::Full *ZeroModel::byPrefix(const uint8_t key[6])
             return &f;
     return nullptr;
 }
+ZeroModel::Full *ZeroModel::repeaterByHash(const uint8_t *h, size_t n)
+{
+    Full *found = nullptr;
+    for (auto &f : contacts)
+        if (f.c.type == hx::NodeType::Repeater && n && n <= 6 && !memcmp(f.c.key, h, n)) {
+            if (found)
+                return nullptr; // two repeaters share it: can't say which
+            found = &f;
+        }
+    return found;
+}
+
 const ZeroModel::Full *ZeroModel::byPrefix(const uint8_t key[6]) const
 {
     return const_cast<ZeroModel *>(this)->byPrefix(key);
@@ -444,6 +469,18 @@ void ZeroModel::onFrame(size_t link, const uint8_t *p, size_t n)
                 c->c.lastHeard = pk.time;
                 cver++;
             }
+        // a flood came through a repeater: what we heard was that repeater's own transmission, so it was heard
+        // just now. Only a hash of two or more bytes that matches one known repeater counts (one byte is too often
+        // shared to say whose it was)
+        if (link == 0 && !pk.direct && pk.type != hx::PktType::Trace && pk.pathLen > 0 && pk.hashSize >= 2 &&
+            pk.hashSize <= 3) { // (a TRACE's path is the SNRs each hop measured, not hashes)
+            const size_t at = (size_t)(pk.pathLen - 1) * pk.hashSize;
+            if (at + pk.hashSize <= sizeof(pk.path))
+                if (Full *c = repeaterByHash(pk.path + at, pk.hashSize)) {
+                    c->c.lastHeard = pk.time;
+                    cver++;
+                }
+        }
         logPacket(pk, links[link]->name());
         if (ui)
             ui->onPacket(pk);
@@ -1388,7 +1425,18 @@ std::vector<std::string> ZeroModel::serialPorts() const
     return v;
 }
 
-int ZeroModel::noiseHistory(int16_t *out, int max) const
+int ZeroModel::noiseHistory(int16_t *out, int max) const // readings only (the site check's statistics)
+{
+    // the newest `max` readings, oldest first; the gaps of time it was off are left out
+    int n = 0;
+    for (int i = noiseN - 1; i >= 0 && n < max; i--)
+        if (noise[i])
+            out[n++] = noise[i];
+    std::reverse(out, out + n);
+    return n;
+}
+
+int ZeroModel::noiseTimeline(int16_t *out, int max) const // every 5 minutes, newest last; 0: no reading then
 {
     const int n = std::min(max, noiseN);
     memcpy(out, noise + (noiseN - n), sizeof(int16_t) * (size_t)n);
@@ -1454,8 +1502,11 @@ void ZeroModel::loadPrefs()
             e = s.size();
         const std::string line = s.substr(i, e - i);
         const size_t eq = line.find('=');
-        if (eq != std::string::npos && eq > 0 && eq < 32)
-            prefs[line.substr(0, eq)] = atoi(line.c_str() + eq + 1);
+        if (eq != std::string::npos && eq > 0 && eq < 32) {
+            // a number, clamped to what an int holds (atoi on a huge value is undefined)
+            const long v = strtol(line.c_str() + eq + 1, nullptr, 10);
+            prefs[line.substr(0, eq)] = (int)std::max<long>(INT32_MIN, std::min<long>(INT32_MAX, v));
+        }
         i = e + 1;
     }
 }
