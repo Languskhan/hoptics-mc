@@ -593,6 +593,17 @@ void Dashboard::deckControls()
         });
     if (lv_obj_t *c = card(ui.mcContacts))
         act(c, pg, [this] { nFilter = ui.split ? 1 : 0, nSort = 3, nFirst = 0, show(P_NODES); });
+    // the notice tabs: unread messages open the newest conversation on the Zero (where they're read and answered),
+    // new nodes open Nodes showing only those
+    for (int pr = MC; pr <= MT; pr++) {
+        if (ui.mail[pr])
+            act(ui.mail[pr], pg, [this, pr] {
+                if (openUnread)
+                    openUnread(pr == MT);
+            });
+        if (ui.fresh[pr])
+            act(ui.fresh[pr], pg, [this] { nFilter = 3, nSort = 0, nFirst = 0, show(P_NODES); });
+    }
     if (lv_obj_t *c = card(ui.mtNodes))
         act(c, pg, [this] { nFilter = 2, nSort = 0, nFirst = 0, show(P_NODES); });
     if (lv_obj_t *c = card(ui.mtPackets))
@@ -776,9 +787,9 @@ void Dashboard::buildNodes()
     lv_obj_set_style_pad_column(bar, px(5), 0);
     lv_obj_remove_flag(bar, LV_OBJ_FLAG_SCROLLABLE);
     mkLabel(bar, fSmall, MUTED, "Show");
-    const char *fl[3] = {"All", "MeshCore", "Meshtastic"};
-    for (int i = 0; i < 3; i++)
-        nFilterBtn[i] = button(bar, fl[i], i == 1 ? CYAN : i == 2 ? GREEN : TEXT, P, [this, i] {
+    const char *fl[4] = {"All", "MeshCore", "Meshtastic", LV_SYMBOL_BELL " New"};
+    for (int i = 0; i < 4; i++)
+        nFilterBtn[i] = button(bar, fl[i], i == 1 ? CYAN : i == 2 ? GREEN : i == 3 ? AMBER : TEXT, P, [this, i] {
             nFilter = i, nFirst = 0, nodesShownVer = ~0u;
             renderNodes((uint32_t)time(nullptr));
         });
@@ -844,7 +855,8 @@ void Dashboard::renderNodes(uint32_t now)
         for (auto &kv : nodes) {
             const Node &n = kv.second;
             const bool mt = kv.first.rfind("MT ", 0) == 0;
-            if (n.last + 86400 <= now || kv.first == selfName || (nFilter == 1 && mt) || (nFilter == 2 && !mt))
+            if (n.last + 86400 <= now || kv.first == selfName || (nFilter == 1 && mt) || (nFilter == 2 && !mt) ||
+                (nFilter == 3 && n.first + 3600 <= now)) // New: first heard in the last hour, as the Deck's tab counts
                 continue;
             v.push_back(&n);
         }
@@ -860,12 +872,12 @@ void Dashboard::renderNodes(uint32_t now)
             nOrder.push_back(n->name);
         nTotal = (int)nOrder.size();
         nFirst = std::max(0, std::min(nFirst, std::max(0, nTotal - kRows)));
-        for (int i = 0; i < 3; i++)
+        for (int i = 0; i < 4; i++)
             setOn(nFilterBtn[i], nFilter == i);
         for (int i = 0; i < 4; i++)
             setOn(nSortBtn[i], nSort == i);
         char b[96];
-        snprintf(b, sizeof(b), "%d heard in 24 hours", nTotal);
+        snprintf(b, sizeof(b), nFilter == 3 ? "%d new: first heard in the last hour" : "%d heard in 24 hours", nTotal);
         setTxt(nCount, b);
     }
     nodeRows(now);

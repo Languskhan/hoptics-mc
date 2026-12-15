@@ -24,6 +24,8 @@ Keys (the Cardputer Zero's printed legends)
   ctrl + D             the TV: Hoptics or the Pi desktop (see "The TV and the Pi desktop" below)
   ctrl + T             the Zero's keys drive the TV dashboard, or come back (see "Using the TV" below)
   ctrl + Q             close Hoptics and go to the home screen (the radio keeps running)
+  ctrl + L             refresh the screens: the TV's mode set again and everything drawn again
+                       (a TV that changed size makes Hoptics restart to fit it)
 
 Two radios at once: plug a MeshCore companion board into USB, then add to /etc/hoptics-zero/hoptics-zero.env:
   HOPTICS_ARGS=--radio cap=tcp:127.0.0.1:5000 --radio usb0=serial:/dev/ttyACM0
@@ -41,6 +43,8 @@ repeaters you hear through, and a live list. It starts from the packet log, so t
 away. Add --hdmi-mirror to show the Zero's screens instead.
 Next to each section's title, tabs show unread messages (who from, never the text), new nodes and a radio that
 dropped out (one set up but never plugged in only says "not connected" in the top line).
+Click the unread tab and the newest unread chat opens on the Zero (where it's read and answered). Click the new
+nodes tab and Nodes shows only the nodes first heard in the last hour (the New filter).
 
 Using the TV: the dashboard has two pages, Deck (the overview) and Nodes (every node heard in 24 hours), and each
 node has its own page. Plug a USB mouse into the Zero (or use a Bluetooth one already paired) and click anything: a

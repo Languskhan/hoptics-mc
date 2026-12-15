@@ -148,6 +148,30 @@ bool isTvFb(const std::string &p)
 }
 
 bool gMirror = false; // the TV shows the same screens (else its own dashboard, drawn by flushHdmiCb)
+lv_display_t *gTvDisp = nullptr;
+
+// sets the TV's framebuffer mode again (what it was opened at). The Pi desktop, or a monitor that woke up, can leave
+// HDMI at another mode than the framebuffer's: then only a corner of Hoptics shows, zoomed in
+void tvModeset()
+{
+    if (gHdmi.fd < 0 || !gHdmi.mem || !gHdmi.v.xres) // (a picture file, in tests: no mode)
+        return;
+    fb_var_screeninfo v = gHdmi.v;
+    v.activate = FB_ACTIVATE_NOW | FB_ACTIVATE_FORCE;
+    if (ioctl(gHdmi.fd, FBIOPUT_VSCREENINFO, &v))
+        fprintf(stderr, "[zero] TV: can't set its mode again: %s\n", strerror(errno));
+}
+
+// the TV's framebuffer now: still the size Hoptics laid the dashboard out for?
+bool tvSizeChanged()
+{
+    if (gHdmi.fd < 0 || !gHdmi.mem)
+        return false;
+    fb_var_screeninfo v{};
+    if (ioctl(gHdmi.fd, FBIOGET_VSCREENINFO, &v))
+        return false;
+    return (int)v.xres != gHdmi.w || (int)v.yres != gHdmi.h;
+}
 void flushCb(lv_display_t *d, const lv_area_t *a, uint8_t *px)
 {
     flushTo(gFb, a, (const uint16_t *)px);
@@ -329,11 +353,36 @@ bool tvKey(int code)
     return true;
 }
 
+// ctrl+L: if the TV's framebuffer changed size (another monitor, a new mode), Hoptics restarts through the TV switch
+// to lay the dashboard out again; else the TV's mode is set again and both screens are drawn again from scratch
+void refreshScreens(hx::App &app)
+{
+    if (tvSizeChanged() && gTools && gTools->askTv("hoptics")) {
+        app.toast("The TV changed size: Hoptics restarts to fit it.");
+        return;
+    }
+    tvModeset();
+    if (gHdmi.fd >= 0 && gHdmi.mem)
+        memset(gHdmi.mem, 0, gHdmi.len);
+    if (gTvDisp) {
+        lv_obj_invalidate(lv_display_get_screen_active(gTvDisp));
+        lv_obj_invalidate(lv_display_get_layer_top(gTvDisp));
+        lv_obj_invalidate(lv_display_get_layer_sys(gTvDisp));
+    }
+    if (lv_display_t *d = lv_display_get_default()) {
+        lv_obj_invalidate(lv_display_get_screen_active(d));
+        lv_obj_invalidate(lv_display_get_layer_top(d));
+    }
+    app.toast("Screens refreshed (ctrl+L).");
+}
+
 void onKey(hx::App &app, hz::ZeroModel &model, int code)
 {
     using namespace hx;
     if (gCtrl && code == KEY_T && gDash) // the keyboards to the TV and back
         return gDash->setKeys(!gDash->keysOn());
+    if (gCtrl && code == KEY_L) // refresh the screens: the TV's mode set again, everything drawn again
+        return refreshScreens(app);
     if (!gCtrl && tvKey(code))
         return;
     if (gCtrl) {
@@ -644,6 +693,7 @@ int main(int argc, char **argv)
             gHdmi.uiW = hdmiMirror ? gFb.uiW : dw;
             gHdmi.uiH = hdmiMirror ? gFb.uiH : dh;
             if (place(gHdmi, 0)) {
+                tvModeset(); // the desktop may have left HDMI at another mode
                 memset(gHdmi.mem, 0, gHdmi.len);
                 fprintf(stderr, "[zero] HDMI %s %dx%d x%d\n", dev.c_str(), gHdmi.w, gHdmi.h, gHdmi.scale);
             } else {
@@ -702,6 +752,7 @@ int main(int argc, char **argv)
     bool dashOn = false;
     if (gHdmi.fd >= 0 && !hdmiMirror) {
         lv_display_t *tv = lv_display_create(gHdmi.uiW, gHdmi.uiH);
+        gTvDisp = tv;
         static std::vector<uint16_t> tvBuf((size_t)gHdmi.uiW * 80);
         lv_display_set_buffers(tv, tvBuf.data(), nullptr, (uint32_t)(tvBuf.size() * 2), LV_DISPLAY_RENDER_MODE_PARTIAL);
         lv_display_set_flush_cb(tv, flushHdmiCb);
@@ -713,6 +764,18 @@ int main(int argc, char **argv)
             return hz::Dashboard::Unread{u.dm + u.chan, u.from};
         };
         dash.openOnZero = [](const uint8_t key[6]) { gApp->showNode(key); };
+        dash.openUnread = [](bool mt) {
+            bool (*pick)(const hx::ConvKey &) = mt ? [](const hx::ConvKey &k) { return hz::ZeroModel::isMeshtastic(k); }
+                                                   : [](const hx::ConvKey &k) { return !hz::ZeroModel::isMeshtastic(k); };
+            if (!gApp->openNewestUnread(pick)) { // none unread any more: the Chats tab
+                const bool wasOn = gApp->screenOn();
+                gApp->key(hx::K_GOTO + hx::App::T_CHATS);
+                if (!wasOn) // a key on a dark screen only wakes it: a second one goes to the tab
+                    gApp->key(hx::K_GOTO + hx::App::T_CHATS);
+            }
+            gDash->setKeys(false); // reading and answering happen on the Zero: the keys go with them
+            gApp->toast("The newest unread chat is open on the Zero.");
+        };
         dash.chatOnZero = [](const uint8_t key[6]) {
             hx::ConvKey k;
             k.dm = true;
@@ -753,6 +816,9 @@ int main(int argc, char **argv)
     if (fileFb)
         fcntl(0, F_SETFL, fcntl(0, F_GETFL, 0) | O_NONBLOCK);
     uint32_t rescanAt = monoMs() + 5000;
+    // the TV's mode set again 2 and 6 seconds in: a desktop that was just stopped may still have held HDMI when the
+    // first try was made at start
+    uint32_t tvModesetAt[2] = {monoMs() + 2000, monoMs() + 6000};
     // the home screen (the M5Stack launcher or Ground0) can still be drawing as Hoptics starts, or start later in the
     // boot and draw once before it's paused: the whole screen is drawn again a few times early on, so nothing it left
     // stays until something moves over it
@@ -865,9 +931,25 @@ int main(int argc, char **argv)
         app.loop(ms);
         if (dashOn)
             dash.tick(ms);
+        for (uint32_t &at : tvModesetAt)
+            if (at && (int32_t)(ms - at) > 0) {
+                at = 0;
+                if (!fileFb && dashOn && !tvSizeChanged()) {
+                    tvModeset();
+                    lv_obj_invalidate(lv_display_get_screen_active(gTvDisp));
+                    lv_obj_invalidate(lv_display_get_layer_sys(gTvDisp));
+                }
+            }
         if (!fileFb && (int32_t)(ms - rescanAt) > 0) { // a USB or Bluetooth keyboard plugged in later
             rescanAt = ms + 5000;
             scanKeyboards();
+            // the TV's framebuffer changed size (another monitor or mode): restart through the switch to fit it
+            static bool tvResized = false;
+            if (!tvResized && tvSizeChanged()) {
+                tvResized = true;
+                fprintf(stderr, "[zero] the TV changed size: %s\n",
+                        tools.askTv("hoptics") ? "restarting to fit it" : "can't ask the TV switch");
+            }
             // a TV plugged in after the start (--hdmi auto): the switch restarts Hoptics, which then opens it
             static bool tvAsked = false;
             for (int i = 0; i < 4 && tvAuto && gHdmi.fd < 0 && !tvAsked; i++) {

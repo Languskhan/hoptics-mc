@@ -5659,6 +5659,20 @@ App::Unread App::unreadWhere(bool (*pick)(const ConvKey &)) const
     return u;
 }
 
+bool App::openNewestUnread(bool (*pick)(const ConvKey &))
+{
+    const Conv *best = nullptr;
+    for (const Conv &c : convs)
+        if (c.unread && pick(c.key) && (!best || c.last >= best->last))
+            best = &c;
+    if (!best)
+        return false;
+    const ConvKey k = best->key; // a copy: opening it can change the list
+    wake();                      // asked from elsewhere (the TV): the screen comes on to show it
+    openChat(k);
+    return true;
+}
+
 void App::loop(uint32_t ms)
 {
     (void)ms;

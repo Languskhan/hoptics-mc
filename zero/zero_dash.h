@@ -58,6 +58,7 @@ class Dashboard
     void pointTo(int x, int y);      // absolute (tests, and pointers that report a position)
     // actions that happen on the Zero's own screen (main wires them to the app)
     std::function<void(const uint8_t key[6])> openOnZero; // the node's page there
+    std::function<void(bool mt)> openUnread;              // the newest unread conversation, on the Zero
     std::function<void(const uint8_t key[6])> chatOnZero; // its direct chat there (the keys go back to the Zero)
     // for tests: the page shown and the control with the highlight
     int pageShown() const { return page; }
@@ -220,7 +221,7 @@ class Dashboard
                  *rssi = nullptr, *snr = nullptr, *reach = nullptr;
     };
     std::array<NodeRow, kRows> nRows{};
-    lv_obj_t *nCount = nullptr, *nFoot = nullptr, *nFilterBtn[3] = {}, *nSortBtn[4] = {}, *floodBtn = nullptr;
+    lv_obj_t *nCount = nullptr, *nFoot = nullptr, *nFilterBtn[4] = {}, *nSortBtn[4] = {}, *floodBtn = nullptr;
     uint32_t floodArmed = 0, nMsgAt = 0; // a flood advert waiting for its second click; an advert's result shown
     // the Node page
     std::string nodeShown;
