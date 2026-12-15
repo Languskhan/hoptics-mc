@@ -316,17 +316,7 @@ std::string statusField(const std::string &s, const char *key)
 }
 } // namespace
 
-bool Tools::askUpdater(const char *word)
-{
-    const std::string p = dir + "/update-request";
-    const int fd = ::open(p.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW | O_CLOEXEC, 0600);
-    if (fd < 0)
-        return false;
-    const size_t n = strlen(word);
-    const bool ok = ::write(fd, word, n) == (ssize_t)n;
-    ::close(fd);
-    return ok;
-}
+bool Tools::askUpdater(const char *word) { return writeRequest(dir + "/update-request", word); }
 
 void Tools::drawUpdate()
 {
@@ -372,6 +362,43 @@ void Tools::showUpdate()
     drawUpdate();
 }
 
+// ---- the TV: a root helper (hoptics-tv) starts or stops the Pi desktop and restarts us; we only ask, in one word ----
+namespace
+{
+const char *const kTvHelper = "/usr/local/lib/hoptics-zero/hoptics-tv.sh";
+const char *const kTvOwner = "/run/hoptics-tv/owner"; // written by the helper (root), read here
+} // namespace
+
+bool Tools::askTv(const char *word)
+{
+    if (tvAskedAt && nowMs - tvAskedAt < 20000) // already asked: the switch is on its way (it restarts us)
+        return true;
+    if (!writeRequest(dir + "/tv-request", word))
+        return false;
+    tvAskedAt = nowMs | 1;
+    return true;
+}
+
+void Tools::showTv()
+{
+    if (access(kTvHelper, X_OK) != 0)
+        return note("TV", "The TV switch needs the newest installer: run sudo ./install.sh from the newest download "
+                          "once more.");
+    if (access("/usr/sbin/lightdm", X_OK) != 0)
+        return note("TV", "There's no Pi desktop on this Zero, so the TV stays with Hoptics.");
+    panel("TV");
+    mode = TV;
+    if (tvDesktop(kTvOwner)) {
+        tvWant = "hoptics";
+        lv_label_set_text(body, "The Pi desktop has the TV.\n\nOK: give it to Hoptics. The desktop closes, with "
+                                "anything open in it.\nESC: cancel");
+    } else {
+        tvWant = "desktop";
+        lv_label_set_text(body, "Hoptics has the TV.\n\nOK: give it to the Pi desktop, with your USB keyboard. The "
+                                "Zero's own keys stay here: ctrl+D brings it back.\nESC: cancel");
+    }
+}
+
 // ---- keys ----
 bool Tools::key(uint32_t k)
 {
@@ -400,6 +427,15 @@ bool Tools::key(uint32_t k)
                                         "stay. Hoptics restarts by itself.\n\nOK: install   ESC: not now",
                                   updLatest.c_str(), HZ_VERSION);
             mode = UPDATE_CONFIRM;
+        }
+        return true;
+    case TV:
+        if (back)
+            return close(), true;
+        if (ok && tvWant) {
+            if (!askTv(tvWant))
+                return note("TV", "Couldn't ask the TV switch (is the data folder writable?)."), true;
+            note("TV", "Switching... Hoptics restarts by itself in a few seconds.");
         }
         return true;
     case UPDATE_CONFIRM:
@@ -484,6 +520,7 @@ bool Tools::key(uint32_t k)
 // ---- background work ----
 void Tools::poll(uint32_t ms)
 {
+    nowMs = ms;
     int st = 0;
     if (scanStage == 1 && reap(scanChild, st)) {
         scanStage = 0;

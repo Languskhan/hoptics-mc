@@ -355,7 +355,11 @@ bool MtLink::open()
             return false;
         int f = ::open(t.c_str(), O_RDWR | O_NOCTTY | O_NONBLOCK | O_CLOEXEC);
         if (f < 0) {
-            fprintf(stderr, "[zero] %s: can't open %s: %s\n", name_.c_str(), t.c_str(), strerror(errno));
+            if (errno != openErr) { // said once, and again if the reason changes: not on every retry
+                openErr = errno;
+                fprintf(stderr, "[zero] %s: can't open %s: %s (will keep trying)\n", name_.c_str(), t.c_str(),
+                        strerror(openErr));
+            }
             return false;
         }
         termios tio{};
@@ -495,6 +499,7 @@ void MtLink::poll(uint32_t ms)
         if (!open())
             return;
         beatAt = ms + 60000;
+        openErr = 0;
         fprintf(stderr, "[zero] %s: connected to %s, asking for its node list\n", name_.c_str(), target_.c_str());
         if (ev.state)
             ev.state(true);

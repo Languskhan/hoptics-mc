@@ -119,12 +119,12 @@ std::string *reply = nullptr;
 // on the main loop, so it's written under the lock and copied out per request)
 char csp[480] = "";
 // img-src https: lets chat show pictures people link to (GIFs and the like) and the map tiles; scripts and
-// connections stay limited to this node and the few sites named here
+// connections stay limited to this node and the few sites named here; font-src data: is for the theme fonts built into the page
 void makeCsp(const char *feedOrigin)
 {
     snprintf(csp, sizeof(csp),
              "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: "
-             "https:; connect-src 'self'%s%s https://api.open-meteo.com https://raw.githubusercontent.com; frame-ancestors 'none'; "
+             "https:; font-src 'self' data:; connect-src 'self'%s%s https://api.open-meteo.com https://raw.githubusercontent.com; frame-ancestors 'none'; "
              "base-uri 'none'; form-action 'none'",
              feedOrigin[0] ? " " : "", feedOrigin);
 }
@@ -552,7 +552,7 @@ esp_err_t onRemoteState(httpd_req_t *r)
 }
 
 // the node's own settings, so a board with no screen can be set up from the page: POST /api/settings
-// {"name":"...","radio":{"freq":,"bw":,"sf":,"cr":,"tx":},"hash":0-2} (hx_parse.h). Applied by the main loop, which
+// {"name":"...","radio":{"freq":,"bw":,"sf":,"cr":,"tx":},"hash":0-2,"feed":true|false} (hx_parse.h). Applied by the main loop, which
 // owns them, all or nothing: the radio first (the board's power limit can still turn it down), then the rest
 esp_err_t onSettings(httpd_req_t *r)
 {
@@ -581,7 +581,7 @@ esp_err_t onSettings(httpd_req_t *r)
     if (st.hasName)
         memcpy(q.text, st.name, sizeof(st.name)); // NUL-terminated by the parser; text is bigger
     q.hasRadio = st.hasRadio;
-    q.freq = st.freq, q.bw = st.bw, q.sf = st.sf, q.cr = st.cr, q.tx = st.tx, q.hash = st.hash;
+    q.freq = st.freq, q.bw = st.bw, q.sf = st.sf, q.cr = st.cr, q.tx = st.tx, q.hash = st.hash, q.feed = st.feed;
     std::string out;
     if (!ask(q, out))
         return sendJson(r, "503 Service Unavailable", "{\"error\":\"The node is busy, try again\"}");
@@ -1052,6 +1052,15 @@ esp_err_t onCert(httpd_req_t *r)
     httpd_resp_set_hdr(r, "Content-Disposition", "attachment; filename=\"hoptics.crt\"");
     return httpd_resp_send(r, (const char *)d, n);
 }
+// /hoptics and /hoptics/: where the M7 dashboard and Hoptics MT keep their page. Here the page is at /, so send them there
+// (a fixed relative address: nothing from the request goes into the reply)
+esp_err_t onOldPath(httpd_req_t *r)
+{
+    httpd_resp_set_status(r, "301 Moved Permanently");
+    httpd_resp_set_hdr(r, "Location", "/");
+    httpd_resp_set_hdr(r, "Cache-Control", "no-store");
+    return httpd_resp_send(r, nullptr, 0);
+}
 
 // HTTPS: anything on port 80 goes to the same place on https://
 esp_err_t onPlain(httpd_req_t *r)
@@ -1111,7 +1120,7 @@ bool start(uint16_t port, const char *tlsHost)
     c.stack_size = 6144;
     c.max_open_sockets = 7; // a browser opens up to 6 at once; fewer made it drop live requests (page flapping)
     c.lru_purge_enable = true;
-    c.max_uri_handlers = 28; // 3 files, 22 API calls, the certificate, and room to spare
+    c.max_uri_handlers = 30; // 3 files, 22 API calls, the certificate, 2 old page addresses, and room to spare
     c.recv_wait_timeout = 10; // an update arrives over a slow link sometimes
     c.max_resp_headers = 12;
     c.core_id = secure ? 0 : tskNO_AFFINITY; // HTTPS: handshakes are heavy maths, kept off the core the screen and radio run on
@@ -1148,6 +1157,9 @@ bool start(uint16_t port, const char *tlsHost)
                                {"/api/remote", HTTP_POST, onRemote, nullptr},
                                {"/api/remote", HTTP_GET, onRemoteState, nullptr}};
     for (const auto &u : api)
+        httpd_register_uri_handler(srv, &u);
+    const httpd_uri_t old[] = {{"/hoptics", HTTP_GET, onOldPath, nullptr}, {"/hoptics/", HTTP_GET, onOldPath, nullptr}};
+    for (const auto &u : old)
         httpd_register_uri_handler(srv, &u);
     if (secure) {
         const httpd_uri_t cert = {"/hoptics.crt", HTTP_GET, onCert, nullptr};

@@ -12,7 +12,7 @@
 #include <string>
 #include <vector>
 
-#define HZ_VERSION "0.11.0-beta" // the one place the version is set (build.sh reads it for the Download page)
+#define HZ_VERSION "0.13.4-beta" // the one place the version is set (build.sh reads it for the Download page)
 
 namespace hz
 {
@@ -39,7 +39,9 @@ class ZeroModel : public hx::Model
         return k.dm ? (k.key[0] == 'M' && k.key[1] == 'T') : k.channel == kMtChan;
     }
     const char *linkSummary(); // "cap: up  usb0: down"
-    std::string linksDown(bool meshtastic) const; // radios configured but not connected (names), "" when all are up
+    // radios configured but not connected (names), "" when all are up. droppedOnly: only those that were up at some
+    // point since start (one never plugged in isn't an alarm)
+    std::string linksDown(bool meshtastic, bool droppedOnly = false) const;
 
     // hx::Model
     hx::Role role() const override { return hx::Role::Companion; }
@@ -76,6 +78,7 @@ class ZeroModel : public hx::Model
     bool contactKeyHex(const uint8_t key[6], char out[65]) const override;
     int joinHashChannel(const char *name) override;
     int noiseHistory(int16_t *out, int max) const override;
+    int noiseTimeline(int16_t *out, int max) const; // a slot every 5 minutes, newest last; 0 where none was taken
     bool saveData(const char *name, const std::string &data) override;
     bool loadData(const char *name, std::string &out) const override;
     int uiPref(const char *key, int def) const override;
@@ -140,6 +143,7 @@ class ZeroModel : public hx::Model
     void parseContact(Reader &r);
     Full *byPrefix(const uint8_t key[6]);
     const Full *byPrefix(const uint8_t key[6]) const;
+    Full *repeaterByHash(const uint8_t *h, size_t n); // the one repeater whose key starts with h (none if 0 or 2+)
     void requestAll();
     std::string path(const char *name) const;
     void loadPrefs();
@@ -158,6 +162,7 @@ class ZeroModel : public hx::Model
     std::vector<Full> incoming; // a contact list being received
     ChannelSlot channels[40];
     uint32_t cver = 1;
+    mutable std::map<std::string, bool> everUp; // each radio link: up at some point since start
     hx::Stats st;
     std::deque<Cmd> q;
     bool inFlight = false;

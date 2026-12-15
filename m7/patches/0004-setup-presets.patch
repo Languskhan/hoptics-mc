@@ -1,8 +1,8 @@
 diff --git a/webui/index.html b/webui/index.html
-index a7e4e7d..bf0a8f4 100644
+index 35d1331..df0c076 100644
 --- a/webui/index.html
 +++ b/webui/index.html
-@@ -270,12 +270,22 @@ body.tab-cli{padding-bottom:0}
+@@ -271,12 +271,22 @@ body.tab-cli{padding-bottom:0}
        <div class="f"><label>Region preset</label>
          <select id="wz-rp" onchange="wzRadioSel(this)"></select>
          <div class="hint" id="wz-rp-cur"></div></div>
@@ -26,7 +26,7 @@ index a7e4e7d..bf0a8f4 100644
      </div>
      <div class="card">
        <h2>Admin password</h2>
-@@ -657,6 +667,8 @@ function boot(){
+@@ -658,6 +668,8 @@ function boot(){
      // The field is ABSENT, not empty, until the node has finished probing, and
      // this page reads status once — so latch it only when it is really there.
      setBoardCmds(s.board_cmds);
@@ -35,7 +35,7 @@ index a7e4e7d..bf0a8f4 100644
      $("#h-name").textContent=s.name||"MeshCore";
      $("#h-sub").textContent=s.role+" · "+shortVer()+" · "+s.board;
      var b=$("#h-badge");b.classList.remove("hide");
-@@ -786,6 +798,12 @@ document.addEventListener("input",function(ev){
+@@ -787,6 +799,12 @@ document.addEventListener("input",function(ev){
      markDirty(el.dataset.k,elVal(el),el);
    }else if(el.dataset.cfm){ // confirm-only twin, mirrored but never submitted
      $$('[data-cfm="'+el.dataset.cfm+'"]').forEach(function(o){if(o!==el)o.value=el.value});
@@ -48,7 +48,7 @@ index a7e4e7d..bf0a8f4 100644
    }else if(el.dataset.rg){
      var v=radioCombo();
      $$("[data-rg]").forEach(function(o){o.classList.toggle("dirty",v!==st.orig.radio)});
-@@ -793,7 +811,7 @@ document.addEventListener("input",function(ev){
+@@ -794,7 +812,7 @@ document.addEventListener("input",function(ev){
      var s=$("#wz-rp"); // keep the wizard preset dropdown honest
      if(s&&s.options.length){
        var m=-1;RADIO_PRESETS.forEach(function(p,i){if(comboEq(presetCombo(p),v))m=i});
@@ -57,7 +57,7 @@ index a7e4e7d..bf0a8f4 100644
      }
    }
  });
-@@ -1280,6 +1298,11 @@ $("#scan-list").addEventListener("click",function(ev){
+@@ -1281,6 +1299,11 @@ $("#scan-list").addEventListener("click",function(ev){
  // f=MHz, bw=kHz — submitted as `set radio f,bw,sf,cr`.
  var RADIO_PRESETS=[
    {t:"USA/Canada (Recommended)",f:"910.525",bw:"62.5",sf:"7",cr:"5"},
@@ -69,7 +69,7 @@ index a7e4e7d..bf0a8f4 100644
    {t:"Australia",f:"915.800",bw:"250",sf:"10",cr:"5"},
    {t:"Australia (Narrow)",f:"916.575",bw:"62.5",sf:"7",cr:"8"},
    {t:"Australia (Mid)",f:"915.075",bw:"125",sf:"9",cr:"5"},
-@@ -1300,6 +1323,10 @@ var RADIO_PRESETS=[
+@@ -1301,6 +1324,10 @@ var RADIO_PRESETS=[
    {t:"Vietnam (Narrow)",f:"920.250",bw:"62.5",sf:"8",cr:"5"},
    {t:"Vietnam (Deprecated)",f:"920.250",bw:"250",sf:"11",cr:"5"}
  ];
@@ -80,7 +80,7 @@ index a7e4e7d..bf0a8f4 100644
  function presetCombo(p){return p.f+","+p.bw+","+p.sf+","+p.cr}
  function comboEq(a,b){ // numeric compare: "62.5"=="62.50", "250"=="250.0"
    if(!a||!b)return false;
-@@ -1316,8 +1343,10 @@ function wzRadioFill(){
+@@ -1317,8 +1344,10 @@ function wzRadioFill(){
      if(comboEq(presetCombo(p),cur))match=i;
      html+='<option value="'+i+'">'+esc(p.t)+' &mdash; '+presetDesc(p)+'</option>';
    });
@@ -91,7 +91,7 @@ index a7e4e7d..bf0a8f4 100644
    // preselect when the node already matches a known preset; otherwise force a choice
    if(match>=0)sel.value=String(match);
    var c=(st.cfg&&st.cfg.radio)||{};
-@@ -1326,8 +1355,16 @@ function wzRadioFill(){
+@@ -1327,8 +1356,16 @@ function wzRadioFill(){
    sel.classList.remove("dirty");
  }
  function wzRadioSel(sel){

@@ -13,12 +13,13 @@ name: Build Heltec RC32 roles
 #                   at MESHCORE_PIN: the observer firmware's doesn't compile)
 # Every image carries HXBOARD:rc32 (the dashboard and Hoptics-MC take no image without their own board's tag): the
 # Hoptics builds have it in their code, the others get it from a one-line file added before the build.
-# A push to main publishes to rc32-builds; a pull request from this repository or a manual run to rc32-beta.
+# A push to main publishes to rc32-builds; a pull request from this repository labelled "testers", or a manual run, to rc32-beta.
 on:
   push:
     branches: [main]
     paths: ['hoptics/**', 'patches/**', 'platformio.local.ini', 'MESHCORE_PIN', 'm7/**', '.github/workflows/rc32.yml']
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
     paths: ['.github/workflows/rc32.yml', 'm7/**', 'hoptics/**', 'platformio.local.ini']
   workflow_dispatch:
 
@@ -144,7 +145,8 @@ jobs:
   # the images, on a branch of their own (replaced on every build): the dashboard and the flasher page install from it
   publish:
     needs: build
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    # pull requests publish only when labelled "testers", so one PR's test build can't be pushed off by another's
+    if: github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.labels.*.name, 'testers'))
     runs-on: ubuntu-latest
     env:
       DEST: ${{ github.event_name == 'push' && github.ref_name == 'main' && 'rc32-builds' || 'rc32-beta' }}
@@ -165,7 +167,10 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add -A
-          git commit -qm "Heltec RC32 images from ${GITHUB_SHA::7}"
+          # a pull request is named by its own head commit, not GitHub's test merge, so a later main build can tell its
+          # test build belongs to an open pull request and keeps it (below)
+          SRC="${{ github.event.pull_request.head.sha || github.sha }}"
+          git commit -qm "Heltec RC32 images from ${SRC::7}"
           git push -qf "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${GITHUB_REPOSITORY}.git" "$DEST"
           # a new rc32-builds also becomes rc32-beta, unless rc32-beta holds the build of a pull request that is still open: testers never get
           # an older build than the rc32-builds channel (the pages compare version and build stamp, tools/build_stamp.sh)

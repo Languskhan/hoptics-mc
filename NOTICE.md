@@ -8,6 +8,10 @@ Hoptics-MC is MIT-licensed (see `LICENSE`). The firmware it builds also contains
 | [LVGL](https://github.com/lvgl/lvgl) 9.6 | MIT | The user interface toolkit and its Montserrat fonts (SIL OFL 1.1). |
 | [LovyanGFX](https://github.com/lovyan03/LovyanGFX) | FreeBSD (BSD-2-Clause) | Display drivers. |
 | [Noto Emoji](https://github.com/googlefonts/noto-emoji) (Google) | SIL OFL 1.1 | The emoji in messages and names (`hoptics/ui/fonts`, licence alongside). |
+| [UnifrakturMaguntia](https://fonts.google.com/specimen/UnifrakturMaguntia) (Peter Wiegel) | SIL OFL 1.1 | Hellfire's blackletter titles on the web pages (embedded in `hoptics/web/themes.js`). |
+| [Grenze Gotisch](https://github.com/Omnibus-Type/Grenze-Gotisch) (Omnibus-Type) | SIL OFL 1.1 | Hail the Mesh's blackletter titles on the web pages (Bold, latin, embedded in `hoptics/web/themes.js`). |
+| [Atkinson Hyperlegible](https://www.brailleinstitute.org/freefont/) (Braille Institute of America) | SIL OFL 1.1 | High Contrast's text on the web pages (Regular, latin, embedded in `hoptics/web/themes.js`). |
+| [Press Start 2P](https://github.com/codeman38/PressStart2P) (codeman38) | SIL OFL 1.1 | 8-Bit Mesh's titles on the web pages (latin, embedded in `hoptics/web/themes.js`). |
 | [PNGdec](https://github.com/bitbank2/PNGdec) 1.1.7 (Larry Bank) | Apache-2.0 | Decoding the street map's tiles. |
 | [OpenStreetMap](https://www.openstreetmap.org/copyright) map data and tiles | ODbL / CC BY-SA | The street map, downloaded on the radio while it's in view; credited on the map. |
 | [RadioLib](https://github.com/jgromes/RadioLib), Arduino-ESP32, and MeshCore's own dependencies | MIT / LGPL-2.1 / Apache-2.0 | As pulled in by MeshCore. |
@@ -34,3 +38,8 @@ documentation and the boards' variant files in MeshCore and Meshtastic: facts on
 
 The Hoptics visual design and the Hoptics UI code are by Brandon Lang (Bluffs), who also wrote them for
 Hoptics MT (GPL-3.0); the copies here are licensed MIT by their author.
+
+The web page themes Dracula, Nord, Tokyo Night and Catppuccin Mocha (`hoptics/web/themes.js`) use the colour
+palettes published by the [Dracula](https://github.com/dracula/dracula-theme), [Nord](https://github.com/nordtheme/nord),
+[Tokyo Night](https://github.com/enkia/tokyo-night-vscode-theme) and [Catppuccin](https://github.com/catppuccin/catppuccin)
+projects (all MIT): colour values only. The chart set in `hoptics/web/charts.js` comes from Hoptics Scope, by the same author.

@@ -5,6 +5,8 @@
 //   ctrl+W  waterfall: what an RTL-SDR on USB sees around the mesh frequency, packets MeshCore decodes ticked
 //   ctrl+U  software update: asks the root helper (hoptics-update.service) to check for, or install, a newer
 //           Hoptics Zero; this program only writes one word to its own folder and reads the helper's status
+//   ctrl+D  the TV: asks the root TV switch (hoptics-tv.service) to give the TV on HDMI to the Pi desktop or back to
+//           Hoptics, after you confirm. The switch restarts Hoptics, which then opens the TV or leaves it alone
 // and the #alerts bot (off unless turned on): weather and earthquake alerts posted to a channel.
 // Everything that comes in (QR text, helper output, file names) is treated as hostile. MIT licence.
 #pragma once
@@ -45,6 +47,8 @@ class Tools
     void startFlasher();
     void showWaterfall();
     void showUpdate();
+    void showTv();
+    bool askTv(const char *word); // "desktop" or "hoptics" for the TV switch (a TV plugged in asks for "hoptics")
     void setSdr(const Sdr *s) { sdr = s; }
     void sdrLine(const float *db, int n, float floor); // a line from the RTL-SDR (drawn while the waterfall is open)
     void sdrMark() { mark = true; }                     // MeshCore decoded a packet
@@ -52,7 +56,7 @@ class Tools
     void pollFds(std::vector<int> &out) const;
 
   private:
-    enum Mode { NONE, QR, SCAN, CONFIRM_ADD, FLASH_PICK, FLASH_CONFIRM, FLASHING, DONE, WATER, UPDATE, UPDATE_CONFIRM };
+    enum Mode { NONE, QR, SCAN, CONFIRM_ADD, FLASH_PICK, FLASH_CONFIRM, FLASHING, DONE, WATER, UPDATE, UPDATE_CONFIRM, TV };
     struct Child {
         int pid = -1, fd = -1;
         std::string out;
@@ -73,6 +77,8 @@ class Tools
     std::string updStatus;             // the helper's status file as last read
     std::string updLatest;             // the newer version it found, if any
     uint32_t updReadAt = 0;
+    const char *tvWant = nullptr; // what OK asks the TV switch for: "desktop" or "hoptics"
+    uint32_t tvAskedAt = 0, nowMs = 0; // once asked, not again for a while: the switch restarts us
     void saveSeen();
 
     ZeroModel &model;

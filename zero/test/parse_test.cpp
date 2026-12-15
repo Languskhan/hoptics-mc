@@ -6,7 +6,9 @@
 #include <cassert>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <random>
+#include <unistd.h>
 
 using namespace hz;
 
@@ -201,6 +203,37 @@ int main()
         mtDecodePacket(nan, sizeof(nan), a);
         mtDecodePacket(inf, sizeof(inf), b);
         CHECK(a.snr == 0 && b.snr == 0);
+    }
+    // a serial port that isn't there is reported once, not on every retry (unplugged, it wrote a line every 5 s)
+    {
+        fflush(stderr);
+        const int keep = dup(2);
+        FILE *cap = tmpfile();
+        CHECK(keep >= 0 && cap);
+        if (keep >= 0 && cap) {
+            dup2(fileno(cap), 2);
+            {
+                MtLink mt("mt0", "mt-serial:/dev/hoptics-test-no-such-port");
+                CompanionLink usb("usb0", "serial:/dev/hoptics-test-no-such-port");
+                for (uint32_t ms = 0; ms < 600000; ms += 1000) { // ten minutes of retries
+                    mt.poll(ms);
+                    usb.poll(ms);
+                }
+                CHECK(!mt.up() && !usb.up());
+            }
+            fflush(stderr);
+            dup2(keep, 2);
+            rewind(cap);
+            int said = 0;
+            char row[256];
+            while (fgets(row, sizeof(row), cap))
+                said += strstr(row, "can't open") != nullptr;
+            CHECK(said == 2); // one line for each link
+        }
+        if (keep >= 0)
+            close(keep);
+        if (cap)
+            fclose(cap);
     }
     printf(fails ? "%d FAILED\n" : "parse tests: ok\n", fails);
     return fails ? 1 : 0;

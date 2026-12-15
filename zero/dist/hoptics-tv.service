@@ -1,0 +1,30 @@
+[Unit]
+Description=Hoptics Zero TV switch (gives the TV on HDMI to Hoptics or the Pi desktop when asked)
+
+[Service]
+Type=oneshot
+# root: it starts and stops the desktop. It takes nothing from Hoptics Zero but the word "hoptics" or "desktop".
+ExecStart=/bin/sh /usr/local/lib/hoptics-zero/hoptics-tv.sh request
+TimeoutStartSec=2min
+# it writes only the request file in Hoptics Zero's folder (deleted once read) and /run/hoptics-tv (who has the TV)
+ProtectSystem=strict
+ReadWritePaths=-/var/lib/hoptics-zero
+RuntimeDirectory=hoptics-tv
+RuntimeDirectoryMode=0755
+RuntimeDirectoryPreserve=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
+ProtectHome=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+# systemctl talks to systemd over a local socket: no network at all
+RestrictAddressFamilies=AF_UNIX
+IPAddressDeny=any

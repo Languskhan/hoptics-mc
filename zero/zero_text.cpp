@@ -5,6 +5,8 @@
 #include <cctype>
 #include <cstdio>
 #include <cstring>
+#include <fcntl.h>
+#include <unistd.h>
 
 namespace hz
 {
@@ -118,6 +120,27 @@ bool alertLine(const std::string &line, std::string &id, std::string &text)
     id = clean(line.substr(6, t2 - 6), 200);
     text = clean(line.substr(t2 + 1), 130);
     return !id.empty() && text.size() >= 5;
+}
+
+bool writeRequest(const std::string &path, const char *word)
+{
+    const int fd = ::open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK, 0600);
+    if (fd < 0)
+        return false;
+    const size_t n = strlen(word);
+    const bool ok = ::write(fd, word, n) == (ssize_t)n;
+    return ::close(fd) == 0 && ok;
+}
+
+bool tvDesktop(const char *path)
+{
+    const int fd = ::open(path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK);
+    if (fd < 0)
+        return false;
+    char b[16];
+    const ssize_t n = ::read(fd, b, sizeof(b));
+    ::close(fd);
+    return (n == 7 || (n == 8 && b[7] == '\n')) && memcmp(b, "desktop", 7) == 0;
 }
 
 } // namespace hz
