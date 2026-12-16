@@ -25,6 +25,12 @@ def preview(out):
     js = read("core.js") + "\n" + read("themes.js") + "\n" + read("charts.js") + "\n" + read("scene.js") + "\n" + read("demo.js") + "\n" + read("app.js")
     js = js.replace("</script", "<\\/script")
     html = html.replace('<script src="app.js"></script>', "<script>\n" + js + "\n</script>")
+    # the website serves it as a page of its own: keep it to the site (its scripts are inline)
+    csp = ("default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
+           "font-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'")
+    if "Content-Security-Policy" in html:
+        sys.exit("make_web.py: the page has its own CSP now: merge it with the preview's")
+    html = html.replace("<head>", '<head>\n<meta http-equiv="Content-Security-Policy" content="' + csp + '">', 1)
     html = html.replace('id="loginHint">', 'id="loginHint"><b>Demo:</b> any six digits sign you in. Everything on this page is made up. ')
     pathlib.Path(out).write_text(html, encoding="utf-8")
     print("preview:", out, len(html), "bytes")
