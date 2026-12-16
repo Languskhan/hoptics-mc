@@ -31,7 +31,7 @@ def preview(out):
     if "Content-Security-Policy" in html:
         sys.exit("make_web.py: the page has its own CSP now: merge it with the preview's")
     html = html.replace("<head>", '<head>\n<meta http-equiv="Content-Security-Policy" content="' + csp + '">', 1)
-    html = html.replace('id="loginHint">', 'id="loginHint"><b>Demo:</b> any six digits sign you in. Everything on this page is made up. ')
+    html = html.replace('id="loginHint">', 'id="loginHint"><b>Demo:</b> the demo radio on the website\'s Try page shows its PIN, 123456, under More &gt; Connect, at the bottom; any six digits sign you in here. Everything on this page is made up. ')
     pathlib.Path(out).write_text(html, encoding="utf-8")
     print("preview:", out, len(html), "bytes")
 

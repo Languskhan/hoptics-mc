@@ -57,6 +57,20 @@ class Demo : public Fake
         }
         return id;
     }
+    // the web page card under More > Connect, with the PIN a browser signs in with (the website's web page demo
+    // takes any six digits; this is where a real radio shows its own)
+    bool webSupported() const override { return true; }
+    hx::WebStatus web() const override
+    {
+        hx::WebStatus w;
+        w.on = w.running = true;
+        strcpy(w.addr, "https://192.168.1.57");
+        strcpy(w.host, "hoptics-demo.local");
+        strcpy(w.pin, "123456");
+        w.sessions = 1;
+        strcpy(w.fp, "3F:A1:9C:42:7E:0B");
+        return w;
+    }
     bool sendAdvert(bool) override
     {
         txExtra++;
