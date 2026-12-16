@@ -256,6 +256,7 @@ void FlowChart::onDraw(lv_event_t *e)
 
 void FlowChart::draw(lv_layer_t *layer, const lv_area_t &a)
 {
+    hits.clear(); // noted again below (every strip of a redraw lays the chart out the same)
     const lv_area_t clip = layer->_clip_area;
     const int sc = std::min(8, std::max(1, st.scale));
     auto u = [sc](int v) { return v * sc; };
@@ -364,6 +365,13 @@ void FlowChart::draw(lv_layer_t *layer, const lv_area_t &a)
 
     // bars over the bands' ends
     auto px = [](double v) { return (int)(v + 0.5); };
+    // what a click picks: a sender's bar (and the room left of it, where its name is), a carrier's bar, the YOU bar
+    // and its label; the labels are noted below, over these
+    for (int p = 0; p < ns; p++)
+        hits.add(a, {a.x1, px(sY[p]), sx + barW - 1, std::max(px(sY[p]), px(sY[p] + sH[p]) - 1)}, si[p], 0);
+    for (int q = 0; q < nc; q++)
+        hits.add(a, {cx, px(cY[q]), cx + barW - 1, std::max(px(cY[q]), px(cY[q] + cH[q]) - 1)}, ci[q], 1);
+    hits.add(a, {yx, px(youY), a.x2, std::max(px(youY), px(youY + youH) - 1)}, -1, 2);
     for (int p = 0; p < ns; p++)
         fill(layer, clip, sx, px(sY[p]), sx + barW - 1, std::max(px(sY[p]), px(sY[p] + sH[p]) - 1), st.text, 170, u(1));
     for (int q = 0; q < nc; q++)
@@ -393,7 +401,10 @@ void FlowChart::draw(lv_layer_t *layer, const lv_area_t &a)
         const int right = sx - u(8);
         for (int p = 0; p < ns; p++) {
             const lv_area_t row = {a.x1, y[p] - lhN / 2, right, y[p] + lhN / 2};
-            if (row.y2 > a.y2 || !meets(row, clip))
+            if (row.y2 > a.y2)
+                continue;
+            hits.add(a, {a.x1, row.y1, sx + barW - 1, row.y2}, si[p], 0);
+            if (!meets(row, clip))
                 continue;
             fmtCount(num, sizeof num, sTot[si[p]]);
             snprintf(line, sizeof line, "%s %s", num, sTot[si[p]] == 1 ? "pkt" : "pkts");
@@ -415,7 +426,10 @@ void FlowChart::draw(lv_layer_t *layer, const lv_area_t &a)
         const int x0 = cx + barW + u(6), maxW = yx - u(10) - x0;
         for (int q = 0; q < nc; q++) {
             const lv_area_t row = {x0, y[q] - boxH / 2, x0 + std::max(0, maxW), y[q] + boxH / 2};
-            if (maxW <= 2 * padX || row.y2 > a.y2 || !meets(row, clip))
+            if (maxW <= 2 * padX || row.y2 > a.y2)
+                continue;
+            hits.add(a, row, ci[q], 1); // the label's whole row (its box may be narrower): noted on every strip alike
+            if (!meets(row, clip))
                 continue;
             const uint64_t c = cTot[ci[q]];
             fmtCount(num, sizeof num, c);
@@ -448,6 +462,24 @@ void FlowChart::draw(lv_layer_t *layer, const lv_area_t &a)
         snprintf(line, sizeof line, "%s %s", num, total == 1 ? "pkt" : "pkts");
         text(layer, line, fS, st.muted, x0, yc + u(2), w, lhS, LV_TEXT_ALIGN_LEFT);
     }
+}
+
+Pick FlowChart::pick(int x, int y) const
+{
+    Pick p;
+    if (!o)
+        return p;
+    lv_area_t a;
+    lv_obj_get_coords(o, &a);
+    if (const auto *h = hits.at(x - a.x1, y - a.y1)) {
+        p.kind = h->part == 0 ? Pick::SENDER : h->part == 1 ? Pick::CARRIER : Pick::YOU;
+        p.index = h->index;
+        if (p.kind == Pick::SENDER && (size_t)p.index < data.senders.size())
+            p.key = data.senders[(size_t)p.index];
+        else if (p.kind == Pick::CARRIER && (size_t)p.index < data.carriers.size())
+            p.key = data.carriers[(size_t)p.index];
+    }
+    return p;
 }
 
 } // namespace ins

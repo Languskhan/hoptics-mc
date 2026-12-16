@@ -845,9 +845,9 @@ int main(int argc, char **argv)
 
     // every packet any radio heard: the TV, and a tick on the waterfall for MeshCore's
     static bool gDashOn = dashOn;
-    model.packetTap = [](const hx::Packet &p, const char *via, const char *kind) {
+    model.packetTap = [](const hx::Packet &p, const char *via, const char *kind, const uint8_t *raw, size_t rawLen) {
         if (gDashOn)
-            dash.onPacket(p, via, kind);
+            dash.onPacket(p, via, kind, raw, rawLen);
         if (gTools && strncmp(p.from, "MT ", 3) != 0)
             gTools->sdrMark();
     };

@@ -228,6 +228,28 @@ int main()
     };
 
     const Radar real = realistic();
+    // a click: each mark picks its own node (by its key), the empty scope picks nothing
+    {
+        Radar r = real;
+        for (size_t i = 0; i < r.nodes.size(); i++)
+            r.nodes[i].key = "key" + std::to_string(i);
+        frameOf(r, "picks", -1);
+        int good = 0, bad = 0;
+        for (const auto &pl : placed)
+            if (pl.first.first == 0) { // a mark: its centre
+                const lv_area_t &b = pl.second;
+                const hz::ins::Pick p = chart.pick((b.x1 + b.x2) / 2, (b.y1 + b.y2) / 2);
+                if (p.kind == hz::ins::Pick::NODE && p.key.rfind("key", 0) == 0)
+                    good++;
+                else
+                    bad++;
+            }
+        const hz::ins::Pick none = chart.pick(-5, -5), far = chart.pick(CX + CW + 50, CY + 5);
+        if (!good || bad || none.kind != hz::ins::Pick::NONE || far.kind != hz::ins::Pick::NONE) {
+            printf("picks: %d marks pick their node, %d don't\n", good, bad);
+            fails++;
+        }
+    }
     frameOf(real, "realistic", 12); // every placed node named
     // the rings: the outer one a step past the farthest node (38 km: 50 km) and at most three inside it, the steps
     // nearest 3/4, 1/2 and 1/4 of the radius on the square-root scale: 20, 10 and 2 km. Not every step of the list

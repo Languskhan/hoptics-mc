@@ -90,9 +90,26 @@ Radio:
     Time receiving: how much of the last hour the radio spent receiving packets, from its own counter, against
     your average, as for transmit time. Packets only: noise and signals it couldn't decode aren't counted, so it
     is not how busy the channel is. If the radio's firmware doesn't report it, the gauge says so.
+  The radar's key, bottom left: diamond a repeater, dot any other node, the colour how it came, bigger a stronger
+  signal.
+
+Packets (from any chart): click a part of a chart with the mouse and the Packets page opens on just the packets
+behind it, from the last 24 hours, newest first:
+  Relay flow: a node on the left (its packets), a repeater in the middle (what it carried to you last; "Direct",
+  "Other repeaters" too). Activity: a node's name (its packets and what it relayed), or one square (that hour).
+  Link quality and Where they are: a node. Traffic: an hour, or one colour in it (that hour, that way of coming).
+  Packet mix: a kind (Other: every kind not named).
+  With the keys, OK on a chart opens all of its packets. A node's own page has "Its packets" too.
+  Each part of what's shown is a button at the top: click it to drop it and see more. Click a packet for all of it:
+  when and by which radio, its kind, who sent it, the signal, whether it was flooded or routed, its path hop by hop
+  (each repeater named where Hoptics knows it), its size, hash, the sender's key and position. For packets heard
+  since Hoptics started, the bytes too, as they came off the air, with MeshCore's header taken apart (route,
+  kind, path, and the advert, message or channel fields that aren't sealed). The buttons under it open the
+  sender's page, or the packets from the same node, through the same last repeater, or of the same kind.
+  The list stays put while you read it: "N new" at the top brings it up to date. Page up/down or the wheel scroll it.
 
 Using the TV: the dashboard has four pages, Deck (the overview), Nodes (every node heard in 24 hours), Messages
-and Insights, and each node has its own page. Plug a USB mouse into the Zero (or use a Bluetooth one already paired) and click anything: a
+and Insights, each node has its own page, and every chart opens its packets (Packets, above). Plug a USB mouse into the Zero (or use a Bluetooth one already paired) and click anything: a
 tile opens the Nodes page filtered or sorted to match, a name opens that node, a point on a chart shows its time
 and counts. The wheel scrolls the Nodes list, the right button goes back. A cursor shows while the mouse is in use and hides after 30 seconds at rest.
 Keyboards: ctrl+T on the Zero hands its keys to the TV (the header says "Keys on the TV"); ctrl+T again, or ESC

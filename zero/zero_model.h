@@ -12,7 +12,7 @@
 #include <string>
 #include <vector>
 
-#define HZ_VERSION "0.14.1-beta" // the one place the version is set (build.sh reads it for the Download page)
+#define HZ_VERSION "0.15.0-beta" // the one place the version is set (build.sh reads it for the Download page)
 
 namespace hz
 {
@@ -25,7 +25,8 @@ class ZeroModel : public hx::Model
     void setGps(const std::string &dev) { gps.reset(new Gps(dev)); }
     void setPacketLog(bool on) { logOn = on; }
     // every packet any radio heard (the dashboard): kind is the packet type's name (Meshtastic: its port, e.g. POSITION)
-    std::function<void(const hx::Packet &, const char *via, const char *kind)> packetTap;
+    // every packet any radio heard; raw, rawLen: its bytes as heard (MeshCore's log; null otherwise), only for the call
+    std::function<void(const hx::Packet &, const char *via, const char *kind, const uint8_t *raw, size_t rawLen)> packetTap;
     // the phone-app relay: serve the companion protocol on this port so the MeshCore app and the screens share the
     // radio. lan: accept private-network addresses (else this Zero only). false: the port couldn't be opened
     bool listenApp(int port, bool lan);
@@ -155,6 +156,8 @@ class ZeroModel : public hx::Model
     void onFrame(size_t link, const uint8_t *p, size_t n);
     void onMessageFrame(Reader &r, uint8_t code);
     void logPacket(const hx::Packet &pk, const std::string &via, const char *kind = nullptr);
+    const uint8_t *tapRaw = nullptr; // the packet being logged, as heard (set around logPacket's call only)
+    size_t tapRawLen = 0;
     void appPoll();
     void appSend(const uint8_t *p, size_t n);
     void appClose();

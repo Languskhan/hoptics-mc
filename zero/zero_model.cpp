@@ -481,7 +481,9 @@ void ZeroModel::onFrame(size_t link, const uint8_t *p, size_t n)
                     cver++;
                 }
         }
+        tapRaw = p + r.i, tapRawLen = r.left(); // the bytes as heard, for the TV's Packets page (this call only)
         logPacket(pk, links[link]->name());
+        tapRaw = nullptr, tapRawLen = 0;
         if (ui)
             ui->onPacket(pk);
         return;
@@ -780,7 +782,7 @@ void ZeroModel::logPacket(const hx::Packet &pk, const std::string &via, const ch
     if (!kind)
         kind = typeName(pk.type);
     if (packetTap)
-        packetTap(pk, via.c_str(), kind);
+        packetTap(pk, via.c_str(), kind, tapRaw, tapRawLen);
     if (!logOn)
         return;
     const time_t t = time(nullptr);
