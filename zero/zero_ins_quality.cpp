@@ -287,6 +287,7 @@ void QualityChart::onDraw(lv_event_t *e)
 
 void QualityChart::draw(lv_layer_t *layer, const lv_area_t &a)
 {
+    hits.clear(); // noted again at the end, once everything is placed (every strip places it the same)
     if (!st.small || !st.body)
         return;
     const int s = st.scale;
@@ -638,6 +639,12 @@ void QualityChart::draw(lv_layer_t *layer, const lv_area_t &a)
             fillRect(layer, box[i].x1, box[i].y1, box[i].x2, box[i].y2, st.bg, LV_OPA_80, 3 * s);
             text(layer, fs, st.text, LV_OPA_COVER, data[i].name.c_str(), box[i].x1 + padX, box[i].y1 + padY);
         }
+    // what a click picks: the marks, then the labels over them (a label wins where it covers a mark)
+    for (size_t i = 0; i < n; i++)
+        hits.add(a, bub[i], (int)i, 0);
+    for (size_t i = 0; i < n; i++)
+        if (has[i])
+            hits.add(a, box[i], (int)i, 1);
     if (qualityPlacedForTest) {
         for (size_t i = 0; i < n; i++) {
             qualityPlacedForTest(0, (int)i, bub[i]);
@@ -649,6 +656,22 @@ void QualityChart::draw(lv_layer_t *layer, const lv_area_t &a)
         for (int k = 0; k < nZone; k++)
             qualityPlacedForTest(1, k, taken[k]);
     }
+}
+
+Pick QualityChart::pick(int x, int y) const
+{
+    Pick p;
+    if (!o)
+        return p;
+    lv_area_t a;
+    lv_obj_get_coords(o, &a);
+    if (const auto *h = hits.at(x - a.x1, y - a.y1))
+        if (h->index >= 0 && (size_t)h->index < data.size()) {
+            p.kind = Pick::NODE;
+            p.index = h->index;
+            p.key = data[(size_t)h->index].key;
+        }
+    return p;
 }
 
 } // namespace ins

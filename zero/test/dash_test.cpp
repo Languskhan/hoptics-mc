@@ -114,7 +114,7 @@ int main() {
         d.openOnZero = [&opened](const uint8_t *) { opened++; };
         d.chatOnZero = [&opened, &d](const uint8_t *) { opened++; d.setKeys(true); };
         // the Messages page: hostile chats (control characters, broken UTF-8, very long text), more than it shows
-        int reads = 0, msgPages = 0, insPages = 0, radioViews = 0;
+        int reads = 0, msgPages = 0, insPages = 0, radioViews = 0, pktPages = 0;
         d.replyOnZero = [&opened, &d](const hx::ConvKey &) { opened++; d.setKeys(true); };
         d.chats = [](size_t max) {
             std::vector<hz::Dashboard::ChatItem> v;
@@ -150,8 +150,9 @@ int main() {
                 d.mouseMove((int)(r2() % 200000) - 100000, (int)(r2() % 200000) - 100000);
             if (!d.keysOn())
                 d.setKeys(true);
-            if (d.pageShown() < 0 || d.pageShown() > 4) // Deck, Nodes, Node, Messages, Insights
+            if (d.pageShown() < 0 || d.pageShown() > 5) // Deck, Nodes, Node, Messages, Insights, Packets
                 fails++;
+            pktPages += d.pageShown() == 5;
             nodes += d.pageShown() == 2;
             msgPages += d.pageShown() == 3;
             insPages += d.pageShown() == 4;
@@ -168,6 +169,7 @@ int main() {
             const hz::Dashboard::Key ks[] = {hz::Dashboard::K_LEFT, hz::Dashboard::K_RIGHT, hz::Dashboard::K_UP,
                                              hz::Dashboard::K_DOWN, hz::Dashboard::K_OK,   hz::Dashboard::K_TAB};
             d.key(ks[r2() % 6]);
+            pktPages += d.pageShown() == 5; // OK on a chart: its packets
             if (d.pageShown() != 4)
                 d.openInsightsForTest();
             radioViews += d.pageShown() == 4 && d.insightsViewShown() == 1;
@@ -184,10 +186,11 @@ int main() {
         fails += msgPages == 0 || !reads; // and Messages, which read what it showed
         fails += insPages == 0;           // and Insights (its charts drawn from 900 hostile nodes)
         fails += radioViews == 0;         // and its Radio view
+        fails += pktPages == 0;           // and the Packets page (OK on a chart, or a click on one)
         d.openMessages(1), lv_timer_handler();
         fails += d.pageShown() != 3;
-        printf("dash walk: node pages %d, messages %d (reads %d), insights %d (radio view %d), actions on the Zero %d\n", nodes,
-               msgPages, reads, insPages, radioViews, opened);
+        printf("dash walk: node pages %d, messages %d (reads %d), insights %d (radio view %d), packets %d, actions on the Zero %d\n",
+               nodes, msgPages, reads, insPages, radioViews, pktPages, opened);
         // Insights across a rebuilt layout (the SDR switched on and off: build() makes the new screen, then deletes
         // the old one with the old charts' objects): the charts keep their new objects and still draw
         d.openInsightsForTest();
@@ -218,6 +221,216 @@ int main() {
         d.insightsViewForTest(0);
         lv_timer_handler();
         fails += d.insightsViewShown() != 0;
+
+        // ---- every chart's parts open their packets ----
+        if (d.packetsHeld() == 0) {
+            printf("packets: nothing kept from the log\n");
+            fails++;
+        }
+        for (int view = 0; view < 2; view++) {
+            d.openInsightsForTest();
+            d.insightsViewForTest(view);
+            d.tick(5000 + 900000 + 100000 * (uint32_t)view); // the charts' data
+            lv_refr_now(nullptr);                           // laid out and drawn: where their parts are is noted
+            for (int which = view * 3; which < view * 3 + 3; which++) {
+                int picked = 0, opened = 0;
+                // a grid over the whole screen and past its edges: parts, gaps, other charts, outside
+                for (int y = -40; y < 1120; y += 23)
+                    for (int x = -40; x < 1960; x += 29) {
+                        const hz::ins::Pick pk = d.insightsPickForTest(which, x, y);
+                        if (pk.kind == hz::ins::Pick::NONE)
+                            continue;
+                        picked++;
+                        if (picked % 40 == 1) { // now and then, the click itself: the page opens on that part
+                            d.openInsightsForTest();
+                            d.insightsViewForTest(view);
+                            lv_refr_now(nullptr);
+                            d.insightsClickForTest(which, x, y);
+                            opened += d.pageShown() == 5;
+                            lv_timer_handler();
+                            d.openInsightsForTest();
+                            d.insightsViewForTest(view);
+                            lv_refr_now(nullptr);
+                        }
+                    }
+                // (the radar: the test's nodes have no positions, so it has no marks to pick; ins_radar_test picks them)
+                if (which != 3 && (!picked || !opened)) {
+                    printf("packets: chart %d picks %d parts, opened %d\n", which, picked, opened);
+                    fails++;
+                }
+                // OK from the keys (no point): all of the chart's packets
+                d.insightsClickForTest(which, -1, -1);
+                const auto &f = d.packetsFilterForTest();
+                if (d.pageShown() != 5 || !f.node.empty() || !f.kind.empty() || f.t0 || f.hops != -2) {
+                    printf("packets: chart %d's OK didn't open all its packets\n", which);
+                    fails++;
+                }
+                // the page itself: paged, wheeled, keyed through, with every packet opened in turn
+                for (int k = 0; k < 40; k++) {
+                    d.key(k % 3 == 0 ? hz::Dashboard::K_PGDN : k % 3 == 1 ? hz::Dashboard::K_DOWN : hz::Dashboard::K_OK);
+                    d.mouseWheel(k % 2 ? 7 : -9);
+                    if (d.pageShown() != 5)
+                        break;
+                }
+                lv_timer_handler();
+            }
+        }
+    }
+    // ---- the packet store and its filters ----
+    {
+        hz::ZeroModel m3("/tmp/hz-dash-test3");
+        hz::Dashboard d3(m3);
+        const unsigned now = (unsigned)time(nullptr);
+        char l[400];
+        auto line = [&](unsigned t, const char *type, const char *route, int hops, const char *path, const char *name) {
+            snprintf(l, sizeof l, "{\"t\":%u,\"via\":\"cap\",\"type\":\"%s\",\"route\":\"%s\",\"hops\":%d,\"hs\":1,"
+                     "\"path\":\"%s\",\"rssi\":-90,\"snr\":2.5,\"len\":40,\"hash\":\"0011223344556677\",\"key\":\"aabbccddeeff\","
+                     "\"name\":\"%s\",\"lat\":38.5,\"lon\":-121.4}",
+                     t, type, route, hops, path, name);
+            d3.logLine(l, strlen(l), 0);
+        };
+        line(now - 3000, "ADVERT", "flood", 0, "", "Alpha");          // heard direct
+        line(now - 2000, "ADVERT", "flood", 1, "a1", "Beta");         // through an unnamed repeater
+        line(now - 1000, "TEXT", "direct", 2, "a1b2", "Gamma");       // routed: how many repeaters isn't known
+        line(now - 500, "POSITION", "flood", 0, "", "MT Roof 2h");    // Meshtastic, two hops by its label
+        line(now - 3 * 86400, "ADVERT", "flood", 0, "", "Old");        // three days old: not kept
+        line(now + 9 * 3600, "ADVERT", "flood", 0, "", "Ahead");       // past the clock: not kept
+        line(now - 100, "ADVERT", "flood", 1, "zz", "Bad path");       // a path that isn't hex: kept, no path
+        auto count = [&](const hz::Dashboard::PkFilter &f) { return d3.packetsMatching(f, 100).size(); };
+        hz::Dashboard::PkFilter f;
+        struct Case {
+            const char *what;
+            size_t got, want;
+        };
+        std::vector<Case> cs;
+        cs.push_back({"all", count(f), 5});
+        f = {}, f.node = "Alpha";
+        cs.push_back({"one node", count(f), 1});
+        f = {}, f.node = "MT Roof";
+        cs.push_back({"a Meshtastic node by its key", count(f), 1});
+        f = {}, f.nodeNot = {"Alpha", "Beta"}, f.proto = 0;
+        cs.push_back({"the quieter nodes (MeshCore)", count(f), 2});
+        f = {}, f.carrier = "Direct";
+        cs.push_back({"heard direct (MeshCore only)", count(f), 1});
+        f = {}, f.carrier = "Hash a1";
+        cs.push_back({"through hash a1", count(f), 1});
+        f = {}, f.carrier = "Other repeaters", f.carrierNot = {"Hash zz"};
+        cs.push_back({"other repeaters", count(f), 1});
+        f = {}, f.hops = -1;
+        cs.push_back({"path not known (routed)", count(f), 1});
+        f = {}, f.hops = 2;
+        cs.push_back({"two or more (Meshtastic's label)", count(f), 1});
+        f = {}, f.proto = 1;
+        cs.push_back({"Meshtastic", count(f), 1});
+        f = {}, f.kind = "Adverts";
+        cs.push_back({"adverts", count(f), 3});
+        f = {}, f.kind = "Other", f.kindNot = {"Adverts", "Direct messages"};
+        cs.push_back({"other kinds", count(f), 1});
+        f = {}, f.t0 = now - 2500, f.t1 = now - 600;
+        cs.push_back({"an hour's span", count(f), 2});
+        for (const Case &c : cs)
+            if (c.got != c.want) {
+                printf("packets: %s: %zu, want %zu\n", c.what, c.got, c.want);
+                fails++;
+            }
+        // what one packet kept from its log line
+        {
+            f = {}, f.node = "Beta";
+            const auto v = d3.packetsMatching(f, 10);
+            if (v.size() != 1 || v[0]->pathLen != 1 || v[0]->path[0] != 0xa1 || v[0]->lastHop != "a1" || !v[0]->hasHash ||
+                v[0]->hash[7] != 0x77 || !v[0]->hasKey || v[0]->fromKey[0] != 0xaa || !v[0]->hasPos || v[0]->lat != 38500000 ||
+                v[0]->len != 40 || v[0]->snr4 != 10 || v[0]->via != "cap") {
+                printf("packets: a log line's fields not kept\n");
+                fails++;
+            }
+        }
+        // a live packet keeps its bytes (at most 256 of them)
+        {
+            hx::Packet pk;
+            pk.time = now - 10;
+            snprintf(pk.from, sizeof pk.from, "Live");
+            std::vector<uint8_t> raw(1000, 0x11);
+            d3.onPacket(pk, "cap", "ADVERT", raw.data(), raw.size());
+            f = {}, f.node = "Live";
+            const auto v = d3.packetsMatching(f, 10);
+            if (v.size() != 1 || v[0]->raw.size() != 256) {
+                printf("packets: a live packet's bytes not kept (or not capped)\n");
+                fails++;
+            }
+        }
+        // the cap: the oldest go first, and a seq that left never finds another packet
+        {
+            for (size_t i = 0; i < hz::Dashboard::kPkMax + 50; i++)
+                line(now - 7000 + (unsigned)(i % 3000), "ACK", "flood", 0, "", "Flood");
+            const size_t held = d3.packetsHeld();
+            f = {};
+            const auto v = d3.packetsMatching(f, 1);
+            if (held != hz::Dashboard::kPkMax || d3.packetBySeq(1) != nullptr || v.empty() || d3.packetBySeq(v[0]->seq) != v[0] ||
+                d3.packetBySeq(~0ull) != nullptr || d3.packetBySeq(0) != nullptr) {
+                printf("packets: the cap or the seq lookup is wrong (%zu held)\n", held);
+                fails++;
+            }
+        }
+        // a MeshCore packet taken apart: an advert flooded through two repeaters, with a position and a name
+        {
+            std::vector<uint8_t> b = {0x11, 0x02, 0xa1, 0xb2};
+            for (int i = 0; i < 32; i++)
+                b.push_back((uint8_t)(0x40 + i)); // the sender's key
+            const uint32_t at = 1765000000;
+            for (int i = 0; i < 4; i++)
+                b.push_back((uint8_t)(at >> (8 * i)));
+            for (int i = 0; i < 64; i++)
+                b.push_back(0x5a); // signature
+            b.push_back(0x92); // repeater, position, name
+            const int32_t la = 38500000, lo = -121400000;
+            for (int i = 0; i < 4; i++)
+                b.push_back((uint8_t)((uint32_t)la >> (8 * i)));
+            for (int i = 0; i < 4; i++)
+                b.push_back((uint8_t)((uint32_t)lo >> (8 * i)));
+            for (const char *c = "Roof\x07Top"; *c; c++)
+                b.push_back((uint8_t)*c);
+            std::map<std::string, std::string> got;
+            for (const auto &kv : hz::Dashboard::decodeRaw(b.data(), b.size()))
+                got[kv.first] = kv.second;
+            if (got["Header"].find("flood, ADVERT, version 1") == std::string::npos || got["Path"] != "2 hops, 1-byte hashes" ||
+                got["Hops"] != "a1 > b2" || got["Sender key"].rfind("4041424344454647", 0) != 0 ||
+                got["Flags"].find("repeater, position, name") == std::string::npos || got["Position"] != "38.50000, -121.40000" ||
+                got["Name"] != "RoofTop") {
+                printf("packets: an advert's bytes taken apart wrong\n");
+                for (const auto &kv : got)
+                    printf("  %s: %s\n", kv.first.c_str(), kv.second.c_str());
+                fails++;
+            }
+            // cut short at every length: says so, never reads past the end (ASan watches)
+            for (size_t n = 0; n <= b.size(); n++) {
+                std::vector<uint8_t> cut(b.begin(), b.begin() + (long)n); // its own buffer: a read past n is caught
+                (void)hz::Dashboard::decodeRaw(cut.data(), cut.size());
+            }
+        }
+        // hostile bytes: every header, path length and size, random and huge
+        {
+            std::mt19937 rr(77);
+            for (int i = 0; i < 30000; i++) {
+                std::vector<uint8_t> b(rr() % 300);
+                for (auto &x : b)
+                    x = (uint8_t)rr();
+                if (!b.empty() && i % 3 == 0)
+                    b[0] = (uint8_t)(i % 256);
+                if (b.size() > 1 && i % 5 == 0)
+                    b[1] = (uint8_t)(i % 256);
+                (void)hz::Dashboard::decodeRaw(b.data(), b.size());
+                const std::string h = hz::Dashboard::hexDump(b.data(), b.size(), (size_t)(rr() % 20));
+                if (h.size() > 16 * 52 + 64) {
+                    printf("packets: a hex dump past its lines\n");
+                    fails++;
+                    break;
+                }
+            }
+            if (!hz::Dashboard::decodeRaw(nullptr, 9).empty() || !hz::Dashboard::hexDump(nullptr, 9, 9).empty()) {
+                printf("packets: no bytes still decoded\n");
+                fails++;
+            }
+        }
     }
     // whose signal: a flood's signal is the last repeater's, not the sender's. Heard direct, the sender's own
     {

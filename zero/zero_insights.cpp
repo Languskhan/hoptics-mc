@@ -264,7 +264,7 @@ bool same(const Heat &a, const Heat &b)
     if (a.nowHour != b.nowHour || a.rows.size() != b.rows.size())
         return false;
     for (size_t i = 0; i < a.rows.size(); i++)
-        if (a.rows[i].name != b.rows[i].name || a.rows[i].hours != b.rows[i].hours)
+        if (a.rows[i].name != b.rows[i].name || a.rows[i].key != b.rows[i].key || a.rows[i].hours != b.rows[i].hours)
             return false;
     return true;
 }
@@ -274,7 +274,7 @@ bool same(const std::vector<QPoint> &a, const std::vector<QPoint> &b)
     if (a.size() != b.size())
         return false;
     for (size_t i = 0; i < a.size(); i++)
-        if (a[i].name != b[i].name || a[i].rssi != b[i].rssi || a[i].snr4 != b[i].snr4 ||
+        if (a[i].name != b[i].name || a[i].key != b[i].key || a[i].rssi != b[i].rssi || a[i].snr4 != b[i].snr4 ||
             a[i].packets != b[i].packets || a[i].hops != b[i].hops || a[i].repeater != b[i].repeater)
             return false;
     return true;
@@ -287,7 +287,7 @@ bool same(const Radar &a, const Radar &b)
         return false;
     for (size_t i = 0; i < a.nodes.size(); i++) {
         const RadarNode &x = a.nodes[i], &y = b.nodes[i];
-        if (x.name != y.name || x.lat != y.lat || x.lon != y.lon || x.snr4 != y.snr4 || x.hops != y.hops ||
+        if (x.name != y.name || x.key != y.key || x.lat != y.lat || x.lon != y.lon || x.snr4 != y.snr4 || x.hops != y.hops ||
             x.repeater != y.repeater || x.packets != y.packets)
             return false;
     }

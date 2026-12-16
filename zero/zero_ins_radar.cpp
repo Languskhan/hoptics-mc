@@ -361,6 +361,7 @@ void RadarChart::onDraw(lv_event_t *e)
 
 void RadarChart::draw(lv_layer_t *layer, const lv_area_t &a)
 {
+    hits.clear(); // noted again at the end, once everything is placed (every strip places it the same)
     if (!st.small || !st.body)
         return;
     const int s = st.scale;
@@ -684,6 +685,12 @@ void RadarChart::draw(lv_layer_t *layer, const lv_area_t &a)
             fillRect(layer, box[i], st.bg, LV_OPA_80, 3 * s);
             text(layer, fs, st.text, data.nodes[i].name.c_str(), box[i].x1 + padX, box[i].y1 + padY);
         }
+    // what a click picks: the marks, then the labels over them (a label wins where it covers a mark)
+    for (size_t i = 0; i < n; i++)
+        hits.add(a, mark[i], (int)i, 0);
+    for (size_t i = 0; i < n; i++)
+        if (has[i])
+            hits.add(a, box[i], (int)i, 1);
     if (radarPlacedForTest) {
         radarPlacedForTest(5, 0, lv_area_t{(int32_t)std::min<uint32_t>(unplaced, INT32_MAX), 0, 0, 0});
         for (size_t i = 0; i < n; i++) {
@@ -696,6 +703,22 @@ void RadarChart::draw(lv_layer_t *layer, const lv_area_t &a)
         for (int k = 0; k < nFixed; k++)
             radarPlacedForTest(1, k, fixed[k]);
     }
+}
+
+Pick RadarChart::pick(int x, int y) const
+{
+    Pick p;
+    if (!o)
+        return p;
+    lv_area_t a;
+    lv_obj_get_coords(o, &a);
+    if (const auto *h = hits.at(x - a.x1, y - a.y1))
+        if (h->index >= 0 && (size_t)h->index < data.nodes.size()) {
+            p.kind = Pick::NODE;
+            p.index = h->index;
+            p.key = data.nodes[(size_t)h->index].key;
+        }
+    return p;
 }
 
 } // namespace ins

@@ -74,6 +74,10 @@ STEPS=(
   "msgs-tab:@630,40;[]"          # the Messages tab in the header
   "insights:@779,40;[]"          # the Insights tab: relay flow, activity per hour, link quality
   "insights-radio:@330,122;[]"   # its Radio view: where the nodes are, traffic by hops, packet mix and gauges
+  "pkts-radar:@563,377;[]"       # a node on the radar, clicked: its packets
+  "pkt-pick:@400,330;[]"         # a packet in the list, clicked: its fields, path and bytes
+  "pkts-traffic:b@1700,420;[]"  # back to Insights; an hour of traffic, clicked: that hour's packets, by how they came
+  "pkts-mix:b@1030,760;[]"       # back; a slice of the packet mix: that kind's packets
 )
 {
   sleep 6
@@ -87,7 +91,7 @@ STEPS=(
     sleep 2.2; printf 'P'; sleep 0.8
   done
   printf 'q'
-} | timeout 110 "$Z/build-${ARCH:-host}/hoptics-zero" --radio cap=tcp:127.0.0.1:$PC --radio mt0=mt-tcp:127.0.0.1:$PM \
+} | timeout 140 "$Z/build-${ARCH:-host}/hoptics-zero" --radio cap=tcp:127.0.0.1:$PC --radio mt0=mt-tcp:127.0.0.1:$PM \
       --fb "$OUT/fb.raw" --size 320x170 --hdmi "$OUT/tv.raw" --data "$D" --no-map-download --gps off 2> "$OUT/zero.log" || true
 python3 - "$OUT" "${STEPS[@]}" <<'P'
 import sys, glob, struct

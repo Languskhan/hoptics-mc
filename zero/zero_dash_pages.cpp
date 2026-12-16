@@ -381,6 +381,9 @@ void Dashboard::key(Key k)
         if (page == P_NODES) {
             nFirst = std::max(0, std::min(std::max(0, nTotal - kRows), nFirst + (k == K_PGDN ? kRows : -kRows)));
             nodeRows((uint32_t)time(nullptr));
+        } else if (page == P_PKTS) {
+            pkFirst = k == K_PGDN ? pkFirst + kPkRows : pkFirst > (size_t)kPkRows ? pkFirst - kPkRows : 0;
+            pkRows(); // (it keeps the first row in range)
         }
         return;
     case K_PAGE1: return show(P_DECK);
@@ -455,6 +458,12 @@ void Dashboard::mouseButton(bool down)
 
 void Dashboard::mouseWheel(int clicks)
 {
+    if (page == P_PKTS && clicks) {
+        const long next = (long)pkFirst - (long)clicks * 3;
+        pkFirst = next < 0 ? 0 : (size_t)next;
+        pkRows();
+        return;
+    }
     if (page != P_NODES || !clicks)
         return;
     nFirst = std::max(0, std::min(std::max(0, nTotal - kRows), nFirst - clicks * 3));
@@ -485,7 +494,7 @@ void Dashboard::show(int p, bool remember)
     setOn(tabs[0], p == P_DECK);
     setOn(tabs[1], p == P_NODES || p == P_NODE);
     setOn(tabs[2], p == P_MSGS);
-    setOn(tabs[3], p == P_INSIGHTS);
+    setOn(tabs[3], p == P_INSIGHTS || p == P_PKTS);
     // the highlight: the page's first control (the Node page: its first action), or none
     if (focused && std::find(focusable[P_COUNT].begin(), focusable[P_COUNT].end(), focused) == focusable[P_COUNT].end())
         focus(nullptr);
@@ -511,6 +520,8 @@ void Dashboard::show(int p, bool remember)
         renderMsgs(true);
     } else if (p == P_INSIGHTS) {
         renderInsights(true);
+    } else if (p == P_PKTS) {
+        renderPackets();
     }
     // the Nodes page starts on its first node, not on the advert buttons
     if (keys && p == P_NODES && nTotal > nFirst && nRows[0].row)
@@ -1083,6 +1094,11 @@ void Dashboard::buildNode()
         } else {
             setTxt(ndNote, "Not in the radio's contacts any more: nothing to open.");
         }
+    });
+    ndPkts = button(col, LV_SYMBOL_LIST "  Its packets", TEXT, P, [this] {
+        PkFilter f;
+        f.node = nodeShown;
+        openPackets(f);
     });
     ndReset = button(col, LV_SYMBOL_REFRESH "  Reset path", AMBER, P, [this] {
         hx::Contact c;

@@ -61,11 +61,13 @@ uint32_t clamp32(uint64_t v) { return v > UINT32_MAX ? UINT32_MAX : (uint32_t)v;
 
 bool isMt(const std::string &key) { return key.rfind("MT ", 0) == 0; }
 
+} // namespace
+
 // the labels the flow makes itself ("Direct", "Others", "Other repeaters", "Hash ab", "YOU"): a node or repeater that
 // names itself like one of these (names come over the air) is shown so it can't pass for one. Compared on the letters
 // and digits alone, any case: the chart drops control characters, spaces at the ends and anything its font can't
 // draw, so "Direct\x07" or " Direct" would otherwise show as "Direct"
-bool flowWord(const std::string &n)
+bool Dashboard::flowWord(const std::string &n)
 {
     std::string k;
     for (unsigned char c : n)
@@ -76,7 +78,6 @@ bool flowWord(const std::string &n)
     return k.size() > 4 && k.compare(0, 4, "hash") == 0 &&
            std::all_of(k.begin() + 4, k.end(), [](char c) { return isxdigit((unsigned char)c) != 0; });
 }
-} // namespace
 
 // our own Meshtastic node, as the other pages leave it out ("" when there's none)
 std::string Dashboard::insightsSelf() const
@@ -94,7 +95,7 @@ std::string Dashboard::insightsSelf() const
 // The counts are the node's direct and via tallies, kept since Hoptics started (the 24 h read back from the log at start
 // included) and never aged out, so the card says "since start", not "24 h". A node keeps the first 8 different last
 // hops it was heard through (zero_dash.cpp add()); floods through a ninth aren't counted, so the flow never overstates.
-ins::Flow Dashboard::insightsFlow() const
+ins::Flow Dashboard::insightsFlow(std::vector<std::string> *senderKeys) const
 {
     struct Src {
         const std::string *name;
@@ -191,6 +192,13 @@ ins::Flow Dashboard::insightsFlow() const
         f.senders.push_back(flowWord(*src[i].name) ? "\"" + *src[i].name + "\"" : *src[i].name);
     if (src.size() > nSend)
         f.senders.push_back("Others");
+    if (senderKeys) { // what each sender stands for, for a click on it: its node, or "" for Others
+        senderKeys->clear();
+        for (size_t i = 0; i < nSend; i++)
+            senderKeys->push_back(*src[i].name);
+        if (src.size() > nSend)
+            senderKeys->push_back(std::string());
+    }
     std::vector<std::vector<uint64_t>> sum(f.senders.size(), std::vector<uint64_t>(f.carriers.size(), 0));
     for (size_t i = 0; i < src.size(); i++) {
         auto &row = sum[std::min(i, f.senders.size() - 1)];
@@ -229,7 +237,7 @@ ins::Heat Dashboard::insightsHeat(uint32_t now) const
     for (const auto &p : v) {
         const Node &n = p.first->second;
         ins::HeatRow r;
-        r.name = p.first->first;
+        r.name = r.key = p.first->first;
         for (uint32_t k = 0; k < 24; k++) {
             if (nowH < 23 - k)
                 continue; // before 1970: a clock that isn't set yet
@@ -271,7 +279,7 @@ std::vector<ins::QPoint> Dashboard::insightsQuality(uint32_t now) const
         if (!rssi)
             continue; // 0 means unknown to the chart
         ins::QPoint p;
-        p.name = kv.first;
+        p.name = p.key = kv.first;
         p.rssi = rssi;
         p.snr4 = std::max(-160, std::min(160, n.lastSnr4)); // +-40 dB
         p.packets = n.heard24(now);
@@ -335,7 +343,7 @@ ins::Radar Dashboard::insightsRadar(uint32_t now) const
             continue; // not heard in 24 h: not "around" now
         seenName[name] = true;
         ins::RadarNode rn;
-        rn.name = name;
+        rn.name = rn.key = name;
         rn.lat = c.lat, rn.lon = c.lon;
         const bool direct = n.rssiN > 0; // a signal of its own: heard straight (see insightsQuality)
         rn.hops = direct && (n.hops < 0 || n.relayed) ? 0 : n.hops < 0 ? -1 : std::min(n.hops, 3);
@@ -362,12 +370,10 @@ ins::Radar Dashboard::insightsRadar(uint32_t now) const
     return r;
 }
 
-namespace
-{
 // a packet type as the log and the radios name it, in plain words. Meshtastic's text is its own slice: it can't tell
 // a channel message from a direct one here. Anything else keeps its own name (cut short: it may come from a damaged
 // log line), so nothing is hidden
-std::string mixName(const std::string &t, bool mt)
+std::string Dashboard::mixName(const std::string &t, bool mt)
 {
     static const std::pair<const char *, const char *> mc[] = {
         {"ADVERT", "Adverts"},          {"TEXT", "Direct messages"},   {"GROUP_TEXT", "Channel messages"},
@@ -390,6 +396,8 @@ std::string mixName(const std::string &t, bool mt)
     return ins::screenName(t, 24);
 }
 
+namespace
+{
 int clampInt(int64_t v) { return (int)std::max<int64_t>(INT_MIN / 2, std::min<int64_t>(INT_MAX / 2, v)); }
 } // namespace
 
@@ -749,6 +757,14 @@ void Dashboard::buildInsights()
     chartIn(1, 12, 84, 420, 444, "WHERE THEY ARE (FROM THEIR ADVERTS)", CYAN, 3, insRadar);
     chartIn(1, 444, 84, 504, 194, "TRAFFIC, 24 H: HOW PACKETS REACHED YOU", BLUE, 4, insTraffic);
     chartIn(1, 444, 290, 504, 238, "PACKET MIX AND YOUR RADIO", VIOLET, 5, insMix);
+    // every chart opens the packets behind it: the part clicked (the mouse), or all of them (OK from the keys)
+    lv_obj_t *charts[6] = {insFlow.obj(), insHeat.obj(), insQuality.obj(), insRadar.obj(), insTraffic.obj(), insMix.obj()};
+    for (int i = 0; i < 6; i++)
+        if (charts[i])
+            act(charts[i], P, [this, i] {
+                lv_indev_t *in = lv_indev_active(); // null: sent by the keys' OK, not a click
+                insClick(i, in ? ptX : -1, in ? ptY : -1);
+            });
     insView(insViewNow); // the view shown before a rebuild stays shown
 }
 
@@ -795,7 +811,8 @@ void Dashboard::renderInsights(bool force)
 
     if (!insFlow.obj() && !insHeat.obj() && !insQuality.obj())
         return;
-    const ins::Flow f = insightsFlow();
+    const ins::Flow f = insightsFlow(&insFlowKeys);
+    insFlowData = f;
     uint64_t total = 0;
     for (const auto &l : f.links)
         total += l.packets;
@@ -833,6 +850,83 @@ void Dashboard::renderInsights(bool force)
         insQuality.setSf(sf);
     if (insQuality.obj())
         insQuality.set(q);
+}
+
+// ---- a click on a chart: the packets behind the part clicked ----
+
+ins::Pick Dashboard::insightsPickForTest(int which, int x, int y) const
+{
+    switch (which) {
+    case 0: return insFlow.pick(x, y);
+    case 1: return insHeat.pick(x, y);
+    case 2: return insQuality.pick(x, y);
+    case 3: return insRadar.pick(x, y);
+    case 4: return insTraffic.pick(x, y);
+    case 5: return insMix.pick(x, y);
+    default: return ins::Pick();
+    }
+}
+
+void Dashboard::insClick(int which, int x, int y)
+{
+    const ins::Pick p = x < 0 || y < 0 ? ins::Pick() : insightsPickForTest(which, x, y);
+    PkFilter f;
+    // a column of 24 hours ([23] = this one, as the charts have them): that hour's span
+    const uint32_t nowH = (uint32_t)time(nullptr) / 3600;
+    auto hourSpan = [&](int k) {
+        if (k >= 0 && k <= 23 && nowH >= (uint32_t)(23 - k)) {
+            f.t0 = (nowH - (uint32_t)(23 - k)) * 3600;
+            f.t1 = f.t0 + 3600;
+        }
+    };
+    switch (which) {
+    case 0: // the flow: MeshCore, a sender (or the busiest's Others), a carrier (or Other repeaters, or Direct)
+        f.proto = MC;
+        if (p.kind == ins::Pick::SENDER && p.index >= 0 && (size_t)p.index < insFlowKeys.size()) {
+            f.node = insFlowKeys[(size_t)p.index];
+            if (f.node.empty()) // Others: every sender but the ones the chart names
+                for (const std::string &k : insFlowKeys)
+                    if (!k.empty())
+                        f.nodeNot.push_back(k);
+        } else if (p.kind == ins::Pick::CARRIER && p.index >= 0 && (size_t)p.index < insFlowData.carriers.size()) {
+            f.carrier = insFlowData.carriers[(size_t)p.index];
+            if (f.carrier == "Other repeaters")
+                for (const std::string &c : insFlowData.carriers)
+                    if (c != "Other repeaters" && c != "Direct")
+                        f.carrierNot.push_back(c);
+        }
+        break;
+    case 1: // activity: a node, and the hour when a cell
+        if (p.kind == ins::Pick::ROW || p.kind == ins::Pick::CELL)
+            f.node = p.key;
+        if (p.kind == ins::Pick::CELL)
+            hourSpan(p.hour);
+        break;
+    case 2: // link quality, the radar: a node
+    case 3:
+        if (p.kind == ins::Pick::NODE)
+            f.node = p.key;
+        break;
+    case 4: // traffic: the hour, and how its packets came when a layer
+        if (p.kind == ins::Pick::HOUR) {
+            hourSpan(p.hour);
+            f.hops = p.layer;
+            if (f.hops < 0)
+                f.hops = -2;
+        }
+        break;
+    case 5: // the mix: a kind (Other: none of the named ones)
+        if (p.kind == ins::Pick::SLICE) {
+            f.kind = p.key;
+            if (f.kind == "Other")
+                for (const ins::MixSlice &sl : insMix.shown().slices) // as drawn: set() may have merged some
+                    if (sl.name != "Other")
+                        f.kindNot.push_back(sl.name);
+        }
+        break;
+    default: return;
+    }
+    openPackets(f);
 }
 
 } // namespace hz

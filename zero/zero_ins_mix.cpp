@@ -8,6 +8,7 @@
 // any division, every value is clamped onto its bar, and every name is cleaned and cut in set().
 #include "zero_insights.h"
 #include <algorithm>
+#include <cmath>
 #include <cinttypes>
 #include <cstdio>
 #include <cstring>
@@ -285,6 +286,7 @@ void MixChart::onDraw(lv_event_t *e)
 
 void MixChart::draw(lv_layer_t *layer, const lv_area_t &a)
 {
+    rows.clear(), dR = 0, dN = 0; // what pick() reads, noted below as the mix is laid out
     const lv_font_t *fS = st.small ? st.small : LV_FONT_DEFAULT, *fB = st.body ? st.body : fS,
                     *fH = st.head ? st.head : fB;
     const int u = st.scale;
@@ -325,6 +327,9 @@ void MixChart::draw(lv_layer_t *layer, const lv_area_t &a)
         const int n = (int)data.slices.size();
         const int r = d / 2, ring = std::max(2, r * 30 / 100);
         const int cx = a.x1 + r + 2 * u, cy = a.y1 + H / 2;
+        if (r > 8 && total) {
+            dCx = cx - a.x1, dCy = cy - a.y1, dR = r, dRing = ring;
+        }
         if (r > 8) {
             if (!total) {
                 arc(layer, cx, cy, r, ring, 0, 360, st.line, LV_OPA_COVER);
@@ -344,6 +349,10 @@ void MixChart::draw(lv_layer_t *layer, const lv_area_t &a)
                     prevEnd = end;
                     const bool other = data.slices[(size_t)i].name == "Other" && i == n - 1;
                     const int s0 = start % 360, s1 = (start + sweep) % 360;
+                    if (i < kMixSlices) {
+                        dStart[(size_t)i] = n == 1 ? 0 : s0, dSweep[(size_t)i] = n == 1 ? 360 : sweep;
+                        dN = i + 1;
+                    }
                     if (n == 1)
                         arc(layer, cx, cy, r, ring, 0, 360, cyc[0], LV_OPA_COVER);
                     else
@@ -396,7 +405,10 @@ void MixChart::draw(lv_layer_t *layer, const lv_area_t &a)
             for (int i = 0; i < n; i++) {
                 const MixSlice &s = data.slices[(size_t)i];
                 const int y1 = top + i * rowH, y2 = y1 + rowH - 1;
-                if (y1 < a.y1 || y2 > a.y2 || !meets({lx1, y1, lx2, y2}, layer->_clip_area))
+                if (y1 < a.y1 || y2 > a.y2)
+                    continue;
+                rows.add(a, {lx1, y1, lx2, y2}, i);
+                if (!meets({lx1, y1, lx2, y2}, layer->_clip_area))
                     continue;
                 const bool other = s.name == "Other" && i == n - 1;
                 const int sw = 8 * u, sy = y1 + (rowH - sw) / 2;
@@ -511,6 +523,37 @@ void MixChart::draw(lv_layer_t *layer, const lv_area_t &a)
             text(layer, {x1, ny, x2, ny + lhS - 1}, n2[i].c_str(), fS, st.muted, LV_TEXT_ALIGN_LEFT, true);
         }
     }
+}
+
+Pick MixChart::pick(int x, int y) const
+{
+    Pick p;
+    if (!o)
+        return p;
+    lv_area_t a;
+    lv_obj_get_coords(o, &a);
+    const int rx = x - a.x1, ry = y - a.y1;
+    int i = -1;
+    if (const auto *h = rows.at(rx, ry))
+        i = h->index;
+    if (i < 0 && dR > 0 && dN > 0) { // on the ring: the slice whose arc holds the point's angle
+        const int64_t dx = rx - dCx, dy = ry - dCy, d2 = dx * dx + dy * dy;
+        const int64_t rIn = std::max(0, dR - dRing);
+        if (d2 <= (int64_t)dR * dR && d2 >= rIn * rIn) {
+            // degrees clockwise from 3 o'clock (y runs down the screen), as LVGL draws the arcs
+            int deg = (int)std::lround(std::atan2((double)dy, (double)dx) * 180.0 / 3.14159265358979);
+            deg = (deg % 360 + 360) % 360;
+            for (int k = 0; k < dN && i < 0; k++)
+                if ((deg - dStart[(size_t)k] + 360) % 360 <= dSweep[(size_t)k])
+                    i = k;
+        }
+    }
+    if (i >= 0 && (size_t)i < data.slices.size()) {
+        p.kind = Pick::SLICE;
+        p.index = i;
+        p.key = data.slices[(size_t)i].name;
+    }
+    return p;
 }
 
 } // namespace ins

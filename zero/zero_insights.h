@@ -32,6 +32,39 @@ struct Style {
     int scale = 1; // px per design unit: a 1920x1080 TV is 2 (the dashboard's px())
 };
 
+// ---- what a click lands on (each chart's pick()) ----
+// A chart notes where its parts are as it draws (fixed arrays: nothing allocated while drawing), so pick() can say
+// which one a point on the screen is over. Before the first draw, or over empty space, it says NONE
+struct Pick {
+    enum Kind { NONE, SENDER, CARRIER, YOU, ROW, CELL, NODE, HOUR, SLICE } kind = NONE;
+    int index = -1;  // SENDER, CARRIER: into the Flow's senders or carriers; ROW, CELL: the heat row; SLICE: the slice
+    int hour = -1;   // CELL, HOUR: the column, 0-23 ([23] = this hour)
+    int layer = -1;  // HOUR (traffic): 0 direct, 1 one repeater, 2 two or more; -1 the whole hour
+    std::string key; // ROW, CELL, NODE: the node's key as handed in; SLICE: the slice's name
+};
+// a chart's clickable boxes, relative to its object's top left, searched last drawn first (what's on top)
+template <size_t N> struct HitMap {
+    struct Box {
+        lv_area_t a;
+        int index, part;
+    };
+    std::array<Box, N> b{};
+    size_t n = 0;
+    void clear() { n = 0; }
+    void add(const lv_area_t &obj, const lv_area_t &box, int index, int part = 0)
+    {
+        if (n < N && box.x2 >= box.x1 && box.y2 >= box.y1)
+            b[n++] = {{box.x1 - obj.x1, box.y1 - obj.y1, box.x2 - obj.x1, box.y2 - obj.y1}, index, part};
+    }
+    const Box *at(int x, int y) const // x, y relative to the object
+    {
+        for (size_t i = n; i-- > 0;)
+            if (x >= b[i].a.x1 && x <= b[i].a.x2 && y >= b[i].a.y1 && y <= b[i].a.y2)
+                return &b[i];
+        return nullptr;
+    }
+};
+
 // ---- relay flow ----
 struct FlowLink {
     int from = 0, to = 0; // indexes into senders and carriers (out-of-range links are skipped)
@@ -47,6 +80,7 @@ constexpr int kFlowSenders = 10, kFlowCarriers = 5; // drawn at most; the rest a
 // ---- activity heat map ----
 struct HeatRow {
     std::string name;
+    std::string key; // what pick() hands back (the dashboard's key for the node); not shown
     std::array<uint32_t, 24> hours{}; // [23] = this hour, [0] = 23 hours ago
 };
 struct Heat {
@@ -58,6 +92,7 @@ constexpr int kHeatRows = 12;
 // ---- link quality ----
 struct QPoint {
     std::string name;
+    std::string key; // what pick() hands back; not shown
     int rssi = 0;     // dBm (its average); 0: unknown, not drawn
     int snr4 = 0;     // SNR in quarter dB (as MeshCore reports it)
     uint32_t packets = 0;
@@ -69,6 +104,7 @@ constexpr int kQPoints = 40;
 // ---- radar (the second Insights view) ----
 struct RadarNode {
     std::string name;
+    std::string key; // what pick() hands back; not shown
     int32_t lat = 0, lon = 0; // degrees * 1e6, from its advert; 0,0 = no position (not drawn)
     int snr4 = 0;             // its last SNR heard direct, quarter dB (0 with hops != 0: unknown)
     int hops = -1;            // as QPoint: 0 direct, 1, 2, 3+, -1 unknown
@@ -124,11 +160,13 @@ class RadarChart
     RadarChart &operator=(const RadarChart &) = delete;
     lv_obj_t *create(lv_obj_t *parent, int w, int h, const Style &s);
     void set(const Radar &r);
+    Pick pick(int x, int y) const; // x, y on the screen
     lv_obj_t *obj() const { return o; }
 
   private:
     static void onDraw(lv_event_t *e);
     void draw(lv_layer_t *layer, const lv_area_t &a);
+    HitMap<2 * kRadarNodes> hits; // marks (part 0) and their labels (1), index into data.nodes
     lv_obj_t *o = nullptr;
     Style st;
     Radar data;             // the nodes it draws (no position, too far or past kRadarNodes: left out)
@@ -144,11 +182,16 @@ class MixChart
     MixChart &operator=(const MixChart &) = delete;
     lv_obj_t *create(lv_obj_t *parent, int w, int h, const Style &s);
     void set(const Mix &m);
+    const Mix &shown() const { return data; } // what it draws (set() may merge the quietest into Other)
+    Pick pick(int x, int y) const; // x, y on the screen
     lv_obj_t *obj() const { return o; }
 
   private:
     static void onDraw(lv_event_t *e);
     void draw(lv_layer_t *layer, const lv_area_t &a);
+    HitMap<kMixSlices> rows;      // the legend rows, index into data.slices
+    int dCx = 0, dCy = 0, dR = 0, dRing = 0, dN = 0; // the donut, relative to the object (dR 0: none drawn)
+    std::array<int, kMixSlices> dStart{}, dSweep{};   // each slice's arc, degrees clockwise from 3 o'clock
     lv_obj_t *o = nullptr;
     Style st;
     Mix data;
@@ -163,11 +206,14 @@ class TrafficChart
     TrafficChart &operator=(const TrafficChart &) = delete;
     lv_obj_t *create(lv_obj_t *parent, int w, int h, const Style &s);
     void set(const Traffic &t);
+    Pick pick(int x, int y) const; // x, y on the screen
     lv_obj_t *obj() const { return o; }
 
   private:
     static void onDraw(lv_event_t *e);
     void draw(lv_layer_t *layer, const lv_area_t &a);
+    int gX1 = 0, gW = 0, gY1 = 0, gY2 = 0;     // the plot, relative to the object (gW 0: not drawn)
+    std::array<std::array<int, 24>, 3> gTop{};  // each layer's top edge per hour (relative y)
     lv_obj_t *o = nullptr;
     Style st;
     Traffic data;
@@ -182,11 +228,13 @@ class FlowChart
     FlowChart &operator=(const FlowChart &) = delete;
     lv_obj_t *create(lv_obj_t *parent, int w, int h, const Style &s); // the chart's object, w x h px
     void set(const Flow &f);
+    Pick pick(int x, int y) const; // x, y on the screen
     lv_obj_t *obj() const { return o; }
 
   private:
     static void onDraw(lv_event_t *e);
     void draw(lv_layer_t *layer, const lv_area_t &a);
+    HitMap<kFlowSenders + kFlowCarriers + 1> hits; // senders (part 0, index into data.senders), carriers (1), you (2)
     lv_obj_t *o = nullptr;
     Style st;
     Flow data;
@@ -201,11 +249,13 @@ class HeatChart
     HeatChart &operator=(const HeatChart &) = delete;
     lv_obj_t *create(lv_obj_t *parent, int w, int h, const Style &s);
     void set(const Heat &h);
+    Pick pick(int x, int y) const; // x, y on the screen
     lv_obj_t *obj() const { return o; }
 
   private:
     static void onDraw(lv_event_t *e);
     void draw(lv_layer_t *layer, const lv_area_t &a);
+    int gX1 = 0, gX = 0, gW = 0, gY = 0, gPitch = 0, gRows = 0, gX2 = 0; // the grid, relative (gRows 0: none)
     lv_obj_t *o = nullptr;
     Style st;
     Heat data;
@@ -223,11 +273,13 @@ class QualityChart
     // the radio's spreading factor: the decode limit line and the "at the edge" zone sit at Semtech's SNR floor for
     // it (SF5 -2.5 dB ... SF12 -20 dB, 2.5 dB a step). Out-of-range values are clamped; redraws only on a change
     void setSf(int sf);
+    Pick pick(int x, int y) const; // x, y on the screen
     lv_obj_t *obj() const { return o; }
 
   private:
     static void onDraw(lv_event_t *e);
     void draw(lv_layer_t *layer, const lv_area_t &a);
+    HitMap<2 * kQPoints> hits; // bubbles (part 0) and their labels (1), index into data
     lv_obj_t *o = nullptr;
     Style st;
     std::vector<QPoint> data;

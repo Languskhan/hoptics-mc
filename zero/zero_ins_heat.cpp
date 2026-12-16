@@ -212,6 +212,7 @@ void HeatChart::onDraw(lv_event_t *e)
 
 void HeatChart::draw(lv_layer_t *layer, const lv_area_t &a)
 {
+    gRows = 0; // the grid pick() reads, noted below once laid out
     const lv_font_t *f = st.small ? st.small : st.body;
     if (!f)
         return;
@@ -254,6 +255,8 @@ void HeatChart::draw(lv_layer_t *layer, const lv_area_t &a)
     const int pitch = std::min(avail / n, 40 * u);
     const int rows = pitch >= 1 ? n : 0;
     const int gy = a.y1 + axisH;
+    gX1 = 0, gX = gx - a.x1, gW = gridW, gY = gy - a.y1, gPitch = pitch, gX2 = a.x2 - a.x1;
+    gRows = std::max(0, std::min(rows, (int)((a.y2 - gy + 1) / std::max(1, pitch)))); // whole rows that fit
 
     // cell spacing: about 2 units, never more than a fifth of a cell so small charts keep their cells
     const int cellPitch = gridW / 24;
@@ -352,6 +355,30 @@ void HeatChart::draw(lv_layer_t *layer, const lv_area_t &a)
             text(layer, {kx2 - topW + 1, ky1, std::min((int)a.x2, kx2 + 2), ky2}, top, f, st.muted, LV_TEXT_ALIGN_LEFT);
         }
     }
+}
+
+Pick HeatChart::pick(int x, int y) const
+{
+    Pick p;
+    if (!o || gRows <= 0 || gPitch <= 0 || gW < 24)
+        return p;
+    lv_area_t a;
+    lv_obj_get_coords(o, &a);
+    const int rx = x - a.x1, ry = y - a.y1;
+    if (ry < gY || rx < gX1 || rx > gX2)
+        return p;
+    const int r = (ry - gY) / gPitch;
+    if (r >= gRows || (size_t)r >= data.rows.size())
+        return p;
+    p.index = r;
+    p.key = data.rows[(size_t)r].key;
+    if (rx >= gX && rx < gX + gW) { // a cell: that hour
+        p.kind = Pick::CELL;
+        p.hour = std::min(23, (int)((int64_t)(rx - gX) * 24 / gW));
+    } else { // the name or the day's total: the whole row
+        p.kind = Pick::ROW;
+    }
+    return p;
 }
 
 } // namespace ins

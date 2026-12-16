@@ -194,6 +194,7 @@ void TrafficChart::onDraw(lv_event_t *e)
 
 void TrafficChart::draw(lv_layer_t *layer, const lv_area_t &a)
 {
+    gW = 0; // the plot pick() reads, noted below once laid out
     const lv_font_t *f = st.small ? st.small : st.body ? st.body : LV_FONT_DEFAULT;
     const int u = st.scale, lh = lv_font_get_line_height(f);
     char t[32];
@@ -291,10 +292,12 @@ void TrafficChart::draw(lv_layer_t *layer, const lv_area_t &a)
             const uint64_t above = below + (*layers[k])[(size_t)i];
             const int yb = yOf(below), yt = yOf(above);
             yTopOf[k][i] = yt;
+            gTop[(size_t)k][(size_t)i] = yt - a.y1;
             fill(layer, x1, yt, x2, yb - 1, col[k], kAreaOpa);
             below = above;
         }
     }
+    gX1 = px1 - a.x1, gW = pw, gY1 = py1 - a.y1, gY2 = py2 - a.y1;
     // their top edges, solid: along each hour where the layer has packets, and down or up to the next hour's
     const int ew = std::max(1, u);
     for (int k = 0; k < 3; k++)
@@ -384,6 +387,28 @@ void TrafficChart::draw(lv_layer_t *layer, const lv_area_t &a)
             text(layer, {a.x2 - textWidth("dBm", f) - 2 * u, a.y1 + u, a.x2, a.y1 + u + lh - 1}, "dBm", f, st.amber,
                  LV_TEXT_ALIGN_RIGHT);
     }
+}
+
+Pick TrafficChart::pick(int x, int y) const
+{
+    Pick p;
+    if (!o || gW < 24)
+        return p;
+    lv_area_t a;
+    lv_obj_get_coords(o, &a);
+    const int rx = x - a.x1 - gX1, ry = y - a.y1;
+    if (rx < 0 || rx >= gW || ry < gY1 || ry > gY2)
+        return p;
+    p.kind = Pick::HOUR;
+    p.hour = std::min(23, (int)((int64_t)rx * 24 / gW));
+    // the layer under the point: each one runs from its top edge down to the one beneath it (direct at the bottom).
+    // Above them all, the whole hour
+    for (int k = 0; k < 3; k++)
+        if (ry >= gTop[(size_t)k][(size_t)p.hour]) {
+            p.layer = k;
+            break;
+        }
+    return p;
 }
 
 } // namespace ins
