@@ -2,14 +2,16 @@
 // look. MeshCore alone: one wide MeshCore layout. A Meshtastic radio connected: two sections side by side, MeshCore
 // (cyan) and Meshtastic (green), each with its own numbers, chart and lists; it switches by itself. Filled from what
 // the radios hear and from the packet log (the last 24 hours are read back at start).
-// Pages: Deck (that layout, every tile, row and chart clickable), Nodes (every node heard, sorted and filtered) and a
-// Node page (24 h of signal, how it reaches you, details, actions) for MeshCore and Meshtastic nodes alike.
+// Pages: Deck (that layout, every tile, row and chart clickable), Nodes (every node heard, sorted and filtered), a
+// Node page (24 h of signal, how it reaches you, details, actions) for MeshCore and Meshtastic nodes alike, Messages,
+// and Insights (three charts: who reaches you through which repeater, activity per hour, link quality).
 // Controls: a USB or Bluetooth mouse (a pointer), and keys: ctrl+T hands the keyboards (the Zero's own included) to
 // the TV and back. Arrows move a highlight to the nearest control that way, OK clicks, ESC goes back, TAB steps.
 // MIT licence, see LICENSE.
 #pragma once
 #include "hx_model.h"
 #include "zero_wf.h"
+#include "zero_insights.h"
 #include "lvgl.h"
 #include <array>
 #include <deque>
@@ -89,6 +91,30 @@ class Dashboard
         int lastRssi = 0;
     };
     Seen seen(const std::string &key, bool byHash = false) const;
+    // the Insights page's data (zero_dash_insights.cpp), built from what was heard; public so the tests can check it
+    ins::Flow insightsFlow() const;                      // MeshCore: who reaches us, through which repeater (since start)
+    ins::Heat insightsHeat(uint32_t now) const;          // the busiest nodes' last 24 hours, [23] = this hour
+    std::vector<ins::QPoint> insightsQuality(uint32_t now) const; // nodes with a signal, the busiest first
+    std::string insightsSelf() const; // our own Meshtastic node's key, left out of the charts ("" when none)
+    // the Radio view: who is where (our position and the nodes' advertised ones), what kinds of packets and how much
+    // of the radio's time they take, and traffic by how it reached us with the noise floor, per hour
+    ins::Radar insightsRadar(uint32_t now) const;
+    ins::Mix insightsMix(uint32_t now) const;
+    ins::Traffic insightsTraffic(uint32_t now) const;
+    // the traffic card's note: the packets the chart shows (its three layers over its 24 hours) and the span they
+    // cover, from the start of the first hour with any to now, worded as the packet mix's note is
+    static std::string insightsTrafficNote(const ins::Traffic &t, uint32_t now);
+    // the radio's transmit and receive time counters, sampled (render() does it every minute; tests hand in their own)
+    // (transmit and receive time in ms; a receive time of 0xFFFFFFFF: not reported)
+    void insightsAirSample(uint32_t now, uint32_t airtimeTxMs, uint32_t airtimeRxMs = 0xFFFFFFFFu);
+    // for tests only: show the Insights view (0 Mesh, 1 Radio), and which one shows
+    void insightsViewForTest(int v) { insView(v); }
+    int insightsViewShown() const { return insViewNow; }
+    // for tests only: a node's record to fill with hostile numbers (made empty when new)
+    auto &nodeForTest(const std::string &key) { return nodes[key]; }
+    // for tests only: open Insights, and whether its three charts each hold an object on the screen being shown
+    void openInsightsForTest() { show(P_INSIGHTS); }
+    bool insightsLiveForTest() const;
 
   private:
     // 24 hours of signal per node: 96 slots of 15 minutes, each the average of what was heard in it
@@ -184,7 +210,7 @@ class Dashboard
     uint32_t sum24(const std::array<uint32_t, 24> &a, uint32_t hour) const;
 
     // ---- pages and controls (zero_dash_pages.cpp) ----
-    enum Page { P_DECK = 0, P_NODES, P_NODE, P_MSGS, P_COUNT };
+    enum Page { P_DECK = 0, P_NODES, P_NODE, P_MSGS, P_INSIGHTS, P_COUNT };
     void buildHeader();
     void deckControls(); // the Deck's tiles, rows and charts made clickable, and its chart buttons
     void buildNodes();
@@ -212,7 +238,7 @@ class Dashboard
     std::vector<std::unique_ptr<std::function<void()>>> actions, oldActions;
     lv_obj_t *focused = nullptr;
     bool keys = false;
-    lv_obj_t *keysChip = nullptr, *tabs[3] = {};
+    lv_obj_t *keysChip = nullptr, *tabs[4] = {};
     // the pointer
     lv_indev_t *ptr = nullptr;
     lv_obj_t *cursor = nullptr;
@@ -261,6 +287,28 @@ class Dashboard
     std::array<lv_obj_t *, kMsgLines> mLine{};
     lv_obj_t *mTitle = nullptr, *mSub = nullptr, *mEmpty = nullptr, *mReply = nullptr;
     std::string mSig; // what the page last showed: drawn again only when it changes
+    // Insights: three charts, their data built again at most every 5 s while the page shows (set() skips unchanged)
+    void buildInsights();
+    void renderInsights(bool force);
+    ins::FlowChart insFlow;
+    ins::HeatChart insHeat;
+    ins::QualityChart insQuality;
+    lv_obj_t *insNote[6] = {}; // a note on each card's title row: Flow, Heat, Quality, Radar, Traffic, Mix
+    uint32_t insAt = 0; // lv_tick_get() when the data was last built
+    // two views: 0 Mesh (flow, heat, quality), 1 Radio (radar, traffic, mix); only the one shown is built and set
+    void insView(int v);
+    int insViewNow = 0;
+    lv_obj_t *insViewObj[2] = {}, *insViewBtn[2] = {}, *insSub = nullptr;
+    ins::RadarChart insRadar;
+    ins::TrafficChart insTraffic;
+    ins::MixChart insMix;
+    // the radio's transmit and receive time counters (ms, from its stats) once a minute, the last hour and a bit:
+    // oldest first
+    struct AirSample {
+        uint32_t t = 0, tx = 0, rx = 0xFFFFFFFFu; // rx 0xFFFFFFFF: not reported
+    };
+    std::deque<AirSample> airSamples;
+    AirSample airFirst; // the first reading since the readings last started (Hoptics' start, a restart, a gap)
     std::vector<SigRing> rings;
     static constexpr size_t kRings = 800; // nodes with a signal history (the busiest stay: first come, first kept)
 
@@ -285,6 +333,9 @@ class Dashboard
     // history, per protocol
     std::array<uint32_t, 24> hourIdx{};                                  // the hour (t / 3600) each slot holds
     std::array<std::array<uint32_t, 24>, 2> hourCount{};                 // packets
+    // packets per hour by how they reached us (both protocols): heard direct, through one repeater, through two or more
+    // (MeshCore: a flood's path length; Meshtastic: the hop count its label carries). Same hour slots as hourCount
+    std::array<std::array<uint32_t, 24>, 3> hopCount{};
     std::array<std::map<std::string, std::array<uint32_t, 24>>, 2> types; // packets by type
     std::map<uint32_t, std::pair<uint32_t, uint32_t>> perMin;            // minute -> (MeshCore, Meshtastic)
     std::map<std::string, Node> nodes;                                   // by name ("MT ..." for Meshtastic)

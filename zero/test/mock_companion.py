@@ -84,7 +84,7 @@ def handle(c):
                 send(out(13, bytes([9, 50, 8]) + bytes(4) + b"20-Nov-2026\0" + name32("RaspberryPiMC")[:32] + bytes(8)
                          + b"v1.12.0-rpi".ljust(20, b"\0") + bytes([0, 1])))
             elif cmd == 1:
-                send(out(5, bytes([1, 22, 22]) + bytes([0xAB] * 32) + struct.pack("<ii", 0, 0) + bytes([0, 0, 0, 0])
+                send(out(5, bytes([1, 22, 22]) + bytes([0xAB] * 32) + struct.pack("<ii", 38680000, -121210000) + bytes([0, 0, 0, 0])
                          + struct.pack("<II", 909875, 62500) + bytes([9, 5]) + b"BLUFFS CARDPUTER ZERO PI"))
             elif cmd == 4:
                 send(out(2, struct.pack("<I", len(CONTACTS))))

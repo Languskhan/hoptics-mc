@@ -12,7 +12,7 @@
 #include <string>
 #include <vector>
 
-#define HZ_VERSION "0.13.5-beta" // the one place the version is set (build.sh reads it for the Download page)
+#define HZ_VERSION "0.14.0-beta" // the one place the version is set (build.sh reads it for the Download page)
 
 namespace hz
 {
@@ -57,6 +57,9 @@ class ZeroModel : public hx::Model
     int gpsSatellites(bool &on, bool &fix) const override;
     hx::Radio radio() const override { return self.radio; }
     hx::Stats stats() const override { return st; }
+    // the MeshCore radio's time spent receiving packets (whole seconds, as ms), from the same stats frame as its
+    // transmit time; 0xFFFFFFFF: not reported (yet, or by this firmware)
+    uint32_t rxAirtimeMs() const { return rxAirMs; }
     size_t contactCount() const override { return contacts.size() + mtNodes.size(); }
     bool contactAt(size_t i, hx::Contact &out) const override;
     bool findContact(const uint8_t key[6], hx::Contact &out) const override;
@@ -90,12 +93,29 @@ class ZeroModel : public hx::Model
     bool addContactKey(const uint8_t pub[32], const char *name, uint8_t type); // a MeshCore contact from a QR code
     int addChannelKey(const char *name, const uint8_t secret[16]);              // a channel from a QR code: its slot, -1
     int channelByName(const char *name) const;                                  // -1: not joined
+    // the MeshCore radio's own position (what its adverts carry, from its self info); false when none is set
+    bool selfPosition(int32_t &lat, int32_t &lon) const
+    {
+        if (!self.lat && !self.lon)
+            return false;
+        lat = self.lat, lon = self.lon;
+        return true;
+    }
     uint32_t meshtasticSelf() const { return mtSelf; }                          // the attached node's number, 0 unknown
     bool meshtasticUp() const;                                                  // a Meshtastic radio is connected
     const MtStats &meshtasticStats() const { return mtStats; }                  // its own numbers (telemetry)
     size_t meshtasticNodes() const { return mtNodes.size(); }
     std::vector<std::string> serialPorts() const;                                // ports the radios use (not to flash)
 
+    // for tests: our advertised position and Meshtastic node number as the radios would report them, and a Meshtastic
+    // node as its radio would list it
+    void selfForTest(int32_t lat, int32_t lon, uint32_t mtNum) { self.lat = lat, self.lon = lon, mtSelf = mtNum; }
+    void mtNodeForTest(const MtNodeInfo &ni) { onMtNode(0, ni); }
+    // for tests: the radio's stats as its stats frame would set them (noise floor dBm, transmit time ms)
+    void statsForTest(int16_t noiseFloor, uint32_t airtimeTxMs, uint32_t rxMs = 0xFFFFFFFFu)
+    {
+        st.noiseFloor = noiseFloor, st.airtimeTxMs = airtimeTxMs, rxAirMs = rxMs;
+    }
     // for tests: feed a frame as if it came from link i
     void injectFrame(size_t link, const uint8_t *p, size_t n) { onFrame(link, p, n); }
     // for tests: raw bytes as if they came from Meshtastic radio i (framing included)
@@ -128,7 +148,9 @@ class ZeroModel : public hx::Model
         char name[32] = "Cardputer Zero";
         uint8_t pub[32] = {};
         hx::Radio radio;
+        int32_t lat = 0, lon = 0; // the position the radio's adverts carry (degrees * 1e6); 0,0: none set
     };
+    uint32_t rxAirMs = 0xFFFFFFFFu; // see rxAirtimeMs()
 
     void onFrame(size_t link, const uint8_t *p, size_t n);
     void onMessageFrame(Reader &r, uint8_t code);
