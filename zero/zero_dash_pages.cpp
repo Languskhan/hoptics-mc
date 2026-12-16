@@ -66,6 +66,49 @@ lv_obj_t *mkLabel(lv_obj_t *parent, const lv_font_t *f, lv_color_t c, const char
     return l;
 }
 
+// the Hoptics mark, drawn into its object: the website's logo.svg (34 x 34: rings of radius 12 and 5, ticks from the
+// edge to 8 and from 25 to the edge, a dot of radius 1.6, stroke 2), scaled to the object's size
+void drawLogo(lv_event_t *e)
+{
+    lv_obj_t *o = (lv_obj_t *)lv_event_get_current_target(e);
+    lv_layer_t *layer = lv_event_get_layer(e);
+    if (!o || !layer)
+        return;
+    lv_area_t a;
+    lv_obj_get_coords(o, &a);
+    const int32_t s = std::min(lv_area_get_width(&a), lv_area_get_height(&a));
+    if (s < 8)
+        return;
+    const lv_color_t c = lv_color_hex(0x22D3EE);
+    auto u = [s](float v) { return (int32_t)(v * (float)s / 34.0f + 0.5f); };
+    const int32_t cx = a.x1 + s / 2, cy = a.y1 + s / 2, w = std::max<int32_t>(1, u(2.2f));
+    lv_draw_arc_dsc_t arc;
+    lv_draw_arc_dsc_init(&arc);
+    arc.color = c;
+    arc.width = w;
+    arc.start_angle = 0;
+    arc.end_angle = 360;
+    arc.center.x = cx, arc.center.y = cy;
+    arc.radius = (uint16_t)(u(12) + w / 2);
+    lv_draw_arc(layer, &arc);
+    arc.radius = (uint16_t)(u(5) + w / 2);
+    lv_draw_arc(layer, &arc);
+    arc.radius = (uint16_t)std::max<int32_t>(1, u(1.8f));
+    arc.width = arc.radius; // filled: the centre dot
+    lv_draw_arc(layer, &arc);
+    lv_draw_line_dsc_t ln;
+    lv_draw_line_dsc_init(&ln);
+    ln.color = c;
+    ln.width = w;
+    const int32_t in = u(9), out = s / 2;
+    const int32_t seg[4][4] = {{cx, cy - out, cx, cy - in}, {cx, cy + in, cx, cy + out},
+                               {cx - out, cy, cx - in, cy}, {cx + in, cy, cx + out, cy}};
+    for (const auto &g : seg) {
+        ln.p1.x = g[0], ln.p1.y = g[1], ln.p2.x = g[2], ln.p2.y = g[3];
+        lv_draw_line(layer, &ln);
+    }
+}
+
 void setTxt(lv_obj_t *l, const char *t)
 {
     if (!l)
@@ -570,12 +613,13 @@ void Dashboard::buildHeader()
     lv_obj_set_style_pad_right(row, px(14), 0);
     lv_obj_set_style_pad_column(row, px(8), 0);
     lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_t *dot = lv_obj_create(row);
-    lv_obj_remove_style_all(dot);
-    lv_obj_set_size(dot, px(10), px(10));
-    lv_obj_set_style_radius(dot, LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_style_bg_color(dot, CYAN, 0);
-    lv_obj_set_style_bg_opa(dot, LV_OPA_COVER, 0);
+    // the Hoptics mark (as on the website and the app icon): a ring, a smaller ring, four ticks and a centre dot,
+    // drawn at the header's size (a 34-unit design, so it stays sharp at any scale)
+    lv_obj_t *logo = lv_obj_create(row);
+    lv_obj_remove_style_all(logo);
+    lv_obj_set_size(logo, px(26), px(26));
+    lv_obj_remove_flag(logo, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(logo, drawLogo, LV_EVENT_DRAW_MAIN, nullptr);
     lv_obj_t *t = mkLabel(row, fHead, CYAN, "HOPTICS ZERO");
     lv_obj_set_style_pad_right(t, px(6), 0);
     tabs[0] = button(row, "Deck", TEXT, -1, [this] { show(P_DECK); });
