@@ -110,6 +110,9 @@ void detach(lv_obj_t *&o, void *self)
 } // namespace
 
 FlowChart::~FlowChart() { detach(o, this); }
+RadarChart::~RadarChart() { detach(o, this); }
+MixChart::~MixChart() { detach(o, this); }
+TrafficChart::~TrafficChart() { detach(o, this); }
 HeatChart::~HeatChart() { detach(o, this); }
 QualityChart::~QualityChart() { detach(o, this); }
 
@@ -143,6 +146,42 @@ bool same(const std::vector<QPoint> &a, const std::vector<QPoint> &b)
             a[i].packets != b[i].packets || a[i].hops != b[i].hops || a[i].repeater != b[i].repeater)
             return false;
     return true;
+}
+
+bool same(const Radar &a, const Radar &b)
+{
+    if (a.haveSelf != b.haveSelf || a.lat != b.lat || a.lon != b.lon || a.extraNotShown != b.extraNotShown ||
+        a.nodes.size() != b.nodes.size())
+        return false;
+    for (size_t i = 0; i < a.nodes.size(); i++) {
+        const RadarNode &x = a.nodes[i], &y = b.nodes[i];
+        if (x.name != y.name || x.lat != y.lat || x.lon != y.lon || x.snr4 != y.snr4 || x.hops != y.hops ||
+            x.repeater != y.repeater || x.packets != y.packets)
+            return false;
+    }
+    return true;
+}
+
+bool same(const Mix &a, const Mix &b)
+{
+    if (a.windowS != b.windowS || a.slices.size() != b.slices.size() || a.gauges.size() != b.gauges.size())
+        return false;
+    for (size_t i = 0; i < a.slices.size(); i++)
+        if (a.slices[i].name != b.slices[i].name || a.slices[i].packets != b.slices[i].packets)
+            return false;
+    for (size_t i = 0; i < a.gauges.size(); i++) {
+        const Gauge &x = a.gauges[i], &y = b.gauges[i];
+        if (x.label != y.label || x.unit != y.unit || x.value10 != y.value10 || x.lo10 != y.lo10 ||
+            x.hi10 != y.hi10 || x.mark10 != y.mark10 || x.haveMark != y.haveMark || x.markLabel != y.markLabel ||
+            x.note != y.note || x.have != y.have)
+            return false;
+    }
+    return true;
+}
+
+bool same(const Traffic &a, const Traffic &b)
+{
+    return a.direct == b.direct && a.one == b.one && a.more == b.more && a.noise == b.noise && a.nowHour == b.nowHour;
 }
 
 } // namespace ins

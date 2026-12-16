@@ -96,6 +96,20 @@ class Dashboard
     ins::Heat insightsHeat(uint32_t now) const;          // the busiest nodes' last 24 hours, [23] = this hour
     std::vector<ins::QPoint> insightsQuality(uint32_t now) const; // nodes with a signal, the busiest first
     std::string insightsSelf() const; // our own Meshtastic node's key, left out of the charts ("" when none)
+    // the Radio view: who is where (our position and the nodes' advertised ones), what kinds of packets and how much
+    // of the radio's time they take, and traffic by how it reached us with the noise floor, per hour
+    ins::Radar insightsRadar(uint32_t now) const;
+    ins::Mix insightsMix(uint32_t now) const;
+    ins::Traffic insightsTraffic(uint32_t now) const;
+    // the traffic card's note: the packets the chart shows (its three layers over its 24 hours) and the span they
+    // cover, from the start of the first hour with any to now, worded as the packet mix's note is
+    static std::string insightsTrafficNote(const ins::Traffic &t, uint32_t now);
+    // the radio's transmit and receive time counters, sampled (render() does it every minute; tests hand in their own)
+    // (transmit and receive time in ms; a receive time of 0xFFFFFFFF: not reported)
+    void insightsAirSample(uint32_t now, uint32_t airtimeTxMs, uint32_t airtimeRxMs = 0xFFFFFFFFu);
+    // for tests only: show the Insights view (0 Mesh, 1 Radio), and which one shows
+    void insightsViewForTest(int v) { insView(v); }
+    int insightsViewShown() const { return insViewNow; }
     // for tests only: a node's record to fill with hostile numbers (made empty when new)
     auto &nodeForTest(const std::string &key) { return nodes[key]; }
     // for tests only: open Insights, and whether its three charts each hold an object on the screen being shown
@@ -279,8 +293,22 @@ class Dashboard
     ins::FlowChart insFlow;
     ins::HeatChart insHeat;
     ins::QualityChart insQuality;
-    lv_obj_t *insNote[3] = {};
+    lv_obj_t *insNote[6] = {}; // a note on each card's title row: Flow, Heat, Quality, Radar, Traffic, Mix
     uint32_t insAt = 0; // lv_tick_get() when the data was last built
+    // two views: 0 Mesh (flow, heat, quality), 1 Radio (radar, traffic, mix); only the one shown is built and set
+    void insView(int v);
+    int insViewNow = 0;
+    lv_obj_t *insViewObj[2] = {}, *insViewBtn[2] = {}, *insSub = nullptr;
+    ins::RadarChart insRadar;
+    ins::TrafficChart insTraffic;
+    ins::MixChart insMix;
+    // the radio's transmit and receive time counters (ms, from its stats) once a minute, the last hour and a bit:
+    // oldest first
+    struct AirSample {
+        uint32_t t = 0, tx = 0, rx = 0xFFFFFFFFu; // rx 0xFFFFFFFF: not reported
+    };
+    std::deque<AirSample> airSamples;
+    AirSample airFirst; // the first reading since the readings last started (Hoptics' start, a restart, a gap)
     std::vector<SigRing> rings;
     static constexpr size_t kRings = 800; // nodes with a signal history (the busiest stay: first come, first kept)
 
@@ -305,6 +333,9 @@ class Dashboard
     // history, per protocol
     std::array<uint32_t, 24> hourIdx{};                                  // the hour (t / 3600) each slot holds
     std::array<std::array<uint32_t, 24>, 2> hourCount{};                 // packets
+    // packets per hour by how they reached us (both protocols): heard direct, through one repeater, through two or more
+    // (MeshCore: a flood's path length; Meshtastic: the hop count its label carries). Same hour slots as hourCount
+    std::array<std::array<uint32_t, 24>, 3> hopCount{};
     std::array<std::map<std::string, std::array<uint32_t, 24>>, 2> types; // packets by type
     std::map<uint32_t, std::pair<uint32_t, uint32_t>> perMin;            // minute -> (MeshCore, Meshtastic)
     std::map<std::string, Node> nodes;                                   // by name ("MT ..." for Meshtastic)

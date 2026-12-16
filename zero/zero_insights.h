@@ -66,6 +66,113 @@ struct QPoint {
 };
 constexpr int kQPoints = 40;
 
+// ---- radar (the second Insights view) ----
+struct RadarNode {
+    std::string name;
+    int32_t lat = 0, lon = 0; // degrees * 1e6, from its advert; 0,0 = no position (not drawn)
+    int snr4 = 0;             // its last SNR heard direct, quarter dB (0 with hops != 0: unknown)
+    int hops = -1;            // as QPoint: 0 direct, 1, 2, 3+, -1 unknown
+    bool repeater = false;
+    uint32_t packets = 0;     // heard in 24 h (the busiest win when there are too many)
+};
+struct Radar {
+    bool haveSelf = false;    // our own position (the radio's, or GPS); without it nothing can be placed
+    int32_t lat = 0, lon = 0;
+    std::vector<RadarNode> nodes;
+    uint32_t extraNotShown = 0; // nodes the builder left out before handing these over (no position, past its cap):
+                                // added to the chart's "N not shown"
+};
+constexpr int kRadarNodes = 40;
+constexpr int kRadarMaxKm = 300; // a position farther than this is taken as wrong (a typo'd advert), counted, not drawn
+
+// ---- packet mix and the radio's limits ----
+struct MixSlice {
+    std::string name; // "Adverts", "Text", "Acks", ...
+    uint32_t packets = 0;
+};
+struct Gauge {             // a bullet graph: the value against its range, with a reference mark
+    std::string label;     // "Channel busy"
+    std::string unit;      // "%", " dBm"
+    int value10 = 0;       // tenths (18.5 % = 185)
+    int lo10 = 0, hi10 = 0;
+    int mark10 = 0;        // the reference line (a limit, or the usual)
+    bool haveMark = true;  // false: no reference yet (no line drawn; markLabel says why, e.g. "usual: after 30 min")
+    std::string markLabel; // "busy above 25%", "your usual -112"
+    std::string note;      // one plain line under it
+    bool have = false;     // false: drawn as "not known yet"
+};
+struct Mix {
+    std::vector<MixSlice> slices; // the busiest first
+    uint64_t windowS = 0;         // the time the counts cover (for the centre label)
+    std::vector<Gauge> gauges;    // up to kGauges
+};
+constexpr int kMixSlices = 7, kGauges = 3;
+
+// ---- traffic, 24 h ----
+struct Traffic {
+    std::array<uint32_t, 24> direct{}, one{}, more{}; // packets an hour by how they reached us; [23] = this hour
+    std::array<int16_t, 24> noise{};                  // noise floor dBm for that hour; 0 = no reading
+    int nowHour = 0;                                  // the clock hour of [23], as Heat
+};
+
+class RadarChart
+{
+  public:
+    RadarChart() = default;
+    ~RadarChart();
+    RadarChart(const RadarChart &) = delete;
+    RadarChart &operator=(const RadarChart &) = delete;
+    lv_obj_t *create(lv_obj_t *parent, int w, int h, const Style &s);
+    void set(const Radar &r);
+    lv_obj_t *obj() const { return o; }
+
+  private:
+    static void onDraw(lv_event_t *e);
+    void draw(lv_layer_t *layer, const lv_area_t &a);
+    lv_obj_t *o = nullptr;
+    Style st;
+    Radar data;             // the nodes it draws (no position, too far or past kRadarNodes: left out)
+    uint32_t notShown = 0;  // how many set() left out, for the "N not shown" note (part of the change check)
+};
+
+class MixChart
+{
+  public:
+    MixChart() = default;
+    ~MixChart();
+    MixChart(const MixChart &) = delete;
+    MixChart &operator=(const MixChart &) = delete;
+    lv_obj_t *create(lv_obj_t *parent, int w, int h, const Style &s);
+    void set(const Mix &m);
+    lv_obj_t *obj() const { return o; }
+
+  private:
+    static void onDraw(lv_event_t *e);
+    void draw(lv_layer_t *layer, const lv_area_t &a);
+    lv_obj_t *o = nullptr;
+    Style st;
+    Mix data;
+};
+
+class TrafficChart
+{
+  public:
+    TrafficChart() = default;
+    ~TrafficChart();
+    TrafficChart(const TrafficChart &) = delete;
+    TrafficChart &operator=(const TrafficChart &) = delete;
+    lv_obj_t *create(lv_obj_t *parent, int w, int h, const Style &s);
+    void set(const Traffic &t);
+    lv_obj_t *obj() const { return o; }
+
+  private:
+    static void onDraw(lv_event_t *e);
+    void draw(lv_layer_t *layer, const lv_area_t &a);
+    lv_obj_t *o = nullptr;
+    Style st;
+    Traffic data;
+};
+
 class FlowChart
 {
   public:
@@ -141,6 +248,9 @@ std::string fontSafe(const std::string &s, const lv_font_t *font);
 bool same(const Flow &a, const Flow &b);
 bool same(const Heat &a, const Heat &b);
 bool same(const std::vector<QPoint> &a, const std::vector<QPoint> &b);
+bool same(const Radar &a, const Radar &b);
+bool same(const Mix &a, const Mix &b);
+bool same(const Traffic &a, const Traffic &b);
 
 } // namespace ins
 } // namespace hz

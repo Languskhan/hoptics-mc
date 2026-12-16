@@ -1,13 +1,26 @@
-// Hoptics Zero: the TV dashboard's Insights page. Three charts (zero_ins_*.cpp) fed from what the dashboard already
-// keeps per node: how each MeshCore node reaches us (direct, or the repeater each flood came through last), its packets
-// per hour for the last 24 hours, and its signal. Everything here comes from the air, so every number is treated as
-// hostile: sums are made in 64 bits and clamped, lists are cut to what the charts draw, nothing indexes past an array.
-// MIT licence, see LICENSE.
+// Hoptics Zero: the TV dashboard's Insights page, two views of three charts each (zero_ins_*.cpp), fed from what the
+// dashboard already keeps. Mesh: how each MeshCore node reaches us (direct, or the repeater each flood came through
+// last), packets per hour for the last 24 hours, and signal. Radio: where the nodes are (their advertised positions
+// round ours), packets per hour by how they reached us with the noise floor, and the kinds of packets with three gauges.
+// Everything here comes from the air, so every number is treated as hostile: sums are made in 64 bits and clamped,
+// lists are cut to what the charts draw, nothing indexes past an array. MIT licence, see LICENSE.
+//
+// Layout, in 960x540 design units (px = 2 units on a 1080p TV). The top row (y 46..76): "Insights", the view buttons
+// Mesh and Radio, a line saying what each chart's time span is. Cards from y 84 to 528. A chart sits in its card under
+// the title: (card w - 16) x (card h - 16 - 22) units, so at 1080p (2 w - 32) x (2 h - 76) px:
+//   Mesh:  Relay flow  x 12,  y 84,  936 x 226 -> 1840 x 376 px
+//          Activity    x 12,  y 320, 536 x 208 -> 1040 x 340 px
+//          Link quality x 560, y 320, 388 x 208 -> 744 x 340 px
+//   Radio: Radar       x 12,  y 84,  420 x 444 -> 808 x 812 px  (left, full height: a map reads best near square)
+//          Traffic 24h x 444, y 84,  504 x 194 -> 976 x 312 px  (top right: 24 columns want the width)
+//          Mix, limits x 444, y 290, 504 x 238 -> 976 x 400 px  (bottom right: the ring beside its three gauges, which
+//                                                               need about 400 px to show all three whole)
 #include "zero_dash.h"
 #include "zero_model.h"
 #include <algorithm>
 #include <cctype>
 #include <climits>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <ctime>
@@ -270,19 +283,399 @@ std::vector<ins::QPoint> Dashboard::insightsQuality(uint32_t now) const
     return q;
 }
 
+// ---- the Radio view's data ----
+
+// Where the nodes are, round us. Our position: the one the MeshCore radio's adverts carry (its self info), else a GPS
+// fix; none of either and the chart says so. The nodes: every contact (MeshCore, and Meshtastic nodes the model
+// lists) that told us a position, heard in the last 24 hours, busiest first. Positions come over the air:
+// anything off the Earth is left out here, and one implausibly far is the chart's to count and leave out (kRadarMaxKm).
+// Signal and hops as the link-quality chart has them: a node we have a signal of our own from is heard direct
+ins::Radar Dashboard::insightsRadar(uint32_t now) const
+{
+    ins::Radar r;
+    int32_t la = 0, lo = 0;
+    if (model.selfPosition(la, lo) || (model.gpsFix(la, lo) && (la || lo))) {
+        if (la >= -90000000 && la <= 90000000 && lo >= -180000000 && lo <= 180000000) // a GPS fix is outside input too
+            r.haveSelf = true, r.lat = la, r.lon = lo;
+    }
+    // our own Meshtastic node is in the model's list under its node number: not one of "the others"
+    uint8_t selfKey[6] = {};
+    const uint32_t mtSelf = model.meshtasticSelf();
+    if (mtSelf)
+        selfKey[0] = 'M', selfKey[1] = 'T', selfKey[2] = (uint8_t)(mtSelf >> 24), selfKey[3] = (uint8_t)(mtSelf >> 16),
+        selfKey[4] = (uint8_t)(mtSelf >> 8), selfKey[5] = (uint8_t)mtSelf;
+    const std::string self = insightsSelf();
+    std::vector<ins::RadarNode> v;
+    std::map<std::string, bool> seenName; // a name once (two contacts can share one)
+    std::string selfName;                  // our own Meshtastic node's name in the list (it is no one "around")
+    const size_t nc = std::min<size_t>(model.contactCount(), 10000);
+    hx::Contact c;
+    for (size_t i = 0; i < nc; i++) {
+        if (!model.contactAt(i, c) || !c.hasPos || (!c.lat && !c.lon))
+            continue;
+        if (c.lat < -90000000 || c.lat > 90000000 || c.lon < -180000000 || c.lon > 180000000)
+            continue;
+        if (mtSelf && !memcmp(c.key, selfKey, 6)) {
+            selfName.assign(c.name, strnlen(c.name, sizeof(c.name)));
+            continue;
+        }
+        const std::string name(c.name, strnlen(c.name, sizeof(c.name)));
+        if (name.empty() || name == self || seenName.count(name))
+            continue;
+        auto it = nodes.find(name);
+        if (it == nodes.end())
+            continue;
+        const Node &n = it->second;
+        const uint32_t h24 = n.heard24(now);
+        if (!h24)
+            continue; // not heard in 24 h: not "around" now
+        seenName[name] = true;
+        ins::RadarNode rn;
+        rn.name = name;
+        rn.lat = c.lat, rn.lon = c.lon;
+        const bool direct = n.rssiN > 0; // a signal of its own: heard straight (see insightsQuality)
+        rn.hops = direct && (n.hops < 0 || n.relayed) ? 0 : n.hops < 0 ? -1 : std::min(n.hops, 3);
+        rn.snr4 = direct && rn.hops == 0 ? std::max(-160, std::min(160, n.lastSnr4)) : 0;
+        rn.repeater = c.type == hx::NodeType::Repeater;
+        rn.packets = h24;
+        v.push_back(std::move(rn));
+    }
+    std::sort(v.begin(), v.end(), [](const ins::RadarNode &a, const ins::RadarNode &b) {
+        return a.packets != b.packets ? a.packets > b.packets : a.name < b.name;
+    });
+    // a few times what the chart draws: it leaves out (and counts) positions past kRadarMaxKm, and the ones it can place
+    // must still fill it
+    if (v.size() > (size_t)ins::kRadarNodes * 4)
+        v.resize((size_t)ins::kRadarNodes * 4);
+    // the rest of the nodes heard in 24 h (no position, or past that cap; ourselves aside) are counted, so the chart's
+    // "N not shown" is all of them. Every node handed over is one of these, so the difference can't go below 0
+    uint64_t heard = 0;
+    for (const auto &kv : nodes)
+        if (kv.first != self && (selfName.empty() || kv.first != selfName) && kv.second.heard24(now))
+            heard++;
+    r.extraNotShown = (uint32_t)std::min<uint64_t>(UINT32_MAX, heard > v.size() ? heard - v.size() : 0);
+    r.nodes = std::move(v);
+    return r;
+}
+
+namespace
+{
+// a packet type as the log and the radios name it, in plain words. Meshtastic's text is its own slice: it can't tell
+// a channel message from a direct one here. Anything else keeps its own name (cut short: it may come from a damaged
+// log line), so nothing is hidden
+std::string mixName(const std::string &t, bool mt)
+{
+    static const std::pair<const char *, const char *> mc[] = {
+        {"ADVERT", "Adverts"},          {"TEXT", "Direct messages"},   {"GROUP_TEXT", "Channel messages"},
+        {"ACK", "Acks"},                {"PATH", "Path replies"},      {"TRACE", "Traces"},
+        {"REQ", "Requests, replies"},   {"RESP", "Requests, replies"}, {"ANON_REQ", "Requests, replies"},
+        {"GROUP_DATA", "Channel data"}, {"MULTIPART", "Other"},        {"CONTROL", "Other"},
+        {"RAW", "Other"},               {"OTHER", "Other"}};
+    static const std::pair<const char *, const char *> mtn[] = {
+        {"TEXT", "Meshtastic text"}, {"POSITION", "Positions"},    {"TELEMETRY", "Telemetry"},
+        {"NODEINFO", "Node info"},   {"ROUTING", "Routing"},       {"TRACEROUTE", "Traceroutes"}};
+    if (mt) {
+        for (const auto &m : mtn)
+            if (t == m.first)
+                return m.second;
+    } else {
+        for (const auto &m : mc)
+            if (t == m.first)
+                return m.second;
+    }
+    return ins::screenName(t, 24);
+}
+
+int clampInt(int64_t v) { return (int)std::max<int64_t>(INT_MIN / 2, std::min<int64_t>(INT_MAX / 2, v)); }
+} // namespace
+
+// The kinds of packets heard, both radios, over what the hour buckets really hold (up to 24 h: the log read back at
+// start fills them), and three gauges, each from a number the radio really reports:
+//  - Your transmit time and Time receiving: the share of the last hour (at least 10 minutes of readings) the MeshCore
+//    radio spent sending, and receiving packets, from its own two counters (its radio stats, whole seconds; MeshCore's
+//    companion sends both). The mark is your own average since the readings began: Hoptics' start, or the radio's
+//    restart, a counter that jumped (another radio) or a gap in its stats, which start the readings again. Receive time counts packets only: noise and
+//    signals it couldn't decode aren't in it, so it isn't how busy the channel is. No legal limit is drawn: the US
+//    915 MHz band has no duty-cycle rule for this, and the radio doesn't tell us which band rules apply.
+//  - Noise floor: the radio's latest reading against its median over the last 24 h (a reading every 5 minutes).
+// (Packets an hour, against the usual hour, is what the traffic chart beside it shows.)
+ins::Mix Dashboard::insightsMix(uint32_t now) const
+{
+    ins::Mix m;
+    const uint32_t nowH = now / 3600;
+    std::map<std::string, uint64_t> byName;
+    uint64_t otherSum = 0, total = 0;
+    uint32_t oldest = nowH + 1;
+    for (int pr = 0; pr < 2; pr++) {
+        uint64_t typed = 0, all = 0;
+        for (int i = 0; i < 24; i++) {
+            const uint32_t h = hourIdx[(size_t)i];
+            if (h + 24 > nowH && h <= nowH && hourCount[(size_t)pr][(size_t)i]) {
+                all += hourCount[(size_t)pr][(size_t)i];
+                oldest = std::min(oldest, h);
+            }
+        }
+        for (const auto &kv : types[(size_t)pr]) {
+            const uint64_t n = sum24(kv.second, nowH);
+            if (!n)
+                continue;
+            byName[mixName(kv.first, pr == MT)] += n;
+            typed += n;
+        }
+        // kinds past the 40 the dashboard keeps a name for are still counted (as Other), so the total is honest
+        if (all > typed)
+            otherSum += all - typed;
+        total += all;
+    }
+    if (auto it = byName.find("Other"); it != byName.end()) {
+        otherSum += it->second;
+        byName.erase(it);
+    }
+    std::vector<std::pair<std::string, uint64_t>> v(byName.begin(), byName.end());
+    std::sort(v.begin(), v.end(), [](const auto &a, const auto &b) {
+        return a.second != b.second ? a.second > b.second : a.first < b.first;
+    });
+    const size_t room = (size_t)ins::kMixSlices - (otherSum ? 1 : 0);
+    if (v.size() > room) { // the quietest go into Other, their packets kept
+        const size_t keep = (size_t)ins::kMixSlices - 1;
+        for (size_t i = keep; i < v.size(); i++)
+            otherSum += v[i].second;
+        v.resize(keep);
+    }
+    for (const auto &p : v)
+        m.slices.push_back({p.first, clamp32(p.second)});
+    if (otherSum)
+        m.slices.push_back({"Other", clamp32(otherSum)});
+    m.windowS = total && oldest <= nowH ? std::min<uint64_t>(86400, (uint64_t)now - (uint64_t)oldest * 3600) : 0;
+
+    // 1. your transmit time, and (3., after the noise floor) time receiving: the same reckoning on each counter
+    auto airGauge = [this](const char *label, uint32_t AirSample::*field, const char *missing) {
+        ins::Gauge g;
+        g.label = label, g.unit = "%";
+        if (airSamples.size() >= 2) {
+            const AirSample &a = airSamples.front(), &b = airSamples.back();
+            const uint32_t dt = b.t - a.t;
+            const bool known = a.*field != 0xFFFFFFFFu && b.*field != 0xFFFFFFFFu;
+            if (dt >= 600 && known) {
+                const double pct = (double)(b.*field - a.*field) / (dt * 10.0); // ms / (s * 1000) * 100
+                g.value10 = clampInt(std::llround(pct * 10));
+                g.have = true;
+                // the average since the readings began (airFirst is the oldest reading, so this spans dt or more)
+                const uint32_t dts = b.t - airFirst.t;
+                const bool firstKnown = airFirst.*field != 0xFFFFFFFFu;
+                const double avg = firstKnown && dts ? (double)(b.*field - airFirst.*field) / (dts * 10.0) : pct;
+                g.mark10 = clampInt(std::llround(avg * 10));
+                char t[80];
+                snprintf(t, sizeof(t), "your average %.1f%%", g.mark10 / 10.0);
+                g.markLabel = t;
+                snprintf(t, sizeof(t), "of the last %u min, from the radio's own counter", (unsigned)std::min<uint32_t>(60, dt / 60));
+                g.note = t;
+                // the scale: 0 to 5 %, doubled until it holds both
+                int hi = 50;
+                while (hi < 1000 && (hi < g.value10 || hi < g.mark10))
+                    hi *= 2;
+                g.lo10 = 0, g.hi10 = hi;
+            } else if (dt >= 600) {
+                g.note = missing;
+            }
+        }
+        if (!g.have) {
+            g.haveMark = false;
+            if (g.note.empty())
+                g.note = "needs 10 minutes of the radio's stats";
+        }
+        return g;
+    };
+    m.gauges.push_back(airGauge("Your transmit time", &AirSample::tx, "the radio's stats don't say"));
+    // 2. noise floor
+    {
+        ins::Gauge g;
+        g.label = "Noise floor", g.unit = " dBm";
+        const int nf = model.stats().noiseFloor;
+        if (nf) {
+            g.have = true;
+            g.value10 = nf * 10;
+            int16_t tl[288];
+            const int n = model.noiseTimeline(tl, 288);
+            std::vector<int> r;
+            for (int i = 0; i < n; i++)
+                if (tl[i])
+                    r.push_back(tl[i]);
+            // the note compares with the usual only when there is one, and says only what the numbers show
+            char t[80];
+            if (r.size() >= 6) { // half an hour of readings or more
+                std::nth_element(r.begin(), r.begin() + (std::ptrdiff_t)(r.size() / 2), r.end());
+                const int usual = r[r.size() / 2];
+                g.mark10 = usual * 10;
+                snprintf(t, sizeof(t), "your usual %d", usual);
+                g.markLabel = t;
+                const int d = nf - usual;
+                if (d >= 6)
+                    snprintf(t, sizeof(t), "%d dB above your usual: something nearby may be noisy", d);
+                else if (d <= -6)
+                    snprintf(t, sizeof(t), "%d dB below your usual: quieter than usual", -d);
+                else
+                    snprintf(t, sizeof(t), "about your usual (lower is quieter)");
+                g.note = t;
+            } else {
+                g.haveMark = false, g.mark10 = g.value10;
+                g.markLabel = "usual: after 30 min";
+                g.note = "lower is quieter";
+            }
+            g.lo10 = std::min(-1300, g.value10 - 50), g.hi10 = std::max(-700, g.value10 + 50);
+            g.lo10 = std::min(g.lo10, g.mark10 - 50), g.hi10 = std::max(g.hi10, g.mark10 + 50);
+        } else {
+            g.haveMark = false, g.note = "no reading from the radio yet";
+        }
+        m.gauges.push_back(g);
+    }
+    // 3. time receiving (packets only)
+    {
+        ins::Gauge g = airGauge("Time receiving", &AirSample::rx, "this radio's firmware doesn't report it");
+        if (g.have)
+            g.note += " (packets only)";
+        m.gauges.push_back(g);
+    }
+    return m;
+}
+
+void Dashboard::insightsAirSample(uint32_t now, uint32_t airtimeTxMs, uint32_t airtimeRxMs)
+{
+    const AirSample in{now, airtimeTxMs, airtimeRxMs};
+    // a counter that went back (the radio restarted), a clock that went back, or a gap of over 10 minutes (the clock
+    // set forward, as when the time first comes from the network, or no readings for a while): start again, as the
+    // old readings don't make one stretch of time with the new. A receive counter that stops or starts being reported
+    // starts them again too. So does a counter that went up by more than the time that passed (a different radio
+    // plugged in, or a bad frame): no radio sends or receives for longer than the clock ran, and a share over 100 %
+    // would be nonsense. The counters are whole seconds, so a second of slack each way
+    auto jumped = [&](uint32_t from, uint32_t to) {
+        return (uint64_t)(to - from) > (uint64_t)(now - airSamples.back().t) * 1000 + 2000;
+    };
+    const bool restart = airSamples.empty() || in.tx < airSamples.back().tx || now < airSamples.back().t ||
+                         now - airSamples.back().t > 600 ||
+                         (in.rx == 0xFFFFFFFFu) != (airSamples.back().rx == 0xFFFFFFFFu) ||
+                         (in.rx != 0xFFFFFFFFu && in.rx < airSamples.back().rx) ||
+                         jumped(airSamples.back().tx, in.tx) ||
+                         (in.rx != 0xFFFFFFFFu && jumped(airSamples.back().rx, in.rx));
+    if (restart) {
+        airSamples.clear();
+        airFirst = in;
+        airSamples.push_back(in);
+        return;
+    }
+    if (now - airSamples.back().t < 60)
+        return; // once a minute is plenty
+    airSamples.push_back(in);
+    while (airSamples.size() > 2 && airSamples.front().t + 3600 + 60 < now)
+        airSamples.pop_front(); // the last hour (and the minute before it)
+    while (airSamples.size() > 120)
+        airSamples.pop_front();
+}
+
+// Packets per hour by how they reached us (both radios, counted as they arrive: add()), and the noise floor per hour
+// (the average of that hour's 5-minute readings; the readings' times are counted back from now, 5 minutes apart, so
+// a reading can land in the hour next to its own at an hour's edge)
+ins::Traffic Dashboard::insightsTraffic(uint32_t now) const
+{
+    ins::Traffic t;
+    const uint32_t nowH = now / 3600;
+    for (uint32_t k = 0; k < 24; k++) {
+        if (nowH < 23 - k)
+            continue;
+        const uint32_t hour = nowH - 23 + k;
+        const size_t slot = hour % 24;
+        if (hourIdx[slot] == hour) {
+            t.direct[k] = hopCount[0][slot];
+            t.one[k] = hopCount[1][slot];
+            t.more[k] = hopCount[2][slot];
+        }
+    }
+    int16_t tl[288];
+    const int n = model.noiseTimeline(tl, 288);
+    int64_t sum[24] = {};
+    int cnt[24] = {};
+    for (int i = 0; i < n; i++) {
+        if (!tl[i])
+            continue;
+        const uint32_t back = (uint32_t)(n - 1 - i) * 300;
+        if (back > now)
+            continue;
+        const uint32_t h = (now - back) / 3600;
+        if (h > nowH || nowH - h > 23)
+            continue;
+        const size_t k = 23 - (nowH - h);
+        sum[k] += tl[i], cnt[k]++;
+    }
+    for (int k = 0; k < 24; k++)
+        if (cnt[k])
+            t.noise[(size_t)k] = (int16_t)std::max<int64_t>(-200, std::min<int64_t>(0, sum[k] / cnt[k]));
+    tm lt{};
+    const time_t tt = (time_t)nowH * 3600 + 1800; // as insightsHeat: the local hour at the middle of this hour's bucket
+    if (localtime_r(&tt, &lt))
+        t.nowHour = std::max(0, std::min(23, lt.tm_hour));
+    return t;
+}
+
+std::string Dashboard::insightsTrafficNote(const ins::Traffic &t, uint32_t now)
+{
+    uint64_t n = 0;
+    int first = -1;
+    for (int k = 0; k < 24; k++) {
+        const uint64_t h = (uint64_t)t.direct[(size_t)k] + t.one[(size_t)k] + t.more[(size_t)k];
+        if (h && first < 0)
+            first = k;
+        n += h;
+    }
+    char b[64];
+    const uint32_t w = first < 0 ? 0 : (uint32_t)(23 - first) * 3600 + now % 3600; // the first hour's start to now
+    if (!n)
+        snprintf(b, sizeof(b), "nothing heard yet");
+    else if (w < 3600)
+        snprintf(b, sizeof(b), "%llu packets, last %u min", (unsigned long long)n, std::max<uint32_t>(1, w / 60));
+    else
+        snprintf(b, sizeof(b), "%llu packets, last %u h", (unsigned long long)n, (w + 1799) / 3600);
+    return b;
+}
+
 // ---- the page ----
 
 bool Dashboard::insightsLiveForTest() const
 {
-    for (lv_obj_t *o : {insFlow.obj(), insHeat.obj(), insQuality.obj()})
+    for (lv_obj_t *o : {insFlow.obj(), insHeat.obj(), insQuality.obj(), insRadar.obj(), insTraffic.obj(), insMix.obj()})
         if (!o || lv_obj_get_screen(o) != scr || scr != lv_display_get_screen_active(disp))
             return false;
     return true;
 }
 
-// Layout (960x540 design units): the title row as on Nodes, then the relay flow across the full width (a Sankey reads
-// left to right and needs the width for its ribbons and the names at both ends), and under it the heat map (24 columns:
-// wide) beside the link-quality scatter. All three show at once: a TV across a room is glanced at, not clicked through.
+namespace
+{
+const char *const kViewSub[2] = {
+    "Flow and signal: since Hoptics started (with the log's last 24 h).  Activity: the last 24 h.",
+    "Positions from adverts.  Traffic and packet mix: the last 24 h.  Gauges: the last hour."};
+} // namespace
+
+// the view shown: its charts' data built now, the other view's left alone (nothing is built for a view nobody sees)
+void Dashboard::insView(int v)
+{
+    v = v ? 1 : 0;
+    insViewNow = v;
+    for (int i = 0; i < 2; i++) {
+        if (insViewObj[i])
+            lv_obj_set_hidden(insViewObj[i], i != v);
+        if (insViewBtn[i]) {
+            if (i == v)
+                lv_obj_add_state(insViewBtn[i], LV_STATE_CHECKED);
+            else
+                lv_obj_remove_state(insViewBtn[i], LV_STATE_CHECKED);
+        }
+    }
+    insText(insSub, kViewSub[v]);
+    if (page == P_INSIGHTS)
+        renderInsights(true);
+}
+
+// The layout: see the top of this file. Both views are made at once (so a switch is instant and a layout rebuild
+// makes both again); only the shown one is filled
 void Dashboard::buildInsights()
 {
     lv_obj_t *pg = pageObj[P_INSIGHTS];
@@ -292,17 +685,37 @@ void Dashboard::buildInsights()
     insAt = 0;
     for (auto &n : insNote)
         n = nullptr;
+    insViewObj[0] = insViewObj[1] = insViewBtn[0] = insViewBtn[1] = insSub = nullptr;
     if (!pg)
         return;
+    const int P = P_INSIGHTS;
 
-    lv_obj_t *t = insLabel(pg, fHead, TEXT, "Insights");
-    lv_obj_set_pos(t, px(14), px(48));
-    lv_obj_t *sub = insLabel(pg, fBody, MUTED,
-                             "Updated every 5 s.  Flow and signal: since Hoptics started (with the log's last 24 h).  "
-                             "Activity: the last 24 h.");
-    lv_obj_align_to(sub, t, LV_ALIGN_OUT_RIGHT_MID, px(12), px(2));
-    lv_obj_set_width(sub, px(780));
-    lv_label_set_long_mode(sub, LV_LABEL_LONG_DOT);
+    for (int i = 0; i < 2; i++) { // each view: a see-through layer over the page, under the top row
+        lv_obj_t *v = lv_obj_create(pg);
+        lv_obj_remove_style_all(v);
+        lv_obj_set_size(v, W, H);
+        lv_obj_set_scrollable(v, false);
+        lv_obj_set_clickable(v, false);
+        insViewObj[i] = v;
+    }
+    // the top row (made after the views, so it sits over them): the title, the two views, what time each chart covers
+    lv_obj_t *top = lv_obj_create(pg);
+    lv_obj_remove_style_all(top);
+    lv_obj_set_size(top, px(936), px(30));
+    lv_obj_set_pos(top, px(12), px(46));
+    lv_obj_set_flex_flow(top, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(top, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(top, px(8), 0);
+    lv_obj_set_scrollable(top, false);
+    lv_obj_t *t = insLabel(top, fHead, TEXT, "Insights");
+    lv_obj_set_style_pad_right(t, px(6), 0);
+    insViewBtn[0] = button(top, "Mesh", TEXT, P, [this] { insView(0); });
+    insViewBtn[1] = button(top, "Radio", TEXT, P, [this] { insView(1); });
+    insSub = insLabel(top, fSmall, MUTED, "");
+    lv_obj_set_style_pad_left(insSub, px(6), 0);
+    lv_obj_set_flex_grow(insSub, 1);
+    lv_obj_set_style_min_width(insSub, 0, 0);
+    lv_label_set_long_mode(insSub, LV_LABEL_LONG_DOT);
 
     ins::Style st;
     st.small = fSmall, st.body = fBody, st.head = fHead;
@@ -311,30 +724,27 @@ void Dashboard::buildInsights()
     st.scale = std::max(1, px(1));
 
     // a card with its chart under the title, and a note on the right of the title
-    auto place = [&](int x, int y, int w, int h, const char *title, lv_color_t accent, int which) -> lv_obj_t * {
-        lv_obj_t *c = card(pg, x, y, w, h, title, accent);
+    const int topU = 22; // the title's room
+    auto chartIn = [&](int view, int x, int y, int w, int h, const char *title, lv_color_t accent, int which,
+                       auto &chart) {
+        lv_obj_t *c = card(insViewObj[view], x, y, w, h, title, accent);
         insNote[which] = insLabel(c, fSmall, DIM, "");
         lv_obj_align(insNote[which], LV_ALIGN_TOP_RIGHT, 0, px(1));
-        return c;
+        if (lv_obj_t *o = chart.create(c, px(w) - 2 * px(8), px(h) - 2 * px(8) - px(topU), st))
+            lv_obj_set_pos(o, 0, px(topU));
     };
-    const int top = 22; // the title's room
-    auto fit = [&](lv_obj_t *o) {
-        if (o)
-            lv_obj_set_pos(o, 0, px(top));
-    };
-    lv_obj_t *c1 = place(12, 84, 936, 226, "RELAY FLOW: WHO REACHES YOU, AND THE REPEATER THAT CARRIED THEM (MESHCORE, SINCE START)",
-                         CYAN, 0);
-    fit(insFlow.create(c1, px(936) - 2 * px(8), px(226) - 2 * px(8) - px(top), st));
-    lv_obj_t *c2 = place(12, 320, 536, 208, "ACTIVITY, 24 H: PACKETS PER HOUR", AMBER, 1);
-    fit(insHeat.create(c2, px(536) - 2 * px(8), px(208) - 2 * px(8) - px(top), st));
-    lv_obj_t *c3 = place(560, 320, 388, 208, "LINK QUALITY (SIGNAL SINCE START)", GREEN, 2);
-    fit(insQuality.create(c3, px(388) - 2 * px(8), px(208) - 2 * px(8) - px(top), st));
+    chartIn(0, 12, 84, 936, 226, "RELAY FLOW: WHO REACHES YOU, AND THE REPEATER THAT CARRIED THEM (MESHCORE, SINCE START)",
+            CYAN, 0, insFlow);
+    chartIn(0, 12, 320, 536, 208, "ACTIVITY, 24 H: PACKETS PER HOUR", AMBER, 1, insHeat);
+    chartIn(0, 560, 320, 388, 208, "LINK QUALITY (SIGNAL SINCE START)", GREEN, 2, insQuality);
+    chartIn(1, 12, 84, 420, 444, "WHERE THEY ARE (FROM THEIR ADVERTS)", CYAN, 3, insRadar);
+    chartIn(1, 444, 84, 504, 194, "TRAFFIC, 24 H: HOW PACKETS REACHED YOU", BLUE, 4, insTraffic);
+    chartIn(1, 444, 290, 504, 238, "PACKET MIX AND YOUR RADIO", VIOLET, 5, insMix);
+    insView(insViewNow); // the view shown before a rebuild stays shown
 }
 
 void Dashboard::renderInsights(bool force)
 {
-    if (!insFlow.obj() && !insHeat.obj() && !insQuality.obj())
-        return;
     const uint32_t t = lv_tick_get();
     if (!force && (int32_t)(t - insAt) < 5000) // signed: right across the tick counter's wrap
         return;
@@ -342,6 +752,40 @@ void Dashboard::renderInsights(bool force)
     const uint32_t now = (uint32_t)time(nullptr);
     char b[96];
 
+    if (insViewNow == 1) {
+        if (insRadar.obj()) {
+            const ins::Radar r = insightsRadar(now);
+            if (!r.haveSelf)
+                snprintf(b, sizeof(b), "your position isn't set");
+            else
+                snprintf(b, sizeof(b), "heard in 24 h, with a position");
+            insText(insNote[3], b);
+            insRadar.set(r);
+        }
+        if (insTraffic.obj()) {
+            const ins::Traffic tr = insightsTraffic(now);
+            insText(insNote[4], insightsTrafficNote(tr, now).c_str());
+            insTraffic.set(tr);
+        }
+        if (insMix.obj()) {
+            const ins::Mix m = insightsMix(now);
+            uint64_t n = 0;
+            for (const auto &sl : m.slices)
+                n += sl.packets;
+            if (n && m.windowS < 3600)
+                snprintf(b, sizeof(b), "%llu packets, last %u min", (unsigned long long)n, (unsigned)std::max<uint64_t>(1, m.windowS / 60));
+            else if (n)
+                snprintf(b, sizeof(b), "%llu packets, last %u h", (unsigned long long)n, (unsigned)((m.windowS + 1799) / 3600));
+            else
+                snprintf(b, sizeof(b), "nothing heard yet");
+            insText(insNote[5], b);
+            insMix.set(m);
+        }
+        return;
+    }
+
+    if (!insFlow.obj() && !insHeat.obj() && !insQuality.obj())
+        return;
     const ins::Flow f = insightsFlow();
     uint64_t total = 0;
     for (const auto &l : f.links)

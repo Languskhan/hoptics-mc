@@ -54,7 +54,8 @@ Messages (a tab in the header too): your chats down the left, newest first, and 
 the right. Click a chat to read it; showing it marks it read on the Zero too. Message text shows on the TV, so
 anyone in the room can read it. "Reply on the Zero" opens the chat on the Zero, with the keys, to type an answer.
 
-Insights (a tab in the header): three charts, updated every 5 seconds.
+Insights (a tab in the header): two views of three charts each, Mesh and Radio (the buttons next to the title),
+updated every 5 seconds. Mesh:
   Relay flow (MeshCore, since Hoptics started, with the log's last 24 hours): who you hear on the left, the
   repeater that passed each packet to you last in the middle ("Direct" when you heard the sender itself), you on
   the right. The wider a band, the more packets went that way. The quietest nodes are joined as "Others" and the
@@ -69,6 +70,26 @@ Insights (a tab in the header): three charts, updated every 5 seconds.
   The green band (SNR +5 dB and up) is a solid link, amber is usable, and red, under the dashed line, is at the
   edge: that line is the weakest SNR your MeshCore radio's spreading factor can still decode (SF7 -7.5 dB,
   SF9 -12.5 dB, SF12 -20 dB).
+Radio:
+  Where they are: a scope with you in the middle, north up. Each node heard in the last 24 hours that put a
+  position in its adverts sits at its bearing and distance from yours; the rings say how far. It needs your own
+  position: the one your MeshCore radio advertises (set it in its settings), or a GPS fix. A position farther than
+  300 km is taken as a mistake and only counted. Colours and diamonds as in Link quality.
+  Traffic, 24 h: packets an hour, this hour on the right, stacked by how they reached you: heard straight from the
+  sender, through one repeater, through two or more (MeshCore by the path a flood took, Meshtastic by the hop count
+  it reports). A MeshCore packet sent on a fixed route doesn't say how many hops it took, so it isn't in it. The line
+  is the noise floor, the average of that hour's readings.
+  Packet mix: what kinds of packets were heard (both radios, the last 24 hours, or as far back as its packet log
+  goes if less), the busiest kinds by name and the rest as Other. Beside it three gauges, each against a mark:
+    Your transmit time: how much of the last hour your MeshCore radio spent sending, from its own counter, against
+    your average since the readings began (Hoptics started, the radio restarted or was swapped, or its stats
+    stopped for over 10 minutes: each starts the readings again). It needs 10 minutes of readings. No legal
+    limit is drawn: the US 915 MHz band has none for this, and Hoptics doesn't know which rules apply where you are.
+    Noise floor: the radio's latest reading against its usual (the middle of the last 24 hours' readings; it
+    needs half an hour of readings, and until then there is no mark).
+    Time receiving: how much of the last hour the radio spent receiving packets, from its own counter, against
+    your average, as for transmit time. Packets only: noise and signals it couldn't decode aren't counted, so it
+    is not how busy the channel is. If the radio's firmware doesn't report it, the gauge says so.
 
 Using the TV: the dashboard has four pages, Deck (the overview), Nodes (every node heard in 24 hours), Messages
 and Insights, and each node has its own page. Plug a USB mouse into the Zero (or use a Bluetooth one already paired) and click anything: a

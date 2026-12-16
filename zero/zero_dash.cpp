@@ -511,17 +511,36 @@ void Dashboard::add(uint32_t t, const std::string &type, const std::string &from
     const int pr = from.rfind("MT ", 0) == 0 ? MT : MC;
     const uint32_t hour = t / 3600;
     const int hi = (int)(hour % 24);
-    if (hourIdx[hi] != hour) { // a new hour in this slot: what it held is a day old
+    // a packet older than the hour its slot holds (a day or more old: a log line out of order) is left out of the
+    // hourly counts rather than wiping the newer hour. One dated more than an hour ahead of the clock (a damaged log
+    // line, or one written while the clock was set wrong) is left out too: kept, it would hold its slot for days and
+    // turn away every real packet of that hour. A slot already holding such an hour (the clock since put back) is
+    // stale, and the next packet takes it
+    const uint32_t nowH = (uint32_t)time(nullptr) / 3600;
+    const bool ahead = hour > nowH + 1;
+    if (!ahead && (hourIdx[hi] < hour || hourIdx[hi] > nowH + 1)) { // a new hour in this slot: what it held is old
         hourIdx[hi] = hour;
         for (int p = 0; p < 2; p++) {
             hourCount[p][hi] = 0;
             for (auto &kv : types[p])
                 kv.second[hi] = 0;
         }
+        for (auto &h : hopCount)
+            h[hi] = 0;
     }
-    hourCount[pr][hi]++;
-    if (types[pr].size() < 40 || types[pr].count(type))
-        types[pr][type][hi]++;
+    if (!ahead && hourIdx[hi] == hour) {
+        hourCount[pr][hi]++;
+        // how it reached us, for the Radio view's traffic chart. MeshCore: a flood's path is the repeaters it came
+        // through (0: heard straight from the sender); a direct-routed packet (hops -1) follows a route whose length
+        // this packet doesn't say, so it isn't counted. Meshtastic: the hop count its label carries (none: direct)
+        int how = hops;
+        if (pr == MT)
+            nodeKey(from, &how);
+        if (how >= 0)
+            hopCount[(size_t)std::min(how, 2)][hi]++;
+        if (types[pr].size() < 40 || types[pr].count(type))
+            types[pr][type][hi]++;
+    }
     { // the last hour, per minute (the log's lines too, in any order)
         const uint32_t minute = t / 60, nowMin = (uint32_t)time(nullptr) / 60;
         if (minute + 60 > nowMin && minute <= nowMin + 1) {
@@ -1036,6 +1055,10 @@ void Dashboard::render()
         snprintf(b, sizeof(b), "%s   %s", nm.c_str(), clock);
     setText(hdrRight, b);
     notices(now);
+    // the Radio view's transmit-time gauge (kept once a minute). The counter comes in the same stats frame as the noise
+    // floor, so a noise reading says the counter is real (before the first frame it reads 0, which isn't a reading)
+    if (const hx::Stats rs = model.stats(); rs.noiseFloor && rs.airtimeTxMs != 0xFFFFFFFFu)
+        insightsAirSample(now, rs.airtimeTxMs, model.rxAirtimeMs());
 
     // the rate charts: the last hour per minute, or 24 hours per hour (the newest last), scaled to the busiest
     {
