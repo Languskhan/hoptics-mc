@@ -5,7 +5,10 @@
 #include <ctime>
 #include <sys/stat.h>
 #include <cstring>
+#include <algorithm>
+#include <climits>
 #include <random>
+#include <set>
 #include <string>
 static void writeNoise(const char *dir, uint32_t t, const int16_t *v, int n, size_t extra = 0) {
     mkdir(dir, 0700);
@@ -110,7 +113,7 @@ int main() {
         d.openOnZero = [&opened](const uint8_t *) { opened++; };
         d.chatOnZero = [&opened, &d](const uint8_t *) { opened++; d.setKeys(true); };
         // the Messages page: hostile chats (control characters, broken UTF-8, very long text), more than it shows
-        int reads = 0, msgPages = 0;
+        int reads = 0, msgPages = 0, insPages = 0;
         d.replyOnZero = [&opened, &d](const hx::ConvKey &) { opened++; d.setKeys(true); };
         d.chats = [](size_t max) {
             std::vector<hz::Dashboard::ChatItem> v;
@@ -146,10 +149,11 @@ int main() {
                 d.mouseMove((int)(r2() % 200000) - 100000, (int)(r2() % 200000) - 100000);
             if (!d.keysOn())
                 d.setKeys(true);
-            if (d.pageShown() < 0 || d.pageShown() > 3)
+            if (d.pageShown() < 0 || d.pageShown() > 4) // Deck, Nodes, Node, Messages, Insights
                 fails++;
             nodes += d.pageShown() == 2;
             msgPages += d.pageShown() == 3;
+            insPages += d.pageShown() == 4;
             if (i % 50 == 0) {
                 d.tick(5000 + (uint32_t)i * 40);
                 lv_timer_handler();
@@ -161,9 +165,26 @@ int main() {
         d.openNodePage(""), lv_timer_handler();
         fails += nodes == 0;             // the random walk reached a node's page
         fails += msgPages == 0 || !reads; // and Messages, which read what it showed
+        fails += insPages == 0;           // and Insights (its charts drawn from 900 hostile nodes)
         d.openMessages(1), lv_timer_handler();
         fails += d.pageShown() != 3;
-        printf("dash walk: node pages %d, messages %d (reads %d), actions on the Zero %d\n", nodes, msgPages, reads, opened);
+        printf("dash walk: node pages %d, messages %d (reads %d), insights %d, actions on the Zero %d\n", nodes, msgPages, reads,
+               insPages, opened);
+        // Insights across a rebuilt layout (the SDR switched on and off: build() makes the new screen, then deletes
+        // the old one with the old charts' objects): the charts keep their new objects and still draw
+        d.openInsightsForTest();
+        lv_timer_handler();
+        fails += d.pageShown() != 4 || !d.insightsLiveForTest();
+        d.setSdr(true, 915.0, 2400000);
+        lv_timer_handler();
+        fails += d.pageShown() != 4 || !d.insightsLiveForTest();
+        d.setSdr(false, 0, 0);
+        d.tick(5000 + 200000);
+        lv_timer_handler();
+        if (d.pageShown() != 4 || !d.insightsLiveForTest()) {
+            printf("insights: the charts lost their objects in a rebuild\n");
+            fails++;
+        }
     }
     // whose signal: a flood's signal is the last repeater's, not the sender's. Heard direct, the sender's own
     {
@@ -194,6 +215,222 @@ int main() {
                 snprintf(l, sizeof(l), "{\"t\":%u,\"type\":\"TEXT\",\"hops\":%d,\"hs\":%d,\"path\":\"%s\",\"rssi\":-50,\"snr\":1}", now - 5, hs * 7, hs, p);
                 d2.logLine(l, strlen(l), 0);
             }
+    }
+    // the Insights page's data: hostile counts and names, checked against what the charts are promised
+    {
+        namespace ins = hz::ins;
+        hz::ZeroModel m3("/tmp/hz-dash-test3");
+        m3.addLink("cap", "tcp:127.0.0.1:1"); // never polled: frames are fed straight in
+        // two repeater contacts (as a radio announces them): "SelfRep" (key ab..) and "Hill" (key cd..)
+        auto contact = [&m3](uint8_t k, const char *name) {
+            uint8_t f[1 + 32 + 3 + 64 + 32 + 16] = {0x8A};
+            memset(f + 1, k, 32);
+            f[33] = 2, f[35] = 0xFF; // a repeater, no path
+            memcpy(f + 100, name, strlen(name));
+            m3.injectFrame(0, f, sizeof(f));
+        };
+        contact(0xAB, "SelfRep");
+        contact(0xCD, "Hill");
+        hz::Dashboard d3(m3);
+        const uint32_t now = (uint32_t)time(nullptr), nowH = now / 3600;
+        // checks every promise the builders make; total: the packets the flow must carry (0: don't check)
+        auto check = [&](const char *what, uint64_t total) {
+            const ins::Flow f = d3.insightsFlow();
+            int bad = 0;
+            bad += f.senders.size() > (size_t)ins::kFlowSenders || f.carriers.size() > (size_t)ins::kFlowCarriers;
+            uint64_t sum = 0;
+            std::set<std::pair<int, int>> pairs;
+            for (const auto &l : f.links) {
+                bad += l.from < 0 || l.to < 0 || (size_t)l.from >= f.senders.size() || (size_t)l.to >= f.carriers.size();
+                bad += !l.packets || !pairs.insert({l.from, l.to}).second; // no empty or repeated link
+                if (l.from >= 0 && l.to >= 0 && (size_t)l.from < f.senders.size() && (size_t)l.to < f.carriers.size())
+                    bad += f.senders[(size_t)l.from] == f.carriers[(size_t)l.to]; // nobody carries their own packets
+                sum += l.packets;
+            }
+            for (const auto &n : f.senders)
+                bad += n.rfind("MT ", 0) == 0; // Meshtastic carries no route
+            if (total)
+                bad += sum != total;
+            const ins::Heat h = d3.insightsHeat(now);
+            bad += h.rows.size() > (size_t)ins::kHeatRows || h.nowHour < 0 || h.nowHour > 23;
+            for (size_t i = 1; i < h.rows.size(); i++) { // the busiest first
+                uint64_t a = 0, b = 0;
+                for (int k = 0; k < 24; k++)
+                    a += h.rows[i - 1].hours[(size_t)k], b += h.rows[i].hours[(size_t)k];
+                bad += a < b;
+            }
+            const auto q = d3.insightsQuality(now);
+            bad += q.size() > (size_t)ins::kQPoints;
+            for (const auto &p : q)
+                bad += p.rssi == 0 || p.rssi < -200 || p.rssi > 50 || p.snr4 < -160 || p.snr4 > 160 || p.hops < -1 || p.hops > 3;
+            if (bad) {
+                printf("insights %s: %d broken (%zu senders, %zu carriers, %zu links, %llu of %llu packets)\n", what, bad,
+                       f.senders.size(), f.carriers.size(), f.links.size(), (unsigned long long)sum, (unsigned long long)total);
+                fails++;
+            }
+            return f;
+        };
+        { // nothing heard: empty, not a crash
+            const ins::Flow f = check("empty", 0);
+            if (!f.senders.empty() || !f.carriers.empty() || !f.links.empty() || !d3.insightsHeat(now).rows.empty() ||
+                !d3.insightsQuality(now).empty()) { printf("insights: data from nothing\n"); fails++; }
+        }
+        { // a repeater heard through its own hash: another repeater shares it, so the hash is named, not the sender
+            auto &rp = d3.nodeForTest("SelfRep");
+            rp.direct = 2, rp.via = {{"abab", 5}};
+            auto &sn = d3.nodeForTest("Sender");
+            sn.via = {{"abab", 3}, {"cdcd", 4}};
+            const ins::Flow f = check("own hash", 14);
+            auto carrier = [&f](const std::string &from, const std::string &to) {
+                uint32_t n = 0;
+                for (const auto &l : f.links)
+                    if (f.senders[(size_t)l.from] == from && f.carriers[(size_t)l.to] == to)
+                        n += l.packets;
+                return n;
+            };
+            if (carrier("SelfRep", "Hash abab") != 5 || carrier("Sender", "SelfRep") != 3 || carrier("Sender", "Hill") != 4 ||
+                carrier("SelfRep", "Direct") != 2 || f.carriers.back() != "Direct") {
+                printf("insights: a repeater's own packets put on itself\n");
+                fails++;
+            }
+        }
+        { // 500 MeshCore nodes, each with 8 last hops (40 hashes in all), and Meshtastic ones: merged, totals kept
+            uint64_t total = 14;
+            for (int i = 0; i < 500; i++) {
+                auto &n = d3.nodeForTest("N" + std::to_string(i));
+                n.direct = (uint32_t)i % 7;
+                n.via.clear();
+                for (int k = 0; k < 8; k++) {
+                    char hsh[8];
+                    snprintf(hsh, sizeof(hsh), "%02x", (i + k * 5) % 40);
+                    n.via.push_back({hsh, (uint32_t)(i * 3 + k + 1)});
+                    total += (uint64_t)(i * 3 + k + 1);
+                }
+                total += n.direct;
+                // 24 h of hours: this hour, and an hour a day old (not counted)
+                n.hHour[nowH % 24] = nowH, n.hOwn[nowH % 24] = (uint16_t)(i % 50), n.hRelay[nowH % 24] = 1;
+                n.hHour[(nowH - 1) % 24] = nowH - 25, n.hOwn[(nowH - 1) % 24] = 9999;
+                n.rssiSum = -90LL * (i + 1), n.rssiN = (uint32_t)i + 1, n.lastSnr4 = i % 400 - 200, n.hops = i % 70 - 3;
+                n.count = (uint32_t)i;
+                auto &mt = d3.nodeForTest("MT M" + std::to_string(i));
+                mt.direct = 50, mt.via = {{"abab", 1000}}; // can't happen, but must stay out of the flow
+                mt.hopHist = {1, 2, 3, 4};
+            }
+            const ins::Flow f = check("500 nodes", total);
+            if (f.senders.size() != (size_t)ins::kFlowSenders || f.senders.back() != "Others" ||
+                f.carriers.size() != (size_t)ins::kFlowCarriers ||
+                std::find(f.carriers.begin(), f.carriers.end(), "Other repeaters") == f.carriers.end()) {
+                printf("insights: 500 nodes not merged into Others\n");
+                fails++;
+            }
+            const ins::Heat h = d3.insightsHeat(now);
+            if (h.rows.size() != (size_t)ins::kHeatRows) { printf("insights: heat rows %zu\n", h.rows.size()); fails++; }
+            for (const auto &r : h.rows) { // [23] is this hour's bucket; the day-old one is left out
+                const auto &n = d3.nodeForTest(r.name);
+                if (r.hours[23] != (uint32_t)n.hOwn[nowH % 24] + n.hRelay[nowH % 24] || r.hours[22] != 0) {
+                    printf("insights: %s's hours %u %u\n", r.name.c_str(), r.hours[23], r.hours[22]);
+                    fails++;
+                }
+            }
+            if (d3.insightsQuality(now).size() != (size_t)ins::kQPoints) { printf("insights: quality not cut to the busiest\n"); fails++; }
+        }
+        { // huge numbers: counts near 2^32, sums near the int64 limits, a signal with no packets
+            for (int i = 0; i < 20; i++) {
+                auto &n = d3.nodeForTest("Huge" + std::to_string(i));
+                n.direct = UINT32_MAX;
+                n.via.clear();
+                for (int k = 0; k < 8; k++)
+                    n.via.push_back({std::string(1, (char)('A' + k)), UINT32_MAX});
+                n.rssiSum = i % 2 ? INT64_MAX : INT64_MIN, n.rssiN = i % 3 ? 1 : UINT32_MAX;
+                n.lastSnr4 = i % 2 ? INT32_MAX : INT32_MIN, n.hops = INT32_MAX;
+                n.hHour[nowH % 24] = nowH, n.hOwn[nowH % 24] = 0xFFFF, n.hRelay[nowH % 24] = 0xFFFF;
+            }
+            auto &z = d3.nodeForTest("NoSignal");
+            z.rssiSum = -5000, z.rssiN = 0; // a sum with no count: never divided
+            auto &zero = d3.nodeForTest("ZeroAvg");
+            zero.rssiSum = 3, zero.rssiN = 7; // averages to 0: unknown, not drawn
+            auto &quiet = d3.nodeForTest("QuietToday"); // a big all-time count, nothing in 24 h: the smallest bubble
+            quiet.count = 4000000000u, quiet.rssiSum = -100, quiet.rssiN = 1;
+            check("huge", 0);
+            for (const auto &p : d3.insightsQuality(now))
+                if (p.name == "QuietToday" && p.packets != 0) { printf("insights: an all-time count sized a bubble\n"); fails++; }
+            for (const auto &p : d3.insightsQuality(now))
+                if (p.name == "NoSignal" || p.name == "ZeroAvg") { printf("insights: %s placed\n", p.name.c_str()); fails++; }
+        }
+        { // the hop colour: a repeater that passes floods on to us was heard straight, so it's direct (0), whether no
+          // packet of its own was heard (hops -1) or its latest advert came the long way round (hops 3); a node whose
+          // latest packet came through two repeaters stays 2
+            hz::Dashboard d6(m3);
+            auto &hill = d6.nodeForTest("Hill");
+            hill.relayed = 5, hill.rssiSum = -450, hill.rssiN = 5, hill.lastSnr4 = 12;
+            hill.hHour[nowH % 24] = nowH, hill.hRelay[nowH % 24] = 5;
+            auto &self = d6.nodeForTest("SelfRep");
+            self.hops = 3, self.relayed = 2, self.rssiSum = -180, self.rssiN = 2;
+            auto &mixed = d6.nodeForTest("Mixed");
+            mixed.hops = 2, mixed.rssiSum = -100, mixed.rssiN = 1;
+            int hillHops = -9, mixedHops = -9, selfHops = -9;
+            bool hillRep = false;
+            for (const auto &p : d6.insightsQuality(now)) {
+                if (p.name == "Hill")
+                    hillHops = p.hops, hillRep = p.repeater;
+                if (p.name == "Mixed")
+                    mixedHops = p.hops;
+                if (p.name == "SelfRep")
+                    selfHops = p.hops;
+            }
+            if (hillHops != 0 || !hillRep || selfHops != 0 || mixedHops != 2) {
+                printf("insights: hops %d (repeater %d), %d, %d\n", hillHops, hillRep, selfHops, mixedHops);
+                fails++;
+            }
+        }
+        { // names from the air that pass for the flow's own labels: a repeater called "Direct", a node called "Others"
+            contact(0xEF, "Direct");
+            hz::Dashboard d4(m3);
+            d4.nodeForTest("Spoofed").via = {{"efef", 6}};
+            d4.nodeForTest("Others").direct = 1;
+            // the same words dressed up: the chart drops control characters and end spaces, so these would read the same
+            d4.nodeForTest(" direct\x07").direct = 1;
+            d4.nodeForTest("OTHER repeaters").direct = 1;
+            d4.nodeForTest("Hash ab").direct = 1;
+            d4.nodeForTest("Hashtag Hill").direct = 1; // a real name: left alone
+            const ins::Flow f = d4.insightsFlow();
+            uint32_t asDirect = 0;
+            for (const auto &l : f.links)
+                if (f.carriers[(size_t)l.to] == "Direct")
+                    asDirect += l.packets;
+            const bool quoted = std::find(f.senders.begin(), f.senders.end(), "\"Others\"") != f.senders.end();
+            const int nQuoted = (int)std::count_if(f.senders.begin(), f.senders.end(), [](const std::string &n) { return n[0] == '"'; });
+            const bool plain = std::find(f.senders.begin(), f.senders.end(), "Hashtag Hill") != f.senders.end();
+            if (asDirect != 5 || std::find(f.carriers.begin(), f.carriers.end(), "Hash efef") == f.carriers.end() || !quoted ||
+                nQuoted != 4 || !plain) {
+                printf("insights: a name passed for a flow label (%u direct)\n", asDirect);
+                fails++;
+            }
+        }
+        { // thousands of different last-hop hashes (hostile): only the busiest are looked up, every packet still counted
+            hz::Dashboard d5(m3);
+            uint64_t total = 0;
+            for (int i = 0; i < 3000; i++) {
+                auto &n = d5.nodeForTest("H" + std::to_string(i));
+                for (int k = 0; k < 8; k++) {
+                    char hsh[8];
+                    snprintf(hsh, sizeof(hsh), "%06x", (unsigned)(i * 8 + k) * 2654435761u & 0xFFFFFF);
+                    n.via.push_back({hsh, 1});
+                    total++;
+                }
+            }
+            d5.nodeForTest("Busy").via = {{"cdcd", 500}};
+            total += 500;
+            const ins::Flow f = d5.insightsFlow();
+            uint64_t sum = 0;
+            for (const auto &l : f.links)
+                sum += l.packets;
+            if (sum != total || std::find(f.carriers.begin(), f.carriers.end(), "Hill") == f.carriers.end()) {
+                printf("insights: many hashes: %llu of %llu packets, Hill %s\n", (unsigned long long)sum,
+                       (unsigned long long)total, std::find(f.carriers.begin(), f.carriers.end(), "Hill") == f.carriers.end() ? "missing" : "named");
+                fails++;
+            }
+        }
     }
     printf(fails ? "%d FAILED\n" : "dash tests: ok\n", fails);
     return fails;

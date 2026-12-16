@@ -194,7 +194,7 @@ void UITask::loop()
     static uint32_t askedAt = 0; // a web update waiting for a tap: asked (again if the screen was rebuilt), dropped after two minutes
     if (!hxota::waiting())
         askedAt = 0;
-    else if (!askedAt || millis() - askedAt <= 120000) {
+    else if (!askedAt || (int32_t)(millis() - askedAt) <= 120000) {
         if (!askedAt)
             askedAt = millis() | 1;
         if (app)
@@ -209,7 +209,7 @@ void UITask::loop()
     if (hxota::restartWanted) { // an update came in: restart once the page has its answer
         if (!restartAt)
             restartAt = millis() | 1;
-        else if (millis() - restartAt > 1500) {
+        else if ((int32_t)(millis() - restartAt) > 1500) {
             hxlog::line("restarting into the update");
             writeSaves();
             hxlog::save();

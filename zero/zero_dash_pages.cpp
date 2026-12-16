@@ -1,4 +1,4 @@
-// Hoptics Zero: the TV dashboard's pages (Deck, Nodes, Node, Messages) and its controls: a mouse pointer, and keys that move a
+// Hoptics Zero: the TV dashboard's pages (Deck, Nodes, Node, Messages; Insights is in zero_dash_insights.cpp) and its controls: a mouse pointer, and keys that move a
 // highlight to the nearest control in the direction pressed. Everything clickable is reachable with the keys alone.
 // MIT licence, see LICENSE.
 #include "zero_dash.h"
@@ -481,6 +481,7 @@ void Dashboard::show(int p, bool remember)
     setOn(tabs[0], p == P_DECK);
     setOn(tabs[1], p == P_NODES || p == P_NODE);
     setOn(tabs[2], p == P_MSGS);
+    setOn(tabs[3], p == P_INSIGHTS);
     // the highlight: the page's first control (the Node page: its first action), or none
     if (focused && std::find(focusable[P_COUNT].begin(), focusable[P_COUNT].end(), focused) == focusable[P_COUNT].end())
         focus(nullptr);
@@ -504,6 +505,8 @@ void Dashboard::show(int p, bool remember)
         renderNode(now);
     } else if (p == P_MSGS) {
         renderMsgs(true);
+    } else if (p == P_INSIGHTS) {
+        renderInsights(true);
     }
     // the Nodes page starts on its first node, not on the advert buttons
     if (keys && p == P_NODES && nTotal > nFirst && nRows[0].row)
@@ -563,6 +566,7 @@ void Dashboard::buildHeader()
     tabs[0] = button(row, "Deck", TEXT, -1, [this] { show(P_DECK); });
     tabs[1] = button(row, "Nodes", TEXT, -1, [this] { show(P_NODES); });
     tabs[2] = button(row, LV_SYMBOL_ENVELOPE "  Messages", TEXT, -1, [this] { openMessages(); });
+    tabs[3] = button(row, "Insights", TEXT, -1, [this] { show(P_INSIGHTS); });
     keysChip = button(row, keys ? LV_SYMBOL_KEYBOARD "  Keys on the TV   ctrl+T" : LV_SYMBOL_KEYBOARD "  Keys on the Zero   ctrl+T",
                       MUTED, -1, [this] { setKeys(!keys); });
     setOn(keysChip, keys);

@@ -72,6 +72,7 @@ STEPS=(
   "msgs-mail:@340,110;[]"        # MeshCore's unread pill: Messages, on the newest unread chat (read now: the pill goes)
   "msgs-dm:@200,511;[]"          # another chat, clicked
   "msgs-tab:@630,40;[]"          # the Messages tab in the header
+  "insights:@779,40;[]"          # the Insights tab: relay flow, activity per hour, link quality
 )
 {
   sleep 6
@@ -85,7 +86,7 @@ STEPS=(
     sleep 2.2; printf 'P'; sleep 0.8
   done
   printf 'q'
-} | timeout 90 "$Z/build-${ARCH:-host}/hoptics-zero" --radio cap=tcp:127.0.0.1:$PC --radio mt0=mt-tcp:127.0.0.1:$PM \
+} | timeout 100 "$Z/build-${ARCH:-host}/hoptics-zero" --radio cap=tcp:127.0.0.1:$PC --radio mt0=mt-tcp:127.0.0.1:$PM \
       --fb "$OUT/fb.raw" --size 320x170 --hdmi "$OUT/tv.raw" --data "$D" --no-map-download --gps off 2> "$OUT/zero.log" || true
 python3 - "$OUT" "${STEPS[@]}" <<'P'
 import sys, glob, struct

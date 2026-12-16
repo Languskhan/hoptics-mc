@@ -54,8 +54,24 @@ Messages (a tab in the header too): your chats down the left, newest first, and 
 the right. Click a chat to read it; showing it marks it read on the Zero too. Message text shows on the TV, so
 anyone in the room can read it. "Reply on the Zero" opens the chat on the Zero, with the keys, to type an answer.
 
-Using the TV: the dashboard has three pages, Deck (the overview), Nodes (every node heard in 24 hours) and
-Messages, and each node has its own page. Plug a USB mouse into the Zero (or use a Bluetooth one already paired) and click anything: a
+Insights (a tab in the header): three charts, updated every 5 seconds.
+  Relay flow (MeshCore, since Hoptics started, with the log's last 24 hours): who you hear on the left, the
+  repeater that passed each packet to you last in the middle ("Direct" when you heard the sender itself), you on
+  the right. The wider a band, the more packets went that way. The quietest nodes are joined as "Others" and the
+  quietest repeaters as "Other repeaters". "Hash ab" is a repeater Hoptics can't name: it isn't in your contacts,
+  or two repeaters share that start of a key. Meshtastic isn't in it: its packets don't say which node relayed them.
+  Activity, 24 h: one row per busy node (MeshCore and Meshtastic), one square per hour, this hour on the right.
+  The lighter a square, the more was heard from that node (its own packets and what it relayed) in that hour.
+  Link quality: each node with a signal of its own, further right the stronger (RSSI, its average), higher the
+  cleaner (SNR, its last). Bigger means more packets in the last 24 hours; a diamond is a repeater; the colour is
+  how its latest packet reached you (direct, or through 1, 2, 3 or more hops; a repeater that passes packets on
+  to you is direct, as you hear it yourself). The axes zoom to the nodes heard.
+  The green band (SNR +5 dB and up) is a solid link, amber is usable, and red, under the dashed line, is at the
+  edge: that line is the weakest SNR your MeshCore radio's spreading factor can still decode (SF7 -7.5 dB,
+  SF9 -12.5 dB, SF12 -20 dB).
+
+Using the TV: the dashboard has four pages, Deck (the overview), Nodes (every node heard in 24 hours), Messages
+and Insights, and each node has its own page. Plug a USB mouse into the Zero (or use a Bluetooth one already paired) and click anything: a
 tile opens the Nodes page filtered or sorted to match, a name opens that node, a point on a chart shows its time
 and counts. The wheel scrolls the Nodes list, the right button goes back. A cursor shows while the mouse is in use and hides after 30 seconds at rest.
 Keyboards: ctrl+T on the Zero hands its keys to the TV (the header says "Keys on the TV"); ctrl+T again, or ESC

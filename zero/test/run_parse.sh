@@ -7,8 +7,17 @@ g++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Wa
 /tmp/hz_parse_test
 g++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -I"$Z" -I"$Z/../hoptics/ui" "$Z/test/mt_model_test.cpp" "$Z/hx_link.cpp" "$Z/hx_gps.cpp" "$Z/hx_mt.cpp" "$Z/zero_model.cpp" -o /tmp/hz_mt_test
 /tmp/hz_mt_test
-g++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -DLV_CONF_INCLUDE_SIMPLE -DLV_USE_QRCODE=1 -DLV_FONT_MONTSERRAT_18=1 -DLV_FONT_MONTSERRAT_24=1 -DLV_FONT_MONTSERRAT_32=1 -DLV_FONT_MONTSERRAT_40=1 -I"$Z" -I"$Z/../hoptics/ui" -I"$Z/../hoptics/config" -I"$Z/build-deps/lvgl" "$Z/test/dash_test.cpp" "$Z/zero_dash.cpp" "$Z/zero_dash_pages.cpp" "$Z/zero_wf.cpp" "$Z/hx_sdr.cpp" "$Z/hx_link.cpp" "$Z/hx_gps.cpp" "$Z/hx_mt.cpp" "$Z/zero_model.cpp" "$Z"/build-host/obj/font_*.o "$Z/build-host/liblvgl.a" -lm -pthread -o /tmp/hz_dash_test
+g++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -DLV_CONF_INCLUDE_SIMPLE -DLV_USE_QRCODE=1 -DLV_FONT_MONTSERRAT_18=1 -DLV_FONT_MONTSERRAT_24=1 -DLV_FONT_MONTSERRAT_32=1 -DLV_FONT_MONTSERRAT_40=1 -I"$Z" -I"$Z/../hoptics/ui" -I"$Z/../hoptics/config" -I"$Z/build-deps/lvgl" "$Z/test/dash_test.cpp" "$Z/zero_dash.cpp" "$Z/zero_dash_pages.cpp" "$Z/zero_dash_insights.cpp" "$Z/zero_insights.cpp" "$Z/zero_ins_flow.cpp" "$Z/zero_ins_heat.cpp" "$Z/zero_ins_quality.cpp" "$Z/zero_wf.cpp" "$Z/hx_sdr.cpp" "$Z/hx_link.cpp" "$Z/hx_gps.cpp" "$Z/hx_mt.cpp" "$Z/zero_model.cpp" "$Z"/build-host/obj/font_*.o "$Z/build-host/liblvgl.a" -lm -pthread -o /tmp/hz_dash_test
 /tmp/hz_dash_test
+# the Insights charts: hostile data (empty, huge, out of range, broken names) drawn without a fault
+g++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -DLV_CONF_INCLUDE_SIMPLE -DLV_USE_QRCODE=1 -DLV_FONT_MONTSERRAT_18=1 -DLV_FONT_MONTSERRAT_24=1 -DLV_FONT_MONTSERRAT_32=1 -DLV_FONT_MONTSERRAT_40=1 -I"$Z" -I"$Z/../hoptics/ui" -I"$Z/../hoptics/config" -I"$Z/build-deps/lvgl" "$Z/test/ins_flow_test.cpp" "$Z/zero_ins_flow.cpp" "$Z/zero_insights.cpp" "$Z"/build-host/obj/font_*.o "$Z/build-host/liblvgl.a" -lm -pthread -o /tmp/hz_ins_flow_test
+/tmp/hz_ins_flow_test
+g++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -DLV_CONF_INCLUDE_SIMPLE -DLV_USE_QRCODE=1 -DLV_FONT_MONTSERRAT_18=1 -DLV_FONT_MONTSERRAT_24=1 -DLV_FONT_MONTSERRAT_32=1 -DLV_FONT_MONTSERRAT_40=1 -I"$Z" -I"$Z/../hoptics/ui" -I"$Z/../hoptics/config" -I"$Z/build-deps/lvgl" "$Z/test/ins_heat_test.cpp" "$Z/zero_ins_heat.cpp" "$Z/zero_insights.cpp" "$Z"/build-host/obj/font_*.o "$Z/build-host/liblvgl.a" -lm -pthread -o /tmp/hz_ins_heat_test
+/tmp/hz_ins_heat_test
+g++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -DLV_CONF_INCLUDE_SIMPLE -DLV_USE_QRCODE=1 -DLV_FONT_MONTSERRAT_18=1 -DLV_FONT_MONTSERRAT_24=1 -DLV_FONT_MONTSERRAT_32=1 -DLV_FONT_MONTSERRAT_40=1 -I"$Z" -I"$Z/../hoptics/ui" -I"$Z/../hoptics/config" -I"$Z/build-deps/lvgl" "$Z/test/ins_quality_test.cpp" "$Z/zero_ins_quality.cpp" "$Z/zero_insights.cpp" "$Z"/build-host/obj/font_*.o "$Z/build-host/liblvgl.a" -lm -pthread -o /tmp/hz_ins_quality_test
+/tmp/hz_ins_quality_test
+g++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -DLV_CONF_INCLUDE_SIMPLE -I"$Z" -I"$Z/../hoptics/config" -I"$Z/build-deps/lvgl" "$Z/test/ins_name_test.cpp" "$Z/zero_insights.cpp" "$Z/build-host/liblvgl.a" -lm -pthread -o /tmp/hz_ins_name_test
+/tmp/hz_ins_name_test
 
 g++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Wall -I"$Z" -I"$Z/../hoptics/ui" "$Z/test/tools_test.cpp" "$Z/zero_text.cpp" "$Z/hx_link.cpp" -o /tmp/hz_tools_test
 /tmp/hz_tools_test
@@ -19,3 +28,4 @@ g++ -std=c++17 -O2 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Wa
 /tmp/hz_fb_test
 # the TV switch's root helper, against a stand-in systemctl (no root needed)
 bash "$Z/test/tv_test.sh"
+sh "$Z/test/tick_lint.sh"

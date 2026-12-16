@@ -322,6 +322,7 @@ void Dashboard::build(bool split)
     buildNodes();
     buildNode();
     buildMsgs();
+    buildInsights();
     lv_screen_load(scr);
     if (old)
         lv_obj_delete(old);
@@ -670,7 +671,7 @@ void Dashboard::relay(Node &nd, uint32_t t, int rssi, int snr4)
 void Dashboard::repeaterIndex() const
 {
     const uint32_t t = lv_tick_get();
-    if (repIndexAt && repIndexCount == model.contactCount() && t - repIndexAt < 60000)
+    if (repIndexAt && repIndexCount == model.contactCount() && (int32_t)(t - repIndexAt) < 60000)
         return;
     repIndexAt = t | 1;
     repIndexCount = model.contactCount();
@@ -1118,6 +1119,8 @@ void Dashboard::render()
         renderNode(now);
     else if (page == P_MSGS)
         renderMsgs(false);
+    else if (page == P_INSIGHTS)
+        renderInsights(false);
 }
 
 void Dashboard::fillMc(uint32_t now)
