@@ -66,8 +66,9 @@ lv_obj_t *mkLabel(lv_obj_t *parent, const lv_font_t *f, lv_color_t c, const char
     return l;
 }
 
-// the Hoptics mark, drawn into its object: the website's logo.svg (34 x 34: rings of radius 12 and 5, ticks from the
-// edge to 8 and from 25 to the edge, a dot of radius 1.6, stroke 2), scaled to the object's size
+// the Hoptics mark, drawn into its object: the MC web page's hxmark (32 x 32: a ring of radius 14 and a zig-zag
+// through four dots, the ring and line shading from cyan at the top left to violet at the bottom right), scaled to
+// the object's size
 void drawLogo(lv_event_t *e)
 {
     lv_obj_t *o = (lv_obj_t *)lv_event_get_current_target(e);
@@ -79,33 +80,51 @@ void drawLogo(lv_event_t *e)
     const int32_t s = std::min(lv_area_get_width(&a), lv_area_get_height(&a));
     if (s < 8)
         return;
-    const lv_color_t c = lv_color_hex(0x22D3EE);
-    auto u = [s](float v) { return (int32_t)(v * (float)s / 34.0f + 0.5f); };
-    const int32_t cx = a.x1 + s / 2, cy = a.y1 + s / 2, w = std::max<int32_t>(1, u(2.2f));
+    const lv_color_t c0 = lv_color_hex(0x3FD6E0), c1 = lv_color_hex(0xA78BFA);
+    auto X = [&](float v) { return a.x1 + (int32_t)(v * (float)s / 32.0f + 0.5f); };
+    auto Y = [&](float v) { return a.y1 + (int32_t)(v * (float)s / 32.0f + 0.5f); };
+    // the gradient along the diagonal: 0 at the top left, 1 at the bottom right (in the 32-unit design)
+    auto shade = [&](float x, float y) {
+        const float t = std::max(0.0f, std::min(1.0f, (x + y) / 64.0f));
+        return lv_color_mix(c1, c0, (uint8_t)(t * 255.0f + 0.5f));
+    };
+    auto width = [&](float v) { return std::max<int32_t>(1, (int32_t)(v * (float)s / 32.0f + 0.5f)); };
+    // the ring, in short arcs, each its own shade (LVGL angles run clockwise from 3 o'clock)
     lv_draw_arc_dsc_t arc;
     lv_draw_arc_dsc_init(&arc);
-    arc.color = c;
-    arc.width = w;
-    arc.start_angle = 0;
-    arc.end_angle = 360;
-    arc.center.x = cx, arc.center.y = cy;
-    arc.radius = (uint16_t)(u(12) + w / 2);
-    lv_draw_arc(layer, &arc);
-    arc.radius = (uint16_t)(u(5) + w / 2);
-    lv_draw_arc(layer, &arc);
-    arc.radius = (uint16_t)std::max<int32_t>(1, u(1.8f));
-    arc.width = arc.radius; // filled: the centre dot
-    lv_draw_arc(layer, &arc);
+    arc.width = width(2.0f);
+    arc.center.x = X(16), arc.center.y = Y(16);
+    arc.radius = (uint16_t)((int32_t)(15.0f * (float)s / 32.0f + 0.5f)); // the stroke's outer edge (r 14 + half of 2)
+    for (int k = 0; k < 24; k++) {
+        const float mid = (k * 15 + 7.5f) * 3.14159265f / 180.0f;
+        arc.color = shade(16 + 14 * std::cos(mid), 16 + 14 * std::sin(mid));
+        arc.start_angle = k * 15;
+        arc.end_angle = k * 15 + 16; // a degree of overlap: no seams
+        lv_draw_arc(layer, &arc);
+    }
+    // the zig-zag, rounded, each leg shaded at its middle
+    const float pt[4][2] = {{8, 20}, {13, 12}, {18, 18}, {24, 9}};
     lv_draw_line_dsc_t ln;
     lv_draw_line_dsc_init(&ln);
-    ln.color = c;
-    ln.width = w;
-    const int32_t in = u(9), out = s / 2;
-    const int32_t seg[4][4] = {{cx, cy - out, cx, cy - in}, {cx, cy + in, cx, cy + out},
-                               {cx - out, cy, cx - in, cy}, {cx + in, cy, cx + out, cy}};
-    for (const auto &g : seg) {
-        ln.p1.x = g[0], ln.p1.y = g[1], ln.p2.x = g[2], ln.p2.y = g[3];
+    ln.width = width(2.2f);
+    ln.round_start = ln.round_end = 1;
+    for (int k = 0; k < 3; k++) {
+        ln.color = shade((pt[k][0] + pt[k + 1][0]) / 2, (pt[k][1] + pt[k + 1][1]) / 2);
+        ln.p1.x = X(pt[k][0]), ln.p1.y = Y(pt[k][1]);
+        ln.p2.x = X(pt[k + 1][0]), ln.p2.y = Y(pt[k + 1][1]);
         lv_draw_line(layer, &ln);
+    }
+    // the four dots: cyan, green, blue, violet
+    const uint32_t dotC[4] = {0x3FD6E0, 0x46E08A, 0x5B9DFF, 0xA78BFA};
+    lv_draw_arc_dsc_t dot;
+    lv_draw_arc_dsc_init(&dot);
+    dot.start_angle = 0, dot.end_angle = 360;
+    dot.radius = (uint16_t)width(2.0f);
+    dot.width = dot.radius; // filled
+    for (int k = 0; k < 4; k++) {
+        dot.color = lv_color_hex(dotC[k]);
+        dot.center.x = X(pt[k][0]), dot.center.y = Y(pt[k][1]);
+        lv_draw_arc(layer, &dot);
     }
 }
 
@@ -613,8 +632,8 @@ void Dashboard::buildHeader()
     lv_obj_set_style_pad_right(row, px(14), 0);
     lv_obj_set_style_pad_column(row, px(8), 0);
     lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
-    // the Hoptics mark (as on the website and the app icon): a ring, a smaller ring, four ticks and a centre dot,
-    // drawn at the header's size (a 34-unit design, so it stays sharp at any scale)
+    // the Hoptics mark (as on the MC web page and the Zero's app icon), drawn at the header's size so it stays sharp
+    // at any TV resolution
     lv_obj_t *logo = lv_obj_create(row);
     lv_obj_remove_style_all(logo);
     lv_obj_set_size(logo, px(26), px(26));
