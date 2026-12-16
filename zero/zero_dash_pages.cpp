@@ -68,8 +68,12 @@ lv_obj_t *mkLabel(lv_obj_t *parent, const lv_font_t *f, lv_color_t c, const char
 
 void setTxt(lv_obj_t *l, const char *t)
 {
-    if (l && strcmp(lv_label_get_text(l), t) != 0)
-        lv_label_set_text(l, t);
+    if (!l)
+        return;
+    // what the label's font can't draw becomes a plain look-alike or is left out: never a hollow box
+    const std::string v = ins::tvText(t, lv_obj_get_style_text_font(l, LV_PART_MAIN));
+    if (strcmp(lv_label_get_text(l), v.c_str()) != 0)
+        lv_label_set_text(l, v.c_str());
 }
 
 void setOn(lv_obj_t *o, bool on)
@@ -574,6 +578,11 @@ void Dashboard::buildHeader()
     lv_obj_set_flex_grow(hdrLinks, 1);
     lv_obj_set_style_min_width(hdrLinks, 0, 0);
     lv_label_set_long_mode(hdrLinks, LV_LABEL_LONG_DOT);
+    // at most two lines, as many as the header holds: a narrow space wraps the line, and without a height the label
+    // grew past the header and was cut at both ends; now the end of the second line is "..." instead
+    const int32_t lh = lv_font_get_line_height(fSmall);
+    lv_obj_set_height(hdrLinks, std::max<int32_t>(lh, std::min<int32_t>(2 * lh, px(40) - 2)));
+    lv_obj_set_style_text_line_space(hdrLinks, 0, 0);
     hdrRight = mkLabel(row, fBody, TEXT, "");
     lv_obj_set_style_pad_left(hdrRight, px(10), 0);
 }
@@ -1062,13 +1071,17 @@ void Dashboard::buildNode()
         if (contactFor(nodeShown, c) && chatOnZero) {
             chatOnZero(c.key);
             setTxt(ndNote, "The chat is open on the Zero's screen, with the keys.");
+        } else {
+            setTxt(ndNote, "Not in the radio's contacts any more: no chat to open.");
         }
     });
     ndOpen = button(col, LV_SYMBOL_EYE_OPEN "  Open on the Zero", TEXT, P, [this] {
         hx::Contact c;
         if (contactFor(nodeShown, c) && openOnZero) {
             openOnZero(c.key);
-            setTxt(ndNote, "Shown on the Zero's screen.");
+            setTxt(ndNote, "Shown on the Zero's screen, with the keys.");
+        } else {
+            setTxt(ndNote, "Not in the radio's contacts any more: nothing to open.");
         }
     });
     ndReset = button(col, LV_SYMBOL_REFRESH "  Reset path", AMBER, P, [this] {

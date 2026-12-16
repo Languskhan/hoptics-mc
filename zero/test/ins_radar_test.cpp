@@ -288,7 +288,21 @@ int main()
         r.nodes = {at("East", 20, 90, 0, 9, 0, false), at("North", 10, 0, 0, 8, 0, false)};
         frameOf(r, "compass", 2);
         const lv_area_t e = placed[{0, 0}], nn = placed[{0, 1}];
-        const int cx = CX + CW / 2, cy = CY + CH / 2;
+        // the centre: halfway across; up from halfway by half the key's height (the key takes the bottom two lines),
+        // so it's read from the east node, which sits on the centre's row
+        const int cx = CX + CW / 2, cy = (e.y1 + e.y2) / 2;
+        if (cy > CY + CH / 2 || cy < CY + CH / 2 - 60) {
+            printf("compass: centre row %d, the box's middle %d\n", cy, CY + CH / 2);
+            fails++;
+        }
+        // the key: fixed text, bottom left, its last line on the box's last row
+        bool key = false;
+        for (const auto &p : placed)
+            key = key || (p.first.first == 1 && p.second.x1 == CX && p.second.y2 == CY + CH - 1);
+        if (!key) {
+            printf("compass: no key in the bottom left\n");
+            fails++;
+        }
         const int ex = (e.x1 + e.x2) / 2, ey = (e.y1 + e.y2) / 2, nx = (nn.x1 + nn.x2) / 2, ny = (nn.y1 + nn.y2) / 2;
         // the outer ring is the list's step past the farthest (20 km: 50 km), and distance runs on a square-root
         // scale, so the 20 km node sits sqrt(20 / 10) = 1.41 times as far out as the 10 km one

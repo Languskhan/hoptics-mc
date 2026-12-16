@@ -241,7 +241,9 @@ void TrafficChart::draw(lv_layer_t *layer, const lv_area_t &a)
     }
     const int leftW = numW + 6 * u;
     const int rightW = nNoise ? textWidth("-140", f) + 6 * u : 4 * u;
-    const int legendH = lh + 6 * u, hoursH = lh + 4 * u;
+    // the top numbers sit centred on the plot's top row: the legend's height leaves them clear of "packets / hour"
+    // and "dBm" above them (with lh + 6u, half a line of each overlapped)
+    const int legendH = lh + (lh + 1) / 2 + 4 * u, hoursH = lh + 4 * u;
     const int px1 = a.x1 + leftW, px2 = a.x2 - rightW, py1 = a.y1 + legendH, py2 = a.y2 - hoursH;
     const int pw = px2 - px1 + 1, ph = py2 - py1 + 1;
     if (pw < 24 || ph < 4 * u)

@@ -40,8 +40,12 @@ lv_obj_t *label(lv_obj_t *parent, const lv_font_t *f, lv_color_t c, const char *
 
 void setText(lv_obj_t *l, const char *t) // only when it changed: no redraw for nothing
 {
-    if (l && strcmp(lv_label_get_text(l), t) != 0)
-        lv_label_set_text(l, t);
+    if (!l)
+        return;
+    // what the label's font can't draw becomes a plain look-alike or is left out: never a hollow box
+    const std::string v = ins::tvText(t, lv_obj_get_style_text_font(l, LV_PART_MAIN));
+    if (strcmp(lv_label_get_text(l), v.c_str()) != 0)
+        lv_label_set_text(l, v.c_str());
 }
 
 std::string ago(uint32_t now, uint32_t t)
@@ -950,8 +954,7 @@ void showPill(lv_obj_t *p, const std::string &text)
         lv_obj_add_flag(p, LV_OBJ_FLAG_HIDDEN);
         return;
     }
-    if (strcmp(lv_label_get_text(p), text.c_str()))
-        lv_label_set_text(p, text.c_str());
+    setText(p, text.c_str());
     lv_obj_remove_flag(p, LV_OBJ_FLAG_HIDDEN);
 }
 // "4 unread, last KJ6WEG" (who; a click shows them on the Messages page)
