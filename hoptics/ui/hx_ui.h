@@ -54,7 +54,11 @@ class App : public Ui
     enum Tab { T_HOME, T_MAP, T_LIVE, T_NODES, T_CHATS, T_MORE, T_COUNT };
     void selectTab(int t);
     // from another screen (the Zero's TV): a node's page, or a direct chat, opened here
-    void showNode(const uint8_t key[6]) { openNode(key); }
+    void showNode(const uint8_t key[6])
+    {
+        wake(); // asked from elsewhere: the screen comes on to show it (asleep, the page opened unseen)
+        openNode(key);
+    }
     void showChat(const ConvKey &k)
     {
         wake(); // asked from elsewhere: the screen comes on to show it

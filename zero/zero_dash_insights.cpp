@@ -49,8 +49,12 @@ lv_obj_t *insLabel(lv_obj_t *parent, const lv_font_t *f, lv_color_t c, const cha
 
 void insText(lv_obj_t *l, const char *t) // only when it changed: no redraw for nothing
 {
-    if (l && strcmp(lv_label_get_text(l), t) != 0)
-        lv_label_set_text(l, t);
+    if (!l)
+        return;
+    // what the label's font can't draw becomes a plain look-alike or is left out: never a hollow box
+    const std::string v = ins::tvText(t, lv_obj_get_style_text_font(l, LV_PART_MAIN));
+    if (strcmp(lv_label_get_text(l), v.c_str()) != 0)
+        lv_label_set_text(l, v.c_str());
 }
 
 uint32_t clamp32(uint64_t v) { return v > UINT32_MAX ? UINT32_MAX : (uint32_t)v; }
@@ -468,7 +472,8 @@ ins::Mix Dashboard::insightsMix(uint32_t now) const
                 char t[80];
                 snprintf(t, sizeof(t), "your average %.1f%%", g.mark10 / 10.0);
                 g.markLabel = t;
-                snprintf(t, sizeof(t), "of the last %u min, from the radio's own counter", (unsigned)std::min<uint32_t>(60, dt / 60));
+                // short enough for one line: a crowded card gives each note one line, and a longer one was cut
+                snprintf(t, sizeof(t), "last %u min, from the radio's counter", (unsigned)std::min<uint32_t>(60, dt / 60));
                 g.note = t;
                 // the scale: 0 to 5 %, doubled until it holds both
                 int hi = 50;
@@ -532,8 +537,10 @@ ins::Mix Dashboard::insightsMix(uint32_t now) const
     // 3. time receiving (packets only)
     {
         ins::Gauge g = airGauge("Time receiving", &AirSample::rx, "this radio's firmware doesn't report it");
-        if (g.have)
-            g.note += " (packets only)";
+        if (g.have) { // what it counts says more here than where the number comes from
+            const size_t at = g.note.find(", from");
+            g.note = g.note.substr(0, at) + ", packets only";
+        }
         m.gauges.push_back(g);
     }
     return m;
@@ -626,14 +633,16 @@ std::string Dashboard::insightsTrafficNote(const ins::Traffic &t, uint32_t now)
             first = k;
         n += h;
     }
-    char b[64];
+    char b[96];
     const uint32_t w = first < 0 ? 0 : (uint32_t)(23 - first) * 3600 + now % 3600; // the first hour's start to now
     if (!n)
         snprintf(b, sizeof(b), "nothing heard yet");
+    // "with a known path": a direct-routed MeshCore packet doesn't say how many repeaters it came through, so it's
+    // in Packet mix's total but not here (the two totals differ by those)
     else if (w < 3600)
-        snprintf(b, sizeof(b), "%llu packets, last %u min", (unsigned long long)n, std::max<uint32_t>(1, w / 60));
+        snprintf(b, sizeof(b), "%llu packets with a known path, last %u min", (unsigned long long)n, std::max<uint32_t>(1, w / 60));
     else
-        snprintf(b, sizeof(b), "%llu packets, last %u h", (unsigned long long)n, (w + 1799) / 3600);
+        snprintf(b, sizeof(b), "%llu packets with a known path, last %u h", (unsigned long long)n, (w + 1799) / 3600);
     return b;
 }
 

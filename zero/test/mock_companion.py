@@ -25,11 +25,13 @@ CONTACTS = [
     (bytes([0x33] * 32), 1, "Hilltop Base", 1, 38580000, -121440000),
     (bytes([0x44] * 32), 3, "SacMesh Room", 1, 0, 0),
     (bytes([0x55] * 32), 2, "\U0001F7E6BD6E sacmesh \u26A1\uFE0F", 1, 38640000, -121270000),  # emoji in names
+    (bytes([0x66] * 32), 2, "\u019D\U0001D49B\U0001D7DE\u1D0B \u00B7 \U0001FAB6", 2, 38750000, -121300000),  # "fancy text"
 ]
 PUB_KEY = bytes.fromhex("8b3387e9c5cdea6ac9e5edbaa115cd72")
 inbox = [
     out(17, bytes([40, 0, 0, 0, 2, 0]) + struct.pack("<I", NOW - 60) + b"Trail Tracker: Summit reached, all good"),
     out(16, bytes([-20 & 0xff, 0, 0]) + bytes([0x33] * 6) + bytes([1, 0]) + struct.pack("<I", NOW - 30) + b"Hey Bluffs, testing the Zero?"),
+    out(17, bytes([40, 0, 0, 0, 2, 0]) + struct.pack("<I", NOW - 20) + "Lil_Meshy: Guess I\u2019m not heard \u2014 \u201Cneutered\u201D boards\u2026".encode()),
 ]
 
 def advert_raw(pub, name, lat, lon, hops):

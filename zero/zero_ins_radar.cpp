@@ -162,6 +162,9 @@ void arc(lv_layer_t *layer, int cx, int cy, int r, int w, int start, int end, lv
 }
 
 // a repeater's mark: a diamond, filled see-through, with a solid rim
+// the smallest mark's radius (a node whose signal isn't known), for the marks and the key alike
+int rMinOf(int s) { return 3 * s; }
+
 void diamond(lv_layer_t *layer, int cx, int cy, int d, lv_color_t c, lv_opa_t fill, int rim)
 {
     if (!overlaps({cx - d - rim, cy - d - rim, cx + d + rim, cy + d + rim}, layer->_clip_area))
@@ -382,7 +385,7 @@ void RadarChart::draw(lv_layer_t *layer, const lv_area_t &a)
     }
 
     // the fixed text the name labels keep clear of (kind 1 for the test)
-    lv_area_t fixed[kRings + 8];
+    lv_area_t fixed[kRings + 12];
     int nFixed = 0;
     auto hold = [&](const lv_area_t &b) {
         if (nFixed < (int)(sizeof fixed / sizeof fixed[0]))
@@ -408,12 +411,54 @@ void RadarChart::draw(lv_layer_t *layer, const lv_area_t &a)
         return;
     }
 
-    // the scope: as big as the box allows, leaving a line round it for the compass letters
+    // the key, bottom left: what a mark's shape, colour and size say. Two lines when they fit beside the note, else
+    // none (the chart says less rather than draw text over text). Its lines are kept off the scope: the scope is
+    // made smaller when the box is too short to hold both
+    const int sw = 2 * rMinOf(s) + 2 * s, gapK = 3 * s, gapItem = 10 * s; // a swatch, the gap after it, between items
+    struct KeyItem {
+        int shape; // 0 diamond, 1 dot, 2 text only
+        lv_color_t c;
+        const char *t;
+    };
+    const KeyItem key1[] = {{0, st.text, "repeater"}, {1, st.text, "other node"}, {2, st.muted, "bigger = stronger signal"}};
+    const KeyItem key2[] = {{1, st.green, "direct"}, {1, st.cyan, "1 hop"}, {1, st.blue, "2"}, {1, st.violet, "3+"},
+                            {1, st.muted, "path unknown"}};
+    auto keyWidth = [&](const KeyItem *k, int nk) {
+        int w = -gapItem;
+        for (int i = 0; i < nk; i++)
+            w += (k[i].shape < 2 ? sw + gapK : 0) + textSize(fs, k[i].t).x + gapItem;
+        return w;
+    };
+    const int noteW = note[0] ? textSize(fs, note).x + gapItem : 0;
+    const int keyW = std::max(keyWidth(key1, 3), keyWidth(key2, 5));
+    const bool haveKey = keyW + noteW <= W;
+    const int keyH = haveKey ? 2 * lh + 2 * s : 0;
+    if (haveKey) {
+        auto drawKey = [&](const KeyItem *k, int nk, int y) {
+            int x = a.x1;
+            const int my = y + lh / 2;
+            for (int i = 0; i < nk; i++) {
+                if (k[i].shape == 0)
+                    diamond(layer, x + sw / 2, my, rMinOf(s) * 13 / 10, k[i].c, 120, rim);
+                else if (k[i].shape == 1)
+                    circle(layer, x + sw / 2, my, rMinOf(s), k[i].c, 120, rim);
+                if (k[i].shape < 2)
+                    x += sw + gapK;
+                text(layer, fs, k[i].shape == 2 ? st.muted : st.text, k[i].t, x, y);
+                x += textSize(fs, k[i].t).x + gapItem;
+            }
+            hold({a.x1, y, std::min(a.x2, x - gapItem), y + lh - 1});
+        };
+        drawKey(key1, 3, a.y2 - 2 * lh - s + 1);
+        drawKey(key2, 5, a.y2 - lh + 1);
+    }
+
+    // the scope: as big as the box allows, leaving a line round it for the compass letters (and room for the key)
     const int margin = lh + 4 * s;
-    const int R = std::min(W, H) / 2 - margin;
+    const int R = std::min(W, H - keyH) / 2 - margin;
     if (R < 24 * s)
         return; // too small to place anything honestly
-    const int cx = a.x1 + W / 2, cy = a.y1 + H / 2;
+    const int cx = a.x1 + W / 2, cy = a.y1 + (H - keyH) / 2;
 
     // where each node goes: its distance and bearing, then the outer ring a whole step past the farthest
     double km[kRadarNodes], brg[kRadarNodes], far = 0;
@@ -528,7 +573,7 @@ void RadarChart::draw(lv_layer_t *layer, const lv_area_t &a)
     // the marks: size by SNR (-15 dB small ... +12 dB large) when it is known, else small; the busiest last, on top
     lv_area_t mark[kRadarNodes];
     int mx[kRadarNodes], my[kRadarNodes], ext[kRadarNodes];
-    const int rMin = 3 * s, rMax = 7 * s;
+    const int rMin = rMinOf(s), rMax = 7 * s;
     for (size_t i = 0; i < n; i++) {
         const RadarNode &p = data.nodes[i];
         const bool snrKnown = p.hops == 0 || p.snr4 != 0;

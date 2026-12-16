@@ -245,6 +245,10 @@ std::string screenName(const std::string &s, size_t maxBytes);
 // box; spaces at either end trimmed and runs of them made one. Meant for screenName's output (well-formed UTF-8);
 // a broken sequence is dropped
 std::string fontSafe(const std::string &s, const lv_font_t *font);
+// text for a label in that font: each character it can't draw becomes its plain look-alike (fancy letters to plain
+// ones, accents dropped, curly quotes and dashes to ASCII, a middle dot to the bullet) or is left out, so nothing shows
+// a hollow box; spaces and newlines are kept. Plain ASCII comes back as it is. A broken UTF-8 sequence is dropped
+std::string tvText(const char *s, const lv_font_t *font);
 bool same(const Flow &a, const Flow &b);
 bool same(const Heat &a, const Heat &b);
 bool same(const std::vector<QPoint> &a, const std::vector<QPoint> &b);

@@ -801,7 +801,10 @@ int main(int argc, char **argv)
             const auto u = gApp->unreadWhere(mt ? mtChat : mcChat);
             return hz::Dashboard::Unread{u.dm + u.chan, u.from};
         };
-        dash.openOnZero = [](const uint8_t key[6]) { gApp->showNode(key); };
+        dash.openOnZero = [](const uint8_t key[6]) {
+            gApp->showNode(key);
+            gDash->setKeys(false); // the page is looked through on the Zero: the keys go with it, as for a chat
+        };
         dash.chats = [](size_t max) {
             std::vector<hz::Dashboard::ChatItem> v;
             for (const auto &c : gApp->chatsWhere([](const hx::ConvKey &) { return true; }, max))

@@ -603,7 +603,7 @@ int main() {
                 fails++;
             }
             if (!rx.have || rx.value10 != 150 || rx.hi10 < rx.value10 || rx.mark10 != 150 ||
-                rx.note.find("of the last 30 min") != 0 || rx.note.find("packets only") == std::string::npos) {
+                rx.note != "last 30 min, packets only" || g.note != "last 30 min, from the radio's counter") {
                 printf("mix: receive time %d (mark %d) \"%s\"\n", rx.value10, rx.mark10, rx.note.c_str());
                 fails++;
             }
@@ -660,9 +660,9 @@ int main() {
             char want[64];
             const uint32_t w = (uint32_t)(23 - first) * 3600 + now % 3600;
             if (w < 3600)
-                snprintf(want, sizeof want, "%llu packets, last %u min", (unsigned long long)sum, std::max<uint32_t>(1, w / 60));
+                snprintf(want, sizeof want, "%llu packets with a known path, last %u min", (unsigned long long)sum, std::max<uint32_t>(1, w / 60));
             else
-                snprintf(want, sizeof want, "%llu packets, last %u h", (unsigned long long)sum, (w + 1799) / 3600);
+                snprintf(want, sizeof want, "%llu packets with a known path, last %u h", (unsigned long long)sum, (w + 1799) / 3600);
             ins::Traffic none, thisHour, day, huge;
             thisHour.one[23] = 7;
             day.direct[0] = 1, day.more[23] = 2;
@@ -670,11 +670,11 @@ int main() {
             const uint32_t at = now / 3600 * 3600 + 1500; // 25 minutes into an hour
             if (!sum || hz::Dashboard::insightsTrafficNote(t, now) != want ||
                 hz::Dashboard::insightsTrafficNote(none, at) != "nothing heard yet" ||
-                hz::Dashboard::insightsTrafficNote(thisHour, at) != "7 packets, last 25 min" ||
-                hz::Dashboard::insightsTrafficNote(thisHour, at - 1500) != "7 packets, last 1 min" ||
-                hz::Dashboard::insightsTrafficNote(day, at) != "3 packets, last 23 h" ||
-                hz::Dashboard::insightsTrafficNote(day, at + 1800) != "3 packets, last 24 h" ||
-                hz::Dashboard::insightsTrafficNote(huge, at) != "309237645240 packets, last 23 h") {
+                hz::Dashboard::insightsTrafficNote(thisHour, at) != "7 packets with a known path, last 25 min" ||
+                hz::Dashboard::insightsTrafficNote(thisHour, at - 1500) != "7 packets with a known path, last 1 min" ||
+                hz::Dashboard::insightsTrafficNote(day, at) != "3 packets with a known path, last 23 h" ||
+                hz::Dashboard::insightsTrafficNote(day, at + 1800) != "3 packets with a known path, last 24 h" ||
+                hz::Dashboard::insightsTrafficNote(huge, at) != "309237645240 packets with a known path, last 23 h") {
                 printf("traffic note: \"%s\" (want \"%s\"), \"%s\"\n", hz::Dashboard::insightsTrafficNote(t, now).c_str(), want,
                        hz::Dashboard::insightsTrafficNote(day, at).c_str());
                 fails++;

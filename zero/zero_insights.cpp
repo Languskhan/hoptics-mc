@@ -62,10 +62,112 @@ std::string screenName(const std::string &s, size_t maxBytes)
     return dots ? o + "..." : o;
 }
 
-std::string fontSafe(const std::string &s, const lv_font_t *font)
+namespace
 {
-    if (!font)
-        return s;
+// a plain look-alike for a character the fonts have no glyph for (the TV's Montserrat is ASCII plus a few signs): the
+// "fancy text" letters people put in names (math alphabets, small capitals, circled and fullwidth letters), accented
+// Latin, and the typographic punctuation phones send (curly quotes, dashes, "..."). nullptr: none (the character is left
+// out). The result is ASCII except U+2022, which the caller checks against the font like any other character
+const char *lookAlike(uint32_t cp, char one[2])
+{
+    auto ch = [one](int c) -> const char * {
+        one[0] = (char)c;
+        one[1] = 0;
+        return one;
+    };
+    // U+00C0-U+017F: the base letter; '.' marks a character with none
+    static const char kLatin1[] = "AAAAAAACEEEEIIIIDNOOOOOxOUUUUYTsaaaaaaaceeeeiiiidnooooo/ouuuuyty";
+    static const char kExtA[] = "AaAaAaCcCcCcCcDdDdEeEeEeEeEeGgGgGgGgHhHhIiIiIiIiIiIiJjKkkLlLlLlLlLlNnNnNnnNnOoOoOoOoRrRrRrSsSsSsSsTt"
+                                "TtTtUuUuUuUuUuUuWwYyYZzZzZzs";
+    static_assert(sizeof(kLatin1) == 64 + 1 && sizeof(kExtA) == 128 + 1, "one letter per character");
+    if (cp >= 0xC0 && cp <= 0xFF)
+        return ch(kLatin1[cp - 0xC0]);
+    if (cp >= 0x100 && cp <= 0x17F)
+        return ch(kExtA[cp - 0x100]);
+    if (cp >= 0xFF01 && cp <= 0xFF5E) // fullwidth ASCII
+        return ch((int)(cp - 0xFEE0));
+    if (cp >= 0x1D400 && cp <= 0x1D6A3) { // math alphabets: 13 runs of A-Z a-z (the gaps in them are unassigned)
+        const uint32_t k = (cp - 0x1D400) % 52;
+        return ch(k < 26 ? 'A' + (int)k : 'a' + (int)(k - 26));
+    }
+    if (cp >= 0x1D7CE && cp <= 0x1D7FF) // math digits: 5 runs of 0-9
+        return ch('0' + (int)((cp - 0x1D7CE) % 10));
+    if (cp >= 0x24B6 && cp <= 0x24CF)
+        return ch('A' + (int)(cp - 0x24B6)); // circled capitals
+    if (cp >= 0x24D0 && cp <= 0x24E9)
+        return ch('a' + (int)(cp - 0x24D0)); // circled small letters
+    if (cp >= 0x2460 && cp <= 0x2468)
+        return ch('1' + (int)(cp - 0x2460)); // circled 1-9
+    if (cp >= 0x1F130 && cp <= 0x1F189 && (cp - 0x1F130) % 32 < 26) // squared and negative circled/squared capitals
+        return ch('A' + (int)((cp - 0x1F130) % 32));
+    if (cp >= 0x2080 && cp <= 0x2089)
+        return ch('0' + (int)(cp - 0x2080)); // subscript digits
+    if (cp >= 0x2074 && cp <= 0x2079)
+        return ch('4' + (int)(cp - 0x2074)); // superscript 4-9
+    switch (cp) {
+    case 0x2070: return ch('0');
+    case 0xB9: return ch('1');
+    case 0xB2: return ch('2');
+    case 0xB3: return ch('3');
+    // small capitals and other letter shapes
+    case 0x1D00: return ch('A');
+    case 0x0299: case 0x1D03: case 0x0181: return ch('B');
+    case 0x1D04: case 0x0187: return ch('C');
+    case 0x1D05: case 0x018A: return ch('D');
+    case 0x1D07: return ch('E');
+    case 0xA730: case 0x0191: return ch('F');
+    case 0x0262: case 0x0193: return ch('G');
+    case 0x029C: return ch('H');
+    case 0x026A: return ch('I');
+    case 0x1D0A: return ch('J');
+    case 0x1D0B: case 0x0198: return ch('K');
+    case 0x029F: case 0x1D0C: return ch('L');
+    case 0x1D0D: return ch('M');
+    case 0x0274: case 0x019D: return ch('N');
+    case 0x1D0F: return ch('O');
+    case 0x1D18: case 0x01A4: return ch('P');
+    case 0x0280: return ch('R');
+    case 0xA731: return ch('S');
+    case 0x1D1B: case 0x01AC: return ch('T');
+    case 0x1D1C: return ch('U');
+    case 0x1D20: case 0x01B2: return ch('V');
+    case 0x1D21: return ch('W');
+    case 0x028F: case 0x01B3: return ch('Y');
+    case 0x1D22: case 0x01B5: return ch('Z');
+    case 0x0180: return ch('b');
+    case 0x0188: return ch('c');
+    case 0x0192: return ch('f');
+    case 0x0199: return ch('k');
+    case 0x0272: return ch('n');
+    case 0x01A5: return ch('p');
+    case 0x01AD: return ch('t');
+    case 0x01B4: return ch('y');
+    case 0x01B6: return ch('z');
+    // punctuation
+    case 0x2018: case 0x2019: case 0x201A: case 0x201B: case 0x2032: case 0x02BC: case 0xB4: return ch('\'');
+    case 0x201C: case 0x201D: case 0x201E: case 0x2033: case 0xAB: case 0xBB: return ch('"');
+    case 0x2010: case 0x2011: case 0x2012: case 0x2013: case 0x2014: case 0x2015: case 0x2212: return ch('-');
+    case 0x2026: return "...";
+    case 0xB7: case 0x2219: case 0x22C5: case 0x30FB: return "\xE2\x80\xA2"; // middle dots: the font's bullet
+    case 0x221E: return "inf";
+    case 0xA0: case 0x2002: case 0x2003: case 0x2004: case 0x2005: case 0x2006: case 0x2007: case 0x2008: case 0x2009:
+    case 0x200A: case 0x202F: case 0x205F: case 0x3000: return ch(' ');
+    default: return nullptr;
+    }
+}
+
+// the font (with its fallbacks) has a real glyph for cp
+bool drawable(const lv_font_t *font, uint32_t cp)
+{
+    lv_font_glyph_dsc_t g;
+    return lv_font_get_glyph_dsc(font, &g, cp, 0) && !g.is_placeholder;
+}
+
+// what fontSafe and tvText share: each character the font can draw kept, one it can't swapped for its look-alike
+// when the font draws that, else left out. tidy: spaces trimmed and runs made one (names); otherwise spaces and
+// newlines are kept as they are (screen text)
+std::string fontText(const std::string &s, const lv_font_t *font, bool tidy)
+{
     std::string o;
     o.reserve(s.size());
     const size_t n = s.size();
@@ -84,18 +186,48 @@ std::string fontSafe(const std::string &s, const lv_font_t *font)
             i++;
             continue;
         }
-        lv_font_glyph_dsc_t g;
         if (cp == ' ') {
-            if (!o.empty() && o.back() != ' ') // one space where a dropped character left two
+            if (!tidy || (!o.empty() && o.back() != ' ')) // tidy: one space where a dropped character left two
                 o += ' ';
-        } else if (lv_font_get_glyph_dsc(font, &g, cp, 0) && !g.is_placeholder) {
+        } else if (cp == '\n') {
+            if (!tidy)
+                o += '\n';
+        } else if (drawable(font, cp)) {
             o.append(s, i, len);
+        } else {
+            char one[2];
+            const char *a = lookAlike(cp, one);
+            if (a && *a) {
+                // every character of the look-alike is ASCII but the bullet: the bullet's glyph is checked, else '-'
+                if ((unsigned char)a[0] >= 0x80)
+                    a = drawable(font, 0x2022) ? a : "-";
+                if (!(tidy && a[0] == ' ' && !a[1] && (o.empty() || o.back() == ' ')))
+                    o += a;
+            }
         }
         i += len;
     }
-    if (!o.empty() && o.back() == ' ') // leading spaces were never added; a trailing one goes
+    if (tidy && !o.empty() && o.back() == ' ') // leading spaces were never added; a trailing one goes
         o.pop_back();
     return o;
+}
+} // namespace
+
+std::string fontSafe(const std::string &s, const lv_font_t *font)
+{
+    return font ? fontText(s, font, true) : s;
+}
+
+std::string tvText(const char *s, const lv_font_t *font)
+{
+    if (!s)
+        return std::string();
+    bool ascii = true; // the usual case, and the cheap one: nothing to look up
+    for (const char *p = s; *p && ascii; p++)
+        ascii = (unsigned char)*p < 0x80;
+    if (ascii || !font)
+        return s;
+    return fontText(s, font, false);
 }
 
 namespace
