@@ -5756,7 +5756,7 @@ void App::loop(uint32_t ms)
     rmTick(); // answers a repeater being managed never sent
     wrTick(); // the same, for the web page
     // each save rewrites up to 96 KB of flash: never more than once every 30 s, however busy the mesh is
-    const bool gapOk = !chatsSavedAt || (uint32_t)(t - chatsSavedAt) >= 30000u; // unsigned: still right after the tick counter wraps
+    const bool gapOk = !chatsSavedAt || (int32_t)(t - chatsSavedAt) >= 30000;
     if (chatsChangedAt && ((!awake && gapOk) || (int32_t)(t - chatsChangedAt) >= 120000 ||
                            (chatsSoonAt && (int32_t)(t - chatsSoonAt) >= 5000 && gapOk)))
         saveChats();
