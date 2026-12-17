@@ -1,0 +1,2 @@
+08fee28a3576ee2e7705dd53028ca3b37be52a12d87d8927df63e3fbaca85228  heltec_rc32_repeater.factory.bin
+681ef6e13075fb9ab951acf9463769a104e30d367dbac8425bf577736f8653a5  heltec_rc32_repeater.update.bin
