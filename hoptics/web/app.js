@@ -1803,14 +1803,15 @@ const noiseWord = (nf, bw, floor) => { const f = Number.isFinite(floor) && floor
 const SITE_TONE = { nofilter: "--green", wideband: "--amber", cavity: "--amber", notch: "--amber", wonthelp: "--red", maybe: "--muted", needdata: "--muted" };
 const SITE_HELP = [
   ["What it measures", [
-    "The node only listens: nothing is transmitted for the test, and its radio settings are put back when it is done. It takes about two seconds.",
-    "1. The noise floor over the last day. It is the level the radio hears when nobody is talking. On MeshCore's 62.5 kHz channel quiet sites read about -115 to -120 dBm, and at -105 dBm or higher a site is noisy and weak signals get lost in it. A wider channel lets in more noise (3 dB for each doubling), so the node moves both lines up to match your bandwidth.",
-    "2. A gain test. The radio reads the noise floor in its normal (boosted) receive gain and again with less gain. The reading is the level at the antenna, so outside noise reads the same both ways. If it reads lower with less gain, the radio's front end is being overloaded by a strong signal, which is the problem a filter fixes. The two gains are only a few dB apart, so the node takes five pairs of readings and uses the middle one; this test supports the scan and is not proof by itself.",
-    "3. A scan from 860 to 960 MHz, 1 MHz at a time. Strong signals just outside the band (cell towers at 869-894 MHz, pagers around 929-932 MHz) are what desense a LoRa receiver. What counts is how strong they are at the radio, not how far they stand above the band: the SX1262's data sheet figures put the start of overload at roughly -45 to -35 dBm, so the node calls -50 dBm or more strong, and adds up a wide carrier's slices because all of it hits the radio at once.",
+    "The node only listens: nothing is transmitted for the test, and its radio settings are put back when it is done. The check itself takes about two seconds; after it the node keeps watching 860-960 MHz for 24 hours, a few points a minute (about 35 ms off the channel each time).",
+    "1. The noise floor over the last day: the node's own reading, the middle value of about one reading a second in each 5 minutes. (MeshCore's own floor number can freeze for a long time after a big jump in the noise, so the check doesn't use it.) It is the level the radio hears when nobody is talking. On MeshCore's 62.5 kHz channel quiet sites read about -115 to -120 dBm, and at -105 dBm or higher a site is noisy and weak signals get lost in it. A wider channel lets in more noise (3 dB for each doubling), so the node moves both lines up to match your bandwidth.",
+    "2. An amplifier test, on the Heltec V4.3 and V4-R8, whose receive amplifier can be switched to bypass. The node reads the level with it on and off. A clean amplifier can't make what reaches the antenna sound worse; if it reads clearly more than the physics allows (4 dB or more over), the amplifier is being overloaded, and running with it off is a free fix while you sort out a filter.",
+    "3. A gain test, on boards with no amplifier ahead of the radio chip. The radio reads the noise floor in its normal (boosted) receive gain and again with less gain. If it reads lower with less gain, the front end is being overloaded. On boards with an amplifier (Station G2, Heltec V4) this test hardly moves, so it isn't counted there.",
+    "4. A scan from 860 to 960 MHz on a 250 kHz grid. Each check reads a quarter of it; the 24-hour watch reads the rest, so bursty signals like pagers get caught. A level counts if it is there now, or was strong on two separate passes. Strong signals just outside the band (cell towers at 869-894 MHz, pagers around 929-932 MHz) are what desense a LoRa receiver. What counts is how strong they are at the radio, not how far they stand above the band: the SX1262's data sheet figures put the start of overload at roughly -45 to -35 dBm, so the node calls -50 dBm or more strong, and adds up a wide carrier's slices because all of it hits the radio at once.",
   ]],
   ["Which filter, and why", [
-    "Whole-band filter: a small board that passes all of 902-928 MHz. Fine against strong signals far from the band. Close to the band edges these boards only cut a few dB (measured: 2-7 dB at 894 and 930 MHz).",
-    "Cavity filter tuned to your channel: much sharper (measured: 48-71 dB at the same frequencies). It's the answer when strong signals sit right next to the band. It is tuned for one channel, so it has to be retuned if your mesh moves channel.",
+    "Whole-band filter: a small board that passes all of 902-928 MHz. Fine against strong signals far from the band. Close to the band edges these boards cut only a little.",
+    "Cavity filter tuned to your channel: much sharper. It's the answer when strong signals sit right next to the band. It is tuned for one channel, so it has to be retuned if your mesh moves channel.",
     "Notch filter: removes one strong signal and little else. Good for a single pager or a nearby transmitter.",
     "No filter: at a quiet site a filter only costs a little signal (its insertion loss, typically 0.5-2 dB). Leave it off.",
   ]],
@@ -1820,19 +1821,20 @@ const SITE_HELP = [
   ]],
   ["Getting a good answer", [
     "Run it on the radio where it lives, with its own antenna and coax, after it has been switched on for a day so the noise history is full.",
-    "To prove a filter works: fit it, leave the node a day, and run the check again. The noise floor and the gain test should both improve.",
+    "To prove a filter works: note the noise floor, which repeaters you hear and their SNR, fit the filter, and compare a day later at the same hours. Measured with the filter on, any clear SNR gain means it helps on receive; its loss on transmit is the price you pay.",
+    "Intermodulation: two strong signals outside the band can mix inside the radio and land right on your channel (at 2 x one minus the other). The node checks every pair of strong signals it has seen; a filter that cuts either one ends it.",
     "The rejection figure is what brings the strongest signal down to -60 dBm at the radio, rounded up to a 10 dB tier. The node's level readings are coarse, so treat it as a minimum to look for, not a measurement.",
-    "What the scan can miss: it listens to a 500 kHz slice every 1 MHz, so a narrow carrier that falls between two slices reads low; and a filter already on the board hides what it has removed.",
+    "What it can't see: a filter already on the board hides what it has removed; the amplifier's own overload point isn't published, so only the amplifier test speaks to it; and the radio chip's overload figures are published only up to 10 MHz away, while cell and pager bands sit 17-42 MHz away.",
   ]],
-  ["Experimental", [
-    "This is a first version. Its thresholds come from published testing (CSRA's MeshCore noise-floor figures, measured filter sweeps) and will be tuned from the community's before-and-after results. It is a guide to act on, not a lab measurement.",
+  ["Being tested", [
+    "This feature is being tested with the community. Its thresholds come from the SX1262 data sheet and published testing (CSRA's MeshCore noise-floor figures, RF Index filter sweeps), and they will be tuned from the test reports people send in: save one with the button above and post it in the Hoptics Discord. It is a guide to act on, not a lab measurement.",
   ]],
 ];
 V.site = {
   rep: null, polling: 0,
   build() {
     const v = $("v-site"), grid = el("div", "grid");
-    const pill = el("span", "pill", "EXPERIMENTAL"); pill.style.setProperty("--c", css("--amber"));
+    const pill = el("span", "pill", "TESTING"); pill.style.setProperty("--c", css("--amber"));
     const top = card("Site check: do I need a filter?", "c12", pill);
     this.head = top.appendChild(el("div", "sitehead"));
     this.verdict = this.head.appendChild(el("div", "siteverdict"));
@@ -1840,9 +1842,20 @@ V.site = {
     const row = el("div", "siterow");
     this.btn = el("button", "btn primary", "Run the check");
     this.btn.onclick = () => this.run();
-    this.note = el("span", "muted", "Listens for about 2 seconds. Nothing is sent.");
+    this.note = el("span", "muted", "Listens for about 2 seconds, then watches for 24 hours. Nothing is sent.");
     row.append(this.btn, this.note); top.append(row);
-    const sc = card("Scan, 860-960 MHz", "c8", el("span", "dim", "level in each 1 MHz step"));
+    // help test it: the tester saves a report file and posts it; the node sends nothing anywhere
+    const tc0 = card("Help test it", "c12");
+    tc0.append(el("p", "muted", "The site check is being tested. Every report helps tune it. Run the check (best after the node has been on a day), fill in the boxes below, save the report and post the file in the Hoptics Discord's site check testing channel. If you fit a filter later, save one report before and one a day after, at about the same time of day."));
+    tc0.append(el("p", "muted", "The file holds the check's numbers, the noise floor over the day, your board, firmware and radio settings, and what you type here. No node name, keys, position, contacts or messages."));
+    const tr = el("div", "siterow");
+    this.tSetup = el("input"); this.tSetup.maxLength = 60; this.tSetup.placeholder = "Your setup (e.g. roof mast 20 ft, 5 dBi, LMR-400)"; this.tSetup.autocomplete = "off";
+    this.tFilter = el("select");
+    for (const [k, t] of [["none", "No filter"], ["wideband", "Whole-band filter"], ["cavity", "Cavity filter"], ["notch", "Notch filter"], ["other", "Other filter"]]) { const o = el("option", "", t); o.value = k; this.tFilter.append(o); }
+    this.tModel = el("input"); this.tModel.maxLength = 40; this.tModel.placeholder = "Filter make and model (if any)"; this.tModel.autocomplete = "off";
+    const sv = el("button", "btn", "Save test report"); sv.onclick = () => this.saveReport();
+    tr.append(this.tSetup, this.tFilter, this.tModel, sv); tc0.append(tr);
+    const sc = card("Scan, 860-960 MHz", "c8", el("span", "dim", "level on a 250 kHz grid"));
     this.chart = new Chart(sc.appendChild(el("div")), { height: 230, type: "line", unit: " dBm", xTime: false, xFmt: (x) => Math.round(x) + " MHz", empty: "Run the check to see the scan" });
     const mc = card("Measurements", "c4"); this.meas = mc.appendChild(el("div", "kvlist"));
     const tc = card("What the node says", "c6"); this.text = tc.appendChild(el("div", "sitetext"));
@@ -1853,8 +1866,27 @@ V.site = {
       for (const p of ps) d.append(el("p", "", p));
       this.help.append(d);
     }
-    grid.append(top, sc, mc, tc, fc, hc); v.append(grid);
+    grid.append(top, tc0, sc, mc, tc, fc, hc); v.append(grid);
     this.load();
+  },
+  saveReport() {
+    const r = this.rep;
+    if (!r || !r.done) { toast("Run the check first"); return; }
+    // plain text only, cut to length: it goes in a file other people will read
+    const clip = (x, k) => String(x == null ? "" : x).replace(/[\u0000-\u001f\u007f]/g, " ").slice(0, k);
+    const n = me(), rd = (S.snap && S.snap.radio) || {};
+    const num = (x) => (Number.isFinite(x) ? x : null);
+    const out = {
+      format: "hoptics-sitecheck-report", v: 1, saved: new Date().toISOString(),
+      fw: clip(n.fw, 64), board: clip(n.board, 64),
+      radio: { freq: num(rd.freq), bw: num(rd.bw), sf: num(rd.sf), cr: num(rd.cr), tx: num(rd.tx), floor: num(rd.floor) },
+      tester: { setup: clip(this.tSetup.value, 60), filter: clip(this.tFilter.value, 12), filterModel: clip(this.tModel.value, 40) },
+      check: r,
+    };
+    const slug = clip(n.board, 30).replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "") || "node";
+    const a = el("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(out, null, 1)], { type: "application/json" }));
+    a.download = "hoptics-sitecheck-" + slug + "-" + new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-") + ".json"; a.click();
+    toast("Report saved. Post the file in the Discord's site check testing channel.");
   },
   async load() {
     try { const r = await API.site(); if (r) { this.rep = r; this.show(); } } catch (e) { /* the next look tries again */ }
@@ -1892,16 +1924,20 @@ V.site = {
     // the measurements, in words
     const kv = [], n = r.noise, g = r.gain, s = r.scan;
     if (n.median) kv.push(["Noise floor", n.median + " dBm typical, " + n.p95 + " worst"], ["Noise level", n.level + (n.n ? " (" + n.n + " readings)" : "")]);
-    if (g.has) kv.push(["Gain test", g.boosted + " / " + g.saving + " dBm"], ["Means", g.kind === "overload" ? "front end overloaded" : g.kind === "external" ? "noise from outside" : g.kind === "receiver" ? "quiet: the radio's own noise" : "-"]);
+    const a = r.amp || {}, im = r.im || {};
+    if (a.has) kv.push(["Amplifier test", a.off + " (bypass) / " + a.on + " (on) dBm"], ["Means", a.kind === "overload" ? "amplifier overloaded (" + a.over + " dB over)" : "behaves (" + (a.over >= 0 ? "+" : "") + a.over + " dB)"]);
+    if (g.has) kv.push(["Gain test", g.boosted + " / " + g.saving + " dBm"], ["Means", g.counts === false ? "not counted on this board" : g.kind === "overload" ? "front end overloaded" : g.kind === "external" ? "noise from outside" : g.kind === "receiver" ? "quiet: the radio's own noise" : "-"]);
+    if (im.hit) kv.push(["Intermod", im.f1.toFixed(2) + " + " + im.f2.toFixed(2) + " MHz land on your channel"]);
+    if (s.pts && s.pts.length) kv.push(["Watched", s.sweeps ? s.sweeps + " full sweeps" : "one quick look so far"]);
     if (s.pts && s.pts.length) kv.push(["In-band level", s.base + " dBm"], ["Strongest outside", s.dbm ? s.peak.toFixed(0) + " MHz, about " + s.dbm + " dBm" + (s.dbm >= s.strong ? (s.isolated ? " (one signal)" : "") : " (too weak to overload the radio)") : "nothing"]);
-    if (r.rejection) kv.push(["Rejection needed", "about " + r.rejection + " dB"]);
+    if (r.rejection) kv.push(["Rejection needed", r.rejOver ? "more than 60 dB" : "about " + r.rejection + " dB"]);
     if (r.tune && ["cavity", "notch", "wideband"].includes(r.verdict)) kv.push(["Must pass", r.tune.toFixed(3) + " MHz"], ["Power rating", r.ratingW + " W or more"]);
     this.meas.replaceChildren();
     for (const [k, val] of kv) this.meas.append(el("span", "", k), el("span", "", String(val)));
     this.text.textContent = r.text;
     // the scan, with the in-band level and the "strong" line (an absolute level at the radio) to read it against
-    if (s.pts && s.pts.length) {
-      const pts = s.pts.map((y, i) => [s.start + i * s.step, y]);
+    if (s.pts && s.pts.some((y) => y < 0)) {
+      const pts = s.pts.map((y, i) => [s.start + i * s.step, y]).filter((p) => p[1] < 0); // 0: not read yet
       const flat = (y) => [[pts[0][0], y], [pts[pts.length - 1][0], y]], strong = Number.isFinite(s.strong) ? s.strong : -50;
       this.chart.set([{ name: "Level", color: "--cyan", data: pts }, { name: "In-band level", color: "--green", data: flat(s.base) }, { name: "Strong (" + strong + " dBm)", color: "--amber", data: flat(strong) }]);
     } else this.chart.set([], { empty: "The scan didn't run (the radio was busy)" });

@@ -1,38 +1,55 @@
 // Hoptics-MC: the site check ("do I need a filter?"). MIT licence, see LICENSE.
 //
-// The radio measures three things, all receive-only (it never transmits for a test and puts its settings back):
-//   A. its noise floor over the last 24 hours (the 5-minute history the charts already keep),
-//   B. a gain step: the floor in boosted and in power-saving receive gain (SX1262 only),
-//   C. a scan from 860 to 960 MHz: the signal level in a 500 kHz slice every 1 MHz.
-// analyze() turns those into a verdict (no filter / which kind / a filter won't help), what to tune it to, how much
-// rejection and power rating it needs, and which measured filters fit. Pure C++: no Arduino, no LVGL, tested on a PC.
+// The radio measures, all receive-only (it never transmits for a test and puts its settings back):
+//   A. its noise floor over the last 24 hours: Hoptics' own sampler (NoiseSampler), the median of about one reading a
+//      second in each 5 minutes. Not MeshCore's floor: that one only accepts readings under its last value + 14 dB, so
+//      after a jump of more than 14 dB it freezes or lags far behind, and it is clamped at -120 dBm,
+//   B. an amplifier test, on boards whose receive amplifier can be switched off (Heltec V4.3 / V4-R8, KCT8103L): the
+//      level with it on and in bypass. A clean amplifier can't make the level at the antenna worse; if it reads clearly
+//      higher than Friis' formula allows, the amplifier is being overloaded (ampExcess()),
+//   C. a gain step: the level in boosted and power-saving receive gain. Only counted on boards with no amplifier ahead
+//      of the chip: behind 17-23 dB of amplification it moves the total noise figure by 0.05-0.3 dB,
+//   D. a scan from 860 to 960 MHz on a 250 kHz grid (500 kHz slices, so they overlap). A check reads a quarter of the
+//      grid at once (1 MHz steps, a different quarter each time); after a check the node keeps reading a few points a
+//      minute for 24 hours (Watch), so pagers and other bursty signals are caught. A level counts when it is there now
+//      or was seen on two separate sweeps (a car radio going past once doesn't decide the verdict),
+//   E. intermodulation: two strong signals outside the band whose product 2f1 - f2 lands on the channel.
+// analyze() turns those into a verdict, what to tune a filter to, how much rejection and power rating it needs, and
+// which measured filters fit. Pure C++: no Arduino, no LVGL, tested on a PC.
 //
-// Where each threshold comes from:
-//  - noise floor: thermal noise in the channel, -174 dBm/Hz + 10 log10(bandwidth) + a 6 dB receiver noise figure, is
-//    -120 dBm at 62.5 kHz; CSRA's MeshCore testing calls -115 to -120 quiet and -105 or higher noisy there. The bands
-//    are kept as floor + 8 dB and floor + 15 dB, so they stay right at every bandwidth (noiseBands()).
-//  - a "strong" signal is an absolute level at the radio, not a level above the band: the SX1262 data sheet (Semtech
-//    DS.SX1261-2, table 3-8) gives a third-order intercept of -5 dBm and 88 / 99 dB of blocking 1 / 10 MHz away from a
-//    signal 3 dB over sensitivity. Two tones at P dBm make an in-channel product at 3P + 10 dBm, which reaches the
-//    -120 dBm floor at P = -43 dBm; blocking starts between about -46 and -35 dBm. STRONG_DBM sits a little under that.
-//  - the gain step: receiver theory (an overloaded front end gets quieter with less gain). It is a heuristic: there is
-//    no published test of it on this chip, so it only ever supports the scan, and it is measured several times over.
-//  - the near/far split: measured filters (wide boards reject 2-7 dB at 894 and 930 MHz, cavities 48-71 dB).
-// What it cannot see: a carrier narrower than the gap between two scan slices (500 kHz every 1 MHz), and anything a
-// board's own front-end filter has already removed. To be tuned from the community's test results.
+// Where each threshold comes from (sources and checks: the "Hoptics Site Check - filter science, audit and accuracy
+// plan" doc):
+//  - noise floor: thermal noise in the channel, -174 dBm/Hz + 10 log10(bandwidth), plus the receiver's noise figure.
+//    The SX1262's is about 6 dB: its data sheet sensitivity (-137 dBm at SF12, -124 dBm at SF7, 125 kHz) minus thermal
+//    noise minus the demodulator's SNR limit (-20 / -7.5 dB) gives 6.0 / 6.5 dB. So -120 dBm at 62.5 kHz with no
+//    amplifier. CSRA's MeshCore testing calls -115 to -120 quiet and -105 or higher noisy; the bands are kept as
+//    floor + 8 dB and floor + 15 dB so they stay right at every bandwidth (noiseBands()).
+//  - a "strong" signal is an absolute level at the chip: the SX1262 data sheet (DS.SX1261-2, table 3-8) gives an IIP3
+//    of -5 dBm and 88 / 90 / 99 dB of blocking 1 / 2 / 10 MHz away (one unmodulated tone, SF12, the wanted signal 3 dB
+//    over sensitivity), so overload starts between about -46 and -35 dBm; two tones at P dBm make an in-channel
+//    product at 3P + 10 dBm, which reaches -120 dBm at P = -43 dBm. STRONG_DBM sits a little under that. Blocking
+//    further than 10 MHz away is not published: the cell and pager bands are 17-42 MHz away, so this extrapolates.
+//  - the near/far split: wide filter boards barely touch signals within ~30 MHz of the channel; a cavity is needed.
+// What it cannot see: anything the board's own front-end filter has already removed, and the amplifier's own overload
+// point (not published) except through the amplifier test. To be tuned from the community's test results.
 #pragma once
 #include <cstddef>
 #include <cstdint>
+#include <new>
+#include <type_traits>
 
 namespace hxsite
 {
 
 constexpr int MAX_NOISE = 288; // 24 h of 5-minute samples
-constexpr int MAX_SCAN = 128;
 
-// the scan the radio runs (UITask::siteScan): 860..960 MHz in 1 MHz steps
-constexpr float SCAN_START = 860.0f, SCAN_STEP = 1.0f;
-constexpr int SCAN_POINTS = 101;
+// the scan: 860..960 MHz on a 250 kHz grid. A check reads every 4th point (1 MHz steps, a different quarter each time,
+// SCAN_POINTS of them); the Watch fills the rest in afterwards. Each point is a 500 kHz slice, so neighbours overlap
+constexpr float SCAN_START = 860.0f, SCAN_STEP = 0.25f;
+constexpr int GRID_POINTS = 401; // 860.00 .. 960.00
+constexpr int MAX_SCAN = GRID_POINTS;
+constexpr int QUICK_EVERY = 4;   // a check reads 1 point in 4
+constexpr int SCAN_POINTS = 100; // ... 100 of them
 constexpr float SCAN_SLICE = 0.5f; // MHz the radio hears at each point
 // a signal outside the band this strong at the radio (dBm, all of it added up) can overload it; a filter should bring
 // it down to SAFE_DBM
@@ -51,7 +68,7 @@ void setBoardLna(float gainDb, float nfDb);
 float boardLnaDb();
 float boardLnaNf();
 // the level the chip reads at a perfectly quiet site (dBm): thermal noise in a channel bwKHz wide (62.5 when unknown)
-// plus the receiver's noise figure. The chip's own is 6 dB (the figure B&Q and Heltec both use for the SX1262); with
+// plus the receiver's noise figure. The chip's own is about 6 dB (from its data sheet sensitivity, see the top); with
 // an amplifier ahead of it, Friis' formula gives the pair's, and the amplifier's gain is added
 int thermalFloor(float bwKHz, float lnaDb, float lnaNf);
 inline int thermalFloor(float bwKHz) { return thermalFloor(bwKHz, boardLnaDb(), boardLnaNf()); }
@@ -65,14 +82,62 @@ int16_t g2OutputTenths(int8_t setting, float freqMhz);
 // Heltec: 11 gives about 22), up to the 28 dBm the board is rated for. Tenths of a dBm
 int16_t v4OutputTenths(int8_t setting);
 
+// The amplifier test (B): offDbm with the amplifier in bypass, onDbm with it on, both as the chip reads them. Returns
+// how many dB the "on" reading is above the most a clean amplifier of gainDb / nfDb could give (<= 0: it behaves).
+// From the "off" reading: outside noise = off minus the chip's own noise (Friis), then on = gain + outside noise +
+// the amplifier's own noise. Bypass loss and the gain's spread (21.5-23.5 dB measured) are why AMP_OVER is 4 dB.
+float ampExcess(int offDbm, int onDbm, float bwKHz, float gainDb, float nfDb);
+constexpr int AMP_OVER = 4;
+
+// Hoptics' own noise sampler (A): one reading at a time while the radio listens; take() gives the median of what came
+// in since the last take() and starts again. Half-dB bins from -140 to -20 dBm, so no readings are kept
+struct NoiseSampler {
+    static constexpr int BINS = 241;
+    uint16_t bin[BINS] = {};
+    uint32_t n = 0;
+    void add(float dbm);
+    // the median (dBm, rounded), or 0 if fewer than minN readings came in; clears either way
+    int16_t take(uint32_t minN = 10);
+};
+
+// The 24-hour watch (D): after a check the node keeps reading the grid, a few points at a time, and keeps for each point
+// the highest level, the latest, and on how many sweeps it was STRONG_DBM or more. Lives on the main loop: no lock
+struct Watch {
+    int16_t maxDbm[GRID_POINTS] = {};
+    int16_t lastDbm[GRID_POINTS] = {};
+    uint8_t strongSweeps[GRID_POINTS] = {};
+    uint16_t cursor = 0;   // the next grid point the background reads
+    uint16_t sweeps = 0;   // full passes of the grid so far
+    uint8_t quickRuns = 0; // checks run (each reads a different quarter)
+    uint32_t startMs = 0;
+    bool on = false;
+};
+constexpr uint32_t WATCH_MS = 24UL * 3600UL * 1000UL;
+constexpr uint32_t WATCH_EVERY_MS = 60000; // one chunk a minute
+constexpr int WATCH_CHUNK = 8;             // points per chunk (~35 ms off the channel)
+Watch &watch();
+void watchStart(uint32_t ms); // a check ran: watch for 24 h (keeps what is there if a watch is still running)
+bool watchActive(uint32_t ms);
+// a reading of grid points first, first + every, ... (n of them)
+void watchStore(int first, int every, const int16_t *dbm, int n);
+// what analyze() should use for each grid point: the highest level if it was strong on 2+ sweeps, else the latest;
+// 0 where nothing was read. Returns GRID_POINTS
+int watchLevels(int16_t *out, int max);
+// the next background chunk: the first grid point and how many (consecutive); moves the cursor on
+int watchNextChunk(int &first);
+
 struct Input {
     int16_t noise[MAX_NOISE] = {}; // noise floor samples (dBm), oldest first; 0 = no reading
     int nNoise = 0;
     bool hasGain = false;
     int16_t gainBoosted = 0, gainSaving = 0; // the floor (dBm) in each receive gain
-    int16_t scan[MAX_SCAN] = {};             // dBm in a 500 kHz slice at scanStart + i * scanStep
+    bool hasAmp = false;                     // the amplifier test ran
+    int16_t ampOff = 0, ampOn = 0;           // the level (dBm) with the amplifier in bypass and on
+    float ampGain = 0, ampNf = 0;            // that amplifier's gain and noise figure
+    int16_t scan[MAX_SCAN] = {};             // dBm in a 500 kHz slice at scanStart + i * scanStep; 0 = not read
     int nScan = 0;
     float scanStart = SCAN_START, scanStep = SCAN_STEP;
+    int16_t sweeps = 0;  // full background sweeps behind the scan
     float freq = 0;      // the radio's frequency (MHz)
     float bw = 0;        // its bandwidth (kHz); 0 = unknown, taken as 62.5
     float lnaDb = boardLnaDb(), lnaNf = boardLnaNf(); // a receive amplifier ahead of the chip (0: none)
@@ -81,6 +146,14 @@ struct Input {
     bool agcKnown = false;
     uint16_t agcSecs = 0; // MeshCore's periodic AGC reset (0 = off)
 };
+
+// back to the defaults above, built in place (no ~1.4 KB temporary on the stack, as `in = Input()` may make)
+static_assert(std::is_trivially_destructible<Input>::value, "reset() rebuilds Input in place");
+inline void reset(Input &in)
+{
+    in.~Input();
+    ::new (static_cast<void *>(&in)) Input();
+}
 
 enum class Verdict : uint8_t {
     NeedData,  // nothing measured yet
@@ -94,6 +167,7 @@ enum class Verdict : uint8_t {
 enum class Confidence : uint8_t { Low, Medium, High };
 enum class Level : uint8_t { Unknown, Quiet, Elevated, Noisy };
 enum class Gain : uint8_t { Unknown, ReceiverLimited, External, Overload };
+enum class Amp : uint8_t { Unknown, Clean, Overload };
 
 struct Result {
     Verdict verdict = Verdict::NeedData;
@@ -104,6 +178,8 @@ struct Result {
     int16_t median = 0, p95 = 0; // noise floor (dBm), 0 = unknown
     int samples = 0;             // noise samples used
     int8_t gainDelta = 0;        // saving - boosted (dB)
+    Amp amp = Amp::Unknown;
+    int8_t ampOver = 0;          // dB over what a clean amplifier gives (the amplifier test)
     bool scanned = false;
     int16_t baseline = 0;  // median in-band level of the scan (dBm)
     float peakMhz = 0;     // the strongest signal outside 902-928 MHz
@@ -112,9 +188,16 @@ struct Result {
     int16_t quietMax = 0, noisyMin = 0; // the noise-floor bands used (dBm)
     bool peakIsolated = false;
     uint8_t rejection = 0;  // rejection the filter needs at peakMhz (dB, a rough tier)
+    bool rejectionOver = false; // it needs more than 60 dB
+    bool im = false;            // two signals outside the band make a product on the channel
+    float imF1 = 0, imF2 = 0;   // 2 x imF1 - imF2 lands on the channel (MHz)
+    int16_t imDbm = 0;          // the product's level at the chip (dBm)
+    int16_t imOver = 0;         // how far above the chip's quiet level it is (dB)
+    int16_t sweeps = 0;         // full background sweeps behind the scan (0: just this check's quarter)
     float tuneMhz = 0;      // what to tune it to: the radio's own frequency
     float ratingW = 0;      // power rating to look for (W): twice what the board puts out, a safety margin (our rule)
     bool suggestAgc = false; // the AGC reset is off: try it first
+    bool suggestAmpOff = false; // the amplifier test found overload: run with it off ("fem rxgain") until it is fixed
 };
 
 Result analyze(const Input &in);
@@ -148,9 +231,11 @@ struct Report {
     int nScan = 0;
     int16_t gainBoosted = 0, gainSaving = 0;
     bool hasGain = false;
+    bool hasAmp = false;
+    int16_t ampOff = 0, ampOn = 0;
     uint32_t at = 0;      // when it finished (Unix time; 0: the node had no clock)
     uint32_t version = 0; // goes up with every finished check
-    char text[1400] = "";
+    char text[1800] = "";
 };
 constexpr uint32_t RUN_GAP_MS = 30000; // between checks, whoever asks: each one takes the radio off the air ~2 s
 enum class Ask : uint8_t { Started, Already, TooSoon };

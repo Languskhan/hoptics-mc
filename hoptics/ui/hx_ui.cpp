@@ -2550,7 +2550,7 @@ void App::buildMore(lv_obj_t *p)
     lv_obj_add_event_cb(ap, [](lv_event_t *) { self->applyCustom(); }, LV_EVENT_CLICKED, nullptr);
 
     // the site check: does this radio need a filter, which kind, tuned to what (listening only)
-    lv_obj_t *csc = card(moreSec[M_RADIO], "SITE CHECK (EXPERIMENTAL)");
+    lv_obj_t *csc = card(moreSec[M_RADIO], "SITE CHECK (TESTING)");
     lv_obj_t *sh = label(csc, F10, C_DIM,
                          "Do I need a filter, and which? It listens only: the noise floor over the last day, a short gain test and a scan from 860 to 960 "
                          "MHz (about 2 seconds, nothing is sent). Best on the radio where it stays, after a day switched on. "
@@ -3267,17 +3267,30 @@ bool App::writeSetting(const char *key, int32_t v)
 // a bare board, or the web page); blocks for about 2 seconds while the radio listens
 void App::runSiteCheck(void)
 {
-    static hxsite::Input in; // ~1 KB: kept off the stack
-    in = hxsite::Input();
+    static hxsite::Input in; // ~1.4 KB: kept off the stack
+    hxsite::reset(in);       // in place: `in = Input()` would build a stack temporary
     in.nNoise = m.noiseHistory(in.noise, hxsite::MAX_NOISE);
     if (in.nNoise <= 0) { // no history yet: at least today's reading
         in.noise[0] = m.stats().noiseFloor;
         in.nNoise = in.noise[0] ? 1 : 0;
     }
     in.hasGain = m.siteGainStep(in.gainBoosted, in.gainSaving);
-    in.nScan = m.siteScan(hxsite::SCAN_START, hxsite::SCAN_STEP, in.scan, hxsite::SCAN_POINTS);
-    if (in.nScan < 0 || in.nScan > hxsite::SCAN_POINTS)
-        in.nScan = 0;
+    in.hasAmp = m.siteAmpTest(in.ampOff, in.ampOn, in.ampGain, in.ampNf);
+    // a quarter of the 250 kHz grid now (1 MHz steps, a different quarter each check); the 24-hour watch, started or
+    // kept going here, reads the rest a few points a minute. The verdict uses everything the watch has so far
+    const uint32_t tk = lv_tick_get();
+    hxsite::watchStart(tk);
+    hxsite::Watch &w = hxsite::watch();
+    const int phase = w.quickRuns++ % hxsite::QUICK_EVERY;
+    int16_t quick[hxsite::SCAN_POINTS];
+    int nq = m.siteScan(hxsite::SCAN_START + hxsite::SCAN_STEP * (float)phase, hxsite::SCAN_STEP * (float)hxsite::QUICK_EVERY, quick,
+                        hxsite::SCAN_POINTS);
+    if (nq < 0 || nq > hxsite::SCAN_POINTS)
+        nq = 0;
+    hxsite::watchStore(phase, hxsite::QUICK_EVERY, quick, nq);
+    in.nScan = hxsite::watchLevels(in.scan, hxsite::MAX_SCAN);
+    in.scanStart = hxsite::SCAN_START, in.scanStep = hxsite::SCAN_STEP;
+    in.sweeps = (int16_t)std::min<int>(w.sweeps, 30000);
     const Radio rd = m.radio();
     in.freq = rd.freq;
     in.bw = rd.bw;
@@ -3292,8 +3305,11 @@ void App::runSiteCheck(void)
     in.agcSecs = (uint16_t)std::max<int32_t>(0, std::min<int32_t>(agc, 65535));
     hxsite::Report &rp = hxsite::report();
     rp.r = hxsite::analyze(in);
-    rp.radioBusy = !in.hasGain && !in.nScan;
+    rp.radioBusy = !in.hasGain && !in.hasAmp && !nq;
     rp.hasGain = in.hasGain;
+    rp.hasAmp = in.hasAmp;
+    rp.ampOff = in.ampOff;
+    rp.ampOn = in.ampOn;
     rp.gainBoosted = in.gainBoosted;
     rp.gainSaving = in.gainSaving;
     rp.nScan = in.nScan;
@@ -5853,8 +5869,8 @@ void App::webSite(std::string &o)
 {
     const hxsite::Report &rp = hxsite::report();
     const hxsite::Result &r = rp.r;
-    o.reserve(2560);
-    jsf(o, "{\"ver\":%lu,\"running\":%s,\"done\":%s,\"wait\":%lu", (unsigned long)rp.version, hxsite::pending() ? "true" : "false",
+    o.reserve(5120);
+    jsf(o, "{\"rev\":2,\"ver\":%lu,\"running\":%s,\"done\":%s,\"wait\":%lu", (unsigned long)rp.version, hxsite::pending() ? "true" : "false",
         rp.done ? "true" : "false", (unsigned long)hxsite::waitLeft(lv_tick_get()));
     if (!rp.done) {
         o += '}';
@@ -5867,16 +5883,28 @@ void App::webSite(std::string &o)
     jsStr(o, hxsite::headline(r.verdict));
     jsf(o, ",\"noise\":{\"median\":%d,\"p95\":%d,\"n\":%d,\"level\":\"%s\",\"quiet\":%d,\"noisy\":%d}", r.median, r.p95, r.samples, lv,
         r.quietMax, r.noisyMin);
-    jsf(o, ",\"gain\":{\"has\":%s,\"boosted\":%d,\"saving\":%d,\"delta\":%d,\"kind\":\"%s\"}", rp.hasGain ? "true" : "false", rp.gainBoosted,
-        rp.gainSaving, r.gainDelta, gk);
-    jsf(o, ",\"scan\":{\"start\":%.1f,\"step\":%.1f,\"base\":%d,\"peak\":%.1f,\"excess\":%d,\"dbm\":%d,\"strong\":%d,\"isolated\":%s,\"pts\":[",
-        (double)hxsite::SCAN_START, (double)hxsite::SCAN_STEP, r.scanned ? r.baseline : 0, jsNum(r.peakMhz), r.peakExcess, r.scanned ? r.peakDbm : 0,
+    jsf(o, ",\"gain\":{\"has\":%s,\"boosted\":%d,\"saving\":%d,\"delta\":%d,\"kind\":\"%s\",\"counts\":%s}", rp.hasGain ? "true" : "false",
+        rp.gainBoosted, rp.gainSaving, r.gainDelta, gk, r.lna ? "false" : "true");
+    const char *ak = r.amp == hxsite::Amp::Overload ? "overload" : r.amp == hxsite::Amp::Clean ? "clean" : "unknown";
+    jsf(o, ",\"amp\":{\"has\":%s,\"off\":%d,\"on\":%d,\"over\":%d,\"kind\":\"%s\"}", rp.hasAmp ? "true" : "false", rp.ampOff, rp.ampOn,
+        r.ampOver, ak);
+    jsf(o, ",\"im\":{\"hit\":%s,\"f1\":%.2f,\"f2\":%.2f,\"dbm\":%d,\"over\":%d}", r.im ? "true" : "false", jsNum(r.imF1), jsNum(r.imF2),
+        r.imDbm, r.imOver);
+    jsf(o, ",\"scan\":{\"sweeps\":%d,\"start\":%.2f,\"step\":%.2f,\"base\":%d,\"peak\":%.1f,\"excess\":%d,\"dbm\":%d,\"strong\":%d,\"isolated\":%s,\"pts\":[",
+        (int)r.sweeps, (double)hxsite::SCAN_START, (double)hxsite::SCAN_STEP, r.scanned ? r.baseline : 0, jsNum(r.peakMhz), r.peakExcess, r.scanned ? r.peakDbm : 0,
         hxsite::STRONG_DBM, r.peakIsolated ? "true" : "false");
     const int n = std::max(0, std::min(rp.nScan, hxsite::MAX_SCAN));
     for (int i = 0; i < n; i++)
         jsf(o, i ? ",%d" : "%d", rp.scan[i]);
-    jsf(o, "]},\"tune\":%.3f,\"rejection\":%u,\"ratingW\":%.0f,\"agc\":%s,\"filters\":[", jsNum(r.tuneMhz), (unsigned)r.rejection,
-        jsNum(r.ratingW), r.suggestAgc ? "true" : "false");
+    // the day's noise floor, 5-minute values oldest first: for test reports (the page saves them, nothing is sent)
+    static int16_t hist[hxsite::MAX_NOISE];
+    const int nh = std::max(0, std::min(m.noiseHistory(hist, hxsite::MAX_NOISE), hxsite::MAX_NOISE));
+    o += "],\"hist\":[";
+    for (int i = 0; i < nh; i++)
+        jsf(o, i ? ",%d" : "%d", hist[i]);
+    jsf(o, "]},\"tune\":%.3f,\"rejection\":%u,\"rejOver\":%s,\"ratingW\":%.0f,\"agc\":%s,\"ampOff\":%s,\"filters\":[", jsNum(r.tuneMhz),
+        (unsigned)r.rejection, r.rejectionOver ? "true" : "false", jsNum(r.ratingW), r.suggestAgc ? "true" : "false",
+        r.suggestAmpOff ? "true" : "false");
     const hxsite::Filter *fl[8];
     const int nf = hxsite::matchFilters(r, fl, 8);
     for (int i = 0; i < nf; i++) {
