@@ -10,6 +10,9 @@
 #include "hx_parse.h"
 #include "hx_sitecheck.h"
 #include "hx_sd.h"
+#ifdef HOPTICS_CITY
+#include <ff.h>
+#endif
 #include "map/hx_tiles.h"
 #include "hx_hal.h"
 #include <Preferences.h>
@@ -194,7 +197,7 @@ void UITask::loop()
     static uint32_t askedAt = 0; // a web update waiting for a tap: asked (again if the screen was rebuilt), dropped after two minutes
     if (!hxota::waiting())
         askedAt = 0;
-    else if (!askedAt || millis() - askedAt <= 120000) {
+    else if (!askedAt || (int32_t)(millis() - askedAt) <= 120000) {
         if (!askedAt)
             askedAt = millis() | 1;
         if (app)
@@ -209,7 +212,7 @@ void UITask::loop()
     if (hxota::restartWanted) { // an update came in: restart once the page has its answer
         if (!restartAt)
             restartAt = millis() | 1;
-        else if (millis() - restartAt > 1500) {
+        else if ((int32_t)(millis() - restartAt) > 1500) {
             hxlog::line("restarting into the update");
             writeSaves();
             hxlog::save();
@@ -293,6 +296,9 @@ void UITask::loop()
     feedTick();
     load.feed += micros() - t;
     gpsTick();
+#ifdef HOPTICS_CITY
+    cityTick(ms);
+#endif
     // the screen: LVGL runs when one of its timers is due (it says when the next one is), and at once after a key or a
     // touch so the answer shows on the next frame; it redraws only what changed
     histTick(ms);
@@ -534,7 +540,7 @@ void UITask::decode(const uint8_t *raw, int len, hx::Packet &p) const
             ChannelDetails d;
             for (int c = 0; c < MAX_GROUP_CHANNELS; c++)
                 if (the_mesh.getChannel(c, d) && d.name[0] && d.channel.hash[0] == pay[0]) {
-                    snprintf(p.from, sizeof(p.from), "#%s", d.name);
+                    snprintf(p.from, sizeof(p.from), "%s%s", d.name[0] == '#' ? "" : "#", d.name); // #hashtag channels already start with #
                     break;
                 }
         }
@@ -678,8 +684,10 @@ hx::Stats UITask::stats() const
 #endif
     s.airtimeTxMs = the_mesh.getTotalAirTime();
     s.uptimeS = millis() / 1000;
-    s.lastRssi = (int16_t)radio_driver.getLastRSSI();
-    s.lastSnr4 = (int8_t)(radio_driver.getLastSNR() * 4);
+    if (s.rx) { // until a packet is heard the chip's status register holds leftovers, not a reading
+        s.lastRssi = (int16_t)radio_driver.getLastRSSI();
+        s.lastSnr4 = (int8_t)(radio_driver.getLastSNR() * 4);
+    }
     return s;
 }
 
@@ -1844,8 +1852,14 @@ bool UITask::writeData(const char *name, const std::string &data)
 
 bool UITask::loadData(const char *name, std::string &out) const
 {
-    char path[32];
+    char path[32], tmp[36];
     snprintf(path, sizeof(path), "/hx_%s", name);
+    snprintf(tmp, sizeof(tmp), "%s.new", path);
+    // writeData removes the old file before renaming the new one in (SPIFFS can't rename over a file). Power lost
+    // between the two leaves only the .new copy, which was written and closed by then: take it, so the data
+    // isn't lost. The readers check what they load, so a damaged copy keeps what reads cleanly.
+    if (!SPIFFS.exists(path) && SPIFFS.exists(tmp) && !SPIFFS.rename(tmp, path))
+        return false;
     if (!SPIFFS.exists(path))
         return false;
     File f = SPIFFS.open(path, FILE_READ);
@@ -2373,6 +2387,169 @@ bool UITask::channelWebKey(size_t i, char out[33]) const
         snprintf(out + b * 2, 3, "%02x", d.channel.secret[b]);
     return true;
 }
+
+#ifdef HOPTICS_CITY
+// ---- city locator (hx_city.h): "Now in Orangevale" from the GPS fix and /cities.bin on the card
+namespace
+{
+constexpr uint32_t CITY_PIECE = 8192;       // bytes read per loop pass: ~16 ms at the card's 4 MHz
+constexpr uint32_t CITY_EVERY = 10000;      // a lookup every 10 s
+constexpr uint32_t CITY_LOOK_AGAIN = 60000; // no card or no file yet: look again a minute later
+const char *const CITY_PATH = "/cities.bin";
+} // namespace
+
+void UITask::cityLoadEnd(City result)
+{
+    if (cityFile) {
+        FIL *f = (FIL *)cityFile;
+        if (!hxsd::run([&] { f_close(f); }))
+            f_close(f); // opened for reading: closing it doesn't write to the card
+        heap_caps_free(f);
+        cityFile = nullptr;
+    }
+    if (result != City::Ready) {
+        hxcity::unload();
+        heap_caps_free(cityBuf);
+        cityBuf = nullptr;
+    }
+    cityState = result;
+    cityNext = millis(); // look up at once (Ready), or wait for the next try
+    if (result == City::Ready)
+        hxlog::line("city locator: %d places loaded", hxcity::count()); // no place names: the log holds no positions
+    else if (result == City::Bad)
+        hxlog::line("city locator: %s is not a city file (or is damaged)", CITY_PATH);
+    else if (result == City::NoMemory)
+        hxlog::line("city locator: not enough memory for %u KB", (unsigned)(cityLen / 1024));
+    if (app && (result == City::Bad || result == City::NoMemory || result == City::TooBig))
+        app->toast(result == City::NoMemory ? "Not enough memory for cities.bin" : "cities.bin couldn't be read: not a city file");
+}
+
+// one piece of the file per pass, so the radio and the screen keep going while a 2 MB file comes in
+void UITask::cityLoadStep(void)
+{
+    FIL *f = (FIL *)cityFile;
+    const size_t want = std::min<size_t>(CITY_PIECE, cityLen - cityGot);
+    UINT got = 0;
+    FRESULT fr = FR_INT_ERR;
+    if (!hxsd::run([&] { fr = f_read(f, cityBuf + cityGot, (UINT)want, &got); }))
+        return; // the card is busy: next pass
+    if (fr != FR_OK || got != want) { // a read error, or the file shrank under us
+        cityBadSize = (int64_t)cityLen;
+        cityLoadEnd(City::Bad);
+        return;
+    }
+    cityGot += got;
+    if (cityGot < cityLen)
+        return;
+    if (hxcity::load(cityBuf, cityLen)) {
+        cityLoadEnd(City::Ready);
+    } else {
+        cityBadSize = (int64_t)cityLen;
+        cityLoadEnd(City::Bad);
+    }
+}
+
+void UITask::cityTick(uint32_t ms)
+{
+    if (cityState == City::Loading) {
+        cityLoadStep();
+        return;
+    }
+    if ((int32_t)(ms - cityNext) < 0)
+        return;
+    LocationProvider *lp = sensors ? sensors->getLocationProvider() : nullptr;
+    if (!lp || !lp->isValid()) { // no fix: what shows stays as it was (the last place we know)
+        cityNext = ms + CITY_EVERY;
+        return;
+    }
+    if (cityState != City::Ready) {
+        cityNext = ms + CITY_LOOK_AGAIN;
+        if (cityState == City::NoMemory || cityState == City::TooBig)
+            return; // a restart tries again
+        if (!hxsd::mounted()) {
+            cityState = City::NoCard;
+            return;
+        }
+        const int64_t size = hxsd::fileSize(CITY_PATH);
+        if (size < 0) {
+            cityState = City::NoFile;
+            return;
+        }
+        if (cityState == City::Bad && size == cityBadSize)
+            return; // the same file we refused: wait for a different one
+        if (size < 8 || (uint64_t)size > hxcity::MAX_FILE) {
+            cityBadSize = size;
+            cityState = size < 8 ? City::Bad : City::TooBig;
+            return;
+        }
+        cityLen = (size_t)size;
+        cityGot = 0;
+        cityBuf = (uint8_t *)heap_caps_malloc(cityLen, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT); // PSRAM only: never internal RAM
+        FIL *f = (FIL *)heap_caps_malloc(sizeof(FIL), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        if (!cityBuf || !f) {
+            heap_caps_free(f);
+            cityLoadEnd(City::NoMemory);
+            return;
+        }
+        FRESULT fr = FR_INT_ERR;
+        if (!hxsd::run([&] {
+                char fat[32];
+                hxsd::fatPath(fat, sizeof(fat), CITY_PATH);
+                fr = f_open(f, fat, FA_READ);
+            }) ||
+            fr != FR_OK) {
+            heap_caps_free(f);
+            heap_caps_free(cityBuf);
+            cityBuf = nullptr;
+            cityState = City::NoFile; // busy or gone: a minute later
+            return;
+        }
+        cityFile = f;
+        cityState = City::Loading;
+        return;
+    }
+    cityNext = ms + CITY_EVERY;
+    char name[hxcity::MAX_NAME + 1];
+    hxcity::lookup((int32_t)lp->getLatitude(), (int32_t)lp->getLongitude(), name, sizeof(name));
+    if (citySteady.feed(name) && name[0] && app) {
+        char msg[96];
+        snprintf(msg, sizeof(msg), "Now in %s", citySteady.shown());
+        app->toast(msg);
+    }
+}
+
+bool UITask::cityInfo(char *out, size_t n) const
+{
+    if (!out || !n)
+        return false;
+    switch (cityState) {
+    case City::Ready:
+        snprintf(out, n, "%s", citySteady.shown()[0] ? citySteady.shown() : "Outside any city or town");
+        break;
+    case City::Loading:
+        snprintf(out, n, "Loading cities.bin (%u%%)", (unsigned)(cityLen ? cityGot * 100 / cityLen : 0));
+        break;
+    case City::NoCard:
+        snprintf(out, n, "Needs a microSD card");
+        break;
+    case City::NoFile:
+        snprintf(out, n, "Put cities.bin on the card");
+        break;
+    case City::Bad:
+        snprintf(out, n, "cities.bin isn't a city file");
+        break;
+    case City::TooBig:
+        snprintf(out, n, "cities.bin is over 4 MB");
+        break;
+    case City::NoMemory:
+        snprintf(out, n, "Not enough memory for cities.bin");
+        break;
+    default:
+        snprintf(out, n, "Waiting for a GPS fix");
+    }
+    return true;
+}
+#endif
 
 void UITask::histTick(uint32_t ms)
 {

@@ -24,6 +24,8 @@ Keys (the Cardputer Zero's printed legends)
   ctrl + D             the TV: Hoptics or the Pi desktop (see "The TV and the Pi desktop" below)
   ctrl + T             the Zero's keys drive the TV dashboard, or come back (see "Using the TV" below)
   ctrl + Q             close Hoptics and go to the home screen (the radio keeps running)
+  ctrl + L             refresh the screens: the TV's mode set again and everything drawn again
+                       (a TV that changed size makes Hoptics restart to fit it)
 
 Two radios at once: plug a MeshCore companion board into USB, then add to /etc/hoptics-zero/hoptics-zero.env:
   HOPTICS_ARGS=--radio cap=tcp:127.0.0.1:5000 --radio usb0=serial:/dev/ttyACM0
@@ -39,13 +41,77 @@ hoptics-zero). Plug the TV in before or after: one plugged in later shows the da
 shows packets per minute (MeshCore and Meshtastic), the noise floor over 24 hours, the most-heard nodes, the
 repeaters you hear through, and a live list. It starts from the packet log, so the last 24 hours are there right
 away. Add --hdmi-mirror to show the Zero's screens instead.
-Next to each section's title, tabs show unread messages (who from, never the text), new nodes and a radio that's
-offline.
+TV showing only a zoomed-in corner? Some TVs don't offer 1080p to the Zero, so HDMI falls back to a smaller mode
+under the 1080p picture (Hoptics says so on the Zero about 8 seconds after the TV comes on). Fix it with
+sudo hoptics-tv-mode 1080p (or 720p), then sudo reboot. It backs up the boot line first (cmdline.txt.hoptics-bak);
+sudo hoptics-tv-mode auto takes it out again, and plain hoptics-tv-mode shows what's set. The installer's
+--tv-mode 1080p does the same.
+Next to each section's title, tabs show unread messages (who from), new nodes and a radio that dropped out (one
+set up but never plugged in only says "not connected" in the top line).
+Click the unread tab and the Messages page opens on the newest unread chat. Click the new nodes tab and Nodes shows
+only the nodes first heard in the last hour (the New filter).
+Messages (a tab in the header too): your chats down the left, newest first, and the chosen one's latest lines on
+the right. Click a chat to read it; showing it marks it read on the Zero too. Message text shows on the TV, so
+anyone in the room can read it. "Reply on the Zero" opens the chat on the Zero, with the keys, to type an answer.
 
-Using the TV: the dashboard has two pages, Deck (the overview) and Nodes (every node heard in 24 hours), and each
-node has its own page. Plug a USB mouse into the Zero (or use a Bluetooth one already paired) and click anything: a
+Insights (a tab in the header): two views of three charts each, Mesh and Radio (the buttons next to the title),
+updated every 5 seconds. Mesh:
+  Relay flow (MeshCore, since Hoptics started, with the log's last 24 hours): who you hear on the left, the
+  repeater that passed each packet to you last in the middle ("Direct" when you heard the sender itself), you on
+  the right. The wider a band, the more packets went that way. The quietest nodes are joined as "Others" and the
+  quietest repeaters as "Other repeaters". "Hash ab" is a repeater Hoptics can't name: it isn't in your contacts,
+  or two repeaters share that start of a key. Meshtastic isn't in it: its packets don't say which node relayed them.
+  Activity, 24 h: one row per busy node (MeshCore and Meshtastic), one square per hour, this hour on the right.
+  The lighter a square, the more was heard from that node (its own packets and what it relayed) in that hour.
+  Link quality: each node with a signal of its own, further right the stronger (RSSI, its average), higher the
+  cleaner (SNR, its last). Bigger means more packets in the last 24 hours; a diamond is a repeater; the colour is
+  how its latest packet reached you (direct, or through 1, 2, 3 or more hops; a repeater that passes packets on
+  to you is direct, as you hear it yourself). The axes zoom to the nodes heard.
+  The green band (SNR +5 dB and up) is a solid link, amber is usable, and red, under the dashed line, is at the
+  edge: that line is the weakest SNR your MeshCore radio's spreading factor can still decode (SF7 -7.5 dB,
+  SF9 -12.5 dB, SF12 -20 dB).
+Radio:
+  Where they are: a scope with you in the middle, north up. Each node heard in the last 24 hours that put a
+  position in its adverts sits at its bearing and distance from yours; the rings say how far. It needs your own
+  position: the one your MeshCore radio advertises (set it in its settings), or a GPS fix. A position farther than
+  300 km is taken as a mistake and only counted. Colours and diamonds as in Link quality.
+  Traffic, 24 h: packets an hour, this hour on the right, stacked by how they reached you: heard straight from the
+  sender, through one repeater, through two or more (MeshCore by the path a flood took, Meshtastic by the hop count
+  it reports). A MeshCore packet sent on a fixed route doesn't say how many hops it took, so it isn't in it. The line
+  is the noise floor, the average of that hour's readings.
+  Packet mix: what kinds of packets were heard (both radios, the last 24 hours, or as far back as its packet log
+  goes if less), the busiest kinds by name and the rest as Other. Beside it three gauges, each against a mark:
+    Your transmit time: how much of the last hour your MeshCore radio spent sending, from its own counter, against
+    your average since the readings began (Hoptics started, the radio restarted or was swapped, or its stats
+    stopped for over 10 minutes: each starts the readings again). It needs 10 minutes of readings. No legal
+    limit is drawn: the US 915 MHz band has none for this, and Hoptics doesn't know which rules apply where you are.
+    Noise floor: the radio's latest reading against its usual (the middle of the last 24 hours' readings; it
+    needs half an hour of readings, and until then there is no mark).
+    Time receiving: how much of the last hour the radio spent receiving packets, from its own counter, against
+    your average, as for transmit time. Packets only: noise and signals it couldn't decode aren't counted, so it
+    is not how busy the channel is. If the radio's firmware doesn't report it, the gauge says so.
+  The radar's key, bottom left: diamond a repeater, dot any other node, the colour how it came, bigger a stronger
+  signal.
+
+Packets (from any chart): click a part of a chart with the mouse and the Packets page opens on just the packets
+behind it, from the last 24 hours, newest first:
+  Relay flow: a node on the left (its packets), a repeater in the middle (what it carried to you last; "Direct",
+  "Other repeaters" too). Activity: a node's name (its packets and what it relayed), or one square (that hour).
+  Link quality and Where they are: a node. Traffic: an hour, or one colour in it (that hour, that way of coming).
+  Packet mix: a kind (Other: every kind not named).
+  With the keys, OK on a chart opens all of its packets. A node's own page has "Its packets" too.
+  Each part of what's shown is a button at the top: click it to drop it and see more. Click a packet for all of it:
+  when and by which radio, its kind, who sent it, the signal, whether it was flooded or routed, its path hop by hop
+  (each repeater named where Hoptics knows it), its size, hash, the sender's key and position. For packets heard
+  since Hoptics started, the bytes too, as they came off the air, with MeshCore's header taken apart (route,
+  kind, path, and the advert, message or channel fields that aren't sealed). The buttons under it open the
+  sender's page, or the packets from the same node, through the same last repeater, or of the same kind.
+  The list stays put while you read it: "N new" at the top brings it up to date. Page up/down or the wheel scroll it.
+
+Using the TV: the dashboard has four pages, Deck (the overview), Nodes (every node heard in 24 hours), Messages
+and Insights, each node has its own page, and every chart opens its packets (Packets, above). Plug a USB mouse into the Zero (or use a Bluetooth one already paired) and click anything: a
 tile opens the Nodes page filtered or sorted to match, a name opens that node, a point on a chart shows its time
-and counts. The wheel scrolls the Nodes list, the right button goes back. A cursor shows while the mouse moves.
+and counts. The wheel scrolls the Nodes list, the right button goes back. A cursor shows while the mouse is in use and hides after 30 seconds at rest.
 Keyboards: ctrl+T on the Zero hands its keys to the TV (the header says "Keys on the TV"); ctrl+T again, or ESC
 on the Deck, gives them back. A USB or Bluetooth keyboard works the same way. With the keys on the TV:
   arrows               move the highlight (on a chart: pick a point)

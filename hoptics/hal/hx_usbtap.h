@@ -8,6 +8,7 @@
 // line left unfinished for a second, or longer than any command, is ended there, so it can't hold up the app.
 #pragma once
 #include <stdint.h>
+#include <string.h>
 #ifdef ARDUINO
 #include <Arduino.h>
 #endif
@@ -30,10 +31,11 @@ struct Split {
     // then the rest, then '\n' when the line ends or is cut short). Anything else is dropped, as MeshCore would
     template <class A, class C> void take(uint8_t c, uint32_t now, A app, C cmd)
     {
-        if (now - lastAt > LINE_IDLE_MS) { // quiet for a second: whatever line was open is over
+        if (now - lastAt > LINE_IDLE_MS) { // quiet for a second: whatever line or frame was open is over
             if (inCmd)
                 cmd('\n');
             inCmd = false, pre = 0;
+            state = IDLE, left = 0; // a stray '<' or a junk length can't swallow what comes next (hx lines included)
         }
         lastAt = now;
         switch (state) {
@@ -87,13 +89,39 @@ struct Split {
 // body. A computer that holds the port open without reading (no app running, a stuck terminal) would make every
 // write wait in the USB driver and stall the radio. So a frame goes out whole or not at all: its header waits at
 // most WAIT_MS for room, and if none comes the port counts as stalled and frames are dropped at once, with no more
-// waiting, until there is room again. Other writes never wait. The host tests run it: harness/parse
+// waiting, until there is room again. Other writes never wait.
+// A frame bigger than the driver's whole buffer (the Station G2's TinyUSB CDC holds 64 bytes) can never fit at once:
+// it starts only when the buffer is empty and goes out in pieces as the computer reads, waiting at most FRAME_MS in
+// all. Once its header is out the computer expects exactly that many bytes, so whatever is left at FRAME_MS is kept
+// (owe) and sent first as room comes back (drain(), from every write and every read); nothing else goes out until
+// it has, so the framing never breaks. The host tests run it: harness/parse
 struct Guard {
     static constexpr uint32_t WAIT_MS = 20;
+    static constexpr uint32_t FRAME_MS = 50;  // the most a frame sent in pieces waits, header included
+    static constexpr uint16_t OWE_MAX = 320;  // the biggest frame sent in pieces (MeshCore's are at most ~172 bytes)
     bool stalled = false;
-    uint16_t pending = 0; // body bytes still to come after a header that went out (their room is already there)
+    bool piece = false;   // the frame under way goes out in pieces
+    uint16_t pending = 0; // body bytes still to come after a header that went out
     uint16_t skip = 0;    // body bytes still to come after a header that was dropped
+    uint16_t owed = 0;    // bytes of a frame in pieces still to send (in owe)
     uint32_t dropped = 0; // frames (or other writes) not sent
+    uint32_t t0 = 0;      // when the frame in pieces started
+    size_t cap = 0;       // the most room ever seen: the driver's whole buffer
+    uint8_t owe[OWE_MAX];
+
+    // send what a frame in pieces still owes, as far as there is room now; never waits
+    template <class Room, class Out> void drain(Room room, Out out)
+    {
+        if (!owed)
+            return;
+        const size_t r = room();
+        const size_t k = r < owed ? r : owed;
+        if (!k)
+            return;
+        out(owe, k);
+        owed -= (uint16_t)k;
+        memmove(owe, owe + k, owed);
+    }
 
     // room() = free bytes in the driver, out(b, n) = write them, now() = ms clock, nap() = wait a moment.
     // Returns n: the caller (MeshCore's ArduinoSerialInterface) never has to retry
@@ -103,29 +131,44 @@ struct Guard {
         if (!b || !n)
             return 0;
         const size_t all = n;
+        const size_t r0 = room();
+        if (r0 > cap)
+            cap = r0;
         if (skip) { // the rest of a dropped frame
             const size_t k = n < skip ? n : skip;
             skip -= (uint16_t)k, b += k, n -= k;
             if (!n)
                 return all;
         }
+        drain(room, out);
         if (pending) { // the rest of a frame whose header went out
             const size_t k = n < pending ? n : pending;
-            out(b, k);
+            if (piece)
+                pieces(b, k, room, out, now, nap);
+            else
+                out(b, k); // its room was there when the header went
             pending -= (uint16_t)k, b += k, n -= k;
             if (!n)
                 return all;
         }
+        if (owed) { // a frame in pieces isn't finished: nothing else may go out in the middle of it
+            dropped++;
+            if (n == 3 && b[0] == '>')
+                skip = (uint16_t)(b[1] | (b[2] << 8));
+            return all;
+        }
         if (n == 3 && b[0] == '>') {
             const uint16_t len = (uint16_t)(b[1] | (b[2] << 8));
             const size_t whole = 3 + (size_t)len;
-            if (!stalled && room() < whole) { // the app is reading: room comes back within a few ms
-                const uint32_t t0 = now();
-                while (room() < whole && now() - t0 < WAIT_MS)
+            // fits the driver: whole or nothing. Too big for it: wait for it to be empty, then send it in pieces
+            const bool big = whole > cap && len <= OWE_MAX;
+            const size_t need = big ? cap : whole;
+            t0 = now();
+            if (!stalled && room() < need) // the app is reading: room comes back within a few ms
+                while (room() < need && now() - t0 < WAIT_MS)
                     nap();
-            }
-            if (room() >= whole) {
-                stalled = false;
+            if (need >= 3 && room() >= need) {
+                stalled = false, piece = big;
                 out(b, 3);
                 pending = len;
             } else {
@@ -140,6 +183,37 @@ struct Guard {
         else
             dropped++;
         return all;
+    }
+
+  private:
+    // k body bytes of a frame in pieces: as much as fits, waiting for more room until FRAME_MS after the frame
+    // started; what's left then is owed (its header went: it can't be dropped without breaking the framing)
+    template <class Room, class Out, class Now, class Nap>
+    void pieces(const uint8_t *b, size_t k, Room room, Out out, Now now, Nap nap)
+    {
+        while (k) {
+            if (!owed) {
+                const size_t r = room();
+                if (r) {
+                    const size_t m = r < k ? r : k;
+                    out(b, m);
+                    b += m, k -= m;
+                    continue;
+                }
+                if (!stalled && now() - t0 < FRAME_MS) {
+                    nap();
+                    continue;
+                }
+            }
+            if (k > (size_t)(OWE_MAX - owed)) { // can't happen: a frame in pieces is at most OWE_MAX long
+                dropped++;
+                return;
+            }
+            memcpy(owe + owed, b, k);
+            owed += (uint16_t)k;
+            stalled = true; // the computer isn't keeping up: no more waiting until it has caught up
+            return;
+        }
     }
 };
 

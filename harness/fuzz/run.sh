@@ -1,5 +1,5 @@
 #!/bin/bash
-# Fuzzes the parsers that read what strangers send (the web server's JSON and paths, the live feed's messages, the site check's radio readings,
+# Fuzzes the parsers that read what strangers send (the web server's JSON and paths, the live feed's messages, the site check's radio readings, the city locator's card file,
 # the Cardputer Zero's radio links, GPS, QR codes, alert lines, the RTL-SDR's samples and Hoptics Radio's companion
 # link, simulation packets and file paths) with
 # libFuzzer under ASan/UBSan, for N seconds each (default 60). Exits non-zero on the first crash, leak or undefined
@@ -13,6 +13,7 @@ F="-g -O1 -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=all -I$N -I.
 clang++ -std=gnu++14 $F fuzz_parse.cpp $N/hx_parse.cpp -o $B/fuzz_parse
 clang++ -std=gnu++14 $F fuzz_feed.cpp $N/hx_feed.cpp -o $B/fuzz_feed
 clang++ -std=gnu++14 $F -I../../hoptics/ui fuzz_sitecheck.cpp ../../hoptics/ui/hx_sitecheck.cpp -o $B/fuzz_sitecheck
+clang++ -std=gnu++14 $F -I../../hoptics/ui fuzz_city.cpp ../../hoptics/ui/hx_city.cpp -o $B/fuzz_city
 # the Cardputer Zero: its MeshCore and Meshtastic radio links, and its GPS, QR and alert text (C++17)
 Z=../../zero
 ZF="$F -std=c++17 -I$Z -I../../hoptics/ui"
@@ -29,7 +30,7 @@ clang++ $F -std=gnu++17 -DHR_SIM=1 -DHOPTICS_LINUX=1 -I$Z/radio/shim -I$Z/radio 
   $Z/radio/hr_sim.cpp $Z/radio/hr_board.cpp -o $B/fuzz_zero_radio
 export HZ_FUZZ_DIR=$B/zero-data
 mkdir -p $HZ_FUZZ_DIR
-for t in fuzz_parse fuzz_feed fuzz_sitecheck fuzz_zero_link fuzz_zero_mt fuzz_zero_text fuzz_zero_sdr fuzz_zero_radio; do
+for t in fuzz_parse fuzz_feed fuzz_sitecheck fuzz_city fuzz_zero_link fuzz_zero_mt fuzz_zero_text fuzz_zero_sdr fuzz_zero_radio; do
   mkdir -p $B/corpus_$t
   echo "== $t ($T s)"
   (cd $B && ./$t -max_total_time=$T -max_len=4096 -print_final_stats=1 corpus_$t 2>&1 | tail -6) || { echo "FAIL $t"; exit 1; }

@@ -371,7 +371,7 @@ const char *const kTvOwner = "/run/hoptics-tv/owner"; // written by the helper (
 
 bool Tools::askTv(const char *word)
 {
-    if (tvAskedAt && nowMs - tvAskedAt < 20000) // already asked: the switch is on its way (it restarts us)
+    if (tvAskedAt && (int32_t)(nowMs - tvAskedAt) < 20000) // already asked: the switch is on its way (it restarts us)
         return true;
     if (!writeRequest(dir + "/tv-request", word))
         return false;

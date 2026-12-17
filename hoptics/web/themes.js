@@ -571,10 +571,13 @@ const HxTheme = (() => {
         `body.hxt header::after{content:'';position:absolute;left:0;right:0;bottom:0;height:22px;pointer-events:none;background:${art.drips("rgba(150,0,10,.9)")} 0 0/300px 22px repeat-x;opacity:.85;filter:drop-shadow(0 2px 2px rgba(0,0,0,.6))}` +
         // the node's picture stands in a turning ring of runes
         `body.hxt .devwrap::before,body.hxt .hx-node-ring::before{content:'';position:absolute;left:50%;top:50%;width:118px;height:118px;margin:-59px 0 0 -59px;background:${art.pentacle("#ff2a2a", true)} center/contain no-repeat;opacity:.85;animation:hxt-turn 40s linear infinite;pointer-events:none;z-index:0}` +
-        "body.hxt .devwrap>*{position:relative;z-index:1}body.hxt .tile .v{color:#fff0e0;filter:drop-shadow(0 0 8px rgba(255,60,20,.5))}",
+        "body.hxt .devwrap>*{position:relative;z-index:1}body.hxt .tile .v{color:#fff0e0;filter:drop-shadow(0 0 8px rgba(255,60,20,.5))}" +
+        "body.hxt header{isolation:isolate}body.hxt header .hxart{display:none}",
+      live: ouroboros, // the header's live Ouroboros, below
       scene: { line: "#8a1016", acc: "#ff3b1f", text: "#efe3d0", soft: "#7d6151", bg: "#050202", glow: 1 } },
     { id: "mesh", name: "Hail the Mesh", tag: "The Order of the Eternal Mesh: a pentagram of LoRa chirps, Baphomesh holding a node up for one bar, the Grimoire's charms and the Order's prayers",
       prev: "radial-gradient(circle at 50% 55%,#ff5a1f 0 6%,transparent 7%),radial-gradient(circle at 50% 120%,#ff7a45,#5a1205 45%,#0b0505 75%)", dot: ["#ff5a1f", "#ffb347", "#fbeee0"],
+      usesName: true, // the sigil is drawn from this node's own name
       v: { bg: "#0b0505", panel: "rgba(20,7,6,.55)", panel2: "rgba(255,74,28,.1)", edge: "rgba(255,90,31,.32)", edge2: "rgba(255,122,69,.68)", text: "#f3e6d8", muted: "#cdb8aa", dim: "#8a6f64",
         cyan: "#ff5a1f", green: "#46e08a", amber: "#ffb347", red: "#ff3b3b", violet: "#c4141d", blue: "#ff9a6a", pink: "#ff6a8a", orange: "#ff7a45", onAcc: "#1a0503",
         radius: "12px", blur: "10px", hfont: '"Hx Gothic","Grenze Gotisch","Hx Blackletter",Georgia,serif', hcase: "none", htrack: ".01em", sky: ".25",
@@ -583,7 +586,7 @@ const HxTheme = (() => {
       // the chirp pentagram in the middle, Baphomesh in the bottom-left corner holding his node up; both breathe
       // the chirp pentagram in the middle; the Grimoire's relics in the corners: Spare's sigil of HAIL THE MESH, the
       // Abracadabra charm and the Sator square. Baphomesh stands in front of them (below), holding his node up for one bar
-      under: () => layer(`background:${art.chirpStar("#ff5a1f")} center/min(92vmin,860px) no-repeat,${art.spareSigil("#ff7a45", "Hail the Mesh")} right 3vw top 20vh/min(20vmin,190px) no-repeat,` +
+      under: () => layer(`background:${art.chirpStar("#ff5a1f")} center/min(92vmin,860px) no-repeat,${art.spareSigil("#ff7a45", sigilWord())} right 3vw top 20vh/min(20vmin,190px) no-repeat,` +
         `${art.abracadabra("#ffb38a")} right 2vw top calc(20vh + min(22vmin,210px))/min(26vmin,250px) no-repeat,${art.sator("#ffb38a")} right 3vw bottom 4vh/min(18vmin,170px) no-repeat;opacity:.5;animation:hxt-breathe 5s ease-in-out infinite alternate;`),
       over: () => layer(`opacity:.7;background:${art.embers()} 0 0/400px 50% repeat;` + drift("up")),
       css: () => GOTHIC +
@@ -600,6 +603,9 @@ const HxTheme = (() => {
         "body.hxt #t-overview::after{content:'The Observer\\2019 s Prayer\\A Our Signal, who art in the noise floor, hallowed be thy SNR. Thy packets come, thy routes be done, on the hill as it is in the attic. Give us this day our daily ACK, and forgive us our floods, as we forgive those who flood against us. Lead us not into collision, but deliver us from QRM.\\A ACK-men.'}" +
         "body.hxt #t-nbrs::after{content:'Commandments of the Mesh\\A Thou shalt not flood the mesh. Thou shalt set thy txdelay, lest thy packets collide. Thou shalt not covet thy neighbour\\2019 s SNR. Honour thy repeater and its duty cycle.'}" +
         "body.hxt #t-mqtt::after{content:'Each packet heard is laid upon the altar. The altar is an MQTT broker.'}" +
+        ".hxt-abra{max-width:720px;margin:16px auto;padding:16px;border:1px solid rgba(255,122,69,.55);border-radius:12px;background:rgba(20,7,6,.82);text-align:center;font:700 16px/1.35 Georgia,serif;letter-spacing:.32em;color:#ffb38a}" +
+        ".hxt-abra i{display:block;font-style:normal;opacity:.14;transition:opacity .6s}.hxt-abra i.on{opacity:.8}.hxt-abra i.now{opacity:1;color:#fff;text-shadow:0 0 10px #ff5a1f}" +
+        ".hxt-abra small{display:block;margin-top:10px;font:italic 13px/1.4 Georgia,serif;letter-spacing:0;color:var(--dim)}" +
         "body.hxt #name{font-size:32px;color:#fbeee0;background:none;-webkit-background-clip:border-box;background-clip:border-box}" +
         "body.hxt h1{font-weight:700;line-height:1.05;color:#fbeee0;filter:drop-shadow(0 0 7px rgba(255,59,31,.6)) drop-shadow(0 2px 0 #000)}body.hxt .card h3{font-weight:700;font-size:20px;color:#f6e4cf;text-shadow:0 0 10px rgba(255,59,31,.35)}" +
         // readable: only the big titles are blackletter; small print, numbers, controls and the theme picker stay plain
@@ -907,6 +913,97 @@ const HxTheme = (() => {
   }
 
   let styleEl = null;
+  // ---- Hellfire's header, live: the Ouroboros, a ring of repeaters that eats its own tail (ΕΝ ΤΟ ΠΑΝ, "the all is one").
+  // A packet runs head to tail round the body while the page's mesh drifts behind. 30 frames a second at most, paused
+  // while the tab is hidden, one still frame for people who ask for reduced motion. Returns a function that stops it.
+  function ouroboros(host) {
+    const cv = document.createElement("canvas"), c = cv.getContext && cv.getContext("2d");
+    if (!c) return () => {};
+    cv.className = "hxt-live"; cv.setAttribute("aria-hidden", "true");
+    cv.style.cssText = "position:absolute!important;left:0;top:0;width:100%;height:100%;z-index:-1;pointer-events:none;margin:0"; host.prepend(cv);
+    const fixPos = getComputedStyle(host).position === "static"; if (fixPos) host.style.position = "relative";
+    const TAU = Math.PI * 2, HOT = "#ff8a1e", RGB = "224,34,47", COLS = ["#e0222f", "#9cc84a", "#b0304a", "#c45a3a"], N = 18, LINK = 5200;
+    const still = matchMedia("(prefers-reduced-motion: reduce)").matches, ring = [...Array(N)].map(() => ({ x: 0, y: 0 }));
+    let W = 0, H = 0, cx = 0, cy = 0, R = 0, rot = 0, raf = 0, last = 0, idle = 0, dots = [], pk = [], rip = [];
+    function size() {
+      const w = cv.clientWidth, h = cv.clientHeight; if (w < 20 || h < 20) return false; if (w === W && h === H) return true;
+      W = w; H = h; const d = Math.min(devicePixelRatio || 1, 2); cv.width = Math.round(W * d); cv.height = Math.round(H * d); c.setTransform(d, 0, 0, d, 0, 0);
+      cx = W * 0.6; cy = H / 2; R = Math.min(H * 0.4, 58);
+      dots = Array.from({ length: Math.max(10, Math.min(60, Math.round((W * H) / 4000))) }, () => ({ x: W * 0.3 + Math.random() * W * 0.7, y: Math.random() * H,
+        r: 0.8 + Math.random() * 1.8, c: COLS[(Math.random() * 4) | 0], vx: (Math.random() - 0.5) * 0.12, vy: (Math.random() - 0.5) * 0.12, p: Math.random() * 6.28 }));
+      return true;
+    }
+    function draw(t) {
+      c.clearRect(0, 0, W, H);
+      rot = -t / 30000; ring.forEach((n, k) => { const a = rot + ((k * TAU) / N) * 0.97; n.x = cx + R * Math.cos(a); n.y = cy + R * Math.sin(a); });
+      for (const p of dots) { p.x += p.vx; p.y += p.vy; if (p.x < W * 0.25) p.x += W * 0.75; if (p.x > W) p.x -= W * 0.75; if (p.y < 0) p.y += H; if (p.y > H) p.y -= H; }
+      const all = dots.concat(ring); c.lineWidth = 1;
+      for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) {
+        const a = all[i], b = all[j], dx = a.x - b.x, dy = a.y - b.y, d = dx * dx + dy * dy;
+        if (d < LINK) { c.strokeStyle = `rgba(${RGB},${0.3 * (1 - d / LINK)})`; c.beginPath(); c.moveTo(a.x, a.y); c.lineTo(b.x, b.y); c.stroke(); }
+      }
+      // the body's scales, then the head biting the tail
+      c.lineWidth = 7; c.strokeStyle = "rgba(176,48,74,.35)"; c.beginPath(); c.arc(cx, cy, R, rot, rot + TAU * 0.97); c.stroke();
+      const a = rot - 0.08, hx = cx + R * Math.cos(a), hy = cy + R * Math.sin(a), tx = Math.cos(a + Math.PI / 2), ty = Math.sin(a + Math.PI / 2);
+      c.fillStyle = "#3a0a0c"; c.strokeStyle = HOT; c.lineWidth = 1.5; c.beginPath();
+      c.moveTo(hx - tx * 14, hy - ty * 14); c.lineTo(hx + Math.cos(a) * 9, hy + Math.sin(a) * 9); c.lineTo(hx - Math.cos(a) * 9, hy - Math.sin(a) * 9); c.closePath(); c.fill(); c.stroke();
+      c.fillStyle = HOT; c.beginPath(); c.arc(hx - tx * 5 + Math.cos(a) * 3, hy - ty * 5 + Math.sin(a) * 3, 1.6, 0, TAU); c.fill();
+      c.font = "600 11px Georgia,serif"; c.fillStyle = "rgba(239,227,208,.6)"; c.textAlign = "center"; c.fillText("ΕΝ ΤΟ ΠΑΝ", cx, cy + 4);
+      c.strokeStyle = `rgba(255,138,30,${0.5 + 0.2 * Math.sin(t / 600)})`; c.lineWidth = 1.6; c.shadowColor = HOT; c.shadowBlur = 10;
+      c.beginPath(); ring.forEach((n, k) => (k ? c.lineTo(n.x, n.y) : c.moveTo(n.x, n.y))); c.stroke(); c.shadowBlur = 0;
+      for (let i = pk.length - 1; i >= 0; i--) {
+        const q = pk[i]; q.t += 0.05;
+        if (q.t >= 1) { q.i++; q.t = 0; rip.push({ x: ring[q.i].x, y: ring[q.i].y, r: 2, a: 0.7 }); if (q.i >= N - 1) { pk.splice(i, 1); continue; } }
+        const p0 = ring[q.i], p1 = ring[q.i + 1], x = p0.x + (p1.x - p0.x) * q.t, y = p0.y + (p1.y - p0.y) * q.t;
+        c.shadowColor = HOT; c.shadowBlur = 14; c.fillStyle = "#fff"; c.beginPath(); c.arc(x, y, 2.3, 0, TAU); c.fill(); c.shadowBlur = 0;
+      }
+      c.lineWidth = 1.2; c.strokeStyle = HOT;
+      for (let i = rip.length - 1; i >= 0; i--) { const r = rip[i]; r.r += 1.1; r.a *= 0.95; if (r.a < 0.02) { rip.splice(i, 1); continue; } c.globalAlpha = r.a; c.beginPath(); c.arc(r.x, r.y, r.r, 0, TAU); c.stroke(); }
+      for (const p of dots) { c.globalAlpha = 0.65 + 0.35 * Math.sin(t / 900 + p.p); c.fillStyle = p.c; c.beginPath(); c.arc(p.x, p.y, p.r, 0, TAU); c.fill(); }
+      c.globalAlpha = 1; c.fillStyle = HOT; c.shadowColor = HOT; c.shadowBlur = 10;
+      for (const n of ring) { c.beginPath(); c.arc(n.x, n.y, 2.4, 0, TAU); c.fill(); }
+      c.shadowBlur = 0;
+    }
+    function loop(t) {
+      raf = requestAnimationFrame(loop);
+      if (document.hidden || t - last < 33 || !size()) return;
+      last = t; draw(t);
+      if (t - idle > 1500 && pk.length < 6) { idle = t; pk.push({ i: 0, t: 0 }); }
+    }
+    const onResize = () => { W = H = 0; if (still) requestAnimationFrame(() => size() && draw(0)); };
+    addEventListener("resize", onResize);
+    raf = requestAnimationFrame(still ? () => size() && draw(0) : loop);
+    return () => { cancelAnimationFrame(raf); removeEventListener("resize", onResize); cv.remove(); if (fixPos) host.style.position = ""; };
+  }
+
+  // ---- what the page tells the theme: this node's name and the last packet's SNR. Both are outside input: the name
+  // only ever becomes the letters A-Z in a drawing, and the SNR is range-checked and only ever shown with textContent.
+  let nodeName = "", lastSnr = null, abraEl = null, stopLive = null;
+  const sigilWord = () => (nodeName.toUpperCase().replace(/[^A-Z]/g, "").replace(/[AEIOU]/g, "").replace(/(.)(?=.*\1)/g, "").length >= 2 ? nodeName : "Hail the Mesh");
+  function feed(d) {
+    if (!d || typeof d !== "object") return;
+    const n = typeof d.name === "string" ? d.name.slice(0, 64) : "";
+    lastSnr = typeof d.snr === "number" && isFinite(d.snr) ? Math.max(-30, Math.min(30, d.snr)) : null;
+    if (n !== nodeName) { nodeName = n; const t = byId(cur); if (t && t.usesName && styleEl) styleEl.textContent = cssFor(t); }
+    drawAbra();
+  }
+  // Hail the Mesh on the M7: the Abracadabra charm as a signal meter. The charm loses a letter on every line; here a
+  // strong last packet lights the whole word and a weak one leaves only the last lines lit ("at one A, thou art alone")
+  function drawAbra() {
+    const host = cur === "mesh" && page === "m7" ? document.getElementById("t-overview") : null;
+    if (!host) { if (abraEl) { abraEl.remove(); abraEl = null; } return; }
+    if (!abraEl) {
+      abraEl = document.createElement("div"); abraEl.className = "hxt-abra"; abraEl.setAttribute("role", "img");
+      const w = "ABRACADABRA";
+      for (let i = 0; i < 11; i++) { const l = document.createElement("i"); l.textContent = w.slice(0, 11 - i); abraEl.append(l); }
+      abraEl.append(document.createElement("small")); host.append(abraEl);
+    }
+    const n = lastSnr == null ? 0 : Math.max(1, Math.min(11, Math.round((lastSnr + 20) / 3) + 1));
+    [...abraEl.children].forEach((l, i) => { if (l.tagName === "I") { l.className = 11 - i <= n ? (11 - i === n ? "on now" : "on") : ""; } });
+    const cap = lastSnr == null ? "The charm waits for a packet." :
+      `${n === 11 ? "The whole word: the spirits are strong." : n === 1 ? "At one A, thou art alone." : n + " letters remain."} Last packet ${lastSnr > 0 ? "+" : ""}${lastSnr.toFixed(1)} dB SNR.`;
+    abraEl.lastChild.textContent = cap; abraEl.setAttribute("aria-label", "Abracadabra signal meter. " + cap);
+  }
   function set(id, quiet) {
     const t = byId(id) || THEMES[0];
     cur = t.id;
@@ -915,6 +1012,10 @@ const HxTheme = (() => {
     loadArt(t);
     document.body.classList.toggle("hxt", !!t.v);
     document.documentElement.dataset.hxTheme = cur;
+    if (stopLive) { stopLive(); stopLive = null; }
+    const hd = t.live && document.querySelector("header");
+    if (hd) try { stopLive = t.live(hd); } catch (e) { stopLive = null; }
+    drawAbra();
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.setAttribute("content", t.v ? t.v.bg : page === "mc" ? "#070a14" : "#071016");
     document.dispatchEvent(new CustomEvent("hxtheme", { detail: { id: cur } }));
@@ -931,5 +1032,5 @@ const HxTheme = (() => {
   }
   // colours for the 3D valley and the header mark: the theme's, or the page's own (fallback) for Hoptics
   const scene = (fallback) => { const t = byId(cur); return t && t.scene ? t.scene : fallback(); };
-  return { init, set, button, scene, list: () => THEMES.map((t) => ({ id: t.id, name: t.name })), get current() { return cur; }, _cssFor: (id) => cssFor(byId(id)) };
+  return { init, set, button, scene, feed, list: () => THEMES.map((t) => ({ id: t.id, name: t.name })), get current() { return cur; }, _cssFor: (id) => cssFor(byId(id)) };
 })();

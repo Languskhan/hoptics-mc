@@ -1,6 +1,6 @@
 #!/bin/sh
 # Checks the pieces that put Hoptics on the Cardputer Zero's home screen (the M5Stack launcher and Ground0) and the
-# installer's shell scripts, on a PC: no root, no Zero, no systemd needed.   sh zero/test/launcher_test.sh
+# installer's shell scripts, on a PC: no root, no Zero, no systemd needed. MIT licence.   sh zero/test/launcher_test.sh
 set -eu
 Z=$(cd "$(dirname "$0")/.." && pwd)
 D="$Z/dist"
@@ -11,7 +11,7 @@ ok() { echo "ok   $1"; }
 bad() { echo "FAIL $1"; fails=$((fails + 1)); }
 check() { if eval "$2"; then ok "$1"; else bad "$1"; fi; }
 
-for f in install.sh hoptics-open.sh hoptics-hold.sh hoptics-uninstall.sh hoptics-update.sh hoptics-tv.sh hoptics-cap-pins.sh; do
+for f in install.sh hoptics-open.sh hoptics-hold.sh hoptics-uninstall.sh hoptics-update.sh hoptics-tv.sh hoptics-cap-pins.sh hoptics-tv-mode.sh; do
   check "$f parses" "sh -n '$D/$f'"
 done
 
@@ -107,8 +107,40 @@ check "open: doesn't wait when it couldn't start" "[ ! -f '$T/calls' ]"
 rm -f "$T/sudo-fails"
 if run --bogus > /dev/null 2>&1; then bad "open: unknown options refused"; else ok "open: unknown options refused"; fi
 
+# --- hoptics-tv-mode: the TV's HDMI mode in the kernel's boot line (a copy here, through HOPTICS_CMDLINE)
+B="$T/cmdline.txt"; M="$T/tv-mode"
+tvm() { HOPTICS_CMDLINE="$B" HOPTICS_TVMODE_MARK="$M" sh "$D/hoptics-tv-mode.sh" "$@"; }
+ORIG='console=tty1 root=PARTUUID=5199adf2-02 rootfstype=ext4 fsck.repair=yes rootwait quiet fbcon=map:off'
+printf '%s\n' "$ORIG" > "$B"
+tvm 1080p > /dev/null
+check "tv-mode: 1080p added at the end, the rest kept" "[ \"\$(cat '$B')\" = '$ORIG video=HDMI-A-1:1920x1080@60D' ]"
+check "tv-mode: still one line" "[ \"\$(wc -l < '$B')\" = 1 ]"
+check "tv-mode: the old line backed up" "[ \"\$(cat '$B.hoptics-bak')\" = '$ORIG' ]"
+check "tv-mode: marked as Hoptics' own" "grep -q 1920x1080 '$M'"
+tvm 1080p > /dev/null
+check "tv-mode: setting it twice changes nothing" "[ \"\$(grep -o 'video=HDMI-A-1' '$B' | wc -l)\" = 1 ]"
+tvm 720p > /dev/null
+check "tv-mode: 720p replaces 1080p" "grep -q ' video=HDMI-A-1:1280x720@60D\$' '$B' && ! grep -q 1920x1080 '$B'"
+check "tv-mode: the backup is the first line, kept" "[ \"\$(cat '$B.hoptics-bak')\" = '$ORIG' ]"
+tvm auto > /dev/null
+check "tv-mode: auto gives the line back" "[ \"\$(cat '$B')\" = '$ORIG' ] && [ ! -e '$M' ]"
+check "tv-mode: shows what's set" "tvm | grep -q 'auto'"
+printf '%s  video=HDMI-A-1:1024x768@60  \r\n' "$ORIG" > "$B"
+tvm 1080p > /dev/null
+check "tv-mode: a mode set by hand is replaced, spaces tidied" "[ \"\$(cat '$B')\" = '$ORIG video=HDMI-A-1:1920x1080@60D' ]"
+printf '%s\nsecond line\n' "$ORIG" > "$B"; cp "$B" "$T/two"
+if tvm 1080p > /dev/null 2>&1; then bad "tv-mode: a two-line boot file is refused"; else ok "tv-mode: a two-line boot file is refused"; fi
+check "tv-mode: and left as it was" "cmp -s '$B' '$T/two'"
+: > "$B"
+if tvm 1080p > /dev/null 2>&1; then bad "tv-mode: an empty boot file is refused"; else ok "tv-mode: an empty boot file is refused"; fi
+printf '%s\n' "$ORIG" > "$T/real"; rm -f "$B"; ln -s "$T/real" "$B"
+if tvm 1080p > /dev/null 2>&1; then bad "tv-mode: a symlinked boot file is refused"; else ok "tv-mode: a symlinked boot file is refused"; fi
+rm -f "$B"
+if tvm 4k > /dev/null 2>&1; then bad "tv-mode: unknown modes refused"; else ok "tv-mode: unknown modes refused"; fi
+check "install: --tv-mode runs it" "grep -q 'hoptics-tv-mode.sh \"\$TVMODE\"' '$D/install.sh' && grep -q 'ln -sfn /usr/local/lib/hoptics-zero/hoptics-tv-mode.sh /usr/local/bin/hoptics-tv-mode' '$D/install.sh'"
+
 # --- the uninstaller undoes what the installer adds
-for p in /etc/sudoers.d/hoptics-zero applications/hoptics-zero.desktop share/images/hoptics_100.png /usr/local/bin/hoptics-open \
+for p in /etc/sudoers.d/hoptics-zero applications/hoptics-zero.desktop share/images/hoptics_100.png /usr/local/bin/hoptics-open /usr/local/bin/hoptics-tv-mode tv-mode \
   /usr/local/bin/hoptics-zero-uninstall hoptics-radio.service lightdm.service.d/hoptics-tv.conf meshzero; do
   check "uninstall removes or restores $p" "grep -q '$p' '$D/hoptics-uninstall.sh'"
 done

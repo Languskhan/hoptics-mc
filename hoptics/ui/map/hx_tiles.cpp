@@ -139,6 +139,37 @@ uint64_t tileKey(uint8_t z, uint32_t x, uint32_t y)
     return ((uint64_t)z << 56) | ((uint64_t)x << 28) | y;
 }
 
+// a kept decoded tile: the tile plus its colour style (x < 2^18 leaves bits 46-55 free); never 0
+uint64_t decodedKey(uint8_t z, uint32_t x, uint32_t y, MapStyle st)
+{
+    return tileKey(z, x, y) | ((uint64_t)st << 48) | (1ull << 55);
+}
+
+constexpr size_t kTilePx = 256 * 256;
+constexpr size_t kKeepTiles = 16;                    // 2 MB at most: covers panning around a 4 x 4 tile area
+constexpr size_t kKeepPsramFree = 2u * 1024 * 1024; // and only while at least this much PSRAM stays free
+
+uint16_t *allocDecoded(void)
+{
+#if defined(ARDUINO_ARCH_ESP32)
+    // PSRAM only: internal RAM is the scarce kind, and a board without PSRAM just decodes as before
+    if (heap_caps_get_free_size(MALLOC_CAP_SPIRAM) < kTilePx * 2 + kKeepPsramFree)
+        return nullptr;
+    return (uint16_t *)heap_caps_malloc(kTilePx * 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+#else
+    return (uint16_t *)malloc(kTilePx * 2);
+#endif
+}
+
+void freeDecoded(uint16_t *p)
+{
+#if defined(ARDUINO_ARCH_ESP32)
+    heap_caps_free(p);
+#else
+    free(p);
+#endif
+}
+
 void tilePath(char *out, size_t n, uint8_t z, uint32_t x, uint32_t y)
 {
 #if defined(ARDUINO_ARCH_ESP32)
@@ -414,6 +445,7 @@ void TileMap::workerLoop(void)
     uint32_t lastTry = 0, idleSince = nowMs();
     for (;;) {
         if (wipeRequested.exchange(false)) {
+            dropDecoded();
             wipeSaved();
             publishStatus();
         }
@@ -422,6 +454,7 @@ void TileMap::workerLoop(void)
         const uint32_t g = gen.load();
         if (!enabled.load()) {
             idleGen = g;
+            dropDecoded(); // the map is off: its PSRAM goes back
             sleepMs(100);
             if (nowMs() - idleSince > 15000 && retire(g))
                 return;
@@ -567,6 +600,14 @@ void TileMap::renderView(uint32_t g)
         if (gen.load() != g)
             return;
         if (t.inWorld) {
+            if (Decoded *d = findDecoded(decodedKey(cur.z, t.x, t.y, cur.style))) { // drawn before: just copy it
+                if (blitDecoded(*d, t, cur, g)) {
+                    t.shown = true;
+                    dirty = true;
+                    continue;
+                }
+                return; // a newer view
+            }
             png.reset();
             if (packTile(cur.z, t.x, t.y, png)) {
                 if (drawPng(png.data, png.len, t, cur, g)) {
@@ -696,18 +737,94 @@ bool TileMap::drawPng(const uint8_t *data, size_t len, const Tile &t, const MapV
         }
         png = new (m) PNG();
     }
-    if (png->openRAM((uint8_t *)data, (int)len, (PNG_DRAW_CALLBACK *)drawRow) != PNG_SUCCESS)
+    // decode the whole tile into a kept slot when there is one, then copy it into the view
+    const uint64_t key = decodedKey(v.z, t.x, t.y, v.style);
+    Decoded *keep = slotFor(key);
+    if (keep)
+        keep->key = 0; // not valid until fully decoded
+    if (png->openRAM((uint8_t *)data, (int)len, (PNG_DRAW_CALLBACK *)(keep ? decodeRow : drawRow)) != PNG_SUCCESS)
         return false;
     if (png->getWidth() != 256 || png->getHeight() != 256) {
         png->close();
         return false;
     }
-    DrawCtx ctx{this, &v, t.tx * 256 - v.ox, t.ty * 256 - v.oy, g, false, false};
+    decodeCount++;
+    DrawCtx ctx{this, &v, t.tx * 256 - v.ox, t.ty * 256 - v.oy, g, false, false, keep ? keep->px : nullptr};
     int rc = png->decode(&ctx, 0);
     png->close();
+    if (keep) {
+        if (rc != PNG_SUCCESS || !ctx.complete)
+            return false;
+        keep->key = key;
+        keep->used = ++decodedTick;
+        return blitDecoded(*keep, t, v, g);
+    }
     if (ctx.aborted)
         return false;
     return rc == PNG_SUCCESS || (rc == PNG_QUIT_EARLY && ctx.complete);
+}
+
+int TileMap::decodeRow(png_draw_tag *d)
+{
+    DrawCtx *c = (DrawCtx *)d->pUser;
+    if (d->y < 0 || d->y > 255 || d->iWidth != 256)
+        return 0; // can't happen for a checked 256 px tile; never write outside the slot
+    uint16_t *row = c->slot + (size_t)d->y * 256;
+    c->self->png->getLineAsRGB565(d, row, PNG_RGB565_LITTLE_ENDIAN, 0xffffffff);
+    recolor(row, 256, c->v->style);
+    if (d->y == 255)
+        c->complete = true;
+    return 1;
+}
+
+TileMap::Decoded *TileMap::findDecoded(uint64_t key)
+{
+    for (Decoded &d : decoded)
+        if (d.key == key) {
+            d.used = ++decodedTick;
+            return &d;
+        }
+    return nullptr;
+}
+
+TileMap::Decoded *TileMap::slotFor(uint64_t key)
+{
+    Decoded *old = nullptr;
+    for (Decoded &d : decoded) {
+        if (d.key == key || d.key == 0)
+            return &d; // a newer copy of the same tile, or a free slot
+        if (!old || d.used < old->used)
+            old = &d;
+    }
+    if (decoded.size() < kKeepTiles) {
+        if (uint16_t *px = allocDecoded()) {
+            decoded.push_back(Decoded{0, 0, px});
+            return &decoded.back();
+        }
+    }
+    return old; // the least recently used one (nullptr when none could be had: decode straight into the view)
+}
+
+bool TileMap::blitDecoded(const Decoded &d, const Tile &t, const MapView &v, uint32_t g)
+{
+    const int32_t ox = t.tx * 256 - v.ox, oy = t.ty * 256 - v.oy;
+    const int32_t x0 = std::max<int32_t>(0, ox), x1 = std::min<int32_t>(v.w, ox + 256);
+    const int32_t y0 = std::max<int32_t>(0, oy), y1 = std::min<int32_t>(v.h, oy + 256);
+    std::lock_guard<std::mutex> lk(bufLock);
+    if (gen.load() != g || !buf || bufW != v.w || bufH != v.h)
+        return false;
+    if (x0 >= x1 || y0 >= y1)
+        return true; // not on screen at all
+    for (int32_t y = y0; y < y1; y++)
+        memcpy(buf + (size_t)y * v.w + x0, d.px + (size_t)(y - oy) * 256 + (x0 - ox), (size_t)(x1 - x0) * 2);
+    return true;
+}
+
+void TileMap::dropDecoded(void)
+{
+    for (Decoded &d : decoded)
+        freeDecoded(d.px);
+    decoded.clear();
 }
 
 int TileMap::drawRow(png_draw_tag *d)

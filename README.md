@@ -55,6 +55,16 @@ build by channel (Stable, Beta, Testing) and checks each file before it installs
   `tiles/`); the web page gets a **Files** tab (browse, download, upload, new folder, delete) and a **Backup** of
   the settings, channels and contacts (kept on the card, and brought back from there or from a file); the device
   log is kept on the card too. Without a card everything works as before.
+- **City locator** (T-Deck Plus, ThinkNode M9, V4-R8 Kit V2: the boards with a GPS and a card): shows which city,
+  town or census-designated place you are in, with no internet. Crossing into a new one pops up "Now in Roseville",
+  and the status bar shows the place in place of the node's name (outside every place it goes back to the name); the
+  "this radio" page and the web page's Overview show it too. A new place has to come up on two checks in a row
+  (about 20 s), so GPS wobble on a boundary doesn't make it flicker. Nothing is sent: the position stays on the node.
+  It needs one file, your state's `cities-<state>.bin` from the [city files release](https://github.com/Languskhan/hoptics-mc/releases/tag/cities-v1),
+  renamed `cities.bin`, in the top folder of the card (by card reader, or upload it on the web page's **Files** tab).
+  It is read once, at the first GPS fix after a start: restart after replacing it. The files are made from US Census
+  TIGER/Line boundaries by `tools/make_cities.py` (the `city-files` workflow builds every state). Census-designated
+  places (Orangevale, Fair Oaks...) are statistical areas, not legal city limits.
 - **Site check: do I need a filter?** (experimental; More > Radio on the colour screens, the Site check page on a
   bare Heltec board's small screen, and a Site check tab on the web page with the full report and the scan as a chart): about two seconds of listening, nothing sent. It reads the
   day's noise-floor history, steps the receive gain down to tell overload from outside noise, and scans 860-960

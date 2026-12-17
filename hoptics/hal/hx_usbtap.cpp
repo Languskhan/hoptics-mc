@@ -34,8 +34,12 @@ Ring<512> cmd;
 Split split;
 Guard guard;
 
+size_t outRoom() { return (size_t)(Serial.availableForWrite() > 0 ? Serial.availableForWrite() : 0); }
+void outWrite(const uint8_t *p, size_t k) { Serial.write(p, k); }
+
 void pump()
 {
+    guard.drain(outRoom, outWrite); // the rest of a reply sent in pieces, as the computer reads
     // one cable byte puts at most one byte in app or 4 in cmd ('\n' then "hx "): stop short of full, and the rest
     // waits in the USB driver instead of being lost
     while (app.room() >= 1 && cmd.room() >= 4 && Serial.available() > 0) {
@@ -66,9 +70,7 @@ class Tap : public Stream {
     size_t write(uint8_t c) override { return write(&c, 1); }
     size_t write(const uint8_t *b, size_t n) override
     {
-        return guard.write(
-            b, n, [] { return (size_t)(Serial.availableForWrite() > 0 ? Serial.availableForWrite() : 0); },
-            [](const uint8_t *p, size_t k) { Serial.write(p, k); }, [] { return (uint32_t)millis(); }, [] { delay(1); });
+        return guard.write(b, n, outRoom, outWrite, [] { return (uint32_t)millis(); }, [] { delay(1); });
     }
     void flush() override { Serial.flush(); }
 };

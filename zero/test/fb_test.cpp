@@ -73,6 +73,30 @@ int main()
         const double slow = run(perPixel), fast = run(hz::flushTo);
         printf("1080p frame, %d bpp: per pixel %.2f ms, by row %.2f ms (%.0fx)\n", bpp, slow, fast, slow / fast);
     }
+    // the TV-crop check: the Zero this was found on (EDID offered 1024x768 under a 1080p framebuffer), the fix, and
+    // hostile or odd inputs
+    struct C {
+        const char *cmd, *modes;
+        int w, h;
+        bool risk;
+    } cs[] = {
+        {"console=tty1 rootwait quiet", "1024x768\n800x600\n", 1920, 1080, true},
+        {"console=tty1 quiet video=HDMI-A-1:1920x1080@60D", "1024x768\n800x600\n", 1920, 1080, false},
+        {"video=HDMI-A-1:1280x720@60D", "1024x768\n", 1920, 1080, false},
+        {"xvideo=HDMI-A-1:1920x1080", "1024x768\n", 1920, 1080, true}, // not a setting of its own
+        {"quiet", "1920x1080\n1920x1080i\n1280x720\n", 1920, 1080, false},
+        {"quiet", "3840x2160\n1920x1080\n", 1920, 1080, false},
+        {"quiet", "", 1920, 1080, false},                      // no list: nothing to say
+        {"quiet", "garbage\nx\n99999999999x5\n-5x-5\n", 1920, 1080, false},
+        {"quiet", "1280x720", 1920, 1080, true},               // no final newline
+        {"quiet", "1024x768\n", 0, 0, false},
+    };
+    for (const C &c : cs)
+        if (hz::tvCropRisk(c.cmd, c.modes, c.w, c.h) != c.risk) {
+            printf("tvCropRisk(\"%s\", w %d): wrong\n", c.cmd, c.w);
+            fails++;
+        }
+    fails += hz::tvCropRisk(nullptr, "1024x768\n", 1920, 1080) || hz::tvCropRisk("quiet", nullptr, 1920, 1080);
     printf(fails ? "%d FAILED\n" : "fb tests: ok\n", fails);
     return fails;
 }

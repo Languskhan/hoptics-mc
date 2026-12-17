@@ -1,4 +1,4 @@
-// Hoptics Zero: the TV dashboard's pages (Deck, Nodes, Node) and its controls: a mouse pointer, and keys that move a
+// Hoptics Zero: the TV dashboard's pages (Deck, Nodes, Node, Messages; Insights is in zero_dash_insights.cpp) and its controls: a mouse pointer, and keys that move a
 // highlight to the nearest control in the direction pressed. Everything clickable is reachable with the keys alone.
 // MIT licence, see LICENSE.
 #include "zero_dash.h"
@@ -9,6 +9,10 @@
 #include <cstdio>
 #include <cstring>
 #include <ctime>
+
+LV_FONT_DECLARE(hx_emoji_16)
+LV_FONT_DECLARE(hx_emoji_18)
+LV_FONT_DECLARE(hx_emoji_24)
 
 namespace hz
 {
@@ -62,10 +66,76 @@ lv_obj_t *mkLabel(lv_obj_t *parent, const lv_font_t *f, lv_color_t c, const char
     return l;
 }
 
+// the Hoptics mark, drawn into its object: the MC web page's hxmark (32 x 32: a ring of radius 14 and a zig-zag
+// through four dots, the ring and line shading from cyan at the top left to violet at the bottom right), scaled to
+// the object's size
+void drawLogo(lv_event_t *e)
+{
+    lv_obj_t *o = (lv_obj_t *)lv_event_get_current_target(e);
+    lv_layer_t *layer = lv_event_get_layer(e);
+    if (!o || !layer)
+        return;
+    lv_area_t a;
+    lv_obj_get_coords(o, &a);
+    const int32_t s = std::min(lv_area_get_width(&a), lv_area_get_height(&a));
+    if (s < 8)
+        return;
+    const lv_color_t c0 = lv_color_hex(0x3FD6E0), c1 = lv_color_hex(0xA78BFA);
+    auto X = [&](float v) { return a.x1 + (int32_t)(v * (float)s / 32.0f + 0.5f); };
+    auto Y = [&](float v) { return a.y1 + (int32_t)(v * (float)s / 32.0f + 0.5f); };
+    // the gradient along the diagonal: 0 at the top left, 1 at the bottom right (in the 32-unit design)
+    auto shade = [&](float x, float y) {
+        const float t = std::max(0.0f, std::min(1.0f, (x + y) / 64.0f));
+        return lv_color_mix(c1, c0, (uint8_t)(t * 255.0f + 0.5f));
+    };
+    auto width = [&](float v) { return std::max<int32_t>(1, (int32_t)(v * (float)s / 32.0f + 0.5f)); };
+    // the ring, in short arcs, each its own shade (LVGL angles run clockwise from 3 o'clock)
+    lv_draw_arc_dsc_t arc;
+    lv_draw_arc_dsc_init(&arc);
+    arc.width = width(2.0f);
+    arc.center.x = X(16), arc.center.y = Y(16);
+    arc.radius = (uint16_t)((int32_t)(15.0f * (float)s / 32.0f + 0.5f)); // the stroke's outer edge (r 14 + half of 2)
+    for (int k = 0; k < 24; k++) {
+        const float mid = (k * 15 + 7.5f) * 3.14159265f / 180.0f;
+        arc.color = shade(16 + 14 * std::cos(mid), 16 + 14 * std::sin(mid));
+        arc.start_angle = k * 15;
+        arc.end_angle = k * 15 + 16; // a degree of overlap: no seams
+        lv_draw_arc(layer, &arc);
+    }
+    // the zig-zag, rounded, each leg shaded at its middle
+    const float pt[4][2] = {{8, 20}, {13, 12}, {18, 18}, {24, 9}};
+    lv_draw_line_dsc_t ln;
+    lv_draw_line_dsc_init(&ln);
+    ln.width = width(2.2f);
+    ln.round_start = ln.round_end = 1;
+    for (int k = 0; k < 3; k++) {
+        ln.color = shade((pt[k][0] + pt[k + 1][0]) / 2, (pt[k][1] + pt[k + 1][1]) / 2);
+        ln.p1.x = X(pt[k][0]), ln.p1.y = Y(pt[k][1]);
+        ln.p2.x = X(pt[k + 1][0]), ln.p2.y = Y(pt[k + 1][1]);
+        lv_draw_line(layer, &ln);
+    }
+    // the four dots: cyan, green, blue, violet
+    const uint32_t dotC[4] = {0x3FD6E0, 0x46E08A, 0x5B9DFF, 0xA78BFA};
+    lv_draw_arc_dsc_t dot;
+    lv_draw_arc_dsc_init(&dot);
+    dot.start_angle = 0, dot.end_angle = 360;
+    dot.radius = (uint16_t)width(2.0f);
+    dot.width = dot.radius; // filled
+    for (int k = 0; k < 4; k++) {
+        dot.color = lv_color_hex(dotC[k]);
+        dot.center.x = X(pt[k][0]), dot.center.y = Y(pt[k][1]);
+        lv_draw_arc(layer, &dot);
+    }
+}
+
 void setTxt(lv_obj_t *l, const char *t)
 {
-    if (l && strcmp(lv_label_get_text(l), t) != 0)
-        lv_label_set_text(l, t);
+    if (!l)
+        return;
+    // what the label's font can't draw becomes a plain look-alike or is left out: never a hollow box
+    const std::string v = ins::tvText(t, lv_obj_get_style_text_font(l, LV_PART_MAIN));
+    if (strcmp(lv_label_get_text(l), v.c_str()) != 0)
+        lv_label_set_text(l, v.c_str());
 }
 
 void setOn(lv_obj_t *o, bool on)
@@ -148,6 +218,21 @@ std::string Dashboard::nodeKey(const std::string &from, int *hops)
     if (hops)
         *hops = h;
     return key;
+}
+
+Dashboard::Seen Dashboard::seen(const std::string &key, bool byHash) const
+{
+    Seen r;
+    const auto &m = byHash ? hopRaw : nodes;
+    auto it = m.find(key);
+    if (it == m.end())
+        return r;
+    const uint32_t now = (uint32_t)time(nullptr);
+    r.found = true;
+    r.own24 = it->second.own24(now);
+    r.relay24 = it->second.relay24(now);
+    r.lastRssi = it->second.lastRssi;
+    return r;
 }
 
 bool Dashboard::contactFor(const std::string &key, hx::Contact &c) const
@@ -358,6 +443,9 @@ void Dashboard::key(Key k)
         if (page == P_NODES) {
             nFirst = std::max(0, std::min(std::max(0, nTotal - kRows), nFirst + (k == K_PGDN ? kRows : -kRows)));
             nodeRows((uint32_t)time(nullptr));
+        } else if (page == P_PKTS) {
+            pkFirst = k == K_PGDN ? pkFirst + kPkRows : pkFirst > (size_t)kPkRows ? pkFirst - kPkRows : 0;
+            pkRows(); // (it keeps the first row in range)
         }
         return;
     case K_PAGE1: return show(P_DECK);
@@ -381,11 +469,18 @@ void Dashboard::mouseMove(int dx, int dy)
 {
     if (!cursor)
         return;
-    // a little acceleration: slow moves are precise, a flick crosses the screen
-    const int sp = std::abs(dx) + std::abs(dy);
-    const int mul = sp > 24 ? 3 : sp > 8 ? 2 : 1;
-    ptX = std::max(0, std::min(W - 1, ptX + dx * mul * W / 1920));
-    ptY = std::max(0, std::min(H - 1, ptY + dy * mul * H / 1080));
+    if (dx < -2000 || dx > 2000 || dy < -2000 || dy > 2000)
+        return;
+    // smooth acceleration on the move's speed (one report): slow moves are 1:1 and precise, a flick crosses the
+    // screen. Fractions carry over, so slow moves on a smaller TV still move, and nothing jumps
+    const float sp = std::sqrt((float)(dx * dx + dy * dy));
+    const float gain = std::min(3.f, 1.f + std::max(0.f, sp - 4.f) * 0.08f);
+    ptFx += dx * gain * W / 1920.f;
+    ptFy += dy * gain * H / 1080.f;
+    const int mx = (int)ptFx, my = (int)ptFy;
+    ptFx -= (float)mx, ptFy -= (float)my;
+    ptX = std::max(0, std::min(W - 1, ptX + mx));
+    ptY = std::max(0, std::min(H - 1, ptY + my));
     ptMovedAt = lv_tick_get() | 1;
     if (lv_obj_has_flag(cursor, LV_OBJ_FLAG_HIDDEN))
         lv_obj_remove_flag(cursor, LV_OBJ_FLAG_HIDDEN);
@@ -425,6 +520,12 @@ void Dashboard::mouseButton(bool down)
 
 void Dashboard::mouseWheel(int clicks)
 {
+    if (page == P_PKTS && clicks) {
+        const long next = (long)pkFirst - (long)clicks * 3;
+        pkFirst = next < 0 ? 0 : (size_t)next;
+        pkRows();
+        return;
+    }
     if (page != P_NODES || !clicks)
         return;
     nFirst = std::max(0, std::min(std::max(0, nTotal - kRows), nFirst - clicks * 3));
@@ -454,6 +555,8 @@ void Dashboard::show(int p, bool remember)
         }
     setOn(tabs[0], p == P_DECK);
     setOn(tabs[1], p == P_NODES || p == P_NODE);
+    setOn(tabs[2], p == P_MSGS);
+    setOn(tabs[3], p == P_INSIGHTS || p == P_PKTS);
     // the highlight: the page's first control (the Node page: its first action), or none
     if (focused && std::find(focusable[P_COUNT].begin(), focusable[P_COUNT].end(), focused) == focusable[P_COUNT].end())
         focus(nullptr);
@@ -475,6 +578,12 @@ void Dashboard::show(int p, bool remember)
     } else if (p == P_NODE) {
         nodeSig = 0;
         renderNode(now);
+    } else if (p == P_MSGS) {
+        renderMsgs(true);
+    } else if (p == P_INSIGHTS) {
+        renderInsights(true);
+    } else if (p == P_PKTS) {
+        renderPackets();
     }
     // the Nodes page starts on its first node, not on the advert buttons
     if (keys && p == P_NODES && nTotal > nFirst && nRows[0].row)
@@ -523,16 +632,19 @@ void Dashboard::buildHeader()
     lv_obj_set_style_pad_right(row, px(14), 0);
     lv_obj_set_style_pad_column(row, px(8), 0);
     lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_t *dot = lv_obj_create(row);
-    lv_obj_remove_style_all(dot);
-    lv_obj_set_size(dot, px(10), px(10));
-    lv_obj_set_style_radius(dot, LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_style_bg_color(dot, CYAN, 0);
-    lv_obj_set_style_bg_opa(dot, LV_OPA_COVER, 0);
+    // the Hoptics mark (as on the MC web page and the Zero's app icon), drawn at the header's size so it stays sharp
+    // at any TV resolution
+    lv_obj_t *logo = lv_obj_create(row);
+    lv_obj_remove_style_all(logo);
+    lv_obj_set_size(logo, px(26), px(26));
+    lv_obj_remove_flag(logo, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(logo, drawLogo, LV_EVENT_DRAW_MAIN, nullptr);
     lv_obj_t *t = mkLabel(row, fHead, CYAN, "HOPTICS ZERO");
     lv_obj_set_style_pad_right(t, px(6), 0);
     tabs[0] = button(row, "Deck", TEXT, -1, [this] { show(P_DECK); });
     tabs[1] = button(row, "Nodes", TEXT, -1, [this] { show(P_NODES); });
+    tabs[2] = button(row, LV_SYMBOL_ENVELOPE "  Messages", TEXT, -1, [this] { openMessages(); });
+    tabs[3] = button(row, "Insights", TEXT, -1, [this] { show(P_INSIGHTS); });
     keysChip = button(row, keys ? LV_SYMBOL_KEYBOARD "  Keys on the TV   ctrl+T" : LV_SYMBOL_KEYBOARD "  Keys on the Zero   ctrl+T",
                       MUTED, -1, [this] { setKeys(!keys); });
     setOn(keysChip, keys);
@@ -540,6 +652,11 @@ void Dashboard::buildHeader()
     lv_obj_set_flex_grow(hdrLinks, 1);
     lv_obj_set_style_min_width(hdrLinks, 0, 0);
     lv_label_set_long_mode(hdrLinks, LV_LABEL_LONG_DOT);
+    // at most two lines, as many as the header holds: a narrow space wraps the line, and without a height the label
+    // grew past the header and was cut at both ends; now the end of the second line is "..." instead
+    const int32_t lh = lv_font_get_line_height(fSmall);
+    lv_obj_set_height(hdrLinks, std::max<int32_t>(lh, std::min<int32_t>(2 * lh, px(40) - 2)));
+    lv_obj_set_style_text_line_space(hdrLinks, 0, 0);
     hdrRight = mkLabel(row, fBody, TEXT, "");
     lv_obj_set_style_pad_left(hdrRight, px(10), 0);
 }
@@ -554,11 +671,26 @@ void Dashboard::deckControls()
         act(c, pg, [this] { nFilter = ui.split ? 1 : 0, nSort = 0, nFirst = 0, show(P_NODES); });
     if (lv_obj_t *c = card(ui.mcPackets))
         act(c, pg, [this] { nFilter = ui.split ? 1 : 0, nSort = 1, nFirst = 0, show(P_NODES); });
-    if (lv_obj_t *c = card(ui.mcSignal))
+    if (lv_obj_t *c = card(ui.mcSignal)) // the radio that sent what was heard last: a flood's last repeater, or the sender
         act(c, pg, [this] {
-            if (!recent[MC].empty())
-                openNodePage(nodeKey(recent[MC].front().from));
+            if (recent[MC].empty())
+                return;
+            const Row &r = recent[MC].front();
+            const std::string rep = r.hop.empty() ? std::string() : repeaterName(r.hop);
+            if (!rep.empty())
+                openNodePage(rep);
+            else if (r.hop.empty() && !r.from.empty())
+                openNodePage(nodeKey(r.from));
         });
+    if (lv_obj_t *c = card(ui.mcContacts))
+        act(c, pg, [this] { nFilter = ui.split ? 1 : 0, nSort = 3, nFirst = 0, show(P_NODES); });
+    // the notice tabs: unread messages open Messages on the newest unread chat, new nodes open Nodes showing only those
+    for (int pr = MC; pr <= MT; pr++) {
+        if (ui.mail[pr])
+            act(ui.mail[pr], pg, [this, pr] { openMessages(pr); });
+        if (ui.fresh[pr])
+            act(ui.fresh[pr], pg, [this] { nFilter = 3, nSort = 0, nFirst = 0, show(P_NODES); });
+    }
     if (lv_obj_t *c = card(ui.mtNodes))
         act(c, pg, [this] { nFilter = 2, nSort = 0, nFirst = 0, show(P_NODES); });
     if (lv_obj_t *c = card(ui.mtPackets))
@@ -742,9 +874,9 @@ void Dashboard::buildNodes()
     lv_obj_set_style_pad_column(bar, px(5), 0);
     lv_obj_remove_flag(bar, LV_OBJ_FLAG_SCROLLABLE);
     mkLabel(bar, fSmall, MUTED, "Show");
-    const char *fl[3] = {"All", "MeshCore", "Meshtastic"};
-    for (int i = 0; i < 3; i++)
-        nFilterBtn[i] = button(bar, fl[i], i == 1 ? CYAN : i == 2 ? GREEN : TEXT, P, [this, i] {
+    const char *fl[4] = {"All", "MeshCore", "Meshtastic", LV_SYMBOL_BELL " New"};
+    for (int i = 0; i < 4; i++)
+        nFilterBtn[i] = button(bar, fl[i], i == 1 ? CYAN : i == 2 ? GREEN : i == 3 ? AMBER : TEXT, P, [this, i] {
             nFilter = i, nFirst = 0, nodesShownVer = ~0u;
             renderNodes((uint32_t)time(nullptr));
         });
@@ -810,14 +942,15 @@ void Dashboard::renderNodes(uint32_t now)
         for (auto &kv : nodes) {
             const Node &n = kv.second;
             const bool mt = kv.first.rfind("MT ", 0) == 0;
-            if (n.last + 86400 <= now || kv.first == selfName || (nFilter == 1 && mt) || (nFilter == 2 && !mt))
+            if (n.last + 86400 <= now || kv.first == selfName || (nFilter == 1 && mt) || (nFilter == 2 && !mt) ||
+                (nFilter == 3 && n.first + 3600 <= now)) // New: first heard in the last hour, as the Deck's tab counts
                 continue;
             v.push_back(&n);
         }
         auto avg = [](const Node *n) { return n->rssiN ? (int)(n->rssiSum / (int64_t)n->rssiN) : -999; };
         switch (nSort) {
         case 0: std::sort(v.begin(), v.end(), [](auto a, auto b) { return a->last > b->last; }); break;
-        case 1: std::sort(v.begin(), v.end(), [](auto a, auto b) { return a->count > b->count; }); break;
+        case 1: std::sort(v.begin(), v.end(), [now](auto a, auto b) { return a->heard24(now) > b->heard24(now); }); break;
         case 2: std::sort(v.begin(), v.end(), [&](auto a, auto b) { return avg(a) > avg(b); }); break;
         default: std::sort(v.begin(), v.end(), [](auto a, auto b) { return a->name < b->name; }); break;
         }
@@ -826,16 +959,16 @@ void Dashboard::renderNodes(uint32_t now)
             nOrder.push_back(n->name);
         nTotal = (int)nOrder.size();
         nFirst = std::max(0, std::min(nFirst, std::max(0, nTotal - kRows)));
-        for (int i = 0; i < 3; i++)
+        for (int i = 0; i < 4; i++)
             setOn(nFilterBtn[i], nFilter == i);
         for (int i = 0; i < 4; i++)
             setOn(nSortBtn[i], nSort == i);
         char b[96];
-        snprintf(b, sizeof(b), "%d heard in 24 hours", nTotal);
+        snprintf(b, sizeof(b), nFilter == 3 ? "%d new: first heard in the last hour" : "%d heard in 24 hours", nTotal);
         setTxt(nCount, b);
     }
     nodeRows(now);
-    if (floodArmed && lv_tick_get() - floodArmed > 5000) { // not confirmed in time: back to a plain button
+    if (floodArmed && (int32_t)(lv_tick_get() - floodArmed) > 5000) { // not confirmed in time: back to a plain button
         floodArmed = 0;
         lv_label_set_text(lv_obj_get_child(floodBtn, 0), LV_SYMBOL_SHUFFLE "  Flood advert");
     }
@@ -844,7 +977,6 @@ void Dashboard::renderNodes(uint32_t now)
 void Dashboard::nodeRows(uint32_t now)
 {
     char b[96];
-    hx::Contact c;
     for (int i = 0; i < kRows; i++) {
         NodeRow &r = nRows[(size_t)i];
         const int k = nFirst + i;
@@ -863,14 +995,16 @@ void Dashboard::nodeRows(uint32_t now)
         setTxt(r.proto, mt ? "MT" : "MC");
         lv_obj_set_style_text_color(r.proto, mt ? GREEN : CYAN, 0);
         setTxt(r.name, utf8Cut(n.name.c_str() + (mt ? 3 : 0), 30).c_str());
-        setTxt(r.type, contactFor(n.name, c) ? typeWord(c.type) : "-");
+        hx::NodeType ty;
+        setTxt(r.type, typeOf(n.name, ty) ? typeWord(ty) : "-");
         setTxt(r.heard, agoText(now, n.last).c_str());
-        snprintf(b, sizeof(b), "%u", (unsigned)n.count);
+        snprintf(b, sizeof(b), "%u", (unsigned)n.heard24(now));
         setTxt(r.count, b);
+        // its own signal: heard direct, or relaying. A node only ever heard through repeaters has none of its own
         if (n.lastRssi)
             snprintf(b, sizeof(b), "%d dBm  %+.1f", n.lastRssi, n.lastSnr4 / 4.0);
         else
-            snprintf(b, sizeof(b), "-");
+            snprintf(b, sizeof(b), n.hops > 0 ? "via repeaters" : "-");
         setTxt(r.rssi, b);
         lv_obj_set_style_text_color(r.rssi, !n.lastRssi ? MUTED : n.lastSnr4 >= 20 ? GREEN : n.lastSnr4 >= 0 ? TEXT : AMBER, 0);
         if (n.bestSnr4 > -128)
@@ -882,6 +1016,8 @@ void Dashboard::nodeRows(uint32_t now)
             snprintf(b, sizeof(b), "direct");
         else if (n.hops > 0)
             snprintf(b, sizeof(b), "%d hop%s", n.hops, n.hops == 1 ? "" : "s");
+        else if (n.relayed)
+            snprintf(b, sizeof(b), "relays to you"); // a repeater heard only by what it sent on
         else
             snprintf(b, sizeof(b), "-");
         setTxt(r.reach, b);
@@ -892,7 +1028,7 @@ void Dashboard::nodeRows(uint32_t now)
         snprintf(b, sizeof(b), "Nothing heard in the last 24 hours%s", nFilter ? " with this filter" : "");
     else
         b[0] = 0;
-    if (nMsgAt && lv_tick_get() - nMsgAt > 6000)
+    if (nMsgAt && (int32_t)(lv_tick_get() - nMsgAt) > 6000)
         nMsgAt = 0;
     if (!nMsgAt)
         setTxt(nFoot, b);
@@ -912,7 +1048,8 @@ void Dashboard::buildNode()
     lv_obj_set_style_pad_column(top, px(10), 0);
     lv_obj_remove_flag(top, LV_OBJ_FLAG_SCROLLABLE);
     button(top, LV_SYMBOL_LEFT "  Back", TEXT, P, [this] { back(); });
-    ndName = mkLabel(top, fHead, TEXT, "");
+    // a name can carry emoji: the emoji font, its biggest size here (the heading font has no emoji)
+    ndName = mkLabel(top, H >= 900 ? &hx_emoji_24 : H >= 700 ? &hx_emoji_18 : &hx_emoji_16, TEXT, "");
     ndProto = mkLabel(top, fSmall, CYAN, "");
     lv_obj_set_style_border_width(ndProto, 1, 0);
     lv_obj_set_style_radius(ndProto, LV_RADIUS_CIRCLE, 0);
@@ -984,7 +1121,7 @@ void Dashboard::buildNode()
     // details
     lv_obj_t *dc = card(pg, 624, 84, 324, 292, "DETAILS", lv_color_hex(0x60A5FA));
     for (size_t i = 0; i < ndKey.size(); i++) {
-        const int y = 22 + (int)i * 24;
+        const int y = 22 + (int)i * 22;
         ndKey[i] = mkLabel(dc, fSmall, MUTED, "");
         lv_obj_set_pos(ndKey[i], 0, px(y + 2));
         ndVal[i] = mkLabel(dc, fBody, TEXT, "");
@@ -1008,14 +1145,23 @@ void Dashboard::buildNode()
         if (contactFor(nodeShown, c) && chatOnZero) {
             chatOnZero(c.key);
             setTxt(ndNote, "The chat is open on the Zero's screen, with the keys.");
+        } else {
+            setTxt(ndNote, "Not in the radio's contacts any more: no chat to open.");
         }
     });
     ndOpen = button(col, LV_SYMBOL_EYE_OPEN "  Open on the Zero", TEXT, P, [this] {
         hx::Contact c;
         if (contactFor(nodeShown, c) && openOnZero) {
             openOnZero(c.key);
-            setTxt(ndNote, "Shown on the Zero's screen.");
+            setTxt(ndNote, "Shown on the Zero's screen, with the keys.");
+        } else {
+            setTxt(ndNote, "Not in the radio's contacts any more: nothing to open.");
         }
+    });
+    ndPkts = button(col, LV_SYMBOL_LIST "  Its packets", TEXT, P, [this] {
+        PkFilter f;
+        f.node = nodeShown;
+        openPackets(f);
     });
     ndReset = button(col, LV_SYMBOL_REFRESH "  Reset path", AMBER, P, [this] {
         hx::Contact c;
@@ -1063,7 +1209,7 @@ void Dashboard::renderNode(uint32_t now)
         setTxt(ndNote, "Not a contact yet: heard only. Its advert adds it.");
 
     // the signal chart and the details change only when it was heard again, or a point is picked
-    const uint32_t sig = (n ? n->count * 2654435761u + n->last : 1) ^ (uint32_t)(ndPick + 7) ^ (now / 900);
+    const uint32_t sig = (n ? (n->count + n->relayed) * 2654435761u + n->last : 1) ^ (uint32_t)(ndPick + 7) ^ (now / 900);
     if (sig == nodeSig)
         return;
     nodeSig = sig;
@@ -1105,7 +1251,9 @@ void Dashboard::renderNode(uint32_t now)
         lv_obj_set_style_text_color(ndChartNote, MUTED, 0);
     } else {
         lv_obj_add_flag(ndMark, LV_OBJ_FLAG_HIDDEN);
-        snprintf(b, sizeof(b), n && n->ring < 0 ? "not kept for this many nodes" : "nothing heard with a signal yet");
+        snprintf(b, sizeof(b), n && n->ring < 0 && n->rssiN ? "not kept for this many nodes"
+                               : n && n->hops > 0 ? "heard only through repeaters: their signal, not its own"
+                                                  : "nothing heard with a signal yet");
         lv_obj_set_style_text_color(ndChartNote, MUTED, 0);
     }
     setTxt(ndChartNote, b);
@@ -1122,20 +1270,22 @@ void Dashboard::renderNode(uint32_t now)
         bars.push_back({"Direct", n->direct});
         auto via = n->via;
         std::sort(via.begin(), via.end(), [](auto &a, auto &d) { return a.second > d.second; });
-        hx::Contact r;
-        for (size_t i = 0; i < via.size() && bars.size() < 5; i++) {
-            std::string who = "via " + via[i].first;
-            uint8_t pre[3] = {};
-            const size_t hb = std::min<size_t>(3, via[i].first.size() / 2);
-            for (size_t k = 0; k < hb; k++)
-                pre[k] = (uint8_t)strtoul(via[i].first.substr(2 * k, 2).c_str(), nullptr, 16);
-            for (size_t k = 0; k < model.contactCount(); k++)
-                if (model.contactAt(k, r) && r.type == hx::NodeType::Repeater && hb && !memcmp(r.key, pre, hb)) {
-                    who = std::string("via ") + r.name;
-                    break;
-                }
-            bars.push_back({who, via[i].second});
+        // one bar per repeater (its one- and two-byte hashes together), named when one known repeater has the hash
+        std::vector<std::pair<std::string, uint32_t>> named;
+        for (auto &vh : via) {
+            std::string w = repeaterName(vh.first);
+            if (w == nodeShown)
+                w.clear(); // a node never relays its own packet to us: the hash is another repeater's, one we don't know
+            const std::string who = "via " + (w.empty() ? vh.first : w);
+            auto have = std::find_if(named.begin(), named.end(), [&](auto &x) { return x.first == who; });
+            if (have != named.end())
+                have->second += vh.second;
+            else
+                named.push_back({who, vh.second});
         }
+        std::sort(named.begin(), named.end(), [](auto &a, auto &d) { return a.second > d.second; });
+        for (size_t i = 0; i < named.size() && bars.size() < 5; i++)
+            bars.push_back(named[i]);
         setTxt(ndReachTitle, "HOW IT REACHES YOU   (direct, or the last repeater)");
         setTxt(ndReachNote, known && c.pathLen >= 0 ? (c.pathLen == 0 ? "Messages to it go direct." : "Messages to it follow a learned path.")
                                                    : "No learned path yet: the next message to it floods.");
@@ -1167,9 +1317,12 @@ void Dashboard::renderNode(uint32_t now)
         snprintf(b, sizeof(b), f, v);
         return std::string(b);
     };
-    d.push_back({"Packets, 24 h", n ? num("%.0f", n->count) : "0"});
+    d.push_back({"Its packets, 24 h", n ? num("%.0f", n->own24(now)) : "0"});
+    if (n && n->relayed)
+        d.push_back({"Relayed to you, 24 h", num("%.0f", n->relay24(now))});
     d.push_back({"First heard", n ? clockText(n->first) + "  (" + agoText(now, n->first) + ")" : "-"});
-    d.push_back({"Last signal", n && n->lastRssi ? num("%.0f dBm", n->lastRssi) + num("  %+.1f dB", n->lastSnr4 / 4.0) : "-"});
+    d.push_back({"Last signal", n && n->lastRssi ? num("%.0f dBm", n->lastRssi) + num("  %+.1f dB", n->lastSnr4 / 4.0)
+                                : n && n->hops > 0 ? "only via repeaters" : "-"});
     d.push_back({"Average RSSI", n && n->rssiN ? num("%.0f dBm", (double)(n->rssiSum / (int64_t)n->rssiN)) : "-"});
     d.push_back({"Best SNR", n && n->bestSnr4 > -128 ? num("%+.1f dB", n->bestSnr4 / 4.0) : "-"});
     d.push_back({"Last packet", n && !n->lastType.empty() ? n->lastType : "-"});
@@ -1197,6 +1350,217 @@ void Dashboard::renderNode(uint32_t now)
         setTxt(ndKey[i], i < d.size() ? d[i].first.c_str() : "");
         setTxt(ndVal[i], i < d.size() ? d[i].second.c_str() : "");
     }
+}
+
+// ---- Messages ----
+namespace
+{
+// a chat line for the screen: control characters become spaces (a line stays one paragraph), long ones are cut
+std::string screenText(const std::string &in, size_t max)
+{
+    std::string o = utf8Cut(in.c_str(), max);
+    for (char &ch : o)
+        if ((uint8_t)ch < 0x20 || ch == 0x7f)
+            ch = ' ';
+    if (o.size() < in.size())
+        o += "...";
+    return o;
+}
+
+// the same chat (as ConvKey's ==, which lives with the app: this file is also built without it, for tests)
+bool sameChat(const hx::ConvKey &a, const hx::ConvKey &b)
+{
+    return a.dm == b.dm && (a.dm ? memcmp(a.key, b.key, 6) == 0 : a.channel == b.channel);
+}
+
+void keySig(std::string &s, const hx::ConvKey &k)
+{
+    char b[24];
+    snprintf(b, sizeof(b), "%d.%u.%02x%02x%02x%02x%02x%02x|", k.dm, k.channel, k.key[0], k.key[1], k.key[2], k.key[3],
+             k.key[4], k.key[5]);
+    s += b;
+}
+} // namespace
+
+void Dashboard::openMessages(int pr)
+{
+    mHave = false;
+    if (chats) {
+        const auto v = chats(64);
+        const ChatItem *pick = nullptr;
+        for (const ChatItem &c : v) // the newest with something unread (of that protocol, when asked)
+            if (c.unread && (pr < 0 || c.mt == (pr == MT))) {
+                pick = &c;
+                break;
+            }
+        for (size_t i = 0; !pick && i < v.size(); i++) // else the newest of that protocol, else the newest
+            if (pr < 0 || v[i].mt == (pr == MT))
+                pick = &v[i];
+        if (!pick && !v.empty())
+            pick = &v[0];
+        if (pick)
+            mShown = pick->key, mHave = true;
+    }
+    if (page == P_MSGS)
+        renderMsgs(true);
+    else
+        show(P_MSGS);
+}
+
+void Dashboard::buildMsgs()
+{
+    lv_obj_t *pg = pageObj[P_MSGS];
+    const int P = P_MSGS;
+    lv_obj_t *top = lv_obj_create(pg);
+    lv_obj_remove_style_all(top);
+    lv_obj_set_size(top, px(936), px(30));
+    lv_obj_set_pos(top, px(12), px(46));
+    lv_obj_set_flex_flow(top, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(top, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(top, px(10), 0);
+    lv_obj_remove_flag(top, LV_OBJ_FLAG_SCROLLABLE);
+    button(top, LV_SYMBOL_LEFT "  Back", TEXT, P, [this] { back(); });
+    mkLabel(top, fHead, TEXT, "Messages");
+    mSub = mkLabel(top, fBody, MUTED, "");
+    lv_obj_set_flex_grow(mSub, 1);
+    mReply = button(top, LV_SYMBOL_EDIT "  Reply on the Zero", CYAN, P, [this] {
+        if (mHave && replyOnZero)
+            replyOnZero(mShown);
+    });
+
+    // the chats, newest first: a click shows one
+    lv_obj_t *lc = card(pg, 12, 84, 300, 444, "CHATS", CYAN);
+    const int rowH = (444 - 34) / kChatRows;
+    for (int i = 0; i < kChatRows; i++) {
+        lv_obj_t *l = mkLabel(lc, fList, TEXT, "");
+        lv_obj_set_pos(l, -px(3), px(19 + i * rowH));
+        lv_obj_set_width(l, px(290));
+        lv_obj_set_style_pad_hor(l, px(4), 0);
+        lv_obj_set_style_pad_ver(l, px(3), 0);
+        lv_obj_set_style_radius(l, px(5), 0);
+        lv_obj_set_style_border_width(l, 1, LV_STATE_CHECKED);
+        lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+        lv_obj_add_style(l, &stOn, LV_STATE_CHECKED);
+        act(l, P, [this, i] {
+            if ((size_t)i < mChats.size()) {
+                mShown = mChats[(size_t)i].key, mHave = true;
+                renderMsgs(true);
+            }
+        });
+        lv_obj_add_flag(l, LV_OBJ_FLAG_HIDDEN);
+        mRow[(size_t)i] = l;
+    }
+
+    // the chosen chat: its newest lines, the newest at the bottom (older ones go off the top)
+    lv_obj_t *rc = card(pg, 324, 84, 624, 444, nullptr, VIOLET);
+    mTitle = mkLabel(rc, fBody, TEXT, "");
+    lv_obj_set_width(mTitle, px(600));
+    lv_label_set_long_mode(mTitle, LV_LABEL_LONG_DOT);
+    lv_obj_t *box = lv_obj_create(rc);
+    lv_obj_remove_style_all(box);
+    lv_obj_set_pos(box, 0, px(32));
+    lv_obj_set_size(box, px(608), px(444 - 16 - 32));
+    lv_obj_set_flex_flow(box, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(box, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+    lv_obj_set_style_pad_row(box, px(7), 0);
+    lv_obj_remove_flag(box, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_remove_flag(box, LV_OBJ_FLAG_CLICKABLE);
+    for (int i = 0; i < kMsgLines; i++) {
+        lv_obj_t *l = mkLabel(box, fBody, TEXT, "");
+        lv_obj_set_width(l, lv_pct(100));
+        lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
+        lv_obj_add_flag(l, LV_OBJ_FLAG_HIDDEN);
+        mLine[(size_t)i] = l;
+    }
+    mEmpty = mkLabel(rc, fBody, MUTED, "No messages yet. They show here as they arrive.");
+    lv_obj_center(mEmpty);
+}
+
+void Dashboard::renderMsgs(bool force)
+{
+    if (!mTitle)
+        return;
+    mChats = chats ? chats(kChatRows) : std::vector<ChatItem>();
+    if (!mHave && !mChats.empty())
+        mShown = mChats[0].key, mHave = true;
+    std::vector<ChatLine> lines;
+    if (mHave && !(chatLines && chatLines(mShown, kMsgLines, true, lines)))
+        mHave = false; // gone (cleared on the Zero)
+    // drawn again only when something changed
+    std::string sig;
+    unsigned unreadAll = 0;
+    for (const ChatItem &c : mChats) {
+        keySig(sig, c.key);
+        sig += c.title + "|" + std::to_string(c.unread) + "|" + std::to_string(c.last) + "\n";
+        unreadAll += c.unread;
+    }
+    if (mHave)
+        keySig(sig, mShown);
+    for (const ChatLine &l : lines)
+        sig += std::to_string(l.t) + l.from + "|" + l.text + "\n";
+    if (!force && sig == mSig)
+        return;
+    mSig.swap(sig);
+
+    char b[96];
+    snprintf(b, sizeof(b), "%zu chat%s%s", mChats.size(), mChats.size() == 1 ? "" : "s",
+             unreadAll ? (", " + std::to_string(unreadAll) + " unread").c_str() : "");
+    setTxt(mSub, b);
+    const uint32_t now = (uint32_t)time(nullptr);
+    for (size_t i = 0; i < mRow.size(); i++) {
+        lv_obj_t *l = mRow[i];
+        if (i >= mChats.size()) {
+            lv_obj_add_flag(l, LV_OBJ_FLAG_HIDDEN);
+            continue;
+        }
+        const ChatItem &c = mChats[i];
+        std::string t = c.unread ? std::to_string(c.unread) + " new  " : std::string();
+        t += screenText(c.title, 40) + "   " + agoText(now, c.last);
+        setTxt(l, t.c_str());
+        lv_obj_set_style_text_color(l, c.unread ? AMBER : c.mt ? GREEN : CYAN, 0);
+        setOn(l, mHave && sameChat(c.key, mShown));
+        lv_obj_remove_flag(l, LV_OBJ_FLAG_HIDDEN);
+    }
+    std::string title;
+    if (mHave) {
+        for (const ChatItem &c : mChats)
+            if (sameChat(c.key, mShown))
+                title = screenText(c.title, 60);
+        if (title.empty())
+            title = "Chat";
+    }
+    setTxt(mTitle, title.c_str());
+    if (mHave)
+        lv_obj_remove_flag(mReply, LV_OBJ_FLAG_HIDDEN);
+    else
+        lv_obj_add_flag(mReply, LV_OBJ_FLAG_HIDDEN);
+    for (size_t i = 0; i < mLine.size(); i++) {
+        lv_obj_t *l = mLine[i];
+        if (i >= lines.size()) {
+            lv_obj_add_flag(l, LV_OBJ_FLAG_HIDDEN);
+            continue;
+        }
+        const ChatLine &m = lines[i];
+        // today's lines by the clock; older ones with their date too (a 21:05 from yesterday isn't today's)
+        std::string when = clockText(m.t);
+        if (m.t && m.t < now && now - m.t > 18 * 3600) {
+            tm g;
+            const time_t tt = m.t;
+            char d[16];
+            localtime_r(&tt, &g);
+            strftime(d, sizeof(d), "%b %d ", &g);
+            when = d + when;
+        }
+        const std::string t = when + "   " + (m.mine ? std::string("You") : screenText(m.from, 32)) + ":  " +
+                              screenText(m.text, 300);
+        setTxt(l, t.c_str());
+        lv_obj_set_style_text_color(l, m.mine ? lv_color_mix(CYAN, TEXT, 140) : TEXT, 0);
+        lv_obj_remove_flag(l, LV_OBJ_FLAG_HIDDEN);
+    }
+    if (lines.empty())
+        lv_obj_remove_flag(mEmpty, LV_OBJ_FLAG_HIDDEN);
+    else
+        lv_obj_add_flag(mEmpty, LV_OBJ_FLAG_HIDDEN);
 }
 
 } // namespace hz
