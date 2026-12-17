@@ -190,6 +190,14 @@ long integer(const Value &v, long lo, long hi, long def)
     return (long)d;
 }
 
+uint32_t u32(const Value &v, uint32_t def)
+{
+    const double d = number(v, NAN);
+    if (!(d >= 0.0 && d <= 4294967295.0)) // limits in double: exact, and the same on every platform
+        return def;
+    return (uint32_t)d;
+}
+
 bool localHost(const char *host)
 {
     if (!host || !*host)

@@ -1782,18 +1782,21 @@ std::vector<std::pair<std::string, std::string>> toSave; // name, contents: the 
 
 bool UITask::saveData(const char *name, const std::string &data)
 {
-    if (!saveLock) {
+    if (!writeLock)
         writeLock = xSemaphoreCreateMutex();
+    if (writeLock && !saveLock)
         saveLock = xSemaphoreCreateMutex();
-        xTaskCreatePinnedToCore(
-            [](void *self) {
-                for (;;) {
-                    ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
-                    ((UITask *)self)->writeSaves();
-                }
-            },
-            "hoptics-save", 4096, this, 1, &saveTask, tskNO_AFFINITY);
-    }
+    if (!saveLock) // out of memory: write it here, this once
+        return writeData(name, data);
+    if (!saveTask && xTaskCreatePinnedToCore(
+                         [](void *self) {
+                             for (;;) {
+                                 ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+                                 ((UITask *)self)->writeSaves();
+                             }
+                         },
+                         "hoptics-save", 4096, this, 1, &saveTask, tskNO_AFFINITY) != pdPASS)
+        saveTask = nullptr; // tried again at the next save
     xSemaphoreTake(saveLock, portMAX_DELAY);
     bool found = false;
     for (auto &f : toSave)
@@ -1804,7 +1807,10 @@ bool UITask::saveData(const char *name, const std::string &data)
     if (!found)
         toSave.emplace_back(name, data);
     xSemaphoreGive(saveLock);
-    xTaskNotifyGive(saveTask);
+    if (saveTask)
+        xTaskNotifyGive(saveTask);
+    else
+        writeSaves(); // no background task: the main loop writes it, this time
     return true;
 }
 
@@ -2122,9 +2128,9 @@ void UITask::webRestore(const char *data, size_t len, uint8_t parts, std::string
                 else if (hxparse::is(k, "lon"))
                     c.gps_lon = (int32_t)hxparse::integer(v, -180000000L, 180000000L, 0);
                 else if (hxparse::is(k, "heard"))
-                    c.last_advert_timestamp = (uint32_t)hxparse::integer(v, 0, 4294967295L, 0);
+                    c.last_advert_timestamp = hxparse::u32(v, 0);
                 else if (hxparse::is(k, "mod"))
-                    c.lastmod = (uint32_t)hxparse::integer(v, 0, 4294967295L, 0);
+                    c.lastmod = hxparse::u32(v, 0);
             });
             if (!key || c.type < ADV_TYPE_CHAT || c.type > ADV_TYPE_SENSOR)
                 return;

@@ -57,6 +57,7 @@ namespace
 // A distinct, stable User-Agent naming the app, as the OSM tile policy asks
 constexpr const char *kUserAgent = "HopticsMC/" HOPTICS_VERSION " (MeshCore touch-screen firmware; ESP32)";
 constexpr size_t kMaxTileBytes = 192 * 1024; // OSM tiles are 5-60 KB; anything bigger is refused
+constexpr size_t kMaxSaved = 65536; // saved tiles listed at most (1 MB of list); more are dropped as if the store were full
 constexpr uint32_t kMinKeepSecs = 7 * 24 * 3600; // policy minimum before an expired tile is re-checked
 constexpr uint32_t kBlock = 4096;                // flash file system block
 constexpr char kMagic[4] = {'H', 'M', 'T', '1'};
@@ -769,6 +770,10 @@ int TileMap::decodeRow(png_draw_tag *d)
     DrawCtx *c = (DrawCtx *)d->pUser;
     if (d->y < 0 || d->y > 255 || d->iWidth != 256)
         return 0; // can't happen for a checked 256 px tile; never write outside the slot
+    if (c->self->gen.load() != c->gen) { // the view moved on: stop now; the slot stays unused (key 0)
+        c->aborted = true;
+        return 0;
+    }
     uint16_t *row = c->slot + (size_t)d->y * 256;
     c->self->png->getLineAsRGB565(d, row, PNG_RGB565_LITTLE_ENDIAN, 0xffffffff);
     recolor(row, 256, c->v->style);
@@ -893,7 +898,7 @@ void TileMap::publishStatus(void)
     if (!pending && stat.problem == MapStatus::OFFLINE)
         stat.problem = MapStatus::NONE;
     stat.savedTiles = (uint32_t)saved.size();
-    stat.savedKB = savedBytes / 1024;
+    stat.savedKB = (uint32_t)std::min<uint64_t>(savedBytes / 1024, UINT32_MAX);
 }
 
 // ------------------------------------------------------------------ saved tiles: flash, or the card
@@ -1030,6 +1035,9 @@ void TileMap::loadIndex(void)
     indexLoaded = true;
     std::vector<IndexRec> recs(kPiece);
     const char *ix = indexPath();
+    // the list is read from flash or a card someone else may have written: every record is checked, and one bad
+    // record means the whole list is rebuilt from the files themselves
+    const uint32_t blk = block(), maxRec = ((uint32_t)(kMaxTileBytes + sizeof(SavedHeader)) + blk - 1) / blk * blk;
     bool have = false, bad = false;
     for (size_t at = 0;; at += kPiece) {
         size_t got = 0;
@@ -1038,17 +1046,21 @@ void TileMap::loadIndex(void)
                 if (!f)
                     return;
                 have = true;
-                bad = f.size() % sizeof(IndexRec) != 0;
+                bad = f.size() % sizeof(IndexRec) != 0 || f.size() / sizeof(IndexRec) > kMaxSaved;
                 if (!bad && f.seek(at * sizeof(IndexRec)))
                     got = f.read(reinterpret_cast<uint8_t *>(recs.data()), kPiece * sizeof(IndexRec)) / sizeof(IndexRec);
                 f.close();
             }))
             bad = true;
-        for (size_t i = 0; i < got; i++)
-            if (recs[i].z <= 31) {
-                saved.push_back({recs[i].z, recs[i].x, recs[i].y, recs[i].bytes});
-                savedBytes += recs[i].bytes;
+        for (size_t i = 0; i < got && !bad; i++) {
+            const IndexRec r = recs[i]; // packed: copied out before use
+            if (r.z > 31 || r.x >= (1ull << r.z) || r.y >= (1ull << r.z) || r.bytes > maxRec || saved.size() >= kMaxSaved) {
+                bad = true;
+                break;
             }
+            saved.push_back({r.z, r.x, r.y, r.bytes});
+            savedBytes += r.bytes;
+        }
         if (bad || got < kPiece)
             break;
     }
@@ -1059,12 +1071,11 @@ void TileMap::loadIndex(void)
     saved.clear();
     savedBytes = 0;
     // no list yet (the first start of this version, or a new card): the slow walk, once, then the list is written
-    const uint32_t blk = block();
     if (onCard()) { // /hoptics/tiles/<z>/<x>/<y>.hmt: one job per folder
         std::vector<unsigned> zs, xs;
         listCard("/hoptics/tiles", [&](const char *n, bool dir, uint32_t) {
-            if (dir && atoi(n) <= 31)
-                zs.push_back((unsigned)atoi(n));
+            if (dir && strtoul(n, nullptr, 10) <= 31)
+                zs.push_back((unsigned)strtoul(n, nullptr, 10));
         });
         for (unsigned z : zs) {
             char zp[32];
@@ -1080,7 +1091,8 @@ void TileMap::loadIndex(void)
                 listCard(xp, [&](const char *n, bool dir, uint32_t size) {
                     unsigned y;
                     char ext[8];
-                    if (!dir && sscanf(n, "%u.%7s", &y, ext) == 2 && !strcmp(ext, "hmt")) {
+                    if (!dir && sscanf(n, "%u.%7s", &y, ext) == 2 && !strcmp(ext, "hmt") && saved.size() < kMaxSaved &&
+                        x < (1ull << z) && y < (1ull << z) && size <= maxRec) { // the same checks as the list's
                         const uint32_t bytes = (size + blk - 1) / blk * blk;
                         saved.push_back({(uint8_t)z, x, y, bytes});
                         savedBytes += bytes;
@@ -1095,7 +1107,8 @@ void TileMap::loadIndex(void)
         for (File f = root.openNextFile(); f; f = root.openNextFile()) {
             const char *p = strstr(f.path(), "hmap/");
             unsigned z, x, y;
-            if (!p || sscanf(p, "hmap/%u/%u_%u.hmt", &z, &x, &y) != 3 || z > 31)
+            if (!p || sscanf(p, "hmap/%u/%u_%u.hmt", &z, &x, &y) != 3 || z > 31 || x >= (1ull << z) || y >= (1ull << z) ||
+                f.size() > maxRec || saved.size() >= kMaxSaved)
                 continue;
             uint32_t bytes = ((uint32_t)f.size() + blk - 1) / blk * blk;
             saved.push_back({(uint8_t)z, x, y, bytes});
@@ -1300,7 +1313,7 @@ void TileMap::wipeSaved(void)
 // ---- PC harness: plain files under hostRoot, a pretend 3.4 MB flash with 600 KB of node files on it
 namespace
 {
-size_t fsFreeHost(uint32_t savedBytes)
+size_t fsFreeHost(uint64_t savedBytes)
 {
     if (!hostAgent.empty()) { // a real disk (the Zero's SD card): its free space, less 256 MB kept for the system
         struct statvfs v;
@@ -1310,8 +1323,8 @@ size_t fsFreeHost(uint32_t savedBytes)
         }
         return 0;
     }
-    const size_t total = 3456 * 1024, other = 600 * 1024;
-    return total > other + savedBytes ? total - other - savedBytes : 0;
+    const uint64_t total = 3456 * 1024, other = 600 * 1024;
+    return total > other + savedBytes ? (size_t)(total - other - savedBytes) : 0;
 }
 bool onCard(void) { return false; }
 uint64_t capBytes(void) { return HOPTICS_MAP_CACHE_KB * 1024ull; }
@@ -1489,7 +1502,7 @@ bool TileMap::makeRoom(uint32_t bytes)
 #else
         const uint64_t free = fsFreeHost(savedBytes);
 #endif
-        if ((uint64_t)savedBytes + bytes <= cap && free >= bytes + reserve)
+        if (savedBytes + bytes <= cap && free >= bytes + reserve && saved.size() < kMaxSaved)
             return true;
         if (saved.empty())
             return false;

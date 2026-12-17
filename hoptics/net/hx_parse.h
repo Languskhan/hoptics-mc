@@ -34,6 +34,8 @@ double number(const Value &v, double def);      // a number (def if it isn't one
 // a whole number in [lo, hi]: def when it isn't a number, isn't finite or is out of range (a cast of 1e30 to an int is
 // undefined in C++, so a backup file can't set a field to whatever that cast happens to give)
 long integer(const Value &v, long lo, long hi, long def);
+// a whole number in [0, 4294967295] (long is 32 bits on the ESP32, so integer() can't reach the top half): def otherwise
+uint32_t u32(const Value &v, uint32_t def);
 bool hex(const Value &v, uint8_t *out, size_t n); // a string of exactly 2n hex digits
 // a Host header that names this node on the local network: an IP address, a one-word name, or a name under .local,
 // .lan, .home, .home.arpa, .internal or .localdomain (the port ignored). Anything else is a name on the internet: a

@@ -663,10 +663,10 @@ esp_err_t onTile(httpd_req_t *r)
     if (httpd_req_get_url_query_str(r, qs, sizeof(qs)) != ESP_OK || r->content_len < 64 || r->content_len > 192 * 1024)
         return sendJson(r, "400 Bad Request", "{\"error\":\"Not a map tile\"}");
     uint8_t *png = (uint8_t *)heap_caps_malloc(r->content_len, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!png && r->content_len <= 16 * 1024) // internal RAM is for Wi-Fi and TLS: only a small tile may use it
+        png = (uint8_t *)heap_caps_malloc(r->content_len, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
     if (!png)
-        png = (uint8_t *)malloc(r->content_len);
-    if (!png)
-        return sendJson(r, "503 Service Unavailable", "{\"error\":\"Out of memory\"}");
+        return sendJson(r, "503 Service Unavailable", "{\"error\":\"Busy, try again\"}");
     size_t got = 0;
     int timeouts = 0;
     while (got < r->content_len) {
