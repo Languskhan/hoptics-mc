@@ -710,10 +710,11 @@ void TileMap::revalidate(uint32_t g)
             t.stale = false;
         } else if (code == 200) {
             ILOG_INFO("Hoptics map: a zoom %u tile changed, updated", cur.z);
-            if (drawPng(png.data, png.len, t, cur, g)) {
-                save(cur.z, t.x, t.y, png.data, png.len, maxAge, etag);
+            const bool ok = drawPng(png.data, png.len, t, cur, g);
+            if (ok || gen.load() != g)
+                save(cur.z, t.x, t.y, png.data, png.len, maxAge, etag); // a newer view interrupted the drawing, keep the update anyway
+            if (ok)
                 dirty = true;
-            }
             t.stale = false;
         } else if (code >= 400 && code < 500 && code != 403 && code != 429) {
             t.stale = false; // keep showing the saved one
@@ -1346,18 +1347,23 @@ void TileMap::loadIndex(void)
     while (dirent *d = readdir(root)) {
         if (d->d_name[0] == '.')
             continue;
-        int z = atoi(d->d_name);
+        char *end = nullptr;
+        const unsigned long zl = strtoul(d->d_name, &end, 10);
+        if (!end || *end || end == d->d_name || zl > 31) // a zoom folder is a number 0..31 (same checks as the card's)
+            continue;
+        const unsigned z = (unsigned)zl;
         std::string dir = hostRoot + "/" + d->d_name;
         DIR *zd = opendir(dir.c_str());
         if (!zd)
             continue;
         dirMade |= 1u << z;
+        const uint64_t maxRec = ((uint64_t)kMaxTileBytes + sizeof(SavedHeader) + kBlock - 1) / kBlock * kBlock;
         while (dirent *f = readdir(zd)) {
             unsigned x, y;
-            if (sscanf(f->d_name, "%u_%u.hmt", &x, &y) != 2)
+            if (sscanf(f->d_name, "%u_%u.hmt", &x, &y) != 2 || x >= (1ull << z) || y >= (1ull << z) || saved.size() >= kMaxSaved)
                 continue;
             struct stat st;
-            if (::stat((dir + "/" + f->d_name).c_str(), &st) != 0)
+            if (::stat((dir + "/" + f->d_name).c_str(), &st) != 0 || st.st_size < 0 || (uint64_t)st.st_size > maxRec)
                 continue;
             uint32_t bytes = ((uint32_t)st.st_size + kBlock - 1) / kBlock * kBlock;
             saved.push_back({(uint8_t)z, x, y, bytes});
