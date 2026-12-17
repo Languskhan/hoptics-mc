@@ -224,7 +224,7 @@ void draw(hx::Model &m)
         row(0, "ADVERT");
         row(2, "Tells the whole mesh");
         row(3, "this node is here.");
-        row(7, advertAt && millis() - advertAt < 3000 ? "Sent." : "Hold: send");
+        row(7, advertAt && (int32_t)(millis() - advertAt) < 3000 ? "Sent." : "Hold: send");
     }
     oled.endFrame();
 }

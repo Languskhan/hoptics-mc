@@ -3,14 +3,14 @@ name: Build Hoptics-MC M7
 # ThinkNode M7 images, built from agessaman's MeshCore observer firmware (MIT) at the commit in m7/OBSERVER_PIN.
 on:
   push:
-    branches: [main, beta]   # main publishes to m7-builds (stable), beta to m7-beta
+    branches: [main, beta, m7-stable]   # m7-stable publishes to m7-builds (Stable); main and beta to m7-beta (Beta)
     paths: ['m7/**', 'hoptics/web/themes.js', 'hoptics/web/charts.js', '.github/workflows/m7.yml']
   pull_request:             # compile and test only: nothing is published from a pull request
     paths: ['m7/**', 'hoptics/web/themes.js', 'hoptics/web/charts.js', '.github/workflows/m7.yml']
   workflow_dispatch:
 
 permissions:
-  contents: write # publish the images to the m7-builds / m7-beta branch
+  contents: write # publish the images to the m7-builds (Stable) / m7-beta (Beta) branch
 
 jobs:
   test:
@@ -100,7 +100,8 @@ jobs:
           path: out
       - name: Push the images
         env:
-          DEST: ${{ github.ref_name == 'main' && 'm7-builds' || 'm7-beta' }}
+          # Stable only changes when m7-stable does (promote a tested beta by moving m7-stable to it); main never publishes Stable
+          DEST: ${{ github.ref_name == 'm7-stable' && 'm7-builds' || 'm7-beta' }}
         run: |
           cd out
           # never publish a set missing the Hoptics images: the dashboards update from these folders
@@ -113,14 +114,3 @@ jobs:
           git add -A
           git commit -qm "M7 images from ${GITHUB_SHA::7}"
           git push -qf "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${GITHUB_REPOSITORY}.git" "$DEST"
-          # a new m7-builds also becomes m7-beta, unless m7-beta holds the build of a pull request that is still open: testers never get
-          # an older build than the m7-builds channel (the pages compare version and build stamp, tools/build_stamp.sh)
-          if [ "$DEST" = m7-builds ]; then
-            old=$(GH_TOKEN=${{ github.token }} gh api "repos/$GITHUB_REPOSITORY/commits/m7-beta" --jq .commit.message 2>/dev/null | grep -oE '[0-9a-f]{7,40}' | tail -1 || true)
-            open=0; [ -n "$old" ] && open=$(GH_TOKEN=${{ github.token }} gh api "repos/$GITHUB_REPOSITORY/commits/$old/pulls" --jq '[.[] | select(.state == "open")] | length' 2>/dev/null || echo 0)
-            if [ "$open" = 0 ]; then
-              git push -qf "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY.git" "HEAD:m7-beta"
-            else
-              echo "Keeping m7-beta: it holds the build of an open pull request ($old)"
-            fi
-          fi

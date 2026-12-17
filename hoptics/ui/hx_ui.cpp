@@ -5378,7 +5378,7 @@ void App::keyLightTick(uint32_t t)
     if (!m.hasKeyLight())
         return;
     const int mode = m.uiPref("kblight", 1);
-    const bool on = awake && (mode == 2 || (mode == 1 && lastTyped && t - lastTyped < 10000));
+    const bool on = awake && (mode == 2 || (mode == 1 && lastTyped && (int32_t)(t - lastTyped) < 10000));
     const int level = on ? std::max(30, m.uiPref("bright", 200) / 2) : 0;
     if (level != keyLight) { // only when it changes (it is a message to the keyboard's own chip)
         keyLight = level;
@@ -5758,7 +5758,7 @@ void App::loop(uint32_t ms)
     keyLightTick(t);
     rmTick(); // answers a repeater being managed never sent
     wrTick(); // the same, for the web page
-    if (chatsChangedAt && ((!awake) || t - chatsChangedAt >= 120000))
+    if (chatsChangedAt && ((!awake) || (int32_t)(t - chatsChangedAt) >= 120000))
         saveChats();
     if (hxsite::due(t)) // asked by any screen or the web page, and the "Checking..." text has been drawn
         runSiteCheck();

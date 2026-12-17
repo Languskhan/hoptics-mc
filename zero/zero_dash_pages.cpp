@@ -1,4 +1,4 @@
-// Hoptics Zero: the TV dashboard's pages (Deck, Nodes, Node, Messages) and its controls: a mouse pointer, and keys that move a
+// Hoptics Zero: the TV dashboard's pages (Deck, Nodes, Node, Messages; Insights is in zero_dash_insights.cpp) and its controls: a mouse pointer, and keys that move a
 // highlight to the nearest control in the direction pressed. Everything clickable is reachable with the keys alone.
 // MIT licence, see LICENSE.
 #include "zero_dash.h"
@@ -66,10 +66,76 @@ lv_obj_t *mkLabel(lv_obj_t *parent, const lv_font_t *f, lv_color_t c, const char
     return l;
 }
 
+// the Hoptics mark, drawn into its object: the MC web page's hxmark (32 x 32: a ring of radius 14 and a zig-zag
+// through four dots, the ring and line shading from cyan at the top left to violet at the bottom right), scaled to
+// the object's size
+void drawLogo(lv_event_t *e)
+{
+    lv_obj_t *o = (lv_obj_t *)lv_event_get_current_target(e);
+    lv_layer_t *layer = lv_event_get_layer(e);
+    if (!o || !layer)
+        return;
+    lv_area_t a;
+    lv_obj_get_coords(o, &a);
+    const int32_t s = std::min(lv_area_get_width(&a), lv_area_get_height(&a));
+    if (s < 8)
+        return;
+    const lv_color_t c0 = lv_color_hex(0x3FD6E0), c1 = lv_color_hex(0xA78BFA);
+    auto X = [&](float v) { return a.x1 + (int32_t)(v * (float)s / 32.0f + 0.5f); };
+    auto Y = [&](float v) { return a.y1 + (int32_t)(v * (float)s / 32.0f + 0.5f); };
+    // the gradient along the diagonal: 0 at the top left, 1 at the bottom right (in the 32-unit design)
+    auto shade = [&](float x, float y) {
+        const float t = std::max(0.0f, std::min(1.0f, (x + y) / 64.0f));
+        return lv_color_mix(c1, c0, (uint8_t)(t * 255.0f + 0.5f));
+    };
+    auto width = [&](float v) { return std::max<int32_t>(1, (int32_t)(v * (float)s / 32.0f + 0.5f)); };
+    // the ring, in short arcs, each its own shade (LVGL angles run clockwise from 3 o'clock)
+    lv_draw_arc_dsc_t arc;
+    lv_draw_arc_dsc_init(&arc);
+    arc.width = width(2.0f);
+    arc.center.x = X(16), arc.center.y = Y(16);
+    arc.radius = (uint16_t)((int32_t)(15.0f * (float)s / 32.0f + 0.5f)); // the stroke's outer edge (r 14 + half of 2)
+    for (int k = 0; k < 24; k++) {
+        const float mid = (k * 15 + 7.5f) * 3.14159265f / 180.0f;
+        arc.color = shade(16 + 14 * std::cos(mid), 16 + 14 * std::sin(mid));
+        arc.start_angle = k * 15;
+        arc.end_angle = k * 15 + 16; // a degree of overlap: no seams
+        lv_draw_arc(layer, &arc);
+    }
+    // the zig-zag, rounded, each leg shaded at its middle
+    const float pt[4][2] = {{8, 20}, {13, 12}, {18, 18}, {24, 9}};
+    lv_draw_line_dsc_t ln;
+    lv_draw_line_dsc_init(&ln);
+    ln.width = width(2.2f);
+    ln.round_start = ln.round_end = 1;
+    for (int k = 0; k < 3; k++) {
+        ln.color = shade((pt[k][0] + pt[k + 1][0]) / 2, (pt[k][1] + pt[k + 1][1]) / 2);
+        ln.p1.x = X(pt[k][0]), ln.p1.y = Y(pt[k][1]);
+        ln.p2.x = X(pt[k + 1][0]), ln.p2.y = Y(pt[k + 1][1]);
+        lv_draw_line(layer, &ln);
+    }
+    // the four dots: cyan, green, blue, violet
+    const uint32_t dotC[4] = {0x3FD6E0, 0x46E08A, 0x5B9DFF, 0xA78BFA};
+    lv_draw_arc_dsc_t dot;
+    lv_draw_arc_dsc_init(&dot);
+    dot.start_angle = 0, dot.end_angle = 360;
+    dot.radius = (uint16_t)width(2.0f);
+    dot.width = dot.radius; // filled
+    for (int k = 0; k < 4; k++) {
+        dot.color = lv_color_hex(dotC[k]);
+        dot.center.x = X(pt[k][0]), dot.center.y = Y(pt[k][1]);
+        lv_draw_arc(layer, &dot);
+    }
+}
+
 void setTxt(lv_obj_t *l, const char *t)
 {
-    if (l && strcmp(lv_label_get_text(l), t) != 0)
-        lv_label_set_text(l, t);
+    if (!l)
+        return;
+    // what the label's font can't draw becomes a plain look-alike or is left out: never a hollow box
+    const std::string v = ins::tvText(t, lv_obj_get_style_text_font(l, LV_PART_MAIN));
+    if (strcmp(lv_label_get_text(l), v.c_str()) != 0)
+        lv_label_set_text(l, v.c_str());
 }
 
 void setOn(lv_obj_t *o, bool on)
@@ -377,6 +443,9 @@ void Dashboard::key(Key k)
         if (page == P_NODES) {
             nFirst = std::max(0, std::min(std::max(0, nTotal - kRows), nFirst + (k == K_PGDN ? kRows : -kRows)));
             nodeRows((uint32_t)time(nullptr));
+        } else if (page == P_PKTS) {
+            pkFirst = k == K_PGDN ? pkFirst + kPkRows : pkFirst > (size_t)kPkRows ? pkFirst - kPkRows : 0;
+            pkRows(); // (it keeps the first row in range)
         }
         return;
     case K_PAGE1: return show(P_DECK);
@@ -451,6 +520,12 @@ void Dashboard::mouseButton(bool down)
 
 void Dashboard::mouseWheel(int clicks)
 {
+    if (page == P_PKTS && clicks) {
+        const long next = (long)pkFirst - (long)clicks * 3;
+        pkFirst = next < 0 ? 0 : (size_t)next;
+        pkRows();
+        return;
+    }
     if (page != P_NODES || !clicks)
         return;
     nFirst = std::max(0, std::min(std::max(0, nTotal - kRows), nFirst - clicks * 3));
@@ -481,6 +556,7 @@ void Dashboard::show(int p, bool remember)
     setOn(tabs[0], p == P_DECK);
     setOn(tabs[1], p == P_NODES || p == P_NODE);
     setOn(tabs[2], p == P_MSGS);
+    setOn(tabs[3], p == P_INSIGHTS || p == P_PKTS);
     // the highlight: the page's first control (the Node page: its first action), or none
     if (focused && std::find(focusable[P_COUNT].begin(), focusable[P_COUNT].end(), focused) == focusable[P_COUNT].end())
         focus(nullptr);
@@ -504,6 +580,10 @@ void Dashboard::show(int p, bool remember)
         renderNode(now);
     } else if (p == P_MSGS) {
         renderMsgs(true);
+    } else if (p == P_INSIGHTS) {
+        renderInsights(true);
+    } else if (p == P_PKTS) {
+        renderPackets();
     }
     // the Nodes page starts on its first node, not on the advert buttons
     if (keys && p == P_NODES && nTotal > nFirst && nRows[0].row)
@@ -552,17 +632,19 @@ void Dashboard::buildHeader()
     lv_obj_set_style_pad_right(row, px(14), 0);
     lv_obj_set_style_pad_column(row, px(8), 0);
     lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_t *dot = lv_obj_create(row);
-    lv_obj_remove_style_all(dot);
-    lv_obj_set_size(dot, px(10), px(10));
-    lv_obj_set_style_radius(dot, LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_style_bg_color(dot, CYAN, 0);
-    lv_obj_set_style_bg_opa(dot, LV_OPA_COVER, 0);
+    // the Hoptics mark (as on the MC web page and the Zero's app icon), drawn at the header's size so it stays sharp
+    // at any TV resolution
+    lv_obj_t *logo = lv_obj_create(row);
+    lv_obj_remove_style_all(logo);
+    lv_obj_set_size(logo, px(26), px(26));
+    lv_obj_remove_flag(logo, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(logo, drawLogo, LV_EVENT_DRAW_MAIN, nullptr);
     lv_obj_t *t = mkLabel(row, fHead, CYAN, "HOPTICS ZERO");
     lv_obj_set_style_pad_right(t, px(6), 0);
     tabs[0] = button(row, "Deck", TEXT, -1, [this] { show(P_DECK); });
     tabs[1] = button(row, "Nodes", TEXT, -1, [this] { show(P_NODES); });
     tabs[2] = button(row, LV_SYMBOL_ENVELOPE "  Messages", TEXT, -1, [this] { openMessages(); });
+    tabs[3] = button(row, "Insights", TEXT, -1, [this] { show(P_INSIGHTS); });
     keysChip = button(row, keys ? LV_SYMBOL_KEYBOARD "  Keys on the TV   ctrl+T" : LV_SYMBOL_KEYBOARD "  Keys on the Zero   ctrl+T",
                       MUTED, -1, [this] { setKeys(!keys); });
     setOn(keysChip, keys);
@@ -570,6 +652,11 @@ void Dashboard::buildHeader()
     lv_obj_set_flex_grow(hdrLinks, 1);
     lv_obj_set_style_min_width(hdrLinks, 0, 0);
     lv_label_set_long_mode(hdrLinks, LV_LABEL_LONG_DOT);
+    // at most two lines, as many as the header holds: a narrow space wraps the line, and without a height the label
+    // grew past the header and was cut at both ends; now the end of the second line is "..." instead
+    const int32_t lh = lv_font_get_line_height(fSmall);
+    lv_obj_set_height(hdrLinks, std::max<int32_t>(lh, std::min<int32_t>(2 * lh, px(40) - 2)));
+    lv_obj_set_style_text_line_space(hdrLinks, 0, 0);
     hdrRight = mkLabel(row, fBody, TEXT, "");
     lv_obj_set_style_pad_left(hdrRight, px(10), 0);
 }
@@ -1058,14 +1145,23 @@ void Dashboard::buildNode()
         if (contactFor(nodeShown, c) && chatOnZero) {
             chatOnZero(c.key);
             setTxt(ndNote, "The chat is open on the Zero's screen, with the keys.");
+        } else {
+            setTxt(ndNote, "Not in the radio's contacts any more: no chat to open.");
         }
     });
     ndOpen = button(col, LV_SYMBOL_EYE_OPEN "  Open on the Zero", TEXT, P, [this] {
         hx::Contact c;
         if (contactFor(nodeShown, c) && openOnZero) {
             openOnZero(c.key);
-            setTxt(ndNote, "Shown on the Zero's screen.");
+            setTxt(ndNote, "Shown on the Zero's screen, with the keys.");
+        } else {
+            setTxt(ndNote, "Not in the radio's contacts any more: nothing to open.");
         }
+    });
+    ndPkts = button(col, LV_SYMBOL_LIST "  Its packets", TEXT, P, [this] {
+        PkFilter f;
+        f.node = nodeShown;
+        openPackets(f);
     });
     ndReset = button(col, LV_SYMBOL_REFRESH "  Reset path", AMBER, P, [this] {
         hx::Contact c;
@@ -1445,7 +1541,17 @@ void Dashboard::renderMsgs(bool force)
             continue;
         }
         const ChatLine &m = lines[i];
-        const std::string t = clockText(m.t) + "   " + (m.mine ? std::string("You") : screenText(m.from, 32)) + ":  " +
+        // today's lines by the clock; older ones with their date too (a 21:05 from yesterday isn't today's)
+        std::string when = clockText(m.t);
+        if (m.t && m.t < now && now - m.t > 18 * 3600) {
+            tm g;
+            const time_t tt = m.t;
+            char d[16];
+            localtime_r(&tt, &g);
+            strftime(d, sizeof(d), "%b %d ", &g);
+            when = d + when;
+        }
+        const std::string t = when + "   " + (m.mine ? std::string("You") : screenText(m.from, 32)) + ":  " +
                               screenText(m.text, 300);
         setTxt(l, t.c_str());
         lv_obj_set_style_text_color(l, m.mine ? lv_color_mix(CYAN, TEXT, 140) : TEXT, 0);
