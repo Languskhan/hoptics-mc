@@ -1,0 +1,2 @@
+16d61ee99a98c037e845193bb85c182bad82ce4d62fa0c8e2adec620c0243997  Station_G2_room_server.factory.bin
+a6cdd42beed0b01bb9d097c88806d7e7cbb7cee63dc45134503b5c382e47267f  Station_G2_room_server.update.bin

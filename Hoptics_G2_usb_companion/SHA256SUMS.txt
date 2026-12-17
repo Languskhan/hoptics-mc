@@ -1,0 +1,2 @@
+7907b1688bc241c14fe5be0d1ab1f3ec35dc45b607ee4b1ff796b7e4d3f2f3ca  Hoptics_G2_usb_companion.factory.bin
+b0b75818ec3e957c88e3936bc921d23dc4571ea08a69db32ef2bec1d1127a082  Hoptics_G2_usb_companion.update.bin
