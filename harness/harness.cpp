@@ -531,6 +531,7 @@ static void shot(const char *name)
     printf("wrote %s\n", p.c_str());
 }
 
+#ifndef HX_HARNESS_NO_MAIN // the browser demo (demo/) reuses the fake model above and has its own main
 int main(int argc, char **argv)
 {
     if (argc > 2) {
@@ -1423,3 +1424,4 @@ int main(int argc, char **argv)
     printf("ok\n");
     return 0;
 }
+#endif // HX_HARNESS_NO_MAIN

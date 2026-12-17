@@ -46,7 +46,7 @@ def o_line(frm, text, t, mine):
 conv(0, 0, bytes(6), "Public", 2, [("Auburn W6EK", "Net check-in tonight at 7 \U0001F4FB", now - 900, 0),
      ("", "Copy, I'll be on.", now - 800, 1), ("Hilltop Base", "Bell\x07 and\r\nnew line\x1b[31m red? #ff0000 recolor", now - 300, 0),
      ("SacMesh Room", "A long one: " + "the mesh is looking good from up here " * 12, now - 120, 0)])
-conv(1, 0, bytes.fromhex("1111aabbccdd"), "Folsom Ridge Rptr", 0, [("Folsom Ridge Rptr", "Battery 4.1 V, all good", now - 7200, 0)])
+conv(1, 0, bytes.fromhex("1111aabbccdd"), "Folsom Ridge Rptr", 0, [("Folsom Ridge Rptr", "Battery 4.1 V, all good", now - 2 * 86400, 0)])
 open(sys.argv[1], "wb").write(o)
 C
 python3 "$Z/test/mock_companion.py" $PC > "$OUT/mock.log" 2>&1 & M1=$!
@@ -72,6 +72,12 @@ STEPS=(
   "msgs-mail:@340,110;[]"        # MeshCore's unread pill: Messages, on the newest unread chat (read now: the pill goes)
   "msgs-dm:@200,511;[]"          # another chat, clicked
   "msgs-tab:@630,40;[]"          # the Messages tab in the header
+  "insights:@779,40;[]"          # the Insights tab: relay flow, activity per hour, link quality
+  "insights-radio:@330,122;[]"   # its Radio view: where the nodes are, traffic by hops, packet mix and gauges
+  "pkts-radar:@563,377;[]"       # a node on the radar, clicked: its packets
+  "pkt-pick:@400,330;[]"         # a packet in the list, clicked: its fields, path and bytes
+  "pkts-traffic:b@1700,420;[]"  # back to Insights; an hour of traffic, clicked: that hour's packets, by how they came
+  "pkts-mix:b@1030,760;[]"       # back; a slice of the packet mix: that kind's packets
 )
 {
   sleep 6
@@ -85,7 +91,7 @@ STEPS=(
     sleep 2.2; printf 'P'; sleep 0.8
   done
   printf 'q'
-} | timeout 90 "$Z/build-${ARCH:-host}/hoptics-zero" --radio cap=tcp:127.0.0.1:$PC --radio mt0=mt-tcp:127.0.0.1:$PM \
+} | timeout 140 "$Z/build-${ARCH:-host}/hoptics-zero" --radio cap=tcp:127.0.0.1:$PC --radio mt0=mt-tcp:127.0.0.1:$PM \
       --fb "$OUT/fb.raw" --size 320x170 --hdmi "$OUT/tv.raw" --data "$D" --no-map-download --gps off 2> "$OUT/zero.log" || true
 python3 - "$OUT" "${STEPS[@]}" <<'P'
 import sys, glob, struct
