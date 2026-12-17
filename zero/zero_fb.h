@@ -4,6 +4,7 @@
 #include "lvgl.h"
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <linux/fb.h>
 
@@ -89,6 +90,39 @@ inline void flushTo(Fb &o, const lv_area_t *a, const uint16_t *s)
                         putPx(o, o.offX + fx * S + dx, o.offY + fy * S + dy, c);
             }
         }
+}
+
+// will the TV show only a zoomed-in corner? The framebuffer is sized at boot, but if the TV's EDID offers nothing that
+// big, HDMI runs at a smaller mode and crops it. cmdline: the kernel's (/proc/cmdline); modes: the HDMI connector's
+// list (/sys/class/drm/cardN-HDMI-A-1/modes, one "1920x1080" or "1920x1080i" a line). A video=HDMI-A-1 setting
+// forces the mode, and an empty list says nothing either way: no risk then.
+inline bool tvCropRisk(const char *cmdline, const char *modes, int fbW, int fbH)
+{
+    if (!cmdline || !modes || fbW <= 0 || fbH <= 0)
+        return false;
+    for (const char *p = strstr(cmdline, "video=HDMI-A-1"); p; p = strstr(p + 1, "video=HDMI-A-1"))
+        if (p == cmdline || p[-1] == ' ' || p[-1] == '\t' || p[-1] == '\n')
+            return false;
+    long maxW = 0, maxH = 0;
+    bool any = false;
+    for (const char *l = modes; *l;) {
+        char *end = nullptr;
+        const long w = strtol(l, &end, 10);
+        if (end != l && *end == 'x') {
+            const char *h0 = end + 1;
+            const long h = strtol(h0, &end, 10);
+            if (end != h0 && w > 0 && h > 0 && w < 100000 && h < 100000) {
+                any = true;
+                maxW = w > maxW ? w : maxW;
+                maxH = h > maxH ? h : maxH;
+            }
+        }
+        const char *nl = strchr(l, '\n');
+        if (!nl)
+            break;
+        l = nl + 1;
+    }
+    return any && (maxW < fbW || maxH < fbH);
 }
 
 } // namespace hz

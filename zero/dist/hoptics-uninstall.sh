@@ -16,6 +16,10 @@ if [ -n "$OWNER" ] && [ -x "$LIB/hoptics-open.sh" ] && id "$OWNER" >/dev/null 2>
   home=$(getent passwd "$OWNER" | cut -d: -f6)
   [ -n "$home" ] && runuser -u "$OWNER" -- env HOME="$home" sh "$LIB/hoptics-open.sh" --unlink-ground0 || true
 fi
+# a TV mode set with hoptics-tv-mode comes out of the boot line (one set by hand stays)
+if [ -f /etc/hoptics-zero/tv-mode ] && [ -x "$LIB/hoptics-tv-mode.sh" ]; then
+  sh "$LIB/hoptics-tv-mode.sh" auto || true
+fi
 rm -f /etc/systemd/system/hoptics-zero.service /etc/systemd/system/hoptics-radio.service \
   /etc/systemd/system/hoptics-update.service /etc/systemd/system/hoptics-update.path \
   /etc/systemd/system/hoptics-tv.service /etc/systemd/system/hoptics-tv.path \
@@ -23,7 +27,7 @@ rm -f /etc/systemd/system/hoptics-zero.service /etc/systemd/system/hoptics-radio
   /etc/udev/rules.d/90-hoptics-cap.rules /etc/udev/rules.d/90-hoptics-backlight.rules \
   /etc/udev/rules.d/90-hoptics-rtlsdr.rules /etc/sudoers.d/hoptics-zero \
   "$APPS/applications/hoptics-zero.desktop" "$APPS/share/images/hoptics_100.png" \
-  /usr/local/bin/hoptics-zero /usr/local/bin/hoptics-radio /usr/local/bin/hoptics-tv /usr/local/bin/hoptics-open \
+  /usr/local/bin/hoptics-zero /usr/local/bin/hoptics-radio /usr/local/bin/hoptics-tv /usr/local/bin/hoptics-open /usr/local/bin/hoptics-tv-mode \
   /usr/local/bin/hoptics-zero-uninstall
 rmdir /etc/systemd/system/lightdm.service.d 2>/dev/null
 systemctl daemon-reload

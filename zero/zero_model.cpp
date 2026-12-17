@@ -481,7 +481,9 @@ void ZeroModel::onFrame(size_t link, const uint8_t *p, size_t n)
                     cver++;
                 }
         }
+        tapRaw = p + r.i, tapRawLen = r.left(); // the bytes as heard, for the TV's Packets page (this call only)
         logPacket(pk, links[link]->name());
+        tapRaw = nullptr, tapRawLen = 0;
         if (ui)
             ui->onPacket(pk);
         return;
@@ -589,12 +591,17 @@ void ZeroModel::onFrame(size_t link, const uint8_t *p, size_t n)
         r.u8(); // max tx
         uint8_t pub[32];
         r.bytes(pub, 32);
-        r.skip(8 + 4); // lat lon, multi acks, loc policy, telemetry, manual add
+        const int32_t lat = (int32_t)r.u32(), lon = (int32_t)r.u32(); // the position its adverts carry, degrees * 1e6
+        r.skip(4); // multi acks, loc policy, telemetry, manual add
         const uint32_t freq = r.u32(), bw = r.u32();
         const uint8_t sf = r.u8(), cr = r.u8();
         if (!r.ok)
             break;
         memcpy(self.pub, pub, 32);
+        // kept only when it is a place on Earth (0,0 is MeshCore's "none"; anything past +-90 / +-180 is junk)
+        const bool posOk = (lat || lon) && lat >= -90000000 && lat <= 90000000 && lon >= -180000000 && lon <= 180000000;
+        self.lat = posOk ? lat : 0;
+        self.lon = posOk ? lon : 0;
         self.radio.freq = freq / 1000.0f;
         self.radio.bw = bw / 1000.0f;
         self.radio.sf = sf;
@@ -668,9 +675,15 @@ void ZeroModel::onFrame(size_t link, const uint8_t *p, size_t n)
             const uint32_t txs = r.u32();
             if (r.ok) {
                 st.noiseFloor = nf;
-                st.lastRssi = rs;
-                st.lastSnr4 = sn;
+                // the last packet's levels: until one is heard the chip's status register holds leftovers
+                // (SNR +29 dB after a reboot), so nothing counts before then (rx comes in the frame after)
+                st.lastRssi = st.rx ? rs : 0;
+                st.lastSnr4 = st.rx ? sn : 0;
                 st.airtimeTxMs = txs > 4000000 ? 0xFFFFFFFFu : txs * 1000;
+                // and the time it spent receiving packets (MeshCore's companion sends it after the transmit time;
+                // firmware that doesn't leaves it unknown)
+                const uint32_t rxs = r.u32();
+                rxAirMs = !r.ok || rxs > 4000000 ? 0xFFFFFFFFu : rxs * 1000;
             }
         } else if (t == 2) {
             const uint32_t rx = r.u32(), tx = r.u32();
@@ -679,6 +692,8 @@ void ZeroModel::onFrame(size_t link, const uint8_t *p, size_t n)
             const uint32_t rf = r.u32(), rd = r.u32();
             if (r.ok) {
                 st.rx = rx;
+                if (!rx)
+                    st.lastRssi = 0, st.lastSnr4 = 0;
                 st.tx = tx;
                 st.rxFlood = rf;
                 st.rxDirect = rd;
@@ -767,7 +782,7 @@ void ZeroModel::logPacket(const hx::Packet &pk, const std::string &via, const ch
     if (!kind)
         kind = typeName(pk.type);
     if (packetTap)
-        packetTap(pk, via.c_str(), kind);
+        packetTap(pk, via.c_str(), kind, tapRaw, tapRawLen);
     if (!logOn)
         return;
     const time_t t = time(nullptr);

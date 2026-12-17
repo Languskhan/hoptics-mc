@@ -3,6 +3,7 @@
 #include "zero_model.h"
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -40,8 +41,12 @@ lv_obj_t *label(lv_obj_t *parent, const lv_font_t *f, lv_color_t c, const char *
 
 void setText(lv_obj_t *l, const char *t) // only when it changed: no redraw for nothing
 {
-    if (l && strcmp(lv_label_get_text(l), t) != 0)
-        lv_label_set_text(l, t);
+    if (!l)
+        return;
+    // what the label's font can't draw becomes a plain look-alike or is left out: never a hollow box
+    const std::string v = ins::tvText(t, lv_obj_get_style_text_font(l, LV_PART_MAIN));
+    if (strcmp(lv_label_get_text(l), v.c_str()) != 0)
+        lv_label_set_text(l, v.c_str());
 }
 
 std::string ago(uint32_t now, uint32_t t)
@@ -104,6 +109,28 @@ bool jsonNum(const char *line, size_t n, const char *key, double &out)
     if (!i)
         return false;
     out = strtod(b, nullptr);
+    return true;
+}
+
+// "ab12" -> bytes (at most cap); false on anything but an even run of hex digits that fits
+bool unhexTo(const std::string &s, uint8_t *out, size_t cap, size_t &n)
+{
+    n = 0;
+    if (s.size() % 2 || s.size() / 2 > cap)
+        return false;
+    for (size_t i = 0; i < s.size(); i += 2) {
+        int v = 0;
+        for (size_t k = 0; k < 2; k++) {
+            const char c = s[i + k];
+            const int d = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
+            if (d < 0) {
+                n = 0;
+                return false;
+            }
+            v = v * 16 + d;
+        }
+        out[n++] = (uint8_t)v;
+    }
     return true;
 }
 
@@ -322,6 +349,8 @@ void Dashboard::build(bool split)
     buildNodes();
     buildNode();
     buildMsgs();
+    buildInsights();
+    buildPackets();
     lv_screen_load(scr);
     if (old)
         lv_obj_delete(old);
@@ -480,8 +509,8 @@ void Dashboard::begin(lv_display_t *d, const std::string &dataDir)
 // ---- history ----
 bool Dashboard::logLine(const char *line, size_t n, uint32_t since)
 {
-    double t = 0, rssi = 0, snr = 0, hs = 1, hops = -1;
-    std::string type, name, path;
+    double t = 0, rssi = 0, snr = 0, hs = 1, hops = -1, len = 0, lat = 0, lon = 0;
+    std::string type, name, path, route, via, hash, key;
     if (!jsonNum(line, n, "t", t) || t < since || t > 4e9 || !jsonStr(line, n, "type", type) || type.empty())
         return false;
     jsonStr(line, n, "name", name);
@@ -490,6 +519,17 @@ bool Dashboard::logLine(const char *line, size_t n, uint32_t since)
     jsonNum(line, n, "snr", snr);
     jsonNum(line, n, "hs", hs);
     jsonNum(line, n, "hops", hops);
+    jsonStr(line, n, "route", route);
+    jsonStr(line, n, "via", via);
+    jsonStr(line, n, "hash", hash);
+    jsonStr(line, n, "key", key);
+    jsonNum(line, n, "len", len);
+    const bool hasPos = jsonNum(line, n, "lat", lat) && jsonNum(line, n, "lon", lon);
+    const bool mt = name.rfind("MT ", 0) == 0;
+    // a routed MeshCore packet's "hops" is its route's length, not how many repeaters it came through: as live
+    // (onPacket), it counts as not known
+    if (route == "direct" && !mt)
+        hops = -1;
     std::string last;
     const size_t hb = (size_t)std::max(1.0, std::min(3.0, hs)) * 2; // hex characters per hop hash
     if (path.size() >= hb && path.size() % hb == 0)
@@ -499,6 +539,33 @@ bool Dashboard::logLine(const char *line, size_t n, uint32_t since)
     snr = std::max(-40.0, std::min(40.0, snr));
     hops = std::max(-1.0, std::min(64.0, hops));
     add((uint32_t)t, type, name, (int)rssi, (int)(snr * 4), last, (int)hops, false);
+    { // kept whole for the Packets page (no bytes: the log keeps the fields)
+        Pk k;
+        // as add() has them (the same key finds the same node); cleaned where they're shown
+        k.t = (uint32_t)t, k.type = type, k.from = name, k.mt = mt;
+        int mtHops = -1;
+        k.key = nodeKey(k.from, &mtHops);
+        k.hops = mt ? mtHops : (int)hops;
+        k.via = via;
+        k.rssi = (int)rssi, k.snr4 = (int)(snr * 4), k.direct = route == "direct";
+        k.hs = (uint8_t)std::max(1.0, std::min(3.0, hs));
+        size_t pb = 0;
+        uint8_t pbuf[64];
+        if (unhexTo(path, pbuf, sizeof pbuf, pb)) {
+            k.pathLen = (uint8_t)std::min<size_t>(63, pb / k.hs);
+            memcpy(k.path.data(), pbuf, std::min(pb, k.path.size()));
+        }
+        k.lastHop = type == "TRACE" || mt ? std::string() : last;
+        k.len = (uint16_t)std::max(0.0, std::min(65535.0, len));
+        size_t hn = 0;
+        k.hasHash = unhexTo(hash, k.hash.data(), k.hash.size(), hn) && hn == k.hash.size();
+        k.hasKey = unhexTo(key, k.fromKey.data(), k.fromKey.size(), hn) && hn == k.fromKey.size();
+        if (hasPos && lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180 && (lat || lon)) {
+            k.hasPos = true;
+            k.lat = (int32_t)std::lround(lat * 1e6), k.lon = (int32_t)std::lround(lon * 1e6);
+        }
+        remember(std::move(k));
+    }
     return true;
 }
 
@@ -510,17 +577,36 @@ void Dashboard::add(uint32_t t, const std::string &type, const std::string &from
     const int pr = from.rfind("MT ", 0) == 0 ? MT : MC;
     const uint32_t hour = t / 3600;
     const int hi = (int)(hour % 24);
-    if (hourIdx[hi] != hour) { // a new hour in this slot: what it held is a day old
+    // a packet older than the hour its slot holds (a day or more old: a log line out of order) is left out of the
+    // hourly counts rather than wiping the newer hour. One dated more than an hour ahead of the clock (a damaged log
+    // line, or one written while the clock was set wrong) is left out too: kept, it would hold its slot for days and
+    // turn away every real packet of that hour. A slot already holding such an hour (the clock since put back) is
+    // stale, and the next packet takes it
+    const uint32_t nowH = (uint32_t)time(nullptr) / 3600;
+    const bool ahead = hour > nowH + 1;
+    if (!ahead && (hourIdx[hi] < hour || hourIdx[hi] > nowH + 1)) { // a new hour in this slot: what it held is old
         hourIdx[hi] = hour;
         for (int p = 0; p < 2; p++) {
             hourCount[p][hi] = 0;
             for (auto &kv : types[p])
                 kv.second[hi] = 0;
         }
+        for (auto &h : hopCount)
+            h[hi] = 0;
     }
-    hourCount[pr][hi]++;
-    if (types[pr].size() < 40 || types[pr].count(type))
-        types[pr][type][hi]++;
+    if (!ahead && hourIdx[hi] == hour) {
+        hourCount[pr][hi]++;
+        // how it reached us, for the Radio view's traffic chart. MeshCore: a flood's path is the repeaters it came
+        // through (0: heard straight from the sender); a direct-routed packet (hops -1) follows a route whose length
+        // this packet doesn't say, so it isn't counted. Meshtastic: the hop count its label carries (none: direct)
+        int how = hops;
+        if (pr == MT)
+            nodeKey(from, &how);
+        if (how >= 0)
+            hopCount[(size_t)std::min(how, 2)][hi]++;
+        if (types[pr].size() < 40 || types[pr].count(type))
+            types[pr][type][hi]++;
+    }
     { // the last hour, per minute (the log's lines too, in any order)
         const uint32_t minute = t / 60, nowMin = (uint32_t)time(nullptr) / 60;
         if (minute + 60 > nowMin && minute <= nowMin + 1) {
@@ -670,7 +756,7 @@ void Dashboard::relay(Node &nd, uint32_t t, int rssi, int snr4)
 void Dashboard::repeaterIndex() const
 {
     const uint32_t t = lv_tick_get();
-    if (repIndexAt && repIndexCount == model.contactCount() && t - repIndexAt < 60000)
+    if (repIndexAt && repIndexCount == model.contactCount() && (int32_t)(t - repIndexAt) < 60000)
         return;
     repIndexAt = t | 1;
     repIndexCount = model.contactCount();
@@ -799,9 +885,8 @@ void Dashboard::mergeHops()
     }
 }
 
-void Dashboard::onPacket(const hx::Packet &p, const char *via, const char *kind)
+void Dashboard::onPacket(const hx::Packet &p, const char *via, const char *kind, const uint8_t *raw, size_t rawLen)
 {
-    (void)via;
     static const char *n[] = {"REQ", "RESP", "TEXT", "ACK", "ADVERT", "GROUP_TEXT", "GROUP_DATA", "ANON_REQ", "PATH",
                               "TRACE", "MULTIPART", "CONTROL", "RAW", "OTHER"};
     const unsigned ti = (unsigned)p.type;
@@ -818,7 +903,30 @@ void Dashboard::onPacket(const hx::Packet &p, const char *via, const char *kind)
     }
     const char *type = kind && *kind ? kind : ti < 14 ? n[ti] : "OTHER";
     // MeshCore: a flood's path is the hops it took so far (0: heard direct); a direct-routed packet's is its route
-    add(p.time ? p.time : (uint32_t)time(nullptr), type, p.from, p.rssi, p.snr4, last, p.direct ? -1 : (int)p.pathLen, true);
+    const uint32_t t = p.time ? p.time : (uint32_t)time(nullptr);
+    const int hops = p.direct ? -1 : (int)p.pathLen;
+    add(t, type, p.from, p.rssi, p.snr4, last, hops, true);
+    { // kept whole for the Packets page
+        Pk k;
+        k.t = t, k.type = type, k.from = std::string(p.from, strnlen(p.from, sizeof(p.from)));
+        k.mt = k.from.rfind("MT ", 0) == 0;
+        int mtHops = -1;
+        k.key = nodeKey(k.from, &mtHops);
+        k.hops = k.mt ? mtHops : hops;
+        k.via = via ? std::string(via, strnlen(via, 64)) : std::string();
+        k.rssi = p.rssi, k.snr4 = p.snr4, k.direct = p.direct;
+        k.hs = p.hashSize ? p.hashSize : 1, k.pathLen = p.pathLen;
+        memcpy(k.path.data(), p.path, std::min(sizeof(p.path), k.path.size()));
+        k.lastHop = type == std::string("TRACE") || k.mt ? std::string() : last;
+        k.len = p.len;
+        k.hasHash = p.hasHash, k.hasKey = p.hasFromKey, k.hasPos = p.hasPos;
+        memcpy(k.hash.data(), p.hash, std::min(sizeof(p.hash), k.hash.size()));
+        memcpy(k.fromKey.data(), p.fromKey, std::min(sizeof(p.fromKey), k.fromKey.size()));
+        k.lat = p.lat, k.lon = p.lon;
+        if (raw && rawLen && !k.mt)
+            k.raw.assign(raw, raw + std::min<size_t>(rawLen, 256));
+        remember(std::move(k));
+    }
     // MeshCore decoded a packet on the waterfall's frequency: tick it, and say what it was
     if (sdrOn && strncmp(p.from, "MT ", 3) != 0) {
         sdrMark = 0x22D3EE;
@@ -930,8 +1038,7 @@ void showPill(lv_obj_t *p, const std::string &text)
         lv_obj_add_flag(p, LV_OBJ_FLAG_HIDDEN);
         return;
     }
-    if (strcmp(lv_label_get_text(p), text.c_str()))
-        lv_label_set_text(p, text.c_str());
+    setText(p, text.c_str());
     lv_obj_remove_flag(p, LV_OBJ_FLAG_HIDDEN);
 }
 // "4 unread, last KJ6WEG" (who; a click shows them on the Messages page)
@@ -1035,6 +1142,10 @@ void Dashboard::render()
         snprintf(b, sizeof(b), "%s   %s", nm.c_str(), clock);
     setText(hdrRight, b);
     notices(now);
+    // the Radio view's transmit-time gauge (kept once a minute). The counter comes in the same stats frame as the noise
+    // floor, so a noise reading says the counter is real (before the first frame it reads 0, which isn't a reading)
+    if (const hx::Stats rs = model.stats(); rs.noiseFloor && rs.airtimeTxMs != 0xFFFFFFFFu)
+        insightsAirSample(now, rs.airtimeTxMs, model.rxAirtimeMs());
 
     // the rate charts: the last hour per minute, or 24 hours per hour (the newest last), scaled to the busiest
     {
@@ -1118,6 +1229,10 @@ void Dashboard::render()
         renderNode(now);
     else if (page == P_MSGS)
         renderMsgs(false);
+    else if (page == P_INSIGHTS)
+        renderInsights(false);
+    else if (page == P_PKTS)
+        pkCheck();
 }
 
 void Dashboard::fillMc(uint32_t now)
@@ -1167,7 +1282,10 @@ void Dashboard::fillMc(uint32_t now)
     setText(ui.mcNoise.sub, st.noiseFloor > -95 ? "high: interference nearby" : st.noiseFloor ? "the cap's receiver" : "waiting");
     snprintf(b, sizeof(b), st.lastRssi ? "%d dBm" : "-", st.lastRssi);
     setText(ui.mcSignal.val, b);
-    snprintf(b, sizeof(b), "SNR %+.1f dB  rx %u  tx %u", st.lastSnr4 / 4.0, (unsigned)st.rx, (unsigned)st.tx);
+    if (st.lastRssi)
+        snprintf(b, sizeof(b), "SNR %+.1f dB  rx %u  tx %u", st.lastSnr4 / 4.0, (unsigned)st.rx, (unsigned)st.tx);
+    else
+        snprintf(b, sizeof(b), "nothing heard yet  tx %u", (unsigned)st.tx);
     setText(ui.mcSignal.sub, b);
     if (st.airtimeTxMs != 0xFFFFFFFFu)
         snprintf(b, sizeof(b), "%u s", (unsigned)(st.airtimeTxMs / 1000));
