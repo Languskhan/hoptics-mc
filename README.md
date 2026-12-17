@@ -65,13 +65,20 @@ build by channel (Stable, Beta, Testing) and checks each file before it installs
   It is read once, at the first GPS fix after a start: restart after replacing it. The files are made from US Census
   TIGER/Line boundaries by `tools/make_cities.py` (the `city-files` workflow builds every state). Census-designated
   places (Orangevale, Fair Oaks...) are statistical areas, not legal city limits.
-- **Site check: do I need a filter?** (experimental; More > Radio on the colour screens, the Site check page on a
+- **Site check: do I need a filter?** (being tested: see [Testing the site check](docs/TESTING.md); More > Radio on the colour screens, the Site check page on a
   bare Heltec board's small screen, and a Site check tab on the web page with the full report and the scan as a chart): about two seconds of listening, nothing sent. It reads the
-  day's noise-floor history, steps the receive gain down to tell overload from outside noise, and scans 860-960
-  MHz for strong signals next to the band. Then it says plainly whether a filter would help, which kind (whole-band
-  board, cavity tuned to your channel, or a notch), the rejection and power rating to look for, measured filters
-  that pass your frequency, and when a filter won't help (noise inside 902-928 MHz). It also offers MeshCore's
-  periodic AGC reset. A guide to act on, not a lab measurement: fit the filter and run it again to prove it.
+  day's noise floor (its own reading, the median of each 5 minutes, not MeshCore's floor number, which can freeze
+  after a big jump), tests the receive amplifier on and in bypass on the Heltec V4.3 / V4-R8 (an amplifier that
+  reads more than physics allows is overloaded), steps the chip's receive gain on boards with no amplifier, scans
+  860-960 MHz for strong signals next to the band, and checks whether two strong signals mix onto your channel.
+  After a check the node keeps watching 860-960 MHz for 24 hours, a few points a minute, so pagers and other bursty
+  signals are caught: run the check again later for a fuller answer. Then it says plainly whether a filter would
+  help, which kind (whole-band board, cavity tuned to your channel, or a notch), the rejection and power rating to
+  look for, measured filters that pass your frequency, and when a filter won't help (noise inside 902-928 MHz). It
+  also offers MeshCore's periodic AGC reset, and running with the amplifier off when it is overloaded. A guide to
+  act on, not a lab measurement: to prove a filter, compare the floor, the repeaters you hear and their SNR at the
+  same hours a day before and a day after fitting it. **Save test report** on the web page's Site check tab saves a
+  file for the community test (no names, keys or position in it).
 - **Settings** (the More tab): quick switches for Wi-Fi, Bluetooth, GPS and sound (tap to flip, hold for
   their page), then six categories, each showing what it's set to: **Radio** (presets or a custom radio, asked
   before they change anything; path hash size; region), **Messages** (auto-add rules, telemetry privacy),

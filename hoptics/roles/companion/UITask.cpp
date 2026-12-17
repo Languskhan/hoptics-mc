@@ -301,6 +301,7 @@ void UITask::loop()
 #endif
     // the screen: LVGL runs when one of its timers is due (it says when the next one is), and at once after a key or a
     // touch so the answer shows on the next frame; it redraws only what changed
+    siteTick(ms);
     histTick(ms);
     hxweb::Query wq;
     if (hxweb::take(wq)) { // a browser is waiting for data: build it on this pass
@@ -680,7 +681,12 @@ hx::Stats UITask::stats() const
 #elif defined(HELTEC_V4_R8)
     hxsite::setBoardLna(board.loRaFEMControl.isLNAEnabled() ? 23.0f : 0.0f, 2.0f);
 #elif defined(HELTEC_LORA_V4) // a V4.3 has the KCT8103L, earlier ones the GC1109: the board finds out which at start-up
-    hxsite::setBoardLna(!board.loRaFEMControl.isLNAEnabled() ? 0.0f : board.loRaFEMControl.getFEMType() == KCT8103L_PA ? 23.0f : 17.0f, 2.0f);
+    // The GC1109's amplifier can't be switched: it is always in the receive path (17 dB), and MeshCore's "LNA on" flag
+    // stays false on it because only the KCT8103L can be switched. Only the KCT8103L follows the flag
+    if (board.loRaFEMControl.getFEMType() == KCT8103L_PA)
+        hxsite::setBoardLna(board.loRaFEMControl.isLNAEnabled() ? 23.0f : 0.0f, 2.0f);
+    else
+        hxsite::setBoardLna(17.0f, 2.0f);
 #endif
     s.airtimeTxMs = the_mesh.getTotalAirTime();
     s.uptimeS = millis() / 1000;
@@ -767,6 +773,82 @@ bool UITask::siteGainStep(int16_t &boosted, int16_t &saving)
     return ok;
 }
 
+bool UITask::siteAmpTest(int16_t &off, int16_t &on, float &gainDb, float &nfDb)
+{
+#if defined(HELTEC_LORA_V4) || defined(HELTEC_V4_R8)
+    // only the KCT8103L (V4.3, V4-R8) can put its amplifier in bypass. Five pairs, back to back, as in the gain step;
+    // the pair with the middle difference is the answer, and pairs that disagree by more than 6 dB mean the band was
+    // too busy to tell. Always left as it was
+    if (!prefs || !board.loRaFEMControl.isLnaCanControl() || !radioIdle())
+        return false;
+#if defined(HELTEC_LORA_V4)
+    if (board.loRaFEMControl.getFEMType() != KCT8103L_PA)
+        return false;
+#endif
+    constexpr int PAIRS = 5;
+    // the FEM directly, as the boards' own LNA setter does (setLNAEnable, then setRxModeEnable to apply it): the V4-R8
+    // board keeps that setter private
+    auto &fem = board.loRaFEMControl;
+    const auto lna = [&](bool on) {
+        fem.setLNAEnable(on);
+        fem.setRxModeEnable();
+    };
+    const bool was = fem.isLNAEnabled();
+    int16_t a[PAIRS], b[PAIRS], d[PAIRS];
+    bool ok = true;
+    for (int i = 0; ok && i < PAIRS; i++) {
+        lna(false);
+        delay(5);
+        ok = levelNow(a[i], 16, 1500);
+        lna(true);
+        delay(5);
+        ok = ok && levelNow(b[i], 16, 1500);
+        if (ok)
+            d[i] = (int16_t)(b[i] - a[i]);
+    }
+    lna(was); // always back as it was
+    if (ok) {
+        int order[PAIRS];
+        for (int i = 0; i < PAIRS; i++)
+            order[i] = i;
+        std::sort(order, order + PAIRS, [&](int x, int y) { return d[x] < d[y]; });
+        ok = d[order[PAIRS - 1]] - d[order[0]] <= 6;
+        off = a[order[PAIRS / 2]];
+        on = b[order[PAIRS / 2]];
+        gainDb = 23.0f, nfDb = 2.0f; // KCT8103L, as in stats()
+    }
+    if (ok)
+        hxlog::line("site check: amplifier test %d (bypass) / %d (on) dBm", off, on);
+    else
+        hxlog::line("site check: amplifier test skipped");
+    return ok;
+#else
+    (void)off, (void)on, (void)gainDb, (void)nfDb;
+    return false;
+#endif
+}
+
+// the noise sampler and the 24-hour watch (hx_sitecheck.h); both only listen, and only when nothing is arriving
+void UITask::siteTick(uint32_t ms)
+{
+    if (!prefs)
+        return;
+    if (ms - noiseSampAt >= 1000) {
+        noiseSampAt = ms;
+        if (radioIdle())
+            noiseSamp.add(radio_driver.getCurrentRSSI());
+    }
+    const uint32_t lv = lv_tick_get(); // the clock the screens start the watch with
+    if (hxsite::watchActive(lv) && lv - watchAt >= hxsite::WATCH_EVERY_MS && radioIdle()) {
+        watchAt = lv;
+        int first = 0;
+        const int n = hxsite::watchNextChunk(first);
+        int16_t buf[hxsite::WATCH_CHUNK];
+        const int got = siteScan(hxsite::SCAN_START + hxsite::SCAN_STEP * (float)first, hxsite::SCAN_STEP, buf, n);
+        hxsite::watchStore(first, 1, buf, got);
+    }
+}
+
 int UITask::siteScan(float start, float step, int16_t *out, int max)
 {
     // listening only, inside what the chip can tune; the radio is back on its own settings before this returns
@@ -791,7 +873,8 @@ int UITask::siteScan(float start, float step, int16_t *out, int max)
     }
     radio_driver.setParams(prefs->freq, prefs->bw, prefs->sf, prefs->cr);
     radio_driver.hxRestartRecv(); // also drops anything heard on another frequency
-    hxlog::line("site check: scanned %d points in %lu ms", n, (unsigned long)(millis() - t0));
+    if (max > hxsite::WATCH_CHUNK) // the watch's small chunks, every minute, would flood the log
+        hxlog::line("site check: scanned %d points in %lu ms", n, (unsigned long)(millis() - t0));
     return n;
 }
 
@@ -2586,7 +2669,9 @@ void UITask::histTick(uint32_t ms)
     histRx = s.rx;
     histTx = s.tx;
     x.heapK = (uint16_t)(ESP.getFreeHeap() / 1024);
-    x.noise = s.noiseFloor;
+    // the site check's own floor (the median of the last 5 minutes' readings); MeshCore's until there are enough
+    const int16_t own = noiseSamp.take();
+    x.noise = own ? own : s.noiseFloor;
     x.rssi = rssiCount ? (int16_t)(rssiSum / rssiCount) : 0;
     rssiSum = 0;
     rssiCount = 0;

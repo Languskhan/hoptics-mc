@@ -3,6 +3,7 @@
 // and forwards MeshCore's events (messages, ACKs, every packet heard or sent) to the screens. MIT licence.
 #pragma once
 
+#include "hx_sitecheck.h"
 #include "hx_sound.h"
 #include <Arduino.h>
 #include <vector>
@@ -111,6 +112,7 @@ class UITask : public AbstractUITask, public hx::Model
     int noiseHistory(int16_t *out, int max) const override;
     bool siteGainStep(int16_t &boosted, int16_t &saving) override;
     int siteScan(float start, float step, int16_t *out, int max) override;
+    bool siteAmpTest(int16_t &off, int16_t &on, float &gainDb, float &nfDb) override;
     bool saveData(const char *name, const std::string &data) override;
     bool loadData(const char *name, std::string &out) const override;
     int uiPref(const char *key, int def) const override;
@@ -219,6 +221,11 @@ private:
     int32_t rssiSum = 0;
     uint16_t rssiCount = 0;
     void histTick(uint32_t ms);
+    // the site check's own noise floor (hx_sitecheck.h): a reading a second while the radio listens, the median of each
+    // 5 minutes goes in the history; and the 24-hour watch of 860-960 MHz after a check, a few points a minute
+    hxsite::NoiseSampler noiseSamp;
+    uint32_t noiseSampAt = 0, watchAt = 0;
+    void siteTick(uint32_t ms);
     struct LoadNow {
         uint32_t loop = 0, longest = 0, ui = 0, lvgl = 0, feed = 0;
     } loadNow;
