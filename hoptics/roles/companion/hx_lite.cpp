@@ -365,8 +365,12 @@ void loop(hx::Model &m, uint32_t ms)
         blink(1, 500); // slow: joining Wi-Fi
 
 #ifdef HOPTICS_USB // the cable is shared with the MeshCore app: only hx lines come here (hx_usbtap.h)
-    for (int i = 0, c; i < 64 && (c = hxusb::cmdRead()) >= 0; i++)
-        if (usb.feed((char)c)) {
+    // a whole line is held, not answered, while an app frame is part way out: the reply would land inside it
+    static bool held = false;
+    for (int i = 0, c; i < 64 && !held && (c = hxusb::cmdRead()) >= 0; i++)
+        held = usb.feed((char)c);
+    if (held && !hxusb::owing()) {
+        held = false;
 #else
     for (int i = 0; i < 64 && Serial.available(); i++)
         if (usb.feed((char)Serial.read())) {

@@ -39,14 +39,20 @@ void outWrite(const uint8_t *p, size_t k) { Serial.write(p, k); }
 
 void pump()
 {
+    guard.stale(millis());          // an owed tail nobody reads for a second turns to zeros (hx_usbtap.h)
     guard.drain(outRoom, outWrite); // the rest of a reply sent in pieces, as the computer reads
     // one cable byte puts at most one byte in app or 4 in cmd ('\n' then "hx "): stop short of full, and the rest
-    // waits in the USB driver instead of being lost
-    while (app.room() >= 1 && cmd.room() >= 4 && Serial.available() > 0) {
+    // waits in the USB driver instead of being lost. After a cut frame nothing is read until resync() (the reader
+    // reset) has run, so the next frame can't land in the old one
+    while (app.room() >= 1 && cmd.room() >= 4) {
+        const uint32_t now = millis();
+        split.idle(now, [](uint8_t c) { cmd.put(c); });
+        if (split.cut || Serial.available() <= 0)
+            break;
         const int v = Serial.read();
         if (v < 0)
             break;
-        split.take((uint8_t)v, millis(), [](uint8_t c) { app.put(c); }, [](uint8_t c) { cmd.put(c); });
+        split.take((uint8_t)v, now, [](uint8_t c) { app.put(c); }, [](uint8_t c) { cmd.put(c); });
     }
 }
 
@@ -83,6 +89,17 @@ int cmdRead()
 {
     pump();
     return cmd.get();
+}
+
+bool owing() { return guard.owing(); }
+
+bool resync()
+{
+    if (!split.cut)
+        return false;
+    split.cut = false;
+    app.r = app.n = 0; // what's left is the cut frame's: the reader starts afresh
+    return true;
 }
 } // namespace hxusb
 #endif

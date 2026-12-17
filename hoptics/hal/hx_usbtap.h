@@ -26,17 +26,30 @@ struct Split {
     uint32_t lastAt = 0;
     static constexpr uint16_t MAX_LINE = 300;
     static constexpr uint32_t LINE_IDLE_MS = 1000;
+    // a frame was cut short by a second of quiet. MeshCore's reader (ArduinoSerialInterface) has no timeout and would
+    // still be waiting for the rest, eating the next frames as its body: until it is reset (hxusb::resync() and
+    // usb_serial_interface.enable() in the companion's loop), no more bytes may go to it
+    bool cut = false;
+
+    // quiet for a second: whatever line or frame was open is over. take() calls it; pump() also calls it before each
+    // byte, so a cut is seen (and the reader reset) before the next frame's first byte goes to the app
+    template <class C> void idle(uint32_t now, C cmd)
+    {
+        if (now - lastAt <= LINE_IDLE_MS)
+            return;
+        if (inCmd)
+            cmd('\n');
+        inCmd = false, pre = 0;
+        if (state != IDLE)
+            cut = true;
+        state = IDLE, left = 0; // a stray '<' or a junk length can't swallow what comes next (hx lines included)
+    }
 
     // one byte from the cable: app(c) for a byte of an app frame, cmd(c) for each byte of an hx line ("hx " first,
     // then the rest, then '\n' when the line ends or is cut short). Anything else is dropped, as MeshCore would
     template <class A, class C> void take(uint8_t c, uint32_t now, A app, C cmd)
     {
-        if (now - lastAt > LINE_IDLE_MS) { // quiet for a second: whatever line or frame was open is over
-            if (inCmd)
-                cmd('\n');
-            inCmd = false, pre = 0;
-            state = IDLE, left = 0; // a stray '<' or a junk length can't swallow what comes next (hx lines included)
-        }
+        idle(now, cmd);
         lastAt = now;
         switch (state) {
         case HDR:
@@ -106,6 +119,10 @@ struct Guard {
     uint16_t owed = 0;    // bytes of a frame in pieces still to send (in owe)
     uint32_t dropped = 0; // frames (or other writes) not sent
     uint32_t t0 = 0;      // when the frame in pieces started
+    static constexpr uint32_t STALE_MS = 1000;
+    uint16_t owedSeen = 0; // owed when stale() last looked
+    uint32_t owedAt = 0;   // when owed last went down (or started)
+    bool blanked = false;  // the owed bytes are zeros now
     size_t cap = 0;       // the most room ever seen: the driver's whole buffer
     uint8_t owe[OWE_MAX];
 
@@ -122,6 +139,29 @@ struct Guard {
         owed -= (uint16_t)k;
         memmove(owe, owe + k, owed);
     }
+
+    // an owed tail nobody has read for STALE_MS (the app quit, the cable was pulled) is turned into zeros. Its header
+    // went out, so the count still goes, which keeps an app that was only slow in step (it gets one frame with a
+    // zeroed end); a new app or page that opens the port gets zeros in front of its first '>', which frame readers
+    // skip, and never the old frame's bytes. Called from pump(), every loop
+    void stale(uint32_t now)
+    {
+        if (!owed) {
+            owedSeen = 0, blanked = false;
+            return;
+        }
+        if (owed != owedSeen) {
+            owedSeen = owed, owedAt = now;
+            return;
+        }
+        if (!blanked && now - owedAt > STALE_MS) {
+            memset(owe, 0, owed);
+            blanked = true;
+        }
+    }
+
+    // a frame is part way out: nothing else (an hx reply) may be written to the cable until it is done
+    bool owing() const { return owed || pending; }
 
     // room() = free bytes in the driver, out(b, n) = write them, now() = ms clock, nap() = wait a moment.
     // Returns n: the caller (MeshCore's ArduinoSerialInterface) never has to retry
@@ -220,5 +260,7 @@ struct Guard {
 #ifdef ARDUINO
 Stream &tap();  // for the MeshCore app interface, in place of Serial
 int cmdRead();  // the next byte of an hx line, -1 when there is none
+bool owing();   // an app frame is part way out: hold hx replies until it isn't
+bool resync();  // true once after a frame was cut short: reset the app's reader (usb_serial_interface.enable())
 #endif
 } // namespace hxusb
