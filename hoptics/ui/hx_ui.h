@@ -143,9 +143,12 @@ class App : public Ui
     };
     std::vector<Conv> convs;
     Conv &conv(const ConvKey &k);
-    // kept across restarts (Model::saveData): written when the screen goes dark, or 2 minutes after a change
+    // kept across restarts (Model::saveData): written when the screen goes dark, 5 s after a new or deleted message
+    // (at most once every 30 s, so a busy channel doesn't wear the flash), or 2 minutes after any smaller change
     uint32_t chatsChangedAt = 0; // lv tick of the first change not yet saved, 0 = saved
-    void chatsChanged(void);
+    uint32_t chatsSoonAt = 0;    // lv tick of the first new or deleted message not yet saved, 0 = none
+    uint32_t chatsSavedAt = 0;   // lv tick of the last save, 0 = none yet
+    void chatsChanged(bool soon = false);
     void saveChats(void);
     void loadChats(void);
     std::string convTitle(const ConvKey &k) const;

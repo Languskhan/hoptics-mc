@@ -52,6 +52,15 @@ static void show(const char *name, const Result &r)
 
 int main()
 {
+    { // reset() puts every field back to its default, in place
+        static Input in;
+        in.nNoise = 5, in.noise[3] = -90, in.scan[100] = -40, in.nScan = 7, in.scanStep = 9, in.hasAmp = true, in.txPower = 30;
+        reset(in);
+        const Input d;
+        CHECK(memcmp(in.noise, d.noise, sizeof d.noise) == 0 && memcmp(in.scan, d.scan, sizeof d.scan) == 0);
+        CHECK(in.nNoise == 0 && in.nScan == 0 && in.scanStep == d.scanStep && in.scanStart == d.scanStart && !in.hasAmp);
+        CHECK(in.txPower == d.txPower && in.lnaDb == d.lnaDb);
+    }
     { // quiet hilltop-free site: nothing to fix
         Result r = analyze(site(-117, -117, -115, -110));
         show("quiet", r);

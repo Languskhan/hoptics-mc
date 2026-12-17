@@ -35,6 +35,8 @@
 #pragma once
 #include <cstddef>
 #include <cstdint>
+#include <new>
+#include <type_traits>
 
 namespace hxsite
 {
@@ -144,6 +146,14 @@ struct Input {
     bool agcKnown = false;
     uint16_t agcSecs = 0; // MeshCore's periodic AGC reset (0 = off)
 };
+
+// back to the defaults above, built in place (no ~1.4 KB temporary on the stack, as `in = Input()` may make)
+static_assert(std::is_trivially_destructible<Input>::value, "reset() rebuilds Input in place");
+inline void reset(Input &in)
+{
+    in.~Input();
+    ::new (static_cast<void *>(&in)) Input();
+}
 
 enum class Verdict : uint8_t {
     NeedData,  // nothing measured yet

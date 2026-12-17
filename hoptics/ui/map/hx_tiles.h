@@ -131,6 +131,8 @@ class TileMap
     static void hostSetDownload(const char *userAgent);
     // the worker has finished everything it can do for the current view
     bool idle(void) const { return idleGen.load() == gen.load() && !working.load(); }
+    // PNG decodes so far (the harness checks that panning over drawn tiles needs none)
+    uint32_t decodes(void) const { return decodeCount.load(); }
 
   private:
     struct Tile {
@@ -154,6 +156,14 @@ class TileMap
         uint32_t gen;
         bool aborted;
         bool complete;
+        uint16_t *slot; // decoding into a kept tile (all 256 rows) instead of straight into the view
+    };
+    // Decoded tiles kept in PSRAM (worker-only). A drag moves the view a few pixels at a time and every step draws
+    // all tiles in view again; with these, a tile already decoded is just copied, not read and decoded again.
+    struct Decoded {
+        uint64_t key; // tile and style; 0 = empty
+        uint32_t used;
+        uint16_t *px; // 256 x 256 RGB565, already recoloured
     };
 
     TileMap() = default;
@@ -165,6 +175,11 @@ class TileMap
     void revalidate(uint32_t g);
     bool drawPng(const uint8_t *data, size_t len, const Tile &t, const MapView &v, uint32_t g);
     static int drawRow(png_draw_tag *d);
+    static int decodeRow(png_draw_tag *d);
+    Decoded *findDecoded(uint64_t key);
+    Decoded *slotFor(uint64_t key);
+    bool blitDecoded(const Decoded &d, const Tile &t, const MapView &v, uint32_t g);
+    void dropDecoded(void);
     void fillTile(const Tile &t, const MapView &v, uint32_t g);
     void setProblem(MapStatus::Problem p);
     void publishStatus(void);
@@ -215,6 +230,9 @@ class TileMap
 
     // worker-only state
     PNG *png = nullptr;
+    std::vector<Decoded> decoded;
+    uint32_t decodedTick = 0;
+    std::atomic<uint32_t> decodeCount{0};
     uint16_t row[256] = {}; // one decoded tile line (scratch)
     MapView cur;             // view being drawn
     std::vector<Tile> tiles; // tiles of cur

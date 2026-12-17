@@ -923,7 +923,8 @@ void App::refreshHome(void)
 // ================================================================= status bar
 void App::refreshStatus(void)
 {
-    setText(stName, m.nodeName());
+    const char *place = m.cityName(); // inside a city or town (city locator): its name in place of the node's
+    setText(stName, place && place[0] ? place : m.nodeName());
     char b[64];
     size_t n = 0;
     b[0] = 0;
@@ -1722,7 +1723,7 @@ void App::msgAction(int a)
     }
     case A_DELETE:
         c.lines.erase(it);
-        chatsChanged();
+        chatsChanged(true);
         renderChat();
         toast(LV_SYMBOL_TRASH " Deleted from this screen");
         return refocus(chatInput);
@@ -2054,7 +2055,7 @@ uint32_t App::sendLine(const ConvKey &key, const char *t)
     if (c.lines.size() > 60)
         c.lines.erase(c.lines.begin());
     c.last = l.time;
-    chatsChanged();
+    chatsChanged(true);
     return id;
 }
 
@@ -2074,7 +2075,7 @@ void App::onMessage(const Message &msg)
     if (c.lines.size() > 60)
         c.lines.erase(c.lines.begin());
     c.last = m.now() ? m.now() : l.time;
-    chatsChanged();
+    chatsChanged(true);
     bool visible = chatOpen && chatKey == msg.conv && awake;
     // a sound for messages heard on the radio (not the internet feed's copies), as set under More > Sound
     const int tone = m.uiPref("snd", 1);
@@ -2201,15 +2202,18 @@ struct Reader {
 };
 } // namespace
 
-void App::chatsChanged(void)
+void App::chatsChanged(bool soon)
 {
     if (!chatsChangedAt)
         chatsChangedAt = lv_tick_get() | 1; // never 0
+    if (soon && !chatsSoonAt)
+        chatsSoonAt = lv_tick_get() | 1;
 }
 
 void App::saveChats(void)
 {
-    chatsChangedAt = 0;
+    chatsChangedAt = chatsSoonAt = 0;
+    chatsSavedAt = lv_tick_get() | 1;
     std::vector<const Conv *> order;
     for (auto &c : convs)
         order.push_back(&c);
@@ -3263,8 +3267,8 @@ bool App::writeSetting(const char *key, int32_t v)
 // a bare board, or the web page); blocks for about 2 seconds while the radio listens
 void App::runSiteCheck(void)
 {
-    static hxsite::Input in; // ~1 KB: kept off the stack
-    in = hxsite::Input();
+    static hxsite::Input in; // ~1.4 KB: kept off the stack
+    hxsite::reset(in);       // in place: `in = Input()` would build a stack temporary
     in.nNoise = m.noiseHistory(in.noise, hxsite::MAX_NOISE);
     if (in.nNoise <= 0) { // no history yet: at least today's reading
         in.noise[0] = m.stats().noiseFloor;
@@ -5083,6 +5087,11 @@ void App::renderStat(void)
         else
             snprintf(v, sizeof(v), "not known yet");
         kv(nc, "Position", v, C_TEXT);
+        {
+            char pl[96]; // a place name can be up to 63 bytes
+            if (m.cityInfo(pl, sizeof(pl)))
+                kv(nc, "Place", pl, m.cityName()[0] ? C_GREEN : C_TEXT);
+        }
         stop(nc);
         break;
     }
@@ -5758,7 +5767,8 @@ void App::loop(uint32_t ms)
     keyLightTick(t);
     rmTick(); // answers a repeater being managed never sent
     wrTick(); // the same, for the web page
-    if (chatsChangedAt && ((!awake) || (int32_t)(t - chatsChangedAt) >= 120000))
+    if (chatsChangedAt && (!awake || (int32_t)(t - chatsChangedAt) >= 120000 ||
+                           (chatsSoonAt && (int32_t)(t - chatsSoonAt) >= 5000 && (!chatsSavedAt || (int32_t)(t - chatsSavedAt) >= 30000))))
         saveChats();
     if (hxsite::due(t)) // asked by any screen or the web page, and the "Checking..." text has been drawn
         runSiteCheck();
@@ -5942,6 +5952,15 @@ void App::webJson(std::string &o, uint32_t contactsHave, uint32_t packetsHave, u
     int32_t lat, lon;
     if (m.gpsFix(lat, lon))
         jsf(o, ",\"lat\":%.6f,\"lon\":%.6f", lat / 1e6, lon / 1e6);
+    {
+        char ci[96];
+        if (m.cityInfo(ci, sizeof(ci))) { // the page shows the place, or how the city locator is doing
+            o += ",\"city\":";
+            jsStr(o, m.cityName());
+            o += ",\"cityInfo\":";
+            jsStr(o, ci);
+        }
+    }
     jsf(o, ",\"batt\":{\"mv\":%u,\"pct\":%d}}", (unsigned)m.batteryMv(), m.batteryPercent());
     int32_t hashMode = -1;
     if (!m.getSetting("hash_mode", hashMode))

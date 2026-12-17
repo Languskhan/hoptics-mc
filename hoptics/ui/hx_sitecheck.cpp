@@ -263,7 +263,7 @@ Result analyze(const Input &in)
                         in.scanStart > 100 && in.scanStart < 3000;
     bool strong = false;
     if (scanOk) {
-        int16_t band[MAX_SCAN];
+        static int16_t band[MAX_SCAN]; // 800 bytes off the stack: analyze() runs only on the main loop
         int nb = 0;
         for (int i = 0; i < ns; i++) {
             const float f = in.scanStart + in.scanStep * (float)i;
