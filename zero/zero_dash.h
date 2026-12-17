@@ -2,14 +2,17 @@
 // look. MeshCore alone: one wide MeshCore layout. A Meshtastic radio connected: two sections side by side, MeshCore
 // (cyan) and Meshtastic (green), each with its own numbers, chart and lists; it switches by itself. Filled from what
 // the radios hear and from the packet log (the last 24 hours are read back at start).
-// Pages: Deck (that layout, every tile, row and chart clickable), Nodes (every node heard, sorted and filtered) and a
-// Node page (24 h of signal, how it reaches you, details, actions) for MeshCore and Meshtastic nodes alike.
+// Pages: Deck (that layout, every tile, row and chart clickable), Nodes (every node heard, sorted and filtered), a
+// Node page (24 h of signal, how it reaches you, details, actions) for MeshCore and Meshtastic nodes alike, Messages,
+// Insights (six charts in two views), and Packets (the last 24 hours' packets behind whatever chart part was clicked,
+// each one opened down to its bytes).
 // Controls: a USB or Bluetooth mouse (a pointer), and keys: ctrl+T hands the keyboards (the Zero's own included) to
 // the TV and back. Arrows move a highlight to the nearest control that way, OK clicks, ESC goes back, TAB steps.
 // MIT licence, see LICENSE.
 #pragma once
 #include "hx_model.h"
 #include "zero_wf.h"
+#include "zero_insights.h"
 #include "lvgl.h"
 #include <array>
 #include <deque>
@@ -42,7 +45,8 @@ class Dashboard
     // the size to draw at on a w x h screen: the screen's own size (crisp), up to 1920x1080, 16:9
     static void sizeFor(int w, int h, int &dw, int &dh);
     void begin(lv_display_t *disp, const std::string &dataDir); // builds the screen on that display, at its size
-    void onPacket(const hx::Packet &p, const char *via, const char *kind); // every packet any radio heard
+    // every packet any radio heard; raw: its bytes as heard (MeshCore; null when the radio doesn't hand them over)
+    void onPacket(const hx::Packet &p, const char *via, const char *kind, const uint8_t *raw = nullptr, size_t rawLen = 0);
     void tick(uint32_t ms);                                        // refreshes the screen about once a second
     bool logLine(const char *line, size_t n, uint32_t since);     // for tests: one packet-log line, as read back
 
@@ -89,6 +93,79 @@ class Dashboard
         int lastRssi = 0;
     };
     Seen seen(const std::string &key, bool byHash = false) const;
+    // the Insights page's data (zero_dash_insights.cpp), built from what was heard; public so the tests can check it
+    // MeshCore: who reaches us, through which repeater (since start); senderKeys: each sender's node key ("" Others)
+    ins::Flow insightsFlow(std::vector<std::string> *senderKeys = nullptr) const;
+    ins::Heat insightsHeat(uint32_t now) const;          // the busiest nodes' last 24 hours, [23] = this hour
+    std::vector<ins::QPoint> insightsQuality(uint32_t now) const; // nodes with a signal, the busiest first
+    std::string insightsSelf() const; // our own Meshtastic node's key, left out of the charts ("" when none)
+    // the Radio view: who is where (our position and the nodes' advertised ones), what kinds of packets and how much
+    // of the radio's time they take, and traffic by how it reached us with the noise floor, per hour
+    ins::Radar insightsRadar(uint32_t now) const;
+    ins::Mix insightsMix(uint32_t now) const;
+    ins::Traffic insightsTraffic(uint32_t now) const;
+    // the traffic card's note: the packets the chart shows (its three layers over its 24 hours) and the span they
+    // cover, from the start of the first hour with any to now, worded as the packet mix's note is
+    static std::string insightsTrafficNote(const ins::Traffic &t, uint32_t now);
+    // the radio's transmit and receive time counters, sampled (render() does it every minute; tests hand in their own)
+    // (transmit and receive time in ms; a receive time of 0xFFFFFFFF: not reported)
+    void insightsAirSample(uint32_t now, uint32_t airtimeTxMs, uint32_t airtimeRxMs = 0xFFFFFFFFu);
+    // for tests only: show the Insights view (0 Mesh, 1 Radio), and which one shows
+    void insightsViewForTest(int v) { insView(v); }
+    int insightsViewShown() const { return insViewNow; }
+    // for tests only: a node's record to fill with hostile numbers (made empty when new)
+    auto &nodeForTest(const std::string &key) { return nodes[key]; }
+    // ---- the packets behind every chart (zero_dash_packets.cpp) ----
+    // Every packet of the last 24 hours, read back from the log at start and then as heard, oldest first, at most
+    // kPkMax: a chart's part opens the Packets page on just its packets, and each packet opens down to its bytes
+    struct Pk {
+        uint64_t seq = 0;                 // its place in the store (never reused): the page holds these, not pointers
+        uint32_t t = 0;
+        std::string type, from, key, via; // key: the node it's from, as nodes keys it; via: the radio that heard it
+        int rssi = 0, snr4 = 0;
+        int hops = -1;       // MeshCore: a flood's path length (0: heard straight from the sender), -1 a routed packet;
+                             // Meshtastic: the hop count its label carries
+        bool direct = false; // MeshCore: sent along a route, not flooded
+        bool mt = false;
+        uint8_t hs = 1, pathLen = 0;      // hash size, hops in the path
+        std::array<uint8_t, 16> path{};   // the path's first 16 bytes, as heard
+        std::string lastHop;              // the last hop's hash in hex ("" none: heard direct, routed, Meshtastic)
+        uint16_t len = 0;
+        bool hasHash = false, hasKey = false, hasPos = false;
+        std::array<uint8_t, 8> hash{};
+        std::array<uint8_t, 6> fromKey{};
+        int32_t lat = 0, lon = 0;
+        std::vector<uint8_t> raw;         // the bytes heard (MeshCore since Hoptics started; empty from the log)
+    };
+    static constexpr size_t kPkMax = 12000;
+    struct PkFilter {
+        std::string node;                   // its own packets, and (a repeater) the floods it was the last hop of
+        std::vector<std::string> nodeNot;   // with node "": none of these nodes (the flow's "Others")
+        std::string carrier;                // the last hop: a repeater's label as the flow names it, or "Direct"
+        std::vector<std::string> carrierNot; // with carrier "Other repeaters": a repeater, but none of these
+        std::string kind;                   // the packet mix's name for its kind ("Adverts")
+        std::vector<std::string> kindNot;   // with kind "Other": none of these
+        int hops = -2;                      // -2 any, -1 path not known, 0 direct, 1 one repeater, 2 two or more
+        uint32_t t0 = 0, t1 = 0;            // heard in [t0, t1); 0: no bound
+        int proto = -1;                     // -1 either, MC, MT
+    };
+    void openPackets(const PkFilter &f);                                 // the Packets page on these
+    std::vector<const Pk *> packetsMatching(const PkFilter &f, size_t max) const; // newest first
+    const Pk *packetBySeq(uint64_t seq) const;                          // null once it has left the store
+    size_t packetsHeld() const { return pkStore.size(); }
+    std::string filterTitle(const PkFilter &f) const;                   // in words, for the page
+    // a MeshCore packet's bytes, field by field (outside input: every read bounds-checked), and as hex
+    static std::vector<std::pair<std::string, std::string>> decodeRaw(const uint8_t *b, size_t n);
+    static std::string hexDump(const uint8_t *b, size_t n, size_t maxLines);
+    // for tests only: the page's filter and what it lists, a click on an Insights chart at x, y (-1: from the keys)
+    const PkFilter &packetsFilterForTest() const { return pkF; }
+    size_t packetsListedForTest() const { return pkList.size(); }
+    void insightsClickForTest(int which, int x, int y) { insClick(which, x, y); }
+    ins::Pick insightsPickForTest(int which, int x, int y) const;
+
+    // for tests only: open Insights, and whether its three charts each hold an object on the screen being shown
+    void openInsightsForTest() { show(P_INSIGHTS); }
+    bool insightsLiveForTest() const;
 
   private:
     // 24 hours of signal per node: 96 slots of 15 minutes, each the average of what was heard in it
@@ -184,7 +261,7 @@ class Dashboard
     uint32_t sum24(const std::array<uint32_t, 24> &a, uint32_t hour) const;
 
     // ---- pages and controls (zero_dash_pages.cpp) ----
-    enum Page { P_DECK = 0, P_NODES, P_NODE, P_MSGS, P_COUNT };
+    enum Page { P_DECK = 0, P_NODES, P_NODE, P_MSGS, P_INSIGHTS, P_PKTS, P_COUNT };
     void buildHeader();
     void deckControls(); // the Deck's tiles, rows and charts made clickable, and its chart buttons
     void buildNodes();
@@ -212,7 +289,7 @@ class Dashboard
     std::vector<std::unique_ptr<std::function<void()>>> actions, oldActions;
     lv_obj_t *focused = nullptr;
     bool keys = false;
-    lv_obj_t *keysChip = nullptr, *tabs[3] = {};
+    lv_obj_t *keysChip = nullptr, *tabs[4] = {};
     // the pointer
     lv_indev_t *ptr = nullptr;
     lv_obj_t *cursor = nullptr;
@@ -249,7 +326,7 @@ class Dashboard
     std::array<lv_obj_t *, 11> ndKey{}, ndVal{};
     std::array<lv_obj_t *, 5> ndBarLbl{}, ndBar{}, ndBarVal{};
     lv_obj_t *ndReachTitle = nullptr, *ndReachNote = nullptr;
-    lv_obj_t *ndOpen = nullptr, *ndChat = nullptr, *ndReset = nullptr, *ndNote = nullptr;
+    lv_obj_t *ndOpen = nullptr, *ndChat = nullptr, *ndReset = nullptr, *ndNote = nullptr, *ndPkts = nullptr;
     uint32_t nodeSig = 0;
     int ndPick = -1; // the signal chart's picked quarter hour
     // the Messages page: the chats down the left, the chosen one's newest lines on the right
@@ -261,6 +338,31 @@ class Dashboard
     std::array<lv_obj_t *, kMsgLines> mLine{};
     lv_obj_t *mTitle = nullptr, *mSub = nullptr, *mEmpty = nullptr, *mReply = nullptr;
     std::string mSig; // what the page last showed: drawn again only when it changes
+    // Insights: three charts, their data built again at most every 5 s while the page shows (set() skips unchanged)
+    void buildInsights();
+    void renderInsights(bool force);
+    ins::FlowChart insFlow;
+    ins::HeatChart insHeat;
+    ins::QualityChart insQuality;
+    lv_obj_t *insNote[6] = {}; // a note on each card's title row: Flow, Heat, Quality, Radar, Traffic, Mix
+    uint32_t insAt = 0; // lv_tick_get() when the data was last built
+    // two views: 0 Mesh (flow, heat, quality), 1 Radio (radar, traffic, mix); only the one shown is built and set
+    void insView(int v);
+    int insViewNow = 0;
+    lv_obj_t *insViewObj[2] = {}, *insViewBtn[2] = {}, *insSub = nullptr;
+    void insClick(int which, int x, int y); // a chart clicked at x, y (-1: OK from the keys): its packets
+    std::vector<std::string> insFlowKeys;   // the flow's senders as node keys ("" for Others), as last handed in
+    ins::Flow insFlowData;                  // and the flow itself
+    ins::RadarChart insRadar;
+    ins::TrafficChart insTraffic;
+    ins::MixChart insMix;
+    // the radio's transmit and receive time counters (ms, from its stats) once a minute, the last hour and a bit:
+    // oldest first
+    struct AirSample {
+        uint32_t t = 0, tx = 0, rx = 0xFFFFFFFFu; // rx 0xFFFFFFFF: not reported
+    };
+    std::deque<AirSample> airSamples;
+    AirSample airFirst; // the first reading since the readings last started (Hoptics' start, a restart, a gap)
     std::vector<SigRing> rings;
     static constexpr size_t kRings = 800; // nodes with a signal history (the busiest stay: first come, first kept)
 
@@ -285,6 +387,9 @@ class Dashboard
     // history, per protocol
     std::array<uint32_t, 24> hourIdx{};                                  // the hour (t / 3600) each slot holds
     std::array<std::array<uint32_t, 24>, 2> hourCount{};                 // packets
+    // packets per hour by how they reached us (both protocols): heard direct, through one repeater, through two or more
+    // (MeshCore: a flood's path length; Meshtastic: the hop count its label carries). Same hour slots as hourCount
+    std::array<std::array<uint32_t, 24>, 3> hopCount{};
     std::array<std::map<std::string, std::array<uint32_t, 24>>, 2> types; // packets by type
     std::map<uint32_t, std::pair<uint32_t, uint32_t>> perMin;            // minute -> (MeshCore, Meshtastic)
     std::map<std::string, Node> nodes;                                   // by name ("MT ..." for Meshtastic)
@@ -293,6 +398,32 @@ class Dashboard
     std::map<std::string, std::string> hopName;                          // hash -> the repeater it was put to
     size_t hopContacts = 0;                                              // contacts known when hashes were last tried
     std::array<std::deque<Row>, 2> recent;
+
+    // the packet store and the Packets page (zero_dash_packets.cpp)
+    static bool flowWord(const std::string &n);                  // a name that looks like one of the flow's labels
+    static std::string mixName(const std::string &t, bool mt);   // a type in the packet mix's words
+    void remember(Pk &&p);
+    bool pkMatch(const Pk &p, const PkFilter &f, std::map<std::string, std::string> &labels) const;
+    std::string carrierLabel(const Pk &p, std::map<std::string, std::string> &labels) const;
+    std::deque<Pk> pkStore;
+    uint64_t pkSeq = 1;
+    void buildPackets();
+    void renderPackets();
+    void pkCheck();
+    void pkRows();
+    void pkDetail();
+    PkFilter pkF;
+    std::vector<uint64_t> pkList; // what the page lists (newest first), by seq
+    size_t pkFirst = 0;
+    uint64_t pkSel = 0, pkNewest = 0; // the packet shown in full; the newest seq when the list was made
+    uint32_t pkCheckAt = 0;
+    static constexpr int kPkRows = 15, kPkFields = 12, kPkChips = 6;
+    std::array<lv_obj_t *, kPkRows> pkRow{};
+    std::array<lv_obj_t *, kPkFields> pkKey{}, pkVal{};
+    std::array<lv_obj_t *, kPkChips> pkChip{};
+    std::array<int, kPkChips> pkChipPart{};
+    lv_obj_t *pkSub = nullptr, *pkFoot = nullptr, *pkRaw = nullptr, *pkRefresh = nullptr, *pkEmpty = nullptr;
+    lv_obj_t *pkBtnNode = nullptr, *pkBtnFrom = nullptr, *pkBtnVia = nullptr, *pkBtnKind = nullptr;
     uint32_t renderAt = 0;
 };
 
