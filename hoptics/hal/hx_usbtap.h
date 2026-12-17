@@ -119,10 +119,6 @@ struct Guard {
     uint16_t owed = 0;    // bytes of a frame in pieces still to send (in owe)
     uint32_t dropped = 0; // frames (or other writes) not sent
     uint32_t t0 = 0;      // when the frame in pieces started
-    static constexpr uint32_t STALE_MS = 1000;
-    uint16_t owedSeen = 0; // owed when stale() last looked
-    uint32_t owedAt = 0;   // when owed last went down (or started)
-    bool blanked = false;  // the owed bytes are zeros now
     size_t cap = 0;       // the most room ever seen: the driver's whole buffer
     uint8_t owe[OWE_MAX];
 
@@ -140,26 +136,10 @@ struct Guard {
         memmove(owe, owe + k, owed);
     }
 
-    // an owed tail nobody has read for STALE_MS (the app quit, the cable was pulled) is turned into zeros. Its header
-    // went out, so the count still goes, which keeps an app that was only slow in step (it gets one frame with a
-    // zeroed end); a new app or page that opens the port gets zeros in front of its first '>', which frame readers
-    // skip, and never the old frame's bytes. Called from pump(), every loop
-    void stale(uint32_t now)
-    {
-        if (!owed) {
-            owedSeen = 0, blanked = false;
-            return;
-        }
-        if (owed != owedSeen) {
-            owedSeen = owed, owedAt = now;
-            return;
-        }
-        if (!blanked && now - owedAt > STALE_MS) {
-            memset(owe, 0, owed);
-            blanked = true;
-        }
-    }
-
+    // an owed tail is always the frame's real bytes, sent as the computer reads: MeshCore's app readers have no
+    // timeout or checksum, so a padded or cut frame would be read as a real record of its type (a contact, the node's
+    // own info or a key) with wrong values. A new session may get the end of one old frame first; frame readers wait
+    // for the next '>'
     // a frame is part way out: nothing else (an hx reply) may be written to the cable until it is done
     bool owing() const { return owed || pending; }
 

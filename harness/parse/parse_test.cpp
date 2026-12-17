@@ -832,7 +832,6 @@ int main()
             const std::string reply = "hx: ok\n";
             for (int i = 0; i < 10; i++) { // loops: the computer reads 64 bytes between them
                 w.used = 0, w.t++;
-                g.stale(w.t);
                 g.drain(room, out);
                 if (held && !g.owing()) {
                     held = false;
@@ -841,53 +840,26 @@ int main()
             }
             OK(!held && w.sent == std::string(h, h + 3) + body + reply);
         }
-        { // a tail nobody reads for a second turns to zeros: a new session never gets the old frame's bytes, and the
-          // length still holds, so the next frame is read whole
+        { // a tail nobody reads for a long time keeps its real bytes and still goes out whole, in order
             hxusb::Guard g;
             w = Wire();
             const uint8_t h[3] = {'>', 150, 0};
             const std::string body(150, 'B');
             g.write(h, 3, room, out, now, nap);
             g.write((const uint8_t *)body.data(), body.size(), room, out, now, nap);
-            const size_t head = w.sent.size(), owed = g.owed;
-            OK(owed > 0 && head + owed == 153);
-            for (uint32_t i = 0; i < hxusb::Guard::STALE_MS; i++) // a second, not yet over it
-                g.stale(++w.t);
-            OK(!g.blanked && g.owe[0] == 'B');
-            g.stale(++w.t);
-            g.stale(++w.t);
-            OK(g.blanked && g.owed == owed);
-            for (size_t i = 0; i < owed; i++)
-                OK(g.owe[i] == 0);
+            OK(g.owed > 0);
+            w.t += 60000; // a minute with nobody reading
+            OK(g.owe[0] == 'B' && g.owing());
             while (g.owed) {
                 w.used = 0;
                 g.drain(room, out);
             }
-            OK(w.sent == std::string(h, h + 3) + std::string(150 - owed, 'B') + std::string(owed, '\0'));
-            g.stale(++w.t);
-            OK(!g.blanked && !g.owing());
+            OK(w.sent == std::string(h, h + 3) + body);
             const uint8_t h2[3] = {'>', 2, 0};
             w.used = 0;
             g.write(h2, 3, room, out, now, nap);
             g.write((const uint8_t *)"ok", 2, room, out, now, nap);
             OK(w.sent.substr(153) == std::string(">\2\0ok", 5));
-        }
-        { // a tail that keeps going out, however slowly, is never zeroed
-            hxusb::Guard g;
-            w = Wire();
-            const uint8_t h[3] = {'>', 150, 0};
-            const std::string body(150, 'C');
-            g.write(h, 3, room, out, now, nap);
-            g.write((const uint8_t *)body.data(), body.size(), room, out, now, nap);
-            while (g.owed) {
-                for (int i = 0; i < 900; i++)
-                    g.stale(++w.t);
-                w.used = w.cap - 1; // one byte of room every 0.9 s
-                g.drain(room, out);
-                g.stale(++w.t);
-                OK(!g.blanked);
-            }
-            OK(w.sent == std::string(h, h + 3) + body);
         }
     }
     printf("hx_parse: %d checks passed\n", n);

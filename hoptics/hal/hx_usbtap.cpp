@@ -39,7 +39,13 @@ void outWrite(const uint8_t *p, size_t k) { Serial.write(p, k); }
 
 void pump()
 {
-    guard.stale(millis());          // an owed tail nobody reads for a second turns to zeros (hx_usbtap.h)
+    // a second without pump() (a long save on this side) isn't quiet on the cable: bytes that came meanwhile are
+    // still in the USB driver, so the frame they belong to must not be cut
+    static uint32_t lastPump = 0;
+    const uint32_t t0 = millis();
+    if ((int32_t)(t0 - lastPump) > (int32_t)Split::LINE_IDLE_MS && Serial.available() > 0)
+        split.lastAt = t0;
+    lastPump = t0;
     guard.drain(outRoom, outWrite); // the rest of a reply sent in pieces, as the computer reads
     // one cable byte puts at most one byte in app or 4 in cmd ('\n' then "hx "): stop short of full, and the rest
     // waits in the USB driver instead of being lost. After a cut frame nothing is read until resync() (the reader
