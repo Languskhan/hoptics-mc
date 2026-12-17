@@ -1723,7 +1723,7 @@ void App::msgAction(int a)
     }
     case A_DELETE:
         c.lines.erase(it);
-        chatsChanged();
+        chatsChanged(true);
         renderChat();
         toast(LV_SYMBOL_TRASH " Deleted from this screen");
         return refocus(chatInput);
@@ -2055,7 +2055,7 @@ uint32_t App::sendLine(const ConvKey &key, const char *t)
     if (c.lines.size() > 60)
         c.lines.erase(c.lines.begin());
     c.last = l.time;
-    chatsChanged();
+    chatsChanged(true);
     return id;
 }
 
@@ -2075,7 +2075,7 @@ void App::onMessage(const Message &msg)
     if (c.lines.size() > 60)
         c.lines.erase(c.lines.begin());
     c.last = m.now() ? m.now() : l.time;
-    chatsChanged();
+    chatsChanged(true);
     bool visible = chatOpen && chatKey == msg.conv && awake;
     // a sound for messages heard on the radio (not the internet feed's copies), as set under More > Sound
     const int tone = m.uiPref("snd", 1);
@@ -2202,15 +2202,18 @@ struct Reader {
 };
 } // namespace
 
-void App::chatsChanged(void)
+void App::chatsChanged(bool soon)
 {
     if (!chatsChangedAt)
         chatsChangedAt = lv_tick_get() | 1; // never 0
+    if (soon && !chatsSoonAt)
+        chatsSoonAt = lv_tick_get() | 1;
 }
 
 void App::saveChats(void)
 {
-    chatsChangedAt = 0;
+    chatsChangedAt = chatsSoonAt = 0;
+    chatsSavedAt = lv_tick_get() | 1;
     std::vector<const Conv *> order;
     for (auto &c : convs)
         order.push_back(&c);
@@ -5748,7 +5751,8 @@ void App::loop(uint32_t ms)
     keyLightTick(t);
     rmTick(); // answers a repeater being managed never sent
     wrTick(); // the same, for the web page
-    if (chatsChangedAt && ((!awake) || (int32_t)(t - chatsChangedAt) >= 120000))
+    if (chatsChangedAt && (!awake || (int32_t)(t - chatsChangedAt) >= 120000 ||
+                           (chatsSoonAt && (int32_t)(t - chatsSoonAt) >= 5000 && (!chatsSavedAt || (int32_t)(t - chatsSavedAt) >= 30000))))
         saveChats();
     if (hxsite::due(t)) // asked by any screen or the web page, and the "Checking..." text has been drawn
         runSiteCheck();

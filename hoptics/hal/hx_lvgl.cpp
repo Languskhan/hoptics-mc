@@ -92,6 +92,14 @@ lv_display_t *lvglAttach(lgfx::LGFX_Device &tft)
         a = strip(bytes);
         if (!a)
             a = malloc(bytes);
+        if (!a) { // last try: 4 rows, slow but it draws
+            bytes = (size_t)w * 4 * 2;
+            a = malloc(bytes);
+        }
+        if (!a) { // nothing left at all: stop with a clear reason (shown as the reset cause) rather than crash on null
+            Serial.println("Hoptics: no memory for the screen buffer");
+            abort();
+        }
     }
     lv_display_set_buffers(d, a, b, bytes, LV_DISPLAY_RENDER_MODE_PARTIAL);
     lv_display_set_flush_cb(d, flush);
