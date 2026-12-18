@@ -239,7 +239,7 @@ class TileMap
     std::vector<Saved> saved;
     bool indexLoaded = false, indexDirty = false;
     uint32_t indexAt = 0; // when the list was last written
-    uint32_t savedBytes = 0;
+    uint64_t savedBytes = 0; // summed in 64 bits: a long list of big tiles could pass 4 GB
     uint32_t dirMade = 0; // bit per zoom level whose directory exists
     uint32_t backoffUntil = 0, backoffMs = 0;
     std::vector<uint64_t> notFound; // z/x/y the server answered 404 for (not asked again this boot)

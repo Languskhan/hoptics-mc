@@ -275,6 +275,12 @@ int main()
     OK(hxparse::value("1e30", "1e30" + 4, v) && hxparse::integer(v, -2147483647L, 2147483647L, 7) == 7);
     OK(hxparse::value("-1e999", "-1e999" + 6, v) && hxparse::integer(v, -100, 100, 7) == 7);
     OK(hxparse::value("\"5\"", "\"5\"" + 3, v) && hxparse::integer(v, 0, 9, -1) == -1);
+    OK(hxparse::value("4294967295", "4294967295" + 10, v) && hxparse::u32(v, 7) == 4294967295u);
+    OK(hxparse::value("3000000000", "3000000000" + 10, v) && hxparse::u32(v, 7) == 3000000000u);
+    OK(hxparse::value("4294967296", "4294967296" + 10, v) && hxparse::u32(v, 7) == 7);
+    OK(hxparse::value("-1", "-1" + 2, v) && hxparse::u32(v, 7) == 7);
+    OK(hxparse::value("1e999", "1e999" + 5, v) && hxparse::u32(v, 7) == 7);
+    OK(hxparse::value("\"5\"", "\"5\"" + 3, v) && hxparse::u32(v, 7) == 7);
     OK(hxparse::value("true", "true" + 4, v) && hxparse::integer(v, 0, 9, -1) == 1);
     // Host: this node on the local network, never a name on the internet (DNS rebinding)
     for (const char *good : {"192.168.1.40", "192.168.1.40:80", "[fe80::1]", "[fe80::1]:80", "hoptics-1a2b", "hoptics-1a2b.local",

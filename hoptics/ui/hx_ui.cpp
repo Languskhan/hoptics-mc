@@ -2280,6 +2280,8 @@ void App::loadChats(void)
             }
             l.seq = ++lineSeq;
             c.lines.push_back(l);
+            if (c.lines.size() > 60) // the same cap as arriving messages: a hostile file can't fill RAM
+                c.lines.erase(c.lines.begin());
         }
         if (r.ok)
             got.push_back(c);
@@ -5763,12 +5765,16 @@ void App::loop(uint32_t ms)
         // map frame over SPI (shared with the radio and the SD card on some boards)
         if (lv_display_t *d = lv_display_get_default())
             lv_display_enable_invalidation(d, false);
+        if (chatsChangedAt)
+            saveChats(); // once as the screen goes dark; after that, no more often than every 30 s
     }
     keyLightTick(t);
     rmTick(); // answers a repeater being managed never sent
     wrTick(); // the same, for the web page
-    if (chatsChangedAt && (!awake || (int32_t)(t - chatsChangedAt) >= 120000 ||
-                           (chatsSoonAt && (int32_t)(t - chatsSoonAt) >= 5000 && (!chatsSavedAt || (int32_t)(t - chatsSavedAt) >= 30000))))
+    // each save rewrites up to 96 KB of flash: never more than once every 30 s, however busy the mesh is
+    const bool gapOk = !chatsSavedAt || (int32_t)(t - chatsSavedAt) >= 30000;
+    if (chatsChangedAt && ((!awake && gapOk) || (int32_t)(t - chatsChangedAt) >= 120000 ||
+                           (chatsSoonAt && (int32_t)(t - chatsSoonAt) >= 5000 && gapOk)))
         saveChats();
     if (hxsite::due(t)) // asked by any screen or the web page, and the "Checking..." text has been drawn
         runSiteCheck();
