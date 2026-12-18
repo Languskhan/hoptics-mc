@@ -36,7 +36,14 @@ void setBacklight(uint8_t) {}
 bool takeTouched(void) { return false; }
 uint32_t readKey(void) { return 0; }
 void splash(void) {}
-void splashError(const char *what, const char *todo) { Serial.printf("hoptics: %s %s\n", what ? what : "", todo ? todo : ""); }
+void splashError(const char *what, const char *todo)
+{
+#ifndef HOPTICS_USB // a USB companion's cable carries only the app's frames
+    Serial.printf("hoptics: %s %s\n", what ? what : "", todo ? todo : "");
+#else
+    (void)what, (void)todo;
+#endif
+}
 
 bool begin(void)
 {

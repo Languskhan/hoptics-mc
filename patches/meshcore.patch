@@ -64,10 +64,20 @@ index 28694b8..4266949 100644
  extern MyMesh the_mesh;
 +#endif
 diff --git a/examples/companion_radio/main.cpp b/examples/companion_radio/main.cpp
-index 57a33c1..b722486 100644
+index 57a33c1..323096c 100644
 --- a/examples/companion_radio/main.cpp
 +++ b/examples/companion_radio/main.cpp
-@@ -114,11 +114,18 @@ MultiSerialInterface interface_manager;
+@@ -73,6 +73,9 @@ MultiSerialInterface interface_manager;
+ #if defined(ENABLE_USB_INTERFACE)
+   #include <helpers/ArduinoSerialInterface.h>
+   ArduinoSerialInterface usb_serial_interface;
++  #ifdef HOPTICS_USB
++    #include "hx_usbtap.h" // Hoptics: the cable also carries the hx setup lines
++  #endif
+ #endif
+ 
+ // include ethernet interface
+@@ -114,11 +117,18 @@ MultiSerialInterface interface_manager;
  /* GLOBAL OBJECTS */
  StdRNG fast_rng;
  SimpleMeshTables tables;
@@ -86,7 +96,7 @@ index 57a33c1..b722486 100644
    while (1) ;
  }
  
-@@ -136,8 +143,18 @@ void halt() {
+@@ -136,8 +146,18 @@ void halt() {
  static void loopDuringDisplayRefresh();
  #endif
  
@@ -105,7 +115,7 @@ index 57a33c1..b722486 100644
    board.begin();
  
  #ifdef HAS_EXTERNAL_WATCHDOG
-@@ -156,8 +173,10 @@ void setup() {
+@@ -156,8 +176,10 @@ void setup() {
      disp->endFrame();
    }
  #endif
@@ -116,7 +126,7 @@ index 57a33c1..b722486 100644
  
    fast_rng.begin(radio_driver.getRngSeed());
  
-@@ -183,8 +202,10 @@ void setup() {
+@@ -183,8 +205,10 @@ void setup() {
    the_mesh.begin();
  #elif defined(ESP32)
    SPIFFS.begin(true);
@@ -127,7 +137,19 @@ index 57a33c1..b722486 100644
  #else
    #error "need to define filesystem"
  #endif
-@@ -315,7 +336,9 @@ void setup() {
+@@ -266,7 +290,11 @@ void setup() {
+ 
+ // add usb interface
+ #if defined(ENABLE_USB_INTERFACE)
++#ifdef HOPTICS_USB
++  usb_serial_interface.begin(hxusb::tap()); // app frames pass through unchanged; hx lines go to hx_lite
++#else
+   usb_serial_interface.begin(Serial);
++#endif
+   interface_manager.addInterface(InterfaceType::USB, &usb_serial_interface);
+ #endif
+ 
+@@ -315,7 +343,9 @@ void setup() {
  #endif
  
    the_mesh.startInterface(interface_manager);
@@ -137,7 +159,7 @@ index 57a33c1..b722486 100644
  
  #if ENV_INCLUDE_GPS == 1
    the_mesh.applyGpsPrefs();
-@@ -327,9 +350,11 @@ void setup() {
+@@ -327,14 +357,21 @@ void setup() {
  #ifdef EINK_REFRESH_LOOP
    if (disp != NULL) disp->setBusyHook(loopDuringDisplayRefresh);
  #endif
@@ -149,6 +171,16 @@ index 57a33c1..b722486 100644
  }
  
  // Work that must keep running even while the UI is blocked (e.g. by an e-ink refresh).
+ // Called from loop() and from the display busy hook, so both always run the same set.
+ static void loopCore() {
++#ifdef HOPTICS_USB
++  // a frame cut short by a second of quiet: MeshCore's reader has no timeout, so start it afresh (enable() sets it
++  // back to waiting for '<'), or it would take the next frames as the rest of the old one (hx_usbtap.h)
++  if (hxusb::resync() && usb_serial_interface.isEnabled()) usb_serial_interface.enable();
++#endif
+   the_mesh.loop();
+   interface_manager.loop();
+   sensors.loop();
 diff --git a/src/helpers/radiolib/RadioLibWrappers.cpp b/src/helpers/radiolib/RadioLibWrappers.cpp
 index 0faeeba..e9f5867 100644
 --- a/src/helpers/radiolib/RadioLibWrappers.cpp
@@ -180,19 +212,19 @@ index 02ce834..c219fce 100644
    void loop() override;
  
 diff --git a/src/helpers/sensors/EnvironmentSensorManager.cpp b/src/helpers/sensors/EnvironmentSensorManager.cpp
-index d038031..5b6db54 100644
+index d038031..fb9cc0f 100644
 --- a/src/helpers/sensors/EnvironmentSensorManager.cpp
 +++ b/src/helpers/sensors/EnvironmentSensorManager.cpp
 @@ -169,8 +169,15 @@ static RAK12035_SoilMoisture RAK12035;
  
  static void scanI2CBus(TwoWire* wire, bool found[128]) {
    for (uint8_t addr = 0x08; addr < 0x78; addr++) {
-+#ifdef HOPTICS_UI
++#if defined(HOPTICS_UI) && !defined(HOPTICS_USB)
 +    uint32_t t0 = millis();
 +#endif
      wire->beginTransmission(addr);
      found[addr] = (wire->endTransmission() == 0);
-+#ifdef HOPTICS_UI
++#if defined(HOPTICS_UI) && !defined(HOPTICS_USB)
 +    if (found[addr] || millis() - t0 > 100)
 +      Serial.printf("hoptics: sensors: I2C 0x%02X %s (%lu ms)\n", addr, found[addr] ? "answers" : "no answer", (unsigned long)(millis() - t0));
 +#endif
@@ -203,11 +235,11 @@ index d038031..5b6db54 100644
  
  bool EnvironmentSensorManager::begin() {
    #if ENV_INCLUDE_GPS
-+  #ifdef HOPTICS_UI
++  #if defined(HOPTICS_UI) && !defined(HOPTICS_USB)
 +  Serial.println("hoptics: sensors: GPS");
 +  #endif
    initBasicGPS();
-+  #ifdef HOPTICS_UI
++  #if defined(HOPTICS_UI) && !defined(HOPTICS_USB)
 +  Serial.printf("hoptics: sensors: GPS %s\n", gps_detected ? "found" : "not found");
 +  #endif
    #endif
@@ -217,7 +249,7 @@ index d038031..5b6db54 100644
        MESH_DEBUG_PRINTLN("%s not detected at I2C address %02X", def.name, def.address);
        continue;
      }
-+#ifdef HOPTICS_UI
++#if defined(HOPTICS_UI) && !defined(HOPTICS_USB)
 +    Serial.printf("hoptics: sensors: starting %s at 0x%02X\n", def.name, def.address);
 +#endif
      uint8_t n = def.init(TELEM_WIRE, def.address);
