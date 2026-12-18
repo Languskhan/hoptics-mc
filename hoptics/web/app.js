@@ -1155,6 +1155,7 @@ V.nodes = {
 // Everything it sends back is shown with textContent. The password is sent once to the node and not kept here.
 V.manage = {
   rs: null, key: "", filter: "", tab: "status", vals: {}, drafts: {}, q: [], pend: null, timer: 0, sig: "",
+  wasRead: false, noAns: new Set(), silent: 0, // reading its settings: started since login, which got no answer, how many in a row
   manageable() { return [...S.nodes.values()].filter((n) => n.contact && (n.type === 2 || n.type === 3 || n.type === 4) && (!this.filter || (this.filter === "room" ? n.type === 3 : n.type !== 3))).sort((a, b) => (a.name || "").localeCompare(b.name || "")); },
   open(key, filter) {
     this.filter = key ? "" : filter || ""; if (key) this.key = key;
@@ -1191,7 +1192,7 @@ V.manage = {
     if (!/^[0-9a-f]{12}$/.test(this.key)) return toast("Pick a node first");
     this.go.disabled = true;
     const r = await API.remote("login", this.key, { pw: this.pw.value });
-    this.pw.value = ""; this.go.disabled = false; this.vals = {}; this.drafts = {}; this.q = []; this.pend = null;
+    this.pw.value = ""; this.go.disabled = false; this.vals = {}; this.drafts = {}; this.q = []; this.pend = null; this.wasRead = false; this.noAns.clear(); this.silent = 0;
     if (!r.ok) return toast(r.error);
     this.note.textContent = "Logging in... (up to " + Math.ceil((r.wait || 10000) / 1000) + " s)";
     this.poll();
@@ -1202,7 +1203,18 @@ V.manage = {
     return r.ok;
   },
   // one command at a time; its answer is the line after it in the console
-  cmd(text, done) { this.q.push({ text, done }); this.pump(); },
+  cmd(text, done) { const i = this.q.findIndex((c) => c.get); this.q.splice(i < 0 ? this.q.length : i, 0, { text, done }); this.pump(); }, // ahead of the settings still to read
+  // ask for every setting, one at a time; three in a row without an answer and it stops, to keep the air clear
+  readSets() {
+    this.wasRead = true; this.noAns.clear(); this.silent = 0;
+    this.q = this.q.filter((c) => !c.get);
+    for (const st of this.rs.sets) this.q.push({ text: "get " + st.k, get: true, done: (a) => {
+      if (a === null) { this.vals[st.k] = ""; this.noAns.add(st.k); if (++this.silent >= 3) this.q = this.q.filter((c) => !c.get); }
+      else { this.silent = 0; this.noAns.delete(st.k); this.vals[st.k] = /^> /.test(a) ? a.slice(2) : "\u0001"; }
+      this.psig = ""; this.render();
+    } });
+    this.pump();
+  },
   async pump() {
     if (this.pend || !this.q.length || !this.rs || this.rs.busy || this.rs.state !== "in") return;
     const c = this.q.shift(); this.pend = { c, from: this.rs.ls };
@@ -1229,8 +1241,11 @@ V.manage = {
       rs.state === "wait" ? "Logging in..." : rs.state === "login" ? (rs.note || "Not logged in." ) + (rs.kept ? " (This radio keeps a password for it: leave the box blank.)" : "") :
       "Logged in to " + rs.name + " as " + ["guest", "read-only", "read-write", "admin"][rs.perms & 3] + (rs.hops >= 0 ? ", " + (rs.hops ? rs.hops + " hops" : "direct") : ", flood route") + ".";
     const sig = on ? JSON.stringify([rs.state, rs.asking, rs.busy, rs.ls, rs.st, rs.neigh, rs.acl, rs.telem, this.tab, this.vals]) : "off";
-    if (sig === this.psig) return; this.psig = sig;
-    const p = this.panel; p.replaceChildren();
+    if (sig === this.psig) return;
+    const p = this.panel, at = p.contains(document.activeElement) ? document.activeElement : null, atKey = at && at.dataset.k; // the setting being edited
+    if (atKey && at.tagName === "SELECT" && on && rs.state === "in" && this.q.some((c) => c.get)) return; // answers are coming in: don't shut its open list
+    const caret = atKey && at.tagName === "INPUT" ? [at.selectionStart, at.selectionEnd] : null;
+    this.psig = sig; p.replaceChildren();
     if (!on || rs.state !== "in") return;
     const tabs = [["status", "Status"], ["heard", "Heard"], ["access", "Access"], ["settings", "Settings"], ["console", "Console"]];
     if (rs.type === "room") tabs.splice(1, 0, ["chat", "Posts"]);
@@ -1265,7 +1280,8 @@ V.manage = {
     } else if (this.tab === "heard") {
       box.append(bar(btn("Refresh", () => this.act("neigh"))));
       const w = wait("neigh"); if (w) box.append(w);
-      if (rs.neigh) box.append(el("p", "dim", rs.nTotal + " nodes heard directly" + (rs.neigh.length < rs.nTotal ? " (strongest " + rs.neigh.length + " shown)" : "")),
+      box.append(el("p", "dim", "Only repeaters it hears itself, with no hops, since it last restarted."));
+      if (rs.neigh) box.append(el("p", "dim", rs.nTotal + " heard directly" + (rs.neigh.length < rs.nTotal ? " (strongest " + rs.neigh.length + " shown)" : "")),
         table(["Node", "Heard", "SNR"], rs.neigh.map((n) => [name(n), ago(nowS() - n.ago), n.snr.toFixed(1) + " dB"])));
       else if (!w) box.append(el("p", "dim", "Refresh to ask it which nodes it hears directly."));
     } else if (this.tab === "access") {
@@ -1281,8 +1297,12 @@ V.manage = {
         box.append(t);
       } else if (!w) box.append(el("p", "dim", "Refresh to read who can log in to it (admin only)."));
     } else if (this.tab === "settings") {
-      const readAll = () => { for (const st of rs.sets) this.cmd("get " + st.k, (a) => { this.vals[st.k] = a === null ? "" : /^> /.test(a) ? a.slice(2) : "\u0001"; this.psig = ""; this.render(); }); };
-      box.append(bar(btn("Read all", readAll), el("span", "dim", this.q.length ? this.q.length + " to go" : "")));
+      if ((rs.perms & 3) !== 3) { box.append(el("p", "dim", "Its settings need the admin password: log in again with it.")); return; }
+      if (!this.wasRead && rs.hops >= 0) this.readSets(); // by itself, as the radio's screen does; with no route yet every question would flood the mesh, so that waits for the button
+      const left = this.q.filter((c) => c.get).length + (this.pend && this.pend.c.get ? 1 : 0);
+      box.append(bar(btn("Read all", () => { this.readSets(); this.psig = ""; this.render(); }), el("span", "dim", left ? "Reading: " + left + " to go" :
+        this.silent >= 3 ? "It stopped answering. Press Read all to try again." : this.noAns.size ? this.noAns.size + " got no answer. Press Read all to try again." :
+        this.wasRead ? "" : "Press Read all to ask for them over the radio.")));
       for (const st of rs.sets) {
         if (st.g) box.append(el("h4", "", st.g));
         const v = this.vals[st.k], row = el("div", "field");
@@ -1291,6 +1311,7 @@ V.manage = {
         if (st.t === 2) { inp = el("select"); for (const o of ["", "on", "off"]) { const e = el("option", "", o || "-"); e.value = o; inp.append(e); } }
         else if (st.t === 3) { inp = el("select"); const os = st.o.split("\n"), vs = (st.v || st.o).split("\n"); inp.append(Object.assign(el("option", "", "-"), { value: "" })); os.forEach((o, i) => { const e = el("option", "", o); e.value = vs[i]; inp.append(e); }); }
         else { inp = el("input"); inp.maxLength = 100; if (st.t === 1) inp.inputMode = "decimal"; }
+        inp.dataset.k = st.k;
         inp.value = this.drafts[st.k] !== undefined ? this.drafts[st.k] : v && v !== "\u0001" ? v : "";
         inp.oninput = inp.onchange = () => { this.drafts[st.k] = inp.value; };
         if (v === "\u0001") { inp.disabled = true; inp.title = "Its firmware doesn't have this setting"; }
@@ -1300,7 +1321,8 @@ V.manage = {
           this.cmd("set " + st.k + " " + val, (a) => { toast(st.l + ": " + (a || "no answer")); if (a && !/^(\?\?|err|unknown)/i.test(a)) { this.vals[st.k] = val; delete this.drafts[st.k]; } this.psig = ""; this.render(); });
         });
         const line = el("div"); line.style.cssText = "display:flex;gap:6px"; inp.style.flex = "1"; line.append(inp, save);
-        row.append(line); if (st.h) row.append(el("div", "dim", st.h)); box.append(row);
+        row.append(line); if (st.h) row.append(el("div", "dim", st.h)); if (this.noAns.has(st.k)) row.append(el("div", "dim", "No answer")); box.append(row);
+        if (atKey === st.k) { inp.focus({ preventScroll: true }); if (caret) inp.setSelectionRange(caret[0], caret[1]); }
       }
     } else if (this.tab === "console") {
       const log = el("pre"); log.style.cssText = "background:var(--card2);border-radius:10px;padding:10px;max-height:340px;overflow:auto;white-space:pre-wrap;margin:0 0 8px";
