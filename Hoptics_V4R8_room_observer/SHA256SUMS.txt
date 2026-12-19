@@ -1,0 +1,2 @@
+09fb148a16d021c26bb3d811fcea7a95a33fcdac58db9d42ccad717aae6552e7  Hoptics_V4R8_room_observer.factory.bin
+4eb2d7cf24a0e9afbba15a386aa54796a931aa1e2e1735fbb9ad36b7663bec27  Hoptics_V4R8_room_observer.update.bin
