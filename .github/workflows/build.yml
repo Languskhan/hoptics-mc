@@ -184,6 +184,7 @@ jobs:
             board: elecrow-thinknode-m9
             role: companion
             art: _320x240
+            launcher: true
           - env: hoptics_heltec_v4_companion
             board: heltec-v4-expansion-kit
             role: companion
@@ -192,6 +193,7 @@ jobs:
             board: heltec-v4-r8-expansion-kit-v2
             role: companion
             art: ""
+            launcher: true
           - env: hoptics_heltec_v4_bare_companion # the board alone, 0.96" screen or none (Hoptics-MC Lite)
             board: heltec-v4
             role: companion

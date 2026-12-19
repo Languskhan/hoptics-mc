@@ -39,14 +39,14 @@ On the website choose **Update** (it writes the app only), or, with the web page
 Firmware update with the `.update.bin` from the release. Your keys, contacts, channels, chat history, saved repeater passwords
 and screen settings all stay.
 
-## With Launcher (T-Deck Plus)
+## With Launcher (T-Deck Plus, ThinkNode M9, Heltec V4-R8 kit V2)
 
-[Launcher](https://github.com/bmorcelli/Launcher) keeps several firmwares on one T-Deck and starts the one you pick.
+[Launcher](https://github.com/bmorcelli/Launcher) keeps several firmwares on one radio and starts the one you pick.
 
 1. Back up first (Web page → Device → Backup, and export the private key in the MeshCore app): putting Launcher on
    the radio erases what is on it.
-2. Put Launcher on the T-Deck Plus with its [web flasher](https://bmorcelli.github.io/Launcher/webflasher.html).
-3. Copy the release's **`.launcher.bin`** to a FAT32 microSD card, open Launcher (click the trackball on its start
+2. Put Launcher on the radio with its [web flasher](https://bmorcelli.github.io/Launcher/webflasher.html).
+3. Copy your board's **`.launcher.bin`** from the release to a FAT32 microSD card, open Launcher (click the trackball on its start
    screen), choose **SD**, the file, then **Install**.
 
 It is the same firmware as the `.factory.bin`, with its saved data in a place of its own, so another mesh firmware
