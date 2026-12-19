@@ -8,6 +8,7 @@ namespace hxhal
 {
 bool begin(void);              // display + LVGL display + inputs; false if the panel did not start
 void splash(void);             // panel + backlight + a "starting up" screen, before LVGL (safe to call first)
+const char *fsLabel(void);     // the flash partition the saved data is in, for SPIFFS.begin (hx_boot.cpp)
 void splashError(const char *what, const char *todo); // same screen with an error, when MeshCore stops
 void setBacklight(uint8_t v);  // 0 = off, 255 = full
 uint32_t readKey(void);        // 0 = nothing; a character, or an hx::Key

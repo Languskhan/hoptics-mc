@@ -64,7 +64,7 @@ index 28694b8..4266949 100644
  extern MyMesh the_mesh;
 +#endif
 diff --git a/examples/companion_radio/main.cpp b/examples/companion_radio/main.cpp
-index 57a33c1..b722486 100644
+index 57a33c1..44ed5df 100644
 --- a/examples/companion_radio/main.cpp
 +++ b/examples/companion_radio/main.cpp
 @@ -114,11 +114,18 @@ MultiSerialInterface interface_manager;
@@ -116,10 +116,15 @@ index 57a33c1..b722486 100644
  
    fast_rng.begin(radio_driver.getRngSeed());
  
-@@ -183,8 +202,10 @@ void setup() {
+@@ -182,9 +201,15 @@ void setup() {
+   store.begin();
    the_mesh.begin();
  #elif defined(ESP32)
++#ifdef HOPTICS_UI
++  SPIFFS.begin(true, "/spiffs", 10, hxhal::fsLabel());
++#else
    SPIFFS.begin(true);
++#endif
 +  HX_STEP(3);
    store.begin();
    the_mesh.begin();
@@ -127,7 +132,7 @@ index 57a33c1..b722486 100644
  #else
    #error "need to define filesystem"
  #endif
-@@ -315,7 +336,9 @@ void setup() {
+@@ -315,7 +340,9 @@ void setup() {
  #endif
  
    the_mesh.startInterface(interface_manager);
@@ -137,7 +142,7 @@ index 57a33c1..b722486 100644
  
  #if ENV_INCLUDE_GPS == 1
    the_mesh.applyGpsPrefs();
-@@ -327,9 +350,11 @@ void setup() {
+@@ -327,9 +354,11 @@ void setup() {
  #ifdef EINK_REFRESH_LOOP
    if (disp != NULL) disp->setBusyHook(loopDuringDisplayRefresh);
  #endif
