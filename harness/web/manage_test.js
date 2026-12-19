@@ -22,12 +22,12 @@ ok(from > 0 && to > from, "found V.manage in app.js");
 const SETS = ["name", "lat", "lon", "radio", "tx", "repeat", "af"].map((k) => ({ l: k, k, t: k === "repeat" ? 2 : 0 }));
 const tick = () => new Promise((r) => setImmediate(r));
 
-async function run({ perms = 3, hops = 0, answer, steps = 60, each }) {
+async function run({ perms = 3, hops = 0, answer, steps = 60, each, refuse }) {
   document.activeElement = null;
   const sent = [], st = { on: true, k: "aabbccddeeff", name: "R", type: "repeater", state: "in", perms, hops, asking: "", busy: false, ls: 0, log: [], sets: SETS };
   const add = (l) => { st.ls++; st.log.push(l); };
   const API = {
-    async remote(a, k, x) { if (a !== "cmd") return { ok: true }; if (st.busy) return { ok: false, error: "busy" }; sent.push(x.x); add("> " + x.x); st.busy = true; return { ok: true }; },
+    async remote(a, k, x) { if (a !== "cmd") return { ok: true }; if (st.busy) return { ok: false, error: "busy" }; if (refuse && refuse(x.x)) { sent.push(x.x); return { ok: false, error: refuse(x.x) }; } sent.push(x.x); add("> " + x.x); st.busy = true; return { ok: true }; },
     async remoteState() { return JSON.parse(JSON.stringify(st)); },
   };
   const V = {}, el = (t, c, x) => new Node(t, x);
@@ -58,7 +58,14 @@ async function run({ perms = 3, hops = 0, answer, steps = 60, each }) {
   ok(r.sent.length === 3 && /stopped answering/.test(r.text), "silence stops it after three: " + r.sent.length);
 
   r = await run({ answer: (c) => c === "get lat" ? null : "> 1" });
-  ok(r.sent.length === SETS.length && /1 got no answer/.test(r.text) && r.m.noAns.has("lat"), "one lost answer doesn't stop the rest");
+  ok(r.sent.length === SETS.length + 1 && r.sent[r.sent.length - 1] === "get lat" && /1 got no answer/.test(r.text) && r.m.noAns.has("lat"), "one that never answers is asked once more, after the rest: " + r.sent);
+
+  let lost = 0;
+  r = await run({ answer: (c) => c === "get lat" && !lost++ ? null : "> 1" });
+  ok(r.field("lat").value === "1" && !/No answer|got no answer/.test(r.text), "an answer lost on the air is fetched on the second go");
+
+  r = await run({ answer: () => "> 1", refuse: () => "Couldn't send: the radio is busy" });
+  ok(r.sent.length === 3 && /This radio didn't send it: Couldn't send: the radio is busy/.test(r.text) && !/stopped answering/.test(r.text), "when this radio won't send, the page says that and doesn't blame the repeater");
 
   r = await run({ answer: () => null, steps: 80, each: (m, i) => { if (i === 40) m.readSets(); } });
   ok(r.sent.length === 6, "Read all tries again after it stopped: " + r.sent.length);

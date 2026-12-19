@@ -666,6 +666,47 @@ int main(int argc, char **argv)
         fprintf(stderr, "FAIL: the sensor card didn't show the three readings\n");
         return 1;
     }
+    { // the web page's Manage tab: every setting it lists is asked for, sent and answered
+        const uint8_t *rk = nullptr;
+        for (const auto &c : model.contacts)
+            if (c.type == hx::NodeType::Repeater && !rk)
+                rk = c.key;
+        auto sent = [&](const char *cmd) { return app.webRemote(hx::App::WR_CMD, rk, cmd).find("\"ok\"") != std::string::npos; };
+        auto has = [&](const std::string &t) {
+            std::string o;
+            app.webRemoteJson(o);
+            return o.find(t) != std::string::npos;
+        };
+        int bad = rk ? 0 : 1, asked = 0;
+        if (rk) {
+            app.webRemote(hx::App::WR_LOGIN, rk, "password");
+            pump(1000);
+            std::string o;
+            app.webRemoteJson(o);
+            for (size_t at = o.find("\"sets\":["); (at = o.find("\"k\":\"", at)) != std::string::npos; asked++) {
+                const std::string cmd = "get " + o.substr(at + 5, o.find('"', at + 5) - at - 5);
+                at += 5;
+                if (!sent(cmd.c_str())) {
+                    fprintf(stderr, "FAIL: the web page couldn't send '%s'\n", cmd.c_str());
+                    bad++;
+                }
+                pump(700);
+                bad += has("\"busy\":true"); // answered by now
+            }
+            for (const char *c : {"ver", "clock sync", "discover.neighbors", "set name Folsom Ridge Rptr"}) {
+                bad += !sent(c);
+                pump(700);
+            }
+            bad += !sent(std::string(150, 'x').c_str()); // the longest it takes
+            pump(700);
+            bad += sent(std::string(151, 'x').c_str()) || sent("") || sent("get na\nme"); // and what it must refuse
+            app.webRemote(hx::App::WR_CLOSE, rk, "");
+        }
+        if (bad || asked < 20) {
+            fprintf(stderr, "FAIL: web page commands: %d bad, %d settings asked\n", bad, asked);
+            return 1;
+        }
+    }
     lv_obj_scroll_to_view_recursive(hx::HarnessAccess::envCard(app), LV_ANIM_OFF);
     pump(100);
     shot("01c_home_sensors");

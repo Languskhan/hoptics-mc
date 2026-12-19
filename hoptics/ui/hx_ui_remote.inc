@@ -469,7 +469,7 @@ struct App::WebRemote {
 
 namespace
 {
-constexpr size_t WR_LOG = 60, WR_LINE = 200, WR_CMD = 150;
+constexpr size_t WR_LOG = 60, WR_LINE = 200, CMD_MAX = 150; // not WR_CMD: inside App that name is the action (6)
 void wrLog(App::WebRemote &w, const char *line)
 {
     std::vector<std::string> &log = w.log;
@@ -1319,7 +1319,7 @@ std::string App::webRemote(uint8_t action, const uint8_t key[6], const char *tex
         if (wr->busy)
             return "{\"error\":\"Still waiting for its last answer\"}";
         const size_t n = text ? strlen(text) : 0;
-        if (!n || n > WR_CMD)
+        if (!n || n > CMD_MAX)
             return "{\"error\":\"Type a command (up to 150 characters)\"}";
         for (const unsigned char *p = (const unsigned char *)text; *p; p++)
             if (*p < 0x20 || *p == 0x7f)
