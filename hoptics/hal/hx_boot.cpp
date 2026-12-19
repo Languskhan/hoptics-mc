@@ -1,12 +1,14 @@
 // Hoptics-MC: start-up trace. Each step of MeshCore's setup() is logged as it finishes and remembered in RTC memory,
 // so after a crash or a watchdog reset the next start says which step it stopped at. MIT licence.
 #if defined(HOPTICS_UI) && defined(ESP32)
+#include "hx_hal.h"
 #include "hx_log.h"
 #include "hx_lvgl.h"
 #include "hx_ui.h"
 #include <Arduino.h>
 #include <Preferences.h>
 #include <esp_attr.h>
+#include <esp_partition.h>
 #include <esp_system.h>
 
 namespace hxhal
@@ -55,6 +57,14 @@ void bootStage(int step)
     hxlog::line("start %d/%d %s (%lu ms)", step, LAST, stepName[step], (unsigned long)millis());
     delay(2); // let the USB serial send it before the next step, in case that one never returns
     hx::bootStep(step);
+}
+
+// The Launcher edition's partition table (tools/make_launcher.py) has a data partition of our own, so another mesh
+// firmware installed beside Hoptics can't format it. Everywhere else: the board's usual one (null = SPIFFS's default)
+const char *fsLabel(void)
+{
+    static const char OWN[] = "hoptics_mc";
+    return esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_DATA_SPIFFS, OWN) ? OWN : nullptr;
 }
 
 int bootArt(void)

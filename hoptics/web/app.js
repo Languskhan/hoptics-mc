@@ -1528,7 +1528,7 @@ V.device = {
     let armed = false;
     pick.onchange = () => {
       const f = pick.files[0]; armed = false; go.textContent = "Install";
-      go.disabled = !f || /factory|full|merged/i.test(f.name);
+      go.disabled = !f || /factory|full|merged|launcher/i.test(f.name);
       this.fwMsg.textContent = !f ? "" : go.disabled ? "That is the full image for a USB install. Choose the .update.bin." : f.name + ", " + (f.size / 1048576).toFixed(2) + " MB";
     };
     go.onclick = async () => {
@@ -1576,7 +1576,11 @@ V.device = {
       finally { look.disabled = false; }
     };
     chk.append(chan, look, updMsg);
-    row.append(pick, go); fw.append(chk, note, row, bar, this.fwMsg);
+    const fwLauncher = el("p", "muted", "Hoptics was installed with Launcher, so it is updated from there: restart the node, open Launcher and install the newest Hoptics file ending in .launcher.bin. Your settings, channels and contacts are kept.");
+    fwLauncher.style.cssText = "margin:10px 0 0;font-size:12.5px";
+    this.fwHow = (launcher) => { fwLauncher.style.display = launcher ? "" : "none"; for (const x of [chk, note, row]) x.style.display = launcher ? "none" : x === note ? "" : "flex"; };
+    this.fwHow(false);
+    row.append(pick, go); fw.append(chk, note, row, fwLauncher, bar, this.fwMsg);
     const tl = card("Offline map tiles", "c6", el("span", "dim", "for the node's own map"));
     this.tlInfo = tl.appendChild(el("div", "kvlist"));
     const tnote = el("p", "muted", "Add a folder of tiles laid out as zoom/x/y.png (for example from Mobile Atlas Creator) and the node's map shows them without internet; with a microSD card in they go on the card. A card can also carry a ready-made map pack, read as it is: maps/<style>/zoom/x/y.png or map/zoom/x/y.png (Meshtastic), or tiles/zoom/x/y.png (MeshCore). Use a tile source that allows keeping tiles offline: OpenStreetMap's own servers don't allow bulk downloads.");
@@ -1694,6 +1698,7 @@ V.device = {
     this.feedBtn.textContent = Feed.want() ? "Turn the internet feed off here" : "Turn the internet feed on here";
     this.nodeFeedBtn.textContent = d.feed && d.feed.device ? "Turn it off on the node" : "Turn it on on the node";
     this.net.append(this.feedBtn.parentNode);
+    this.fwHow(n.slot === "Launcher");
     kv(this.fwInfo, [["Running", (n.fw || "-") + (n.built ? ", built " + n.built : "")], ["App slot", n.slot],
       ["State", n.trial === undefined ? "" : n.trial ? "on trial: kept after a healthy minute" : "kept"]]);
     // an upload waiting for a tap on the node: judged only on data fetched after the upload's reply (a render can
