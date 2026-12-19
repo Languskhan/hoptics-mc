@@ -68,6 +68,11 @@ On the Heltec kits, the user button is Back.
 - Tap a new message's pop-up to jump to that chat; with a keyboard, **R** (outside a text box) opens the chat the
   last message came in on. A half-typed message stays with the chat it was typed in.
 - Tap each number on Home for its detail screen.
+- **Nodes → find one**: with a keyboard just start typing a name (or the start of a key); without one, tap **Find**.
+  Enter opens the first match, Backspace with nothing typed (or Back) closes the search. The list itself shows the
+  newest 120; the search covers every contact.
+- **Chats on the T-Deck and the M9** use the whole screen: the title bar has the battery, the clock and how many other
+  messages are waiting. The arrow, Left, or Backspace in an empty message box goes back.
 - **Map**: with a GPS fix (or a position set in the app), watch packets travel along their routes.
 - **Nodes → a repeater you run → Manage**: log in with its admin password. Check its status, the nodes it hears,
   read its settings, and send `ver` from the console. Change something harmless, such as the advert interval,
@@ -113,6 +118,11 @@ On the Heltec kits, the user button is Back.
     can fix by hand: it sets the radio too.
   - The map, the web page and the radio itself keep working smoothly while files go up and down.
   - Take the card out (radio off) and check everything works as before without it.
+- **More → Display → Distances / Clock**: kilometres or miles, 24-hour or 12-hour. Check a node's page, the map's scale
+  and rings, a chat and the lock screen.
+- **Screen off (T-Deck)**: let the screen time out, then wake it with a key, the trackball and a touch. It should come
+  straight back, with no flash, stripes or stale picture. With the lock screen on, rolling the trackball only wakes
+  it; a key, a click or holding the screen unlocks, and left locked it goes dark again after 15 seconds.
 - **More → Display → Sound**: pick a message sound and set the volume (each change plays it). Have someone send you a
   message: it should chirp. The T-Deck plays through its speaker; the M9 and the Heltec kits use their buzzer.
 - **More → Display**: try a wallpaper, the lock screen (it shows when the screen comes back on; a key or a long

@@ -180,7 +180,7 @@ class App : public Ui
     lv_obj_t *liveList = nullptr, *liveEmpty = nullptr;
     bool dirtyLive = true;
     // nodes
-    lv_obj_t *nodeList = nullptr, *nodeChips[5] = {}, *nodeEmpty = nullptr, *nodeMore = nullptr; // the "no nodes yet" note; "Show more"
+    lv_obj_t *nodeList = nullptr, *nodeChips[6] = {}, *nodeEmpty = nullptr, *nodeMore = nullptr, *nodeFind = nullptr; // the "no nodes yet" note; "Show more"
     size_t nodeShown = 40;
     int nodeFilter = 0;
     bool dirtyContacts = true;
@@ -189,7 +189,7 @@ class App : public Ui
     lv_obj_t *chatList = nullptr;
     bool dirtyChats = true;
     // overlays
-    lv_obj_t *chatOv = nullptr, *chatTitle = nullptr, *chatMsgs = nullptr, *chatInput = nullptr;
+    lv_obj_t *chatOv = nullptr, *chatTitle = nullptr, *chatMsgs = nullptr, *chatInput = nullptr, *chatRight = nullptr;
     // hold a message (or OK on it with the keys): what is known about it, and what can be done with it
     lv_obj_t *msgBox = nullptr, *msgCard = nullptr, *msgInfo = nullptr, *msgBtns = nullptr;
     uint32_t msgSeq = 0;      // the message the box is about
@@ -239,7 +239,8 @@ class App : public Ui
     void applyCustom(void);
     // the site check ("do I need a filter?", hx_sitecheck.h): asked by its button, run on the next loop so the
     // "Checking..." text is on the screen first
-    lv_obj_t *siteOut = nullptr, *siteBtn = nullptr;
+    lv_obj_t *siteHelp = nullptr, *siteHead = nullptr, *siteOut = nullptr, *siteWhy = nullptr, *siteBtn = nullptr;
+    void siteSays(const char *head, const char *advice = "", const char *why = "");
     uint32_t siteShown = 0; // the report version on the card
     void runSiteCheck(void);
     void showSiteCheck(void);
@@ -276,6 +277,7 @@ class App : public Ui
     bool readSetting(const char *key, int32_t &v) const;
     bool writeSetting(const char *key, int32_t v);
     void localTime(uint32_t t, struct tm &out) const;
+    void loadUnits(void);
 
     // power / keys
     bool awake = true, keysUsed = false;
@@ -305,6 +307,9 @@ class App : public Ui
     void refreshHome(void);
     void refreshLive(void);
     void refreshNodes(void);
+    bool finding(void) const; // the search on Nodes is open
+    void openFind(void);
+    void closeFind(void);
     void refreshChats(void);
     void refreshSettings(void);
     void refreshWifi(void);
