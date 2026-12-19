@@ -39,6 +39,23 @@ On the website choose **Update** (it writes the app only), or, with the web page
 Firmware update with the `.update.bin` from the release. Your keys, contacts, channels, chat history, saved repeater passwords
 and screen settings all stay.
 
+## With Launcher (T-Deck Plus)
+
+[Launcher](https://github.com/bmorcelli/Launcher) keeps several firmwares on one T-Deck and starts the one you pick.
+
+1. Back up first (Web page → Device → Backup, and export the private key in the MeshCore app): putting Launcher on
+   the radio erases what is on it.
+2. Put Launcher on the T-Deck Plus with its [web flasher](https://bmorcelli.github.io/Launcher/webflasher.html).
+3. Copy the release's **`.launcher.bin`** to a FAT32 microSD card, open Launcher (click the trackball on its start
+   screen), choose **SD**, the file, then **Install**.
+
+It is the same firmware as the `.factory.bin`, with its saved data in a place of its own, so another mesh firmware
+installed beside it can't erase it. Two things differ from a normal install: updates come from Launcher (choose
+**Update** for the newer `.launcher.bin`; your settings stay), not from the web page, and there is less room on the
+radio itself (about 448 KB), so keep a microSD card in for saved map tiles.
+
+To leave Launcher, install Hoptics from the website as usual and let it erase.
+
 ## Going back to stock MeshCore
 
 Flash any firmware from [flasher.meshcore.io](https://flasher.meshcore.io), and let it erase when it asks, so the
