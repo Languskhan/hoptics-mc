@@ -1,0 +1,2 @@
+8d86ee5228f1672b35636f8912dfa72c82a05ae5267a6834032dee5c097c17f5  Hoptics_G2_companion.factory.bin
+996e299d46929f0c8e30f9b284a56a2ad645df4b4832223a43dd5c83559b83f3  Hoptics_G2_companion.update.bin

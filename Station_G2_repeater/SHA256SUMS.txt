@@ -1,0 +1,2 @@
+a6f6bf37fc705d6b42dba0d15cc2306e642e553ce6be1c1831be06df4515de12  Station_G2_repeater.factory.bin
+e267c016c090f46e0def0d577ba199536bae07a6747d263e1f1f2a9d842df85e  Station_G2_repeater.update.bin
