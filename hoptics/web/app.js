@@ -1155,7 +1155,7 @@ V.nodes = {
 // Everything it sends back is shown with textContent. The password is sent once to the node and not kept here.
 V.manage = {
   rs: null, key: "", filter: "", tab: "status", vals: {}, drafts: {}, q: [], pend: null, timer: 0, sig: "",
-  wasRead: false, noAns: new Set(), silent: 0, // reading its settings: started since login, which got no answer, how many in a row
+  wasRead: false, noAns: new Set(), silent: 0, why: "", // reading its settings: started since login, which got no answer, how many in a row, this radio's own reason
   manageable() { return [...S.nodes.values()].filter((n) => n.contact && (n.type === 2 || n.type === 3 || n.type === 4) && (!this.filter || (this.filter === "room" ? n.type === 3 : n.type !== 3))).sort((a, b) => (a.name || "").localeCompare(b.name || "")); },
   open(key, filter) {
     this.filter = key ? "" : filter || ""; if (key) this.key = key;
@@ -1200,26 +1200,30 @@ V.manage = {
   async act(a, extra) {
     const r = await API.remote(a, this.rs.k, extra);
     if (!r.ok) toast(r.error); else this.poll();
-    return r.ok;
+    return r.ok ? "" : r.error; // why it wasn't sent
   },
   // one command at a time; its answer is the line after it in the console
   cmd(text, done) { const i = this.q.findIndex((c) => c.get); this.q.splice(i < 0 ? this.q.length : i, 0, { text, done }); this.pump(); }, // ahead of the settings still to read
-  // ask for every setting, one at a time; three in a row without an answer and it stops, to keep the air clear
+  // ask for every setting, one at a time; one that gets lost is asked again after the rest;
+  // three in a row without an answer and it stops, to keep the air clear
   readSets() {
-    this.wasRead = true; this.noAns.clear(); this.silent = 0;
+    this.wasRead = true; this.noAns.clear(); this.silent = 0; this.why = "";
     this.q = this.q.filter((c) => !c.get);
-    for (const st of this.rs.sets) this.q.push({ text: "get " + st.k, get: true, done: (a) => {
-      if (a === null) { this.vals[st.k] = ""; this.noAns.add(st.k); if (++this.silent >= 3) this.q = this.q.filter((c) => !c.get); }
-      else { this.silent = 0; this.noAns.delete(st.k); this.vals[st.k] = /^> /.test(a) ? a.slice(2) : "\u0001"; }
+    const ask = (st, again) => this.q.push({ text: "get " + st.k, get: true, done: (a, why) => {
+      if (a === null) {
+        this.vals[st.k] = ""; this.noAns.add(st.k); this.why = why || "";
+        if (++this.silent >= 3) this.q = this.q.filter((c) => !c.get); else if (!again) ask(st, true);
+      } else { this.silent = 0; this.noAns.delete(st.k); this.vals[st.k] = /^> /.test(a) ? a.slice(2) : "\u0001"; }
       this.psig = ""; this.render();
     } });
+    for (const st of this.rs.sets) ask(st);
     this.pump();
   },
   async pump() {
     if (this.pend || !this.q.length || !this.rs || this.rs.busy || this.rs.state !== "in") return;
     const c = this.q.shift(); this.pend = { c, from: this.rs.ls };
-    const ok = await this.act("cmd", { x: c.text });
-    if (!ok) { this.pend = null; c.done && c.done(null); this.pump(); }
+    const why = await this.act("cmd", { x: c.text });
+    if (why) { this.pend = null; c.done && c.done(null, why); this.pump(); }
   },
   async poll() {
     if (DEMO || UI.view !== "manage" || document.hidden) return;
@@ -1301,7 +1305,7 @@ V.manage = {
       if (!this.wasRead && rs.hops >= 0) this.readSets(); // by itself, as the radio's screen does; with no route yet every question would flood the mesh, so that waits for the button
       const left = this.q.filter((c) => c.get).length + (this.pend && this.pend.c.get ? 1 : 0);
       box.append(bar(btn("Read all", () => { this.readSets(); this.psig = ""; this.render(); }), el("span", "dim", left ? "Reading: " + left + " to go" :
-        this.silent >= 3 ? "It stopped answering. Press Read all to try again." : this.noAns.size ? this.noAns.size + " got no answer. Press Read all to try again." :
+        this.silent >= 3 ? (this.why ? "This radio didn't send it: " + this.why + "." : "It stopped answering.") + " Press Read all to try again." : this.noAns.size ? this.noAns.size + " got no answer. Press Read all to try again." :
         this.wasRead ? "" : "Press Read all to ask for them over the radio.")));
       for (const st of rs.sets) {
         if (st.g) box.append(el("h4", "", st.g));
@@ -1318,7 +1322,7 @@ V.manage = {
         const save = btn("Save", () => {
           const val = inp.value.trim(); if (!val) return toast("Nothing to save");
           if (/[\u0000-\u001f]/.test(val)) return toast("One line of text only");
-          this.cmd("set " + st.k + " " + val, (a) => { toast(st.l + ": " + (a || "no answer")); if (a && !/^(\?\?|err|unknown)/i.test(a)) { this.vals[st.k] = val; delete this.drafts[st.k]; } this.psig = ""; this.render(); });
+          this.cmd("set " + st.k + " " + val, (a, why) => { toast(st.l + ": " + (a || why || "no answer")); if (a && !/^(\?\?|err|unknown)/i.test(a)) { this.vals[st.k] = val; delete this.drafts[st.k]; } this.psig = ""; this.render(); });
         });
         const line = el("div"); line.style.cssText = "display:flex;gap:6px"; inp.style.flex = "1"; line.append(inp, save);
         row.append(line); if (st.h) row.append(el("div", "dim", st.h)); if (this.noAns.has(st.k)) row.append(el("div", "dim", "No answer")); box.append(row);
