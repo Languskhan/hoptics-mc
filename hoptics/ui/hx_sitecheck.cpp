@@ -454,8 +454,10 @@ const char *confidenceName(Confidence c)
     return c == Confidence::High ? "high" : c == Confidence::Medium ? "medium" : "low";
 }
 
-void describe(const Result &r, char *out, size_t n)
+void describe(const Result &r, char *out, size_t n, uint16_t *advice)
 {
+    if (advice)
+        *advice = 0;
     if (!out || !n)
         return;
     out[0] = 0;
@@ -508,6 +510,8 @@ void describe(const Result &r, char *out, size_t n)
     } else
         o.add("Scan: not run\n");
 
+    if (advice)
+        *advice = (uint16_t)o.used;
     switch (r.verdict) {
     case Verdict::WideBand:
     case Verdict::Cavity:

@@ -72,6 +72,33 @@ void setColor(lv_obj_t *l, lv_color_t c)
     if (!lv_color_eq(lv_obj_get_style_text_color(l, LV_PART_MAIN), c))
         lv_obj_set_style_text_color(l, c, 0);
 }
+// on or off, for a tile or menu button and the labels in it: LVGL doesn't pass a parent's state on to its children
+void setOn(lv_obj_t *o, bool on)
+{
+    lv_obj_set_state(o, LV_STATE_CHECKED, on);
+    for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++)
+        lv_obj_set_state(lv_obj_get_child(o, (int32_t)i), LV_STATE_CHECKED, on);
+}
+// More > Display: miles or kilometres, a 12 or 24 hour clock (App::loadUnits)
+bool MILES = false, CLOCK12 = false;
+constexpr double KM_PER_MI = 1.609344;
+std::string distText(double km)
+{
+    char b[24];
+    snprintf(b, sizeof(b), "%.1f %s", MILES ? km / KM_PER_MI : km, MILES ? "mi" : "km");
+    return b;
+}
+std::string clockText(const struct tm &t, bool seconds = false)
+{
+    char b[48], sec[16] = "";
+    if (seconds)
+        snprintf(sec, sizeof(sec), ":%02d", t.tm_sec);
+    if (CLOCK12)
+        snprintf(b, sizeof(b), "%d:%02d%s %s", t.tm_hour % 12 ? t.tm_hour % 12 : 12, t.tm_min, sec, t.tm_hour < 12 ? "AM" : "PM");
+    else
+        snprintf(b, sizeof(b), "%02d:%02d%s", t.tm_hour, t.tm_min, sec);
+    return b;
+}
 void setTextFmt(lv_obj_t *l, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
 void setTextFmt(lv_obj_t *l, const char *fmt, ...)
 {
@@ -126,11 +153,11 @@ void palette(int t)
         T_BORDERS = true;
         break;
     case 2: // Night red
-        set(0x000000, 0x070000, 0x110202, 0x1C0303, 0x380808, 0xE23B3B, 0xA82A2A, 0x6E1B1B, 0xFF3B30, 0xD93025, 0xFF6A3D,
+        set(0x000000, 0x070000, 0x110202, 0x1C0303, 0x380808, 0xE23B3B, 0xCC3838, 0xB42E2E, 0xFF3B30, 0xD93025, 0xFF6A3D,
             0xFF2020, 0xB8322A, 0xFF5A4A, 0xC8322A, 0x450909, 0xFF5050, 0xB03030, 0x000000);
         break;
     case 3: // Amber
-        set(0x050400, 0x0A0800, 0x120E02, 0x1C1604, 0x3A2C08, 0xFFC24A, 0xC08A20, 0x7A5A14, 0xFFB000, 0xE8DC6A, 0xFFD166,
+        set(0x050400, 0x0A0800, 0x120E02, 0x1C1604, 0x3A2C08, 0xFFC24A, 0xC08A20, 0x9C7620, 0xFFB000, 0xE8DC6A, 0xFFD166,
             0xFF6B35, 0xE0A030, 0xFF8C42, 0xFFC857, 0x5A3E00, 0xFFE0A0, 0xD0A040, 0x000000);
         break;
     case 4: // the Glass family: Midnight's dark colours, rounder cards and a thin coloured edge that catches the eye like
@@ -152,7 +179,7 @@ void palette(int t)
             {0x22D3EE, 0x2591AD, 0x0E7490, 0xA5E9F5}, // Glass rainbow (edges go round the rainbow)
         };
         const Glass &g = G[t - 4];
-        set(0x0A0F14, 0x0E151C, 0x131B24, 0x1B2531, 0x243141, 0xE6EDF3, 0x8695A5, 0x55636F, g.accent, 0x34D399, 0xFBBF24,
+        set(0x0A0F14, 0x0E151C, 0x131B24, 0x1B2531, 0x243141, 0xE6EDF3, 0x94A3B3, 0x768595, g.accent, 0x34D399, 0xFBBF24,
             0xF87171, 0xA78BFA, 0xF472B6, 0x60A5FA, g.me, 0xFFFFFF, g.meMeta, 0x0A0F14);
         C_EDGE = lv_color_hex(g.edge);
         T_BORDERS = true;
@@ -162,7 +189,7 @@ void palette(int t)
         break;
     }
     default: // Midnight
-        set(0x0A0F14, 0x0E151C, 0x131B24, 0x1B2531, 0x243141, 0xE6EDF3, 0x8695A5, 0x55636F, 0x22D3EE, 0x34D399, 0xFBBF24,
+        set(0x0A0F14, 0x0E151C, 0x131B24, 0x1B2531, 0x243141, 0xE6EDF3, 0x94A3B3, 0x768595, 0x22D3EE, 0x34D399, 0xFBBF24,
             0xF87171, 0xA78BFA, 0xF472B6, 0x60A5FA, 0x0E7490, 0xE6EDF3, 0xA5E9F5, 0x0A0F14);
         break;
     }
@@ -573,8 +600,16 @@ void App::applyTheme(int t)
     selectTab(keepTab);
 }
 
+void App::loadUnits(void)
+{
+    MILES = m.uiPref("units", 0) == 1;
+    CLOCK12 = m.uiPref("clock12", 0) == 1;
+}
+
 void App::build(void)
 {
+    loadUnits();
+    siteShown = 0; // the new card shows the last report again
     LAND = W() > H();
     RAIL_W = LAND ? 46 : 0;
     NAV_H = LAND ? 0 : 42;
@@ -664,6 +699,7 @@ void App::build(void)
         } else {
             lv_obj_align(ic, LV_ALIGN_TOP_MID, 0, LAND ? 3 : 5);
             lv_obj_t *nm = label(b, F10, C_DIM, names[i]);
+            lv_obj_set_style_text_color(nm, C_TEXT, LV_STATE_CHECKED);
             lv_obj_align(nm, LV_ALIGN_BOTTOM_MID, 0, LAND ? -2 : -3);
         }
         lv_obj_set_user_data(b, (void *)(intptr_t)i);
@@ -941,13 +977,19 @@ void App::refreshStatus(void)
     if (now > 1600000000) {
         struct tm tmv;
         localTime(now, tmv);
-        snprintf(b + n, sizeof(b) - n, "%02d:%02d", tmv.tm_hour, tmv.tm_min);
+        snprintf(b + n, sizeof(b) - n, "%s", clockText(tmv).c_str());
     }
     setText(stRight, b);
     // unread badge on Chats
     unsigned unread = 0;
     for (auto &c : convs)
         unread += c.unread;
+    if (chatRight) { // a wide screen's chat covers the status bar and the menu: what matters of both goes in its title bar
+        if (unread)
+            setTextFmt(chatRight, LV_SYMBOL_ENVELOPE " %u  %s", unread, b);
+        else
+            setText(chatRight, b);
+    }
     if (unread) {
         setTextFmt(navBadge, "%u", unread);
         lv_obj_remove_flag(navBadge, LV_OBJ_FLAG_HIDDEN);
@@ -1093,32 +1135,91 @@ void App::refreshLive(void)
 }
 
 // ================================================================= nodes (contacts)
+namespace
+{
+std::vector<std::array<uint8_t, 6>> rowKeys; // node rows -> contact key
+// the node under the finger when a row was pressed: an advert heard before release re-sorts the list and gives
+// the row another node, so the tap opens the one that was pressed, not the one the row shows by then
+std::array<uint8_t, 6> pressedKey;
+bool pressedValid = false;
+constexpr size_t kNodesMax = 120; // rows at most: kind to memory; Find reaches the rest
+
+char lowerAscii(char c) { return c >= 'A' && c <= 'Z' ? (char)(c + 32) : c; }
+// what was typed is somewhere in the name (A-Z and a-z alike), or is how the key starts
+bool nodeMatches(const Contact &c, const char *q)
+{
+    const size_t n = strlen(q);
+    if (!n)
+        return true;
+    for (const char *p = c.name; *p; p++) {
+        size_t i = 0;
+        while (i < n && p[i] && lowerAscii(p[i]) == lowerAscii(q[i]))
+            i++;
+        if (i == n)
+            return true;
+    }
+    if (n < 2 || n > 2 * sizeof(c.key))
+        return false;
+    for (size_t i = 0; i < n; i++)
+        if ("0123456789abcdef"[(c.key[i / 2] >> (i % 2 ? 0 : 4)) & 15] != lowerAscii(q[i]))
+            return false;
+    return true;
+}
+}
+
+bool App::finding(void) const { return nodeFind && !lv_obj_has_flag(nodeFind, LV_OBJ_FLAG_HIDDEN); }
+void App::openFind(void)
+{
+    lv_obj_remove_flag(nodeFind, LV_OBJ_FLAG_HIDDEN);
+    setOn(nodeChips[5], true);
+    setColor(lv_obj_get_child(nodeChips[5], 0), C_ON_ACCENT);
+    lv_obj_scroll_to_y(pages[T_NODES], 0, LV_ANIM_OFF);
+    refocus(nodeFind);
+    if (kbNeeded())
+        kbShow(nodeFind);
+}
+void App::closeFind(void)
+{
+    lv_textarea_set_text(nodeFind, "");
+    lv_obj_add_flag(nodeFind, LV_OBJ_FLAG_HIDDEN);
+    setOn(nodeChips[5], false);
+    setColor(lv_obj_get_child(nodeChips[5], 0), C_TEXT);
+    nodeShown = 40;
+    refreshNodes();
+    if (tab == T_NODES && !topOverlay())
+        refocus();
+}
+
 void App::buildNodes(lv_obj_t *p)
 {
     lv_obj_set_style_pad_row(p, 4, 0);
     lv_obj_t *chips = plain(p);
     lv_obj_set_size(chips, LV_PCT(100), LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(chips, LV_FLEX_FLOW_ROW_WRAP);
-    lv_obj_set_style_pad_column(chips, 4, 0);
+    lv_obj_set_style_pad_column(chips, LAND ? 3 : 4, 0);
     lv_obj_set_style_pad_row(chips, 4, 0);
-    static const char *names[5] = {"All", "Chat", "Repeaters", "Rooms", "Sensors"};
-    for (int i = 0; i < 5; i++) {
+    // wide screens: smaller, so all six fit on one row
+    static const char *names[6] = {"All", "Chat", "Repeaters", "Rooms", "Sensors", "Find"};
+    for (int i = 0; i < 6; i++) {
         lv_obj_t *b = lv_button_create(chips);
         lv_obj_remove_style_all(b);
         lv_obj_set_size(b, LV_SIZE_CONTENT, 24);
-        lv_obj_set_style_pad_hor(b, 9, 0);
+        lv_obj_set_style_pad_hor(b, LAND ? 5 : 9, 0);
         lv_obj_set_style_radius(b, 12, 0);
         lv_obj_set_style_bg_color(b, C_CARD2, 0);
         lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
         lv_obj_set_style_bg_color(b, C_CYAN, LV_STATE_CHECKED);
-        lv_obj_t *l = label(b, F12, C_TEXT, names[i]);
+        lv_obj_t *l = label(b, LAND ? F10 : F12, C_TEXT, names[i]);
         lv_obj_set_style_text_color(l, C_ON_ACCENT, LV_STATE_CHECKED);
         lv_obj_center(l);
         lv_obj_set_user_data(b, (void *)(intptr_t)i);
         lv_obj_add_event_cb(
             b,
             [](lv_event_t *e) {
-                self->nodeFilter = (int)(intptr_t)lv_obj_get_user_data((lv_obj_t *)lv_event_get_current_target(e));
+                const int i = (int)(intptr_t)lv_obj_get_user_data((lv_obj_t *)lv_event_get_current_target(e));
+                if (i == 5)
+                    return self->finding() ? self->closeFind() : self->openFind();
+                self->nodeFilter = i;
                 self->nodeShown = 40;
                 self->dirtyContacts = true;
             },
@@ -1126,6 +1227,34 @@ void App::buildNodes(lv_obj_t *p)
         stop(b);
         nodeChips[i] = b;
     }
+    // find by name (or the start of the key): typing on the page opens it, and so does the Find chip
+    nodeFind = lv_textarea_create(p);
+    lv_textarea_set_one_line(nodeFind, true);
+    lv_textarea_set_max_length(nodeFind, 24);
+    lv_textarea_set_placeholder_text(nodeFind, "Name or key");
+    lv_obj_set_width(nodeFind, LV_PCT(100));
+    styleInput(nodeFind);
+    lv_obj_add_flag(nodeFind, F_SUBMIT);
+    lv_obj_add_flag(nodeFind, LV_OBJ_FLAG_HIDDEN);
+    stop(nodeFind);
+    lv_obj_add_event_cb(
+        nodeFind,
+        [](lv_event_t *) {
+            self->nodeShown = 40;
+            self->dirtyContacts = true; // the list follows on the next tick: fast typing makes one refresh, not one a letter
+        },
+        LV_EVENT_VALUE_CHANGED, nullptr);
+    lv_obj_add_event_cb(
+        nodeFind,
+        [](lv_event_t *) { // Enter: the first one found (OK on the on-screen keyboard only closes it)
+            if (self->kbNeeded())
+                return;
+            if (self->dirtyContacts)
+                self->refreshNodes();
+            if (lv_textarea_get_text(self->nodeFind)[0] && !rowKeys.empty())
+                self->openNode(rowKeys[0].data());
+        },
+        LV_EVENT_READY, nullptr);
     nodeList = plain(p);
     nodeEmpty = nullptr;
     lv_obj_set_size(nodeList, LV_PCT(100), LV_SIZE_CONTENT);
@@ -1137,19 +1266,12 @@ void App::buildNodes(lv_obj_t *p)
     lv_obj_add_event_cb(
         nodeMore,
         [](lv_event_t *) {
+            if (self->nodeShown >= kNodesMax)
+                return self->openFind();
             self->nodeShown += 40;
             self->refreshNodes();
         },
         LV_EVENT_CLICKED, nullptr);
-}
-
-namespace
-{
-std::vector<std::array<uint8_t, 6>> rowKeys; // node rows -> contact key
-// the node under the finger when a row was pressed: an advert heard before release re-sorts the list and gives
-// the row another node, so the tap opens the one that was pressed, not the one the row shows by then
-std::array<uint8_t, 6> pressedKey;
-bool pressedValid = false;
 }
 
 void App::refreshNodes(void)
@@ -1157,6 +1279,14 @@ void App::refreshNodes(void)
     busy = "nodes list";
     dirtyContacts = false;
     contactsSeen = m.contactsVersion();
+    // the keys' cursor stays where it is when the list changes under it, on the same node if it was on one
+    lv_obj_t *keep = lv_group_get_focused(group);
+    std::array<uint8_t, 6> keepKey{};
+    const bool onRow = keep && lv_obj_get_parent(keep) == nodeList && (size_t)lv_obj_get_index(keep) < rowKeys.size();
+    if (onRow)
+        keepKey = rowKeys[lv_obj_get_index(keep)];
+    if (!keysUsed && keep != nodeFind)
+        keep = nullptr;
     for (int i = 0; i < 5; i++) {
         if (i == nodeFilter)
             lv_obj_add_state(nodeChips[i], LV_STATE_CHECKED);
@@ -1164,22 +1294,27 @@ void App::refreshNodes(void)
             lv_obj_remove_state(nodeChips[i], LV_STATE_CHECKED);
         setColor(lv_obj_get_child(nodeChips[i], 0), i == nodeFilter ? C_ON_ACCENT : C_TEXT);
     }
+    const char *query = finding() ? lv_textarea_get_text(nodeFind) : "";
     std::vector<Contact> list;
-    list.reserve(m.contactCount());
+    if (!query[0])
+        list.reserve(m.contactCount());
     Contact c;
     static const NodeType want[5] = {NodeType::Unknown, NodeType::Chat, NodeType::Repeater, NodeType::Room, NodeType::Sensor};
     for (size_t i = 0; i < m.contactCount(); i++)
-        if (m.contactAt(i, c) && (nodeFilter == 0 || c.type == want[nodeFilter]))
+        if (m.contactAt(i, c) && (nodeFilter == 0 || c.type == want[nodeFilter]) && nodeMatches(c, query))
             list.push_back(c);
     std::sort(list.begin(), list.end(), [](const Contact &a, const Contact &b) {
         if (a.favourite != b.favourite)
             return a.favourite;
         return std::max(a.lastHeard, a.lastAdvert) > std::max(b.lastHeard, b.lastAdvert);
     });
-    const size_t total = std::min<size_t>(list.size(), 120); // the newest 120 at most: kind to memory
-    if (list.size() > nodeShown)
-        list.resize(nodeShown);
-    if (total > list.size()) {
+    const size_t found = list.size(), total = std::min(found, kNodesMax);
+    if (list.size() > std::min(nodeShown, kNodesMax))
+        list.resize(std::min(nodeShown, kNodesMax));
+    if (found > kNodesMax && list.size() == kNodesMax) { // the rest by name
+        lv_label_set_text_fmt(lv_obj_get_child(nodeMore, 0), "Newest %u of %u: find the rest by name", (unsigned)total, (unsigned)found);
+        lv_obj_remove_flag(nodeMore, LV_OBJ_FLAG_HIDDEN);
+    } else if (total > list.size()) {
         lv_label_set_text_fmt(lv_obj_get_child(nodeMore, 0), LV_SYMBOL_DOWN "  Show %u more", (unsigned)std::min<size_t>(40, total - list.size()));
         lv_obj_remove_flag(nodeMore, LV_OBJ_FLAG_HIDDEN);
     } else
@@ -1194,10 +1329,14 @@ void App::refreshNodes(void)
         lv_obj_delete(lv_obj_get_child(nodeList, (int32_t)lv_obj_get_child_count(nodeList) - 1));
     rowKeys.resize(list.size());
     if (list.empty()) {
-        nodeEmpty = label(nodeList, F14, C_MUTED, "No nodes here yet.\nThey appear as their adverts are heard. Tap Home > Advert to announce yourself.");
+        nodeEmpty = label(nodeList, F14, C_MUTED,
+                          query[0] ? "No node matches that."
+                                   : "No nodes here yet.\nThey appear as their adverts are heard. Tap Home > Advert to announce yourself.");
         wrap(nodeEmpty);
         lv_obj_set_style_pad_top(nodeEmpty, 30, 0);
         lv_obj_set_style_text_align(nodeEmpty, LV_TEXT_ALIGN_CENTER, 0);
+        if (tab == T_NODES && !topOverlay())
+            refocus(onRow ? nullptr : keep);
         return;
     }
     const uint32_t now = m.now();
@@ -1261,8 +1400,13 @@ void App::refreshNodes(void)
         setText(lv_obj_get_child(sub, 1), route(n.pathLen).c_str());
         setText(lv_obj_get_child(r, 3), ago(now, n.lastHeard ? n.lastHeard : n.lastAdvert).c_str());
     }
-    if (tab == T_NODES && !topOverlay())
-        refocus();
+    if (tab == T_NODES && !topOverlay()) {
+        if (keep && onRow) {
+            const auto it = std::find(rowKeys.begin(), rowKeys.end(), keepKey);
+            keep = it == rowKeys.end() ? nullptr : lv_obj_get_child(nodeList, (int32_t)(it - rowKeys.begin()));
+        }
+        refocus(keep);
+    }
 }
 
 // node detail
@@ -1316,7 +1460,7 @@ void App::openNode(const uint8_t key[6])
             double d = 6371.0 * acos(std::min(1.0, sin(p1) * sin(p2) + cos(p1) * cos(p2) * cos(dl)));
             double brg = fmod(atan2(sin(dl) * cos(p2), cos(p1) * sin(p2) - sin(p1) * cos(p2) * cos(dl)) * 180 / M_PI + 360, 360);
             static const char *dirs[8] = {"N", "NE", "E", "SE", "S", "SW", "W", "NW"};
-            snprintf(b, sizeof(b), "Position: %.4f, %.4f\n%.1f km %s of you", c.lat / 1e6, c.lon / 1e6, d, dirs[(int)((brg + 22.5) / 45) % 8]);
+            snprintf(b, sizeof(b), "Position: %.4f, %.4f\n%s %s of you", c.lat / 1e6, c.lon / 1e6, distText(d).c_str(), dirs[(int)((brg + 22.5) / 45) % 8]);
         } else
             snprintf(b, sizeof(b), "Position: %.4f, %.4f", c.lat / 1e6, c.lon / 1e6);
         lv_obj_t *pl = label(info, F12, C_TEXT, b);
@@ -1363,7 +1507,13 @@ void App::openNode(const uint8_t key[6])
 void App::closeNode(void)
 {
     lv_obj_add_flag(nodeOv, LV_OBJ_FLAG_HIDDEN);
-    refocus();
+    lv_obj_t *back = nullptr; // the keys go back to the row it was opened from
+    if (tab == T_NODES && keysUsed && !topOverlay()) {
+        for (size_t i = 0; i < rowKeys.size() && i < lv_obj_get_child_count(nodeList); i++)
+            if (!memcmp(rowKeys[i].data(), nodeOvKey, 6))
+                back = lv_obj_get_child(nodeList, (int32_t)i);
+    }
+    refocus(back);
 }
 
 // ================================================================= chats
@@ -1504,6 +1654,18 @@ void App::refreshChats(void)
 void App::buildChatOverlay(void)
 {
     chatOv = overlay("Chat", &chatTitle, [](lv_event_t *) { self->closeChat(); });
+    chatRight = nullptr;
+    if (LAND) {
+        // a wide screen is a short one: the chat takes all of it. Its title bar stands in for the status bar (who, then
+        // battery, clock and unread), and the menu comes back with the Back arrow
+        lv_obj_set_size(chatOv, W(), H());
+        lv_obj_set_pos(chatOv, 0, 0);
+        lv_obj_t *hdr = lv_obj_get_child(chatOv, 0);
+        lv_obj_set_height(hdr, 28);
+        lv_obj_set_style_pad_right(hdr, 6, 0);
+        lv_obj_set_size(lv_obj_get_child(hdr, 0), 40, 26);
+        chatRight = label(hdr, F12, C_MUTED, "");
+    }
     chatMsgs = plain(chatOv);
     lv_obj_set_width(chatMsgs, LV_PCT(100));
     lv_obj_set_flex_grow(chatMsgs, 1);
@@ -1514,8 +1676,9 @@ void App::buildChatOverlay(void)
     lv_obj_set_style_bg_color(chatMsgs, C_CYAN, LV_PART_SCROLLBAR);
     column(chatMsgs, 6);
     lv_obj_t *in = plain(chatOv);
-    lv_obj_set_size(in, LV_PCT(100), 40);
-    lv_obj_set_style_pad_all(in, 4, 0);
+    lv_obj_set_size(in, LV_PCT(100), LAND ? 36 : 40);
+    lv_obj_set_style_pad_all(in, LAND ? 2 : 4, 0);
+    lv_obj_set_style_pad_hor(in, 4, 0);
     lv_obj_set_style_bg_color(in, C_BAR, 0);
     lv_obj_set_style_bg_opa(in, LV_OPA_COVER, 0);
     row(in, 4);
@@ -1600,8 +1763,8 @@ void App::openMsgMenu(uint32_t seq)
     if (l->time > 1600000000 && now > 1600000000) {
         struct tm tmv;
         localTime(l->time, tmv);
-        strftime(b, sizeof(b), "%a %d %b, %H:%M:%S", &tmv);
-        t += std::string(l->mine ? "Sent " : "Received ") + b + (now - l->time >= 60 ? " (" + ago(now, l->time) + ")" : std::string());
+        strftime(b, sizeof(b), "%a %d %b, ", &tmv);
+        t += std::string(l->mine ? "Sent " : "Received ") + b + clockText(tmv, true) + (now - l->time >= 60 ? " (" + ago(now, l->time) + ")" : std::string());
     } else
         t += std::string(l->mine ? "Sent " : "Received ") + (l->time ? ago(now, l->time) : std::string("just now"));
     t += chatKey.dm ? "\nDirect message" : "\nChannel: " + c.title;
@@ -1749,9 +1912,7 @@ void App::bubbleMeta(const Line &l, char *out, size_t n, lv_color_t &col)
     if (l.time && now > 1600000000 && l.time > 1600000000) {
         struct tm tmv;
         localTime(l.time, tmv);
-        char hm[8];
-        snprintf(hm, sizeof(hm), "%02d:%02d", tmv.tm_hour, tmv.tm_min);
-        when = hm;
+        when = clockText(tmv);
     } else if (l.time)
         when = ago(now, l.time);
     if (l.mine && l.state == 4 && l.reps && l.hops > 0)
@@ -1784,7 +1945,7 @@ void App::appendBubble(const Line &l)
     lv_obj_set_flex_align(line, l.mine ? LV_FLEX_ALIGN_END : LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
     lv_obj_t *b = plain(line);
     lv_obj_set_size(b, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-    int32_t maxW = (W() - RAIL_W) * 4 / 5;
+    int32_t maxW = W() * 4 / 5;
     lv_obj_set_style_max_width(b, maxW, 0);
     lv_obj_set_style_bg_color(b, l.mine ? C_ME : C_CARD2, 0);
     lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
@@ -1927,6 +2088,8 @@ void App::openChat(const ConvKey &k)
     lv_obj_move_foreground(toastBox);
     dirtyChats = true;
     refreshStatus();
+    if (railFocus)
+        setRail(false); // the keys go to the chat, not to a menu it may cover
     refocus(chatInput); // a keyboard types straight into the message
 }
 
@@ -2553,13 +2716,17 @@ void App::buildMore(lv_obj_t *p)
 
     // the site check: does this radio need a filter, which kind, tuned to what (listening only)
     lv_obj_t *csc = card(moreSec[M_RADIO], "SITE CHECK (TESTING)");
-    lv_obj_t *sh = label(csc, F10, C_DIM,
-                         "Do I need a filter, and which? It listens only: the noise floor over the last day, a short gain test and a scan from 860 to 960 "
-                         "MHz (about 2 seconds, nothing is sent). Best on the radio where it stays, after a day switched on. "
-                         "The web page shows the full report, with the scan as a chart.");
-    wrap(sh);
-    siteOut = label(csc, F10, C_TEXT, "Not run yet.");
+    siteHelp = label(csc, F10, C_DIM,
+                     "Do I need a filter, and which? It listens only: the noise floor over the last day, a short gain test and a scan from 860 to 960 "
+                     "MHz (about 2 seconds, nothing is sent). Best on the radio where it stays, after a day switched on. "
+                     "The web page shows the full report, with the scan as a chart.");
+    wrap(siteHelp);
+    siteHead = label(csc, F14, C_TEXT, "Not run yet.");
+    wrap(siteHead);
+    siteOut = label(csc, F12, C_TEXT, ""); // what to do about it
     wrap(siteOut);
+    siteWhy = label(csc, F10, C_MUTED, ""); // what it measured
+    wrap(siteWhy);
     siteBtn = button(csc, LV_SYMBOL_REFRESH " Run site check", C_AMBER, LV_PCT(100), 30);
     lv_obj_add_event_cb(
         siteBtn,
@@ -2571,7 +2738,7 @@ void App::buildMore(lv_obj_t *p)
                 snprintf(b, sizeof(b), "Give it %lu more seconds", (unsigned long)wait);
                 return self->toast(b);
             }
-            setText(self->siteOut, "Checking... (about 2 seconds)");
+            self->siteSays("Checking... (about 2 seconds)");
         },
         LV_EVENT_CLICKED, nullptr);
     static const int16_t AGC[] = {0, 4, 8, 16, 32};
@@ -2874,6 +3041,9 @@ void App::buildMore(lv_obj_t *p)
     addSetting(cs, "ui:timeout", "Screen off after", "30 seconds\n1 minute\n2 minutes\n5 minutes\n10 minutes\nNever", TOUT, 6);
     addSetting(cs, "ui:lock", LV_SYMBOL_EYE_CLOSE " Lock screen", nullptr, nullptr, 0,
                "When the screen comes back on: the clock, new messages and battery, until a key or a long press.");
+    static const int16_t UNITS[] = {0, 1};
+    addSetting(cs, "ui:units", "Distances", "Kilometres\nMiles", UNITS, 2);
+    addSetting(cs, "ui:clock12", "Clock", "24-hour\n12-hour (AM / PM)", UNITS, 2);
     static const int16_t WALL[] = {0, 1, 2, 3}, CHT[] = {0, 1};
     addSetting(cs, "ui:wall", "Wallpaper", "None\nRidgelines\nConstellation\nAurora", WALL, 4,
                "Behind the pages and the lock screen, dimmed to suit the theme.");
@@ -3098,10 +3268,7 @@ void App::refreshMoreHub(void)
             on = m.uiPref("snd", 1) > 0;
         else if (quickSw[i])
             on = lv_obj_has_state(quickSw[i], LV_STATE_CHECKED);
-        if (on)
-            lv_obj_add_state(quickTile[i], LV_STATE_CHECKED);
-        else
-            lv_obj_remove_state(quickTile[i], LV_STATE_CHECKED);
+        setOn(quickTile[i], on);
     }
 }
 
@@ -3213,6 +3380,8 @@ void App::addSetting(lv_obj_t *parent, const char *key, const char *labelText, c
             }
             if (ok && !strcmp(r.key, "ui:snd") && v > 0)
                 self->m.playSound(v, self->m.uiPref("vol", 60)); // hear the one picked
+            if (ok && (!strcmp(r.key, "ui:units") || !strcmp(r.key, "ui:clock12")))
+                self->loadUnits();
             if (ok && !strcmp(r.key, "ui:wall")) {
                 const lv_image_dsc_t *wp = self->wallpaper();
                 lv_obj_set_style_bg_image_src(self->scr, wp, 0);
@@ -3316,13 +3485,24 @@ void App::runSiteCheck(void)
     rp.gainSaving = in.gainSaving;
     rp.nScan = in.nScan;
     memcpy(rp.scan, in.scan, sizeof(in.scan[0]) * (size_t)in.nScan);
-    hxsite::describe(rp.r, rp.text, sizeof(rp.text));
+    hxsite::describe(rp.r, rp.text, sizeof(rp.text), &rp.advice);
     if (rp.radioBusy) {
         const size_t used = strlen(rp.text);
         snprintf(rp.text + used, sizeof(rp.text) - used, "\n(The radio was busy: run it again in a moment.)");
     }
     const uint32_t now = m.now();
     hxsite::finished(lv_tick_get(), now > 1600000000 ? now : 0);
+}
+
+void App::siteSays(const char *head, const char *advice, const char *why)
+{
+    setColor(siteHead, C_TEXT);
+    setText(siteHead, head);
+    setText(siteOut, advice);
+    lv_obj_set_flag(siteOut, LV_OBJ_FLAG_HIDDEN, !advice[0]);
+    setText(siteWhy, why[0] ? (std::string("WHAT IT MEASURED\n") + why).c_str() : "");
+    lv_obj_set_flag(siteWhy, LV_OBJ_FLAG_HIDDEN, !why[0]);
+    lv_obj_set_flag(siteHelp, LV_OBJ_FLAG_HIDDEN, why[0] != 0); // the answer takes the place of what it is for
 }
 
 // the card shows the latest report, whoever asked for it
@@ -3333,8 +3513,19 @@ void App::showSiteCheck(void)
         return;
     siteShown = rp.version;
     const hxsite::Result &r = rp.r;
-    setText(siteOut, rp.text);
-    setColor(siteOut, r.verdict == hxsite::Verdict::NoFilter ? C_GREEN : r.verdict == hxsite::Verdict::NeedData || r.verdict == hxsite::Verdict::Maybe ? C_TEXT : C_AMBER);
+    // the verdict in its colour, what to do, then what was measured
+    const size_t len = strlen(rp.text), advice = std::min((size_t)rp.advice, len);
+    const char *nl = strchr(rp.text, '\n');
+    const size_t head = std::min(nl ? (size_t)(nl - rp.text) : len, advice);
+    auto part = [&](size_t from, size_t to) { // without the line ends around it
+        while (from < to && rp.text[from] == '\n')
+            from++;
+        while (to > from && rp.text[to - 1] == '\n')
+            to--;
+        return std::string(rp.text + from, to - from);
+    };
+    siteSays(part(0, head).c_str(), part(advice, len).c_str(), part(head, advice).c_str());
+    setColor(siteHead, r.verdict == hxsite::Verdict::NoFilter ? C_GREEN : r.verdict == hxsite::Verdict::NeedData || r.verdict == hxsite::Verdict::Maybe ? C_TEXT : C_AMBER);
     lv_label_set_text(lv_obj_get_child(siteBtn, 0), LV_SYMBOL_REFRESH " Run it again");
 }
 
@@ -3729,15 +3920,12 @@ void App::selectTab(int t)
         lv_obj_clean(statBody);
         statOpen = -1;
     }
+    if (finding()) // a search ends with its page
+        closeFind();
     tab = t;
     for (int i = 0; i < T_COUNT; i++) {
-        if (i == t) {
-            lv_obj_remove_flag(pages[i], LV_OBJ_FLAG_HIDDEN);
-            lv_obj_add_state(navBtn[i], LV_STATE_CHECKED);
-        } else {
-            lv_obj_add_flag(pages[i], LV_OBJ_FLAG_HIDDEN);
-            lv_obj_remove_state(navBtn[i], LV_STATE_CHECKED);
-        }
+        lv_obj_set_flag(pages[i], LV_OBJ_FLAG_HIDDEN, i != t);
+        setOn(navBtn[i], i == t);
     }
     switch (t) {
     case T_HOME:
@@ -3915,9 +4103,15 @@ float niceKm(float x)
     float m = x / p;
     return (m < 1.5f ? 1 : m < 3.5f ? 2 : m < 7.5f ? 5 : 10) * p;
 }
-std::string kmText(float km)
+// the same in the units shown: a round number of miles, given in km
+float niceDist(float km) { return MILES ? niceKm(km / (float)KM_PER_MI) * (float)KM_PER_MI : niceKm(km); }
+std::string kmText(float km) // a niceDist
 {
     char b[16];
+    if (MILES) {
+        snprintf(b, sizeof(b), "%.3g mi", km / KM_PER_MI);
+        return b;
+    }
     if (km < 1)
         snprintf(b, sizeof(b), "%d m", (int)(km * 1000 + 0.5f));
     else
@@ -4417,7 +4611,7 @@ void App::mapDraw(lv_event_t *e)
     }
 
     // range rings around this radio (or the middle), every "nice" distance
-    const float step = niceKm(mapKmPx * std::min(w, h) / 2 / 3);
+    const float step = niceDist(mapKmPx * std::min(w, h) / 2 / 3);
     const int32_t rpx = (int32_t)(step / mapKmPx);
     if (rpx >= 12)
         for (int i = 1; i <= 8; i++) {
@@ -4555,7 +4749,7 @@ void App::mapDraw(lv_event_t *e)
     taken.push_back({0, 0, 24, 34});      // N
     taken.push_back({w - 40, 0, w, 106}); // zoom buttons
     if (me)
-        taken.push_back({mx + 6, my, mx + 30, my + 14});
+        taken.push_back({mx + 6, my, mx + 30, my + 14}), taken.push_back({mx - 8, my - 8, mx + 8, my + 8}); // "you", and its dot
     const int32_t lh = lv_font_get_line_height(F10);
     for (auto &l : labs) {
         char nm[18];
@@ -4589,7 +4783,7 @@ void App::mapDraw(lv_event_t *e)
     // north and the scale bar
     text(layer, "N", ox + 8, oy + 4, F12, C_MUTED, LV_OPA_COVER);
     line(layer, ox + 12, oy + 20, ox + 12, oy + 30, 2, C_MUTED, LV_OPA_COVER);
-    const float bar = niceKm(mapKmPx * 60);
+    const float bar = niceDist(mapKmPx * 60);
     const int32_t bpx = (int32_t)(bar / mapKmPx), by = oy + h - lv_obj_get_height(mapStrip) - 10;
     line(layer, ox + 8, by, ox + 8 + bpx, by, 2, C_TEXT, LV_OPA_80);
     line(layer, ox + 8, by - 3, ox + 8, by + 3, 2, C_TEXT, LV_OPA_80);
@@ -4809,8 +5003,7 @@ void App::renderStat(void)
         lv_obj_align_to(rt, tp, LV_ALIGN_OUT_RIGHT_MID, 6, 0);
         std::string right = ago(now, n.lastHeard ? n.lastHeard : n.lastAdvert) + " ago";
         if (haveFix && n.hasPos) {
-            snprintf(b, sizeof(b), "\n%.1f km", kmBetween(myLa, myLo, n.lat, n.lon));
-            right += b;
+            right += "\n" + distText(kmBetween(myLa, myLo, n.lat, n.lon));
         }
         lv_obj_t *ag = label(r, F12, C_MUTED, right.c_str());
         lv_obj_set_style_text_align(ag, LV_TEXT_ALIGN_RIGHT, 0);
@@ -4890,7 +5083,7 @@ void App::renderStat(void)
         snprintf(b, sizeof(b), "%u heard in the last hour, %u in the last day", h1, h24);
         wrap(label(h, F12, C_TEXT, b));
         if (nearest >= 0) {
-            snprintf(b, sizeof(b), "Nearest: %s, %.1f km", near.name, nearest);
+            snprintf(b, sizeof(b), "Nearest: %s, %s", near.name, distText(nearest).c_str());
             wrap(label(h, F12, C_MUTED, b));
         } else if (!haveFix)
             wrap(label(h, F12, C_MUTED, "Distances show once this radio has a GPS fix."));
@@ -5252,6 +5445,8 @@ void App::goBack(void)
         lv_obj_send_event(lv_obj_get_child(lv_obj_get_child(lv_obj_get_child(askBox, 0), 2), 0), LV_EVENT_CLICKED, nullptr); // Cancel
     else if (tab == T_MORE && moreOpen >= 0)
         openMore(-1);
+    else if (finding())
+        closeFind();
     else if (tab != T_HOME)
         selectTab(T_HOME);
 }
@@ -5333,7 +5528,7 @@ void App::refreshLock(void)
     if (now > 1600000000) {
         struct tm tv;
         localTime(now, tv);
-        setTextFmt(lockTime, "%02d:%02d", tv.tm_hour, tv.tm_min);
+        setText(lockTime, clockText(tv).c_str());
         setTextFmt(lockDate, "%s %d %s", DAY[tv.tm_wday % 7], tv.tm_mday, MON[tv.tm_mon % 12]);
     } else {
         setText(lockTime, "--:--");
@@ -5405,8 +5600,13 @@ void App::key(uint32_t k)
     wake();
     if (wasAsleep)
         return; // the key that wakes the screen only wakes it
-    if (lockObj)
-        return unlock(); // the next one opens the lock screen
+    if (lockObj) {
+        // the next key opens the lock screen, but not a roll of the trackball: in a pocket that is one touch, and its
+        // second step used to unlock what its first had woken
+        if (k != K_UP && k != K_DOWN && k != K_LEFT && k != K_RIGHT)
+            unlock();
+        return;
+    }
     if (k >= K_GOTO && k < K_GOTO + T_COUNT)
         return selectTab((int)(k - K_GOTO));
     if (k == K_ADVERT || k == K_ADVERT_FLOOD) {
@@ -5549,7 +5749,9 @@ void App::key(uint32_t k)
         return selectTab(T_HOME);
     case K_BKSP:
     case 0x08:
-        if (inText)
+        if (inText && !lv_textarea_get_text(f)[0] && (f == chatInput || f == nodeFind))
+            goBack(); // nothing left to delete: the T-Deck has no Back key
+        else if (inText)
             lv_textarea_delete_char(f);
         else
             goBack();
@@ -5596,6 +5798,9 @@ void App::key(uint32_t k)
             f = rmTypingTarget();
             lv_group_focus_obj(f);
             lv_obj_add_state(f, LV_STATE_FOCUS_KEY);
+        } else if (!inText && tab == T_NODES && !topOverlay() && (k != ' ' || finding())) { // on Nodes: to the search
+            openFind();
+            f = nodeFind;
         } else if (!inText) {
             if ((k == 'r' || k == 'R') && haveLastIn) { // R: open the conversation the last message came in on
                 selectTab(T_CHATS);
@@ -5755,6 +5960,8 @@ void App::loop(uint32_t ms)
     }
     // screen timeout: dim, then off (any key or touch wakes it)
     uint32_t timeout = (uint32_t)m.uiPref("timeout", 60) * 1000;
+    if (lockObj && timeout > 15000)
+        timeout = 15000; // woken but not unlocked (a pocket): dark again soon
     if (awake && timeout && t - lastInput > timeout) {
         awake = false;
         m.setBacklight(0);
@@ -5935,7 +6142,7 @@ std::string App::webSiteRun(void)
         return b;
     }
     if (siteOut && a == hxsite::Ask::Started)
-        setText(siteOut, "Checking... (asked from the web page)");
+        siteSays("Checking... (asked from the web page)");
     return "{\"ok\":true}";
 }
 

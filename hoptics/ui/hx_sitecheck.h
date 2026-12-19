@@ -215,7 +215,7 @@ int matchFilters(const Result &r, const Filter **out, int max);
 // one short line for the verdict, and the full explanation (several lines); both always end in '\0', even when cut
 const char *headline(Verdict v);
 const char *confidenceName(Confidence c);
-void describe(const Result &r, char *out, size_t n);
+void describe(const Result &r, char *out, size_t n, uint16_t *advice = nullptr); // advice: where the "what to do" lines start
 
 // the verdict in two lines of at most 21 characters, for the 128x64 screen of a bare Heltec board
 void brief(const Result &r, char line1[22], char line2[22]);
@@ -236,6 +236,7 @@ struct Report {
     uint32_t at = 0;      // when it finished (Unix time; 0: the node had no clock)
     uint32_t version = 0; // goes up with every finished check
     char text[1800] = "";
+    uint16_t advice = 0; // where in it the "what to do" lines start
 };
 constexpr uint32_t RUN_GAP_MS = 30000; // between checks, whoever asks: each one takes the radio off the air ~2 s
 enum class Ask : uint8_t { Started, Already, TooSoon };

@@ -459,6 +459,26 @@ struct HarnessAccess {
     static bool asking(App &a) { return a.askBox && !lv_obj_has_flag(a.askBox, LV_OBJ_FLAG_HIDDEN); }
     static lv_obj_t *quick(App &a, int i) { return a.quickTile[i]; }
     static void unlock(App &a) { a.unlock(); }
+    static bool locked(App &a) { return a.lockObj != nullptr; }
+    static bool awake(App &a) { return a.awake; }
+    static bool finding(App &a) { return a.finding(); }
+    static bool nodeOpen(App &a) { return a.topOverlay() == a.nodeOv; }
+    static uint32_t rows(App &a) { return lv_obj_get_child_count(a.nodeList); }
+    static std::string rowName(lv_obj_t *r) { return lv_label_get_text(lv_obj_get_child(r, 1)); }
+    static std::string firstRow(App &a) { return rowName(lv_obj_get_child(a.nodeList, 0)); }
+    static std::string focusRow(App &a) // the name on the node row the keys are on
+    {
+        lv_obj_t *f = lv_group_get_focused(a.group);
+        return f && lv_obj_get_parent(f) == a.nodeList ? rowName(f) : std::string();
+    }
+    static std::string more(App &a) { return lv_obj_has_flag(a.nodeMore, LV_OBJ_FLAG_HIDDEN) ? "" : lv_label_get_text(lv_obj_get_child(a.nodeMore, 0)); }
+    static void tapMore(App &a) { lv_obj_send_event(a.nodeMore, LV_EVENT_CLICKED, nullptr); }
+    static bool chipsOneRow(App &a) { return lv_obj_get_y(a.nodeChips[0]) == lv_obj_get_y(a.nodeChips[5]); }
+    static bool onColour(App &a, int i) // a quick switch that is on shows it: its icon in the accent colour
+    {
+        lv_obj_t *ic = lv_obj_get_child(a.quickTile[i], 0);
+        return lv_obj_has_state(a.quickTile[i], LV_STATE_CHECKED) == lv_obj_has_state(ic, LV_STATE_CHECKED);
+    }
     static lv_obj_t *feedField(App &a) { return a.feedUrl; }
     static void tapChatInput(App &a) { lv_obj_send_event(a.chatInput, LV_EVENT_CLICKED, nullptr); }
     // the bubble of the newest message (mine or someone else's) in the open chat
@@ -1381,6 +1401,141 @@ int main(int argc, char **argv)
             printf("perf: tab %d %.2f ms\n", t, ms(t0));
         }
         return 0;
+    }
+
+    { // the keys on the lock screen, the search on Nodes, Backspace as Back, units and the 12-hour clock
+        using H = hx::HarnessAccess;
+        int bad = 0;
+        auto want = [&](bool ok, const char *what) {
+            if (!ok)
+                printf("FAIL %s\n", what), bad++;
+        };
+        auto type = [&](const char *t) {
+            for (; *t; t++)
+                app.key((uint8_t)*t);
+            pump(400);
+        };
+        app.touched();
+        app.selectTab(hx::App::T_HOME);
+        const int wasTimeout = model.uiPref("timeout", 60);
+        model.setUiPref("lock", 1);
+        model.setUiPref("timeout", 60);
+        pump(61000);
+        want(!H::awake(app) && H::locked(app), "the screen goes off and locks");
+        for (int i = 0; i < 6; i++)
+            app.key(i % 2 ? hx::K_UP : hx::K_RIGHT);
+        want(H::awake(app) && H::locked(app), "a roll of the trackball wakes the screen and leaves it locked");
+        pump(16000);
+        want(!H::awake(app) && H::locked(app), "left locked, it goes dark again after 15 s");
+        app.key(hx::K_ENTER);
+        want(H::awake(app) && H::locked(app), "the key that wakes it only wakes it");
+        app.key(hx::K_ENTER);
+        want(!H::locked(app), "the next key unlocks it");
+        model.setUiPref("lock", 0);
+        model.setUiPref("timeout", wasTimeout);
+
+        app.selectTab(hx::App::T_MORE);
+        pump(100);
+        for (int i = 0; i < 4; i++)
+            want(H::onColour(app, i), "a quick switch's label follows its state");
+
+        const auto keep = model.contacts;
+        for (int i = 0; i < 300; i++) { // a busy mesh: far more nodes than the list shows
+            hx::Contact c;
+            c.key[0] = 0xEE, c.key[1] = (uint8_t)(i >> 8), c.key[2] = (uint8_t)i;
+            snprintf(c.name, sizeof(c.name), "Filler %03d", i);
+            c.type = hx::NodeType::Chat;
+            c.lastHeard = c.lastAdvert = NOW - 100000 - i;
+            model.contacts.push_back(c);
+        }
+        model.ver++;
+        app.selectTab(hx::App::T_NODES);
+        pump(400);
+        shot("31_nodes_one_row_of_chips");
+        if (WD > HT)
+            want(H::chipsOneRow(app), "the chips fit on one row");
+        H::tapMore(app), H::tapMore(app);
+        pump(100);
+        want(H::rows(app) == 120 && H::more(app).find("Newest 120 of") == 0, "120 rows, and the button says how many there are");
+        H::tapMore(app);
+        want(H::finding(app) && H::rows(app) == 120, "past 120 the button opens the search");
+        app.key(hx::K_BACK);
+        if (H::finding(app)) // portrait: Back closed the keyboard first
+            app.key(hx::K_BACK);
+        want(!H::finding(app), "Back closes the search");
+
+        app.selectTab(hx::App::T_NODES);
+        pump(300);
+        type("fILLER 299"); // the oldest one: never in the list itself
+        want(H::finding(app) && H::rows(app) == 1 && H::firstRow(app) == "Filler 299", "typing finds a node the list doesn't show");
+        shot("31b_nodes_find");
+        type("zz");
+        want(H::finding(app) && H::more(app).empty(), "nothing found: the search stays open");
+        shot("31c_nodes_find_none");
+        for (int i = 0; i < 12; i++)
+            app.key(hx::K_BKSP);
+        want(H::finding(app), "Backspace clears what was typed");
+        app.key(hx::K_BKSP);
+        pump(300);
+        if (H::finding(app)) // portrait: the first Back closed the keyboard
+            app.key(hx::K_BKSP);
+        want(!H::finding(app) && H::rows(app) == 40, "Backspace with nothing typed closes the search");
+        type("ee012b"); // the start of a key: node 299
+        want(H::rows(app) == 1 && H::firstRow(app) == "Filler 299", "the start of a key finds a node");
+        if (model.hasKeyboard()) {
+            app.key(hx::K_ENTER);
+            want(H::nodeOpen(app), "Enter opens the one found");
+            app.key(hx::K_BACK);
+            want(H::finding(app), "Back returns to the search");
+        }
+        app.selectTab(hx::App::T_HOME);
+        want(!H::finding(app), "leaving the page ends the search");
+
+        // an advert re-sorts the list: the cursor stays on its node
+        app.selectTab(hx::App::T_NODES);
+        pump(300);
+        for (int i = 0; i < 8 && H::focusRow(app).empty(); i++)
+            app.key(hx::K_DOWN);
+        app.key(hx::K_DOWN);
+        const std::string on = H::focusRow(app);
+        model.contacts.back().lastHeard = NOW; // the last one is now the newest
+        model.ver++;
+        pump(400);
+        want(!on.empty() && H::focusRow(app) == on, "the cursor stays on its node when the list changes");
+        model.contacts = keep;
+        model.ver++;
+
+        H::channel(app, 1);
+        pump(300);
+        H::clearInput(app);
+        app.key('a');
+        app.key(hx::K_BKSP);
+        want(H::chatIsOpen(app), "Backspace deletes a letter");
+        app.key(hx::K_BKSP);
+        want(!H::chatIsOpen(app), "Backspace in an empty message box goes back");
+
+        model.setUiPref("units", 1);
+        model.setUiPref("clock12", 1);
+        app.begin();
+        app.selectTab(hx::App::T_MAP);
+        pump(300);
+        shot("32_map_miles");
+        H::node(app, model.contacts[0].key);
+        pump(200);
+        shot("32b_node_miles");
+        H::channel(app, 1);
+        pump(300);
+        shot("32c_chat_12h");
+        H::lock(app);
+        pump(100);
+        shot("32d_lock_12h");
+        H::unlock(app);
+        model.setUiPref("units", 0);
+        model.setUiPref("clock12", 0);
+        app.begin();
+        pump(200);
+        if (bad)
+            return 1;
     }
 
     // a restart: a new App on the same radio finds the chats where they were
