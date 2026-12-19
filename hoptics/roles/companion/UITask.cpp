@@ -1969,7 +1969,7 @@ struct CachedPref {
     bool stored;  // false: not in NVS, so the caller's default applies
     int value;
 };
-CachedPref prefCache[32];
+CachedPref prefCache[40];
 int prefCount = 0;
 CachedPref *cachedPref(const char *key)
 {
