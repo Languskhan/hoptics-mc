@@ -57,6 +57,9 @@ jobs:
       - name: City locator, hostile card files included (ASan/UBSan)
         run: bash harness/city/run.sh
 
+      - name: Chasqui, the team messages and the runner's engine, hostile input included (ASan/UBSan)
+        run: bash harness/chasqui/run.sh
+
       - name: Fuzz the parsers that read strangers' input (libFuzzer, ASan/UBSan)
         timeout-minutes: 17 # nine fuzzers at 90 s each, plus building them
         run: |

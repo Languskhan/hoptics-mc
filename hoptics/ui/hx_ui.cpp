@@ -577,6 +577,7 @@ void App::begin(void)
     }
     if (convs.empty())
         loadChats();
+    chqStart(); // before the screens are built: they show the team
     applyTheme(m.uiPref("theme", 0));
     bootDone(); // the start-up screen is no longer showing
     m.setBacklight((uint8_t)m.uiPref("bright", 200));
@@ -734,6 +735,9 @@ void App::build(void)
     buildStatOverlay();
     buildNodeOverlay(); // after the stat overlay: a node opened from a stat list draws on top of it
     buildRemoteOverlay(); // and managing a repeater, opened from its node page, on top of that
+    chqOpen = false;
+    chqBoxKind = chqBoxLabel = nullptr;
+    buildChq(); // the team page, and the box it asks in
 
     // toast
     toastBox = plain(scr);
@@ -838,6 +842,7 @@ void App::buildHome(lv_obj_t *p)
     lv_obj_set_width(hName, LV_PCT(100));
     hSub = label(hero, F12, C_MUTED, "");
     wrap(hSub);
+    chqHomeCard(p); // while in a Chasqui team
 
     lv_obj_t *grid = plain(p);
     lv_obj_set_size(grid, LV_PCT(100), LV_SIZE_CONTENT);
@@ -1544,6 +1549,8 @@ std::string App::convTitle(const ConvKey &k) const
         snprintf(b, sizeof(b), "%02x%02x%02x", k.key[0], k.key[1], k.key[2]);
         return b;
     }
+    if (chq && chqLevel && chq->on() && chq->channel() == (int)k.channel)
+        return std::string("Team: ") + chq->team(); // a private team channel, not a #hashtag one
     Channel ch;
     for (size_t i = 0; i < m.channelCount(); i++)
         if (m.channelAt(i, ch) && ch.index == k.channel) // one "#": a #hashtag channel's name already has it
@@ -2201,13 +2208,12 @@ bool App::isRoom(const ConvKey &k) const
     return k.dm && m.findContact(k.key, c) && c.type == NodeType::Room;
 }
 
-uint32_t App::sendLine(const ConvKey &key, const char *t)
+uint32_t App::sendLine(const ConvKey &key, const char *t, const char *shown)
 {
-    std::string text(t);
-    uint32_t id = m.sendText(key, text.c_str());
+    uint32_t id = m.sendText(key, t);
     Conv &c = conv(key);
     Line l;
-    l.text = text;
+    l.text = shown ? shown : t;
     l.mine = true;
     l.time = m.now();
     l.id = id;
@@ -2229,6 +2235,13 @@ void App::onMessage(const Message &msg)
     Line l;
     l.from = msg.from;
     l.text = msg.text ? msg.text : "";
+    // a Chasqui line on the team's channel: read as words; it updates the team, and makes no sound or toast of its
+    // own (a roll call and a teammate's NEED HELP ask in their own box)
+    char shown[160];
+    const bool team = chq && chqLevel && !msg.conv.dm && msg.text &&
+                      chq->onMessage(msg.conv.channel, msg.from, msg.text, msg.viaNet ? -2 : msg.pathLen, shown, sizeof(shown));
+    if (team)
+        l.text = shown;
     l.time = msg.time ? msg.time : m.now();
     l.hops = msg.viaNet ? -2 : msg.pathLen;
     if (!msg.viaNet)
@@ -2242,10 +2255,14 @@ void App::onMessage(const Message &msg)
     bool visible = chatOpen && chatKey == msg.conv && awake;
     // a sound for messages heard on the radio (not the internet feed's copies), as set under More > Sound
     const int tone = m.uiPref("snd", 1);
-    if (tone > 0 && !msg.viaNet && (msg.conv.dm || m.uiPref("snd_all", 1)))
+    if (tone > 0 && !team && !msg.viaNet && (msg.conv.dm || m.uiPref("snd_all", 1)))
         m.playSound(tone, m.uiPref("vol", 60));
     if (visible) {
         addLine(c.lines.back());
+    } else if (team) {
+        c.unread++;
+        if (chqOpen)
+            chqRender();
     } else {
         c.unread++;
         std::string b = mentions(l.text, m.nodeName()) ? "@ " : ""; // a mention of this node says so first
@@ -2774,6 +2791,7 @@ void App::buildMore(lv_obj_t *p)
     addSetting(cg, "adv_loc", LV_SYMBOL_UPLOAD " Share my position in adverts", nullptr, nullptr, 0,
                "Puts you on other people's maps. Off keeps your location to yourself.");
 
+    chqMoreCard(moreSec[M_MESSAGES]);
     lv_obj_t *cp = card(moreSec[M_MESSAGES], "PRIVACY: WHO CAN ASK THIS RADIO FOR...");
     static const int16_t TEL[] = {0, 1, 2};
     addSetting(cp, "tel_base", "Battery and status", "Nobody\nFavourites only\nAnyone", TEL, 3);
@@ -3169,6 +3187,7 @@ void App::buildMore(lv_obj_t *p)
 void App::openMore(int s)
 {
     busy = "settings page";
+    chqRefreshMore(); // a team joined or left from elsewhere
     const int was = moreOpen;
     moreOpen = s >= 0 && s < M_COUNT ? s : -1;
     if (moreOpen < 0)
@@ -3959,12 +3978,16 @@ lv_obj_t *App::topOverlay(void) const
 {
     if (askBox && !lv_obj_has_flag(askBox, LV_OBJ_FLAG_HIDDEN))
         return askBox;
+    if (chqBox && !lv_obj_has_flag(chqBox, LV_OBJ_FLAG_HIDDEN))
+        return chqBox;
     if (msgBox && !lv_obj_has_flag(msgBox, LV_OBJ_FLAG_HIDDEN))
         return msgBox;
     if (chatOpen)
         return chatOv;
     if (rm)
         return rmOv;
+    if (chqOpen)
+        return chqOv;
     if (nodeOv && !lv_obj_has_flag(nodeOv, LV_OBJ_FLAG_HIDDEN))
         return nodeOv;
     if (statOpen >= 0)
@@ -4772,6 +4795,8 @@ void App::mapDraw(lv_event_t *e)
         text(layer, nm, ox + r.x1, oy + r.y1, F10, l.hot < 20000 ? C_TEXT : C_MUTED, l.o);
     }
 
+    chqMapDraw(layer, ox, oy); // a Chasqui team's runners and markers
+
     // this radio
     if (me) {
         dot(layer, ox + mx, oy + my, 9, C_CYAN, LV_OPA_20);
@@ -5431,12 +5456,16 @@ void App::goBack(void)
 {
     if (kb && !lv_obj_has_flag(kb, LV_OBJ_FLAG_HIDDEN))
         return kbHide(); // Back closes the keyboard first
-    if (topOverlay() == msgBox)
+    if (topOverlay() == chqBox)
+        chqAnswer(false);
+    else if (topOverlay() == msgBox)
         closeMsgMenu();
     else if (chatOpen)
         closeChat();
     else if (rm)
         closeRemote();
+    else if (topOverlay() == chqOv)
+        closeChq();
     else if (topOverlay() == nodeOv)
         closeNode();
     else if (topOverlay() == statOv)
@@ -5985,6 +6014,7 @@ void App::loop(uint32_t ms)
         saveChats();
     if (hxsite::due(t)) // asked by any screen or the web page, and the "Checking..." text has been drawn
         runSiteCheck();
+    chqTick(t); // the team: the beacon, and a teammate's NEED HELP wakes the screen
     if (!awake)
         return;
     showSiteCheck();
@@ -6016,7 +6046,7 @@ void App::loop(uint32_t ms)
             renderStat();
         refreshStatus();
         if (tab == T_HOME && !topOverlay())
-            refreshHome();
+            refreshHome(), chqRefreshHome();
         if (tab == T_MORE && !topOverlay()) {
             refreshWifi();
             if (moreOpen < 0)
@@ -6311,5 +6341,6 @@ void App::webJson(std::string &o, uint32_t contactsHave, uint32_t packetsHave, u
 
 // ================================================================= managing a repeater or room server
 #include "hx_ui_remote.inc"
+#include "hx_ui_chasqui.inc"
 
 } // namespace hx

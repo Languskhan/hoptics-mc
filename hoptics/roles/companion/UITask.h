@@ -15,6 +15,7 @@
 
 #include <helpers/ui/AbstractUITask.h>   // MeshCore 1.19 moved these out of companion_radio
 #include <helpers/CompanionNodePrefs.h>
+#include <esp_random.h>
 #include "hx_hal.h"
 #include "hx_ui.h"
 #ifdef HOPTICS_CITY
@@ -108,6 +109,15 @@ class UITask : public AbstractUITask, public hx::Model
     void updateAnswer(bool install) override;
     bool channelWebKey(size_t i, char out[33]) const override;
     int joinHashChannel(const char *name) override;
+    int addPrivateChannel(const char *name, const uint8_t key[16]) override;
+    bool removeChannel(uint8_t index) override;
+    bool channelTeamCode(uint8_t index, char out[34]) const override;
+    void randomBytes(uint8_t *out, size_t n) override { esp_fill_random(out, n); }
+#ifdef HOPTICS_CHASQUI_FULL
+    int chasquiLevel() const override { return 2; } // markers and the map too
+#else
+    int chasquiLevel() const override { return 1; }
+#endif
     void webExtras(std::string &out, uint32_t histHave) const override;
     int noiseHistory(int16_t *out, int max) const override;
     bool siteGainStep(int16_t &boosted, int16_t &saving) override;

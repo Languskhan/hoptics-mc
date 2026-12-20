@@ -81,6 +81,7 @@ class ZeroModel : public hx::Model
     bool setSetting(const char *key, int32_t value) override;
     bool contactKeyHex(const uint8_t key[6], char out[65]) const override;
     int joinHashChannel(const char *name) override;
+    void randomBytes(uint8_t *out, size_t n) override; // getrandom(): the kernel's generator
     int noiseHistory(int16_t *out, int max) const override;
     int noiseTimeline(int16_t *out, int max) const; // a slot every 5 minutes, newest last; 0 where none was taken
     bool saveData(const char *name, const std::string &data) override;

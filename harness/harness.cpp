@@ -200,6 +200,23 @@ class Fake : public hx::Model
     uint32_t contactsVersion() const override { return ver; }
     uint32_t sendText(const hx::ConvKey &, const char *) override { return nextId++; }
     bool sendAdvert(bool) override { return true; }
+    int chasquiLevel() const override { return WD > HT ? 2 : 1; } // the T-Deck's full page in landscape
+    int addPrivateChannel(const char *n, const uint8_t k[16]) override
+    {
+        for (auto &c : channels)
+            if (!strcmp(c.name, n))
+                return -2;
+        hx::Channel c;
+        c.index = (uint8_t)channels.size();
+        snprintf(c.name, sizeof(c.name), "%s", n);
+        channels.push_back(c);
+        memcpy(teamKey, k, 16);
+        return c.index;
+    }
+    bool removeChannel(uint8_t i) override { if (i >= channels.size()) return false; channels.erase(channels.begin() + i); return true; }
+    bool channelTeamCode(uint8_t, char out[34]) const override { chq_code_make(teamKey, out); return true; }
+    uint8_t teamKey[16] = {};
+    void randomBytes(uint8_t *o, size_t n) override { for (size_t i = 0; i < n; i++) o[i] = (uint8_t)rand(); }
     bool resetPath(const uint8_t *) override { return true; }
     bool setNodeName(const char *n) override
     {
@@ -530,6 +547,21 @@ struct HarnessAccess {
         a.selectTab(App::T_CHATS);
         a.openChat(k);
     }
+    // Chasqui
+    static Chasqui &chq(App &a) { return *a.chq; }
+    static void chqOpen(App &a) { a.openChq(); }
+    static void chqClose(App &a) { a.closeChq(); }
+    static void chqAsk(App &a, int k) { a.chqAskBox(k); }
+    static void chqAnswer(App &a, bool y) { a.chqAnswer(y); }
+    static bool chqAsking(App &a) { return a.chqBox && !lv_obj_has_flag(a.chqBox, LV_OBJ_FLAG_HIDDEN); }
+    static int chqAskKind(App &a) { return a.chqAsk; }
+    static void chqFields(App &a, const char *name, const char *code)
+    {
+        lv_textarea_set_text(a.chqName, name);
+        lv_textarea_set_text(a.chqCode, code);
+    }
+    static lv_obj_t *chqJoinBtn(App &a) { return lv_obj_get_child(a.chqOut, -1); }
+    static void chqScroll(App &a, int dy) { lv_obj_scroll_by_bounded(a.chqBody, 0, -dy, LV_ANIM_OFF); }
     static void history(App &a)
     {
         static const uint16_t pm[30] = {3, 5, 4, 8, 6, 2, 3, 9, 12, 7, 5, 4, 6, 3, 2, 5, 8, 11, 6, 4, 3, 7, 5, 6, 9, 4, 3, 5, 6, 4};
@@ -1370,6 +1402,108 @@ int main(int argc, char **argv)
     shot("27_international_chat");
     model.setUiPref("chattext", 0);
     app.begin();
+
+    // Chasqui: join with the console's code, the team page, a roll call, a teammate's NEED HELP, sending HELP
+    {
+        using HA = hx::HarnessAccess;
+        uint8_t key[16];
+        for (int i = 0; i < 16; i++)
+            key[i] = (uint8_t)(0x5A ^ (i * 29));
+        char code[34];
+        chq_code_make(key, code);
+        app.selectTab(hx::App::T_MORE);
+        HA::more(app, hx::App::M_MESSAGES);
+        pump(100);
+        HA::chqFields(app, "Ridge Team", "nonsense");
+        lv_obj_send_event(HA::chqJoinBtn(app), LV_EVENT_CLICKED, nullptr);
+        pump(100);
+        if (HA::chq(app).on()) { printf("chasqui: joined with a bad code\n"); return 1; }
+        HA::chqFields(app, "Ridge Team", code);
+        pump(8000); // the toast goes
+        lv_obj_scroll_to_view_recursive(HA::chqJoinBtn(app), LV_ANIM_OFF);
+        pump(100);
+        shot("40_chasqui_join");
+        lv_obj_send_event(HA::chqJoinBtn(app), LV_EVENT_CLICKED, nullptr);
+        pump(200);
+        if (!HA::chq(app).on() || HA::chq(app).channel() < 0) { printf("chasqui: didn't join\n"); return 1; }
+        const int ch = HA::chq(app).channel();
+        auto team = [&](const char *from, const char *text, int hops) {
+            hx::Message mm;
+            mm.conv.channel = (uint8_t)ch;
+            strncpy(mm.from, from, sizeof(mm.from) - 1);
+            mm.text = text;
+            mm.time = NOW;
+            mm.pathLen = (int8_t)hops;
+            app.onMessage(mm);
+        };
+        team("Ridge Base", "^S OK at the trailhead", 1);
+        pump(1000);
+        team("Mara", "^P 38.70120,-121.18050 MOVE", 2);
+        pump(1000);
+        team("Tomas", "^P 38.66810,-121.26530 RALLY", 3);
+        team("Ridge Base", "^M a1z WATER 38.68400,-121.20100 Spring by the oak", 1);
+        team("Ridge Base", "^M c7k HAZ 38.69900,-121.25500 Washout", 1);
+        pump(300);
+        char err[96];
+        HA::chq(app).setStatus(ST_MOVE, err, sizeof err);
+        pump(3100);
+        HA::chqOpen(app);
+        pump(300);
+        shot("41_chasqui_team");
+        // the roll call asks in its box, and its answer goes once
+        team("Ridge Base", "^R 12", 1);
+        pump(300);
+        if (!HA::chqAsking(app) || HA::chqAskKind(app) != 2) { printf("chasqui: no roll-call box\n"); return 1; }
+        shot("42_chasqui_roll_call");
+        HA::chqAnswer(app, true);
+        pump(300);
+        if (!HA::chq(app).roll().answered) { printf("chasqui: roll call not answered\n"); return 1; }
+        // a teammate's NEED HELP: the alarm, then the list with them first
+        team("Tomas", "^H 38.66810,-121.26530 twisted ankle", 3);
+        pump(300);
+        if (!HA::chqAsking(app) || HA::chqAskKind(app) != 3) { printf("chasqui: no HELP alarm\n"); return 1; }
+        shot("43_chasqui_help_alarm");
+        HA::chqAnswer(app, true);
+        pump(300);
+        shot("44_chasqui_team_help");
+        HA::chqScroll(app, 400);
+        pump(100);
+        shot("44b_chasqui_team_lower");
+        // sending NEED HELP asks first
+        pump(3100);
+        HA::chqAsk(app, 1);
+        pump(100);
+        shot("45_chasqui_send_help");
+        HA::chqAnswer(app, false);
+        if (HA::chq(app).myStatus() == ST_HELP) { printf("chasqui: Cancel sent HELP\n"); return 1; }
+        if (model.chasquiLevel() >= 2) {
+            HA::chqAsk(app, 5);
+            pump(100);
+            shot("46_chasqui_drop_marker");
+            HA::chqAnswer(app, false);
+            HA::chqClose(app);
+            app.selectTab(hx::App::T_MAP);
+            pump(500);
+            shot("47_chasqui_map");
+        }
+        HA::chqClose(app);
+        app.selectTab(hx::App::T_HOME);
+        pump(300);
+        shot("48_chasqui_home_card");
+        app.selectTab(hx::App::T_CHATS);
+        HA::channel(app, (uint8_t)ch);
+        pump(300);
+        shot("49_chasqui_chat_words");
+        app.selectTab(hx::App::T_MORE);
+        HA::more(app, hx::App::M_MESSAGES);
+        pump(100);
+        HA::chqAsk(app, 4); // leave
+        HA::chqAnswer(app, true);
+        pump(100);
+        if (HA::chq(app).on() || HA::chq(app).channel() >= 0) { printf("chasqui: didn't leave\n"); return 1; }
+        app.selectTab(hx::App::T_HOME);
+        pump(100);
+    }
     app.selectTab(hx::App::T_HOME);
     pump(100);
     model.setUiPref("theme", 0);

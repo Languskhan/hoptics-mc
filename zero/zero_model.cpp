@@ -15,6 +15,7 @@
 #include <netinet/tcp.h>
 #include <sys/socket.h>
 #include <strings.h>
+#include <sys/random.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -1314,6 +1315,19 @@ bool ZeroModel::contactKeyHex(const uint8_t key[6], char out[65]) const
     for (int i = 0; i < 32; i++)
         snprintf(out + 2 * i, 3, "%02x", c->pub[i]);
     return true;
+}
+
+void ZeroModel::randomBytes(uint8_t *out, size_t n)
+{
+    while (n) {
+        ssize_t r = getrandom(out, n, 0);
+        if (r <= 0) {
+            if (r < 0 && errno == EINTR)
+                continue;
+            abort(); // no randomness: stop rather than hand out a guessable id
+        }
+        out += r, n -= (size_t)r;
+    }
 }
 
 int ZeroModel::joinHashChannel(const char *name)

@@ -71,6 +71,7 @@ class Demo : public Fake
         strcpy(w.fp, "3F:A1:9C:42:7E:0B");
         return w;
     }
+    void randomBytes(uint8_t *o, size_t n) override { for (size_t i = 0; i < n; i++) o[i] = (uint8_t)rand(); } // the demo only
     bool sendAdvert(bool) override
     {
         txExtra++;

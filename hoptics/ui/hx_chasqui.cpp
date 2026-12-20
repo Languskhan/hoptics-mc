@@ -1,0 +1,495 @@
+// Hoptics Chasqui, the runner's side (hx_chasqui.h). MIT licence, see LICENSE.
+#include "hx_chasqui.h"
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+
+namespace hx
+{
+namespace
+{
+void say(char *err, size_t n, const char *t)
+{
+    if (err && n)
+        snprintf(err, n, "%s", t);
+}
+// a and b are ticks: has `gap` passed since a? (the difference, signed, survives the tick wrapping)
+bool after(uint32_t now, uint32_t a, uint32_t gap) { return (int32_t)(now - a) >= (int32_t)gap; }
+// strlcpy for the host too
+void copy(char *d, const char *s, size_t n)
+{
+    size_t i = 0;
+    for (; s && s[i] && i + 1 < n; i++)
+        d[i] = s[i];
+    d[i] = 0;
+}
+// a key is wiped with writes the compiler can't drop
+void wipe(void *p, size_t n)
+{
+    volatile uint8_t *v = (volatile uint8_t *)p;
+    while (n--)
+        *v++ = 0;
+}
+} // namespace
+
+bool Chasqui::nameOk(const char *t)
+{
+    size_t n = t ? strlen(t) : 0;
+    if (n < 1 || n > 23 || t[0] == '#' || t[0] == ' ' || t[n - 1] == ' ')
+        return false;
+    for (size_t i = 0; i < n; i++)
+        if ((uint8_t)t[i] < 0x20 || t[i] == 0x7F || t[i] == '\t')
+            return false;
+    return true;
+}
+
+void Chasqui::begin(void)
+{
+    std::string d;
+    if (!h.load(d) || d.size() > 256)
+        return;
+    // "v1\tteam name\tbeacon minutes\tstatus": anything else and the team is forgotten (the channel stays in the radio)
+    char b[257];
+    memcpy(b, d.data(), d.size());
+    b[d.size()] = 0;
+    char *f[4] = {};
+    int k = 0;
+    for (char *p = b; k < 4 && p;) {
+        f[k++] = p;
+        char *t = strchr(p, '\t');
+        if (t)
+            *t = 0;
+        p = t ? t + 1 : nullptr;
+    }
+    if (k != 4 || strcmp(f[0], "v1") || !nameOk(f[1]))
+        return;
+    copy(team_, f[1], sizeof(team_));
+    beaconMin = !strcmp(f[2], "5") ? 5 : !strcmp(f[2], "10") ? 10 : !strcmp(f[2], "15") ? 15 : 0;
+    mySt = (f[3][0] >= '0' && f[3][0] < '0' + ST_N && !f[3][1]) ? (uint8_t)(f[3][0] - '0') : (uint8_t)ST_OK;
+    chan = h.findChannel(team_);
+    lastFind = beaconAt = h.ms();
+    ver++;
+}
+
+void Chasqui::save(void)
+{
+    char b[64];
+    if (on())
+        snprintf(b, sizeof(b), "v1\t%s\t%u\t%u", team_, beaconMin, mySt);
+    else
+        b[0] = 0;
+    h.save(b);
+}
+
+bool Chasqui::join(const char *name, const char *code, char *err, size_t n)
+{
+    if (on())
+        return say(err, n, "Leave the current team first"), false;
+    char typed[32];
+    copy(typed, name, sizeof(typed));
+    // the keyboards add spaces either side easily: those go; inside, the name is as typed
+    char *s = typed;
+    while (*s == ' ')
+        s++;
+    for (size_t l = strlen(s); l && s[l - 1] == ' ';)
+        s[--l] = 0;
+    if (!nameOk(s))
+        return say(err, n, "Team name: 1 to 23 letters, numbers or spaces, not starting with #"), false;
+    uint8_t key[16];
+    if (!code || !chq_code_parse(code, key))
+        return say(err, n, "That isn't a team code (26 characters, like 7QK2-...)"), false;
+    int c = h.addChannel(s, key);
+    wipe(key, sizeof(key));
+    if (c == -2)
+        return say(err, n, "A channel with that name is already on this radio"), false;
+    if (c < 0)
+        return say(err, n, "All channel slots are used: remove one first"), false;
+    copy(team_, s, sizeof(team_));
+    chan = c;
+    mySt = ST_OK;
+    beaconMin = 0;
+    nr = nm = 0;
+    roll_ = Roll{};
+    helpFrom[0] = 0;
+    sent = posSent = false;
+    save();
+    ver++;
+    return true;
+}
+
+void Chasqui::leave(void)
+{
+    if (!on())
+        return;
+    if (chan >= 0)
+        h.removeChannel(chan);
+    team_[0] = 0;
+    chan = -1;
+    beaconMin = 0;
+    mySt = ST_OK;
+    nr = nm = 0;
+    roll_ = Roll{};
+    helpFrom[0] = 0;
+    save();
+    ver++;
+}
+
+bool Chasqui::code(char out[34]) const
+{
+    out[0] = 0;
+    return on() && chan >= 0 && h.channelCode(chan, out);
+}
+
+// ------------------------------------------------------------------ in
+Chasqui::Runner *Chasqui::runnerFor(const char *name)
+{
+    for (int i = 0; i < nr; i++)
+        if (!strcmp(r[i].name, name))
+            return &r[i];
+    int k = nr < kRunners ? nr++ : -1;
+    if (k < 0) { // full: the longest-silent runner who isn't calling for help makes room
+        uint32_t now = h.ms();
+        int32_t old = -1;
+        for (int i = 0; i < nr; i++)
+            if (!r[i].help && (int32_t)(now - r[i].seenMs) > old)
+                old = (int32_t)(now - r[i].seenMs), k = i;
+        if (k < 0)
+            return nullptr;
+    }
+    memset(&r[k], 0, sizeof(r[k]));
+    copy(r[k].name, name, sizeof(r[k].name));
+    r[k].hops = -1;
+    return &r[k];
+}
+
+void Chasqui::sortRunners(void)
+{
+    for (int i = 0; i < nr; i++)
+        order[i] = (uint8_t)i;
+    const uint32_t now = h.ms();
+    for (int i = 1; i < nr; i++) // insertion sort, 24 at most: HELP first, then the most recently heard
+        for (int j = i; j > 0; j--) {
+            const Runner &a = r[order[j]], &b = r[order[j - 1]];
+            bool before = a.help != b.help ? a.help : (int32_t)(now - a.seenMs) < (int32_t)(now - b.seenMs);
+            if (!before)
+                break;
+            uint8_t t = order[j];
+            order[j] = order[j - 1];
+            order[j - 1] = t;
+        }
+}
+
+void Chasqui::markPut(const char *owner, const char *id, int kind, double la, double lo, const char *label, bool mine)
+{
+    int k = -1;
+    for (int i = 0; i < nm; i++)
+        if (!strcmp(mk[i].owner, owner) && !strcmp(mk[i].id, id))
+            k = i;
+    if (k < 0) {
+        if (nm < kMarks)
+            k = nm++;
+        else { // full: the oldest goes
+            const uint32_t now = h.ms();
+            int32_t old = -1;
+            for (int i = 0; i < nm; i++)
+                if ((int32_t)(now - mk[i].ms) > old)
+                    old = (int32_t)(now - mk[i].ms), k = i;
+        }
+    }
+    Mark &m = mk[k];
+    memset(&m, 0, sizeof(m));
+    copy(m.owner, owner, sizeof(m.owner));
+    copy(m.id, id, sizeof(m.id));
+    copy(m.label, label, sizeof(m.label));
+    m.kind = (uint8_t)kind;
+    m.lat = la, m.lon = lo;
+    m.ms = h.ms();
+    m.mine = mine;
+}
+
+void Chasqui::markDel(const char *owner, const char *id)
+{
+    for (int i = 0; i < nm; i++)
+        if (!strcmp(mk[i].owner, owner) && !strcmp(mk[i].id, id)) {
+            memmove(&mk[i], &mk[i + 1], sizeof(Mark) * (size_t)(nm - i - 1));
+            nm--;
+            return;
+        }
+}
+
+bool Chasqui::describe(int channel, const char *text, char *shown, size_t n) const
+{
+    if (!on() || channel < 0 || channel != chan || !text || !shown || n < 2)
+        return false;
+    chq_msg_t m;
+    if (!chq_parse(text, &m))
+        return false;
+    chq_describe(&m, shown, n);
+    return true;
+}
+
+bool Chasqui::onMessage(int channel, const char *from, const char *text, int8_t hops, char *shown, size_t n)
+{
+    if (!describe(channel, text, shown, n))
+        return false;
+    chq_msg_t m;
+    chq_parse(text, &m); // describe() just checked it
+    char who[32];
+    chq_clean(from ? from : "", who, sizeof(who));
+    if (!who[0])
+        return true; // no name to file it under: shown as words, nothing more
+    Runner *u = runnerFor(who);
+    if (!u)
+        return true;
+    const uint32_t now = h.ms();
+    u->seenMs = now;
+    u->hops = hops;
+    if (m.has_pos && m.type != CQ_MARK) {
+        u->hasPos = true;
+        u->lat = m.lat, u->lon = m.lon;
+        u->posMs = now;
+    }
+    switch (m.type) {
+    case CQ_POS:
+        u->st = m.st, u->help = m.st == ST_HELP;
+        break;
+    case CQ_STAT:
+        u->st = m.st, u->help = m.st == ST_HELP;
+        copy(u->note, m.note, sizeof(u->note));
+        break;
+    case CQ_HELP:
+        u->st = ST_HELP, u->help = true;
+        copy(u->note, m.note, sizeof(u->note));
+        helpN++;
+        copy(helpFrom, who, sizeof(helpFrom));
+        break;
+    case CQ_ROLL:
+        // a new roll call (or the same one heard again before it was answered) waits for this runner's answer
+        if (m.seq != roll_.seq || strcmp(roll_.from, who) || !roll_.answered) {
+            if (m.seq != roll_.seq || strcmp(roll_.from, who))
+                roll_.answered = false;
+            roll_.seq = m.seq;
+            copy(roll_.from, who, sizeof(roll_.from));
+            roll_.ms = now;
+            roll_.open = !roll_.answered;
+        }
+        break;
+    case CQ_ANS:
+        u->st = m.st, u->help = m.st == ST_HELP, u->ansSeq = m.seq;
+        break;
+    case CQ_MARK:
+        markPut(who, m.id, m.kind, m.lat, m.lon, m.note, false);
+        break;
+    case CQ_UNMARK:
+        markDel(who, m.id);
+        break;
+    default: // a report: the chat shows it
+        break;
+    }
+    sortRunners();
+    ver++;
+    return true;
+}
+
+// ------------------------------------------------------------------ out
+bool Chasqui::canSend(char *err, size_t n)
+{
+    if (!on())
+        return say(err, n, "Join a team first"), false;
+    if (chan < 0)
+        return say(err, n, "The team's channel isn't on this radio: leave the team and join again"), false;
+    const uint32_t now = h.ms();
+    if (sent && !after(now, lastSend, kGapMs)) {
+        char b[48];
+        snprintf(b, sizeof(b), "Wait %u s", (unsigned)((kGapMs - (now - lastSend) + 999) / 1000));
+        return say(err, n, b), false;
+    }
+    return true;
+}
+
+bool Chasqui::out(const char *wire, char *err, size_t n)
+{
+    chq_msg_t m;
+    char shown[160];
+    if (!chq_parse(wire, &m)) // everything sent must read back exactly as the console will read it
+        return say(err, n, "Couldn't make that message"), false;
+    chq_describe(&m, shown, sizeof(shown));
+    if (!h.send(chan, wire, shown))
+        return say(err, n, "Radio busy: try again"), false;
+    lastSend = h.ms();
+    sent = true;
+    ver++;
+    return true;
+}
+
+bool Chasqui::setStatus(int st, char *err, size_t n)
+{
+    if (st < 0 || st >= ST_N || st == ST_HELP) // HELP goes through help(), which asks first
+        return say(err, n, "Not a status"), false;
+    if (!canSend(err, n))
+        return false;
+    char b[96];
+    chq_make_stat(b, sizeof(b), st, "");
+    if (!out(b, err, n))
+        return false;
+    mySt = (uint8_t)st;
+    save();
+    return true;
+}
+
+bool Chasqui::sharePos(char *err, size_t n)
+{
+    double la, lo;
+    if (!h.myPos(la, lo))
+        return say(err, n, "No GPS fix yet"), false;
+    const uint32_t now = h.ms();
+    if (posSent && !after(now, lastPos, kPosGapMs))
+        return say(err, n, "Position sent a moment ago"), false;
+    if (!canSend(err, n))
+        return false;
+    char b[96];
+    chq_make_pos(b, sizeof(b), la, lo, mySt);
+    if (!out(b, err, n))
+        return false;
+    lastPos = beaconAt = now;
+    posSent = true;
+    return true;
+}
+
+bool Chasqui::help(const char *note, char *err, size_t n)
+{
+    if (!canSend(err, n))
+        return false;
+    double la = 0, lo = 0;
+    bool has = h.myPos(la, lo);
+    char b[120];
+    chq_make_help(b, sizeof(b), has, la, lo, note);
+    if (!out(b, err, n))
+        return false;
+    mySt = ST_HELP;
+    save();
+    return true;
+}
+
+bool Chasqui::answerRoll(char *err, size_t n)
+{
+    if (!roll_.seq)
+        return say(err, n, "No roll call to answer"), false;
+    if (roll_.answered)
+        return say(err, n, "Already answered"), false;
+    if (!canSend(err, n))
+        return false;
+    double la = 0, lo = 0;
+    bool has = h.myPos(la, lo);
+    char b[96];
+    chq_make_ans(b, sizeof(b), roll_.seq, mySt, has, la, lo);
+    if (!out(b, err, n))
+        return false;
+    roll_.answered = true;
+    roll_.open = false;
+    return true;
+}
+
+bool Chasqui::mark(int kind, double la, double lo, const char *label, char *err, size_t n)
+{
+    if (kind < 0 || kind >= MK_N || !(la >= -90 && la <= 90 && lo >= -180 && lo <= 180))
+        return say(err, n, "Bad marker"), false;
+    if (!canSend(err, n))
+        return false;
+    static const char A[] = "0123456789abcdefghijklmnopqrstuvwxyz";
+    char id[4] = {};
+    for (int tries = 0;; tries++) { // a fresh id among this runner's own markers
+        uint8_t rnd[3];
+        h.random(rnd, sizeof(rnd));
+        for (int i = 0; i < 3; i++)
+            id[i] = A[rnd[i] % 36];
+        bool used = false;
+        for (int i = 0; i < nm; i++)
+            used |= mk[i].mine && !strcmp(mk[i].id, id);
+        if (!used || tries > 20)
+            break;
+    }
+    char b[120];
+    chq_make_mark(b, sizeof(b), id, kind, la, lo, label);
+    chq_msg_t m;
+    if (!chq_parse(b, &m)) // the coordinates rounded to 0,0, or the like
+        return say(err, n, "Bad marker"), false;
+    if (!out(b, err, n))
+        return false;
+    char me[32];
+    chq_clean(h.myName(), me, sizeof(me));
+    markPut(me, id, kind, m.lat, m.lon, m.note, true);
+    return true;
+}
+
+bool Chasqui::unmark(const char *id, char *err, size_t n)
+{
+    int k = -1;
+    for (int i = 0; i < nm; i++)
+        if (mk[i].mine && id && !strcmp(mk[i].id, id))
+            k = i;
+    if (k < 0)
+        return say(err, n, "Only markers you placed can be removed"), false;
+    if (!canSend(err, n))
+        return false;
+    char b[24];
+    chq_make_unmark(b, sizeof(b), mk[k].id);
+    if (!out(b, err, n))
+        return false;
+    char owner[32];
+    copy(owner, mk[k].owner, sizeof(owner));
+    markDel(owner, id);
+    return true;
+}
+
+void Chasqui::setBeacon(uint8_t minutes)
+{
+    if (minutes != 0 && minutes != 5 && minutes != 10 && minutes != 15)
+        return;
+    beaconMin = minutes;
+    beaconAt = h.ms(); // the first beacon goes a whole gap after it is switched on
+    save();
+    ver++;
+}
+
+void Chasqui::tick(void)
+{
+    const uint32_t now = h.ms();
+    // the team's channel slot, looked up again now and then (a phone app may have moved or removed it)
+    if (on() && after(now, lastFind, 5000)) {
+        lastFind = now;
+        int c = h.findChannel(team_);
+        if (c != chan)
+            chan = c, ver++;
+    }
+    // how busy the channel is: airtime heard and sent over the last minute or so
+    uint32_t air;
+    if (!busyHave) {
+        if (h.airtime(air))
+            busyAt = now, busyAir = air, busyHave = true;
+    } else if (after(now, busyAt, 60000) && h.airtime(air)) {
+        uint32_t span = now - busyAt, used = air - busyAir;
+        busyPct = (uint8_t)(span ? (used >= span ? 100 : (uint64_t)used * 100 / span) : 0);
+        busyAt = now, busyAir = air;
+    }
+    // the beacon: only when switched on; its gap doubled while the channel is busy. A share by hand counts too
+    if (!on() || !beaconMin || chan < 0)
+        return;
+    if (!after(now, beaconAt, beaconMin * 60000u * (busy() ? 2 : 1)))
+        return;
+    beaconAt = now; // no fix (or too soon): the next try is a whole gap later, never a burst
+    char e[8];
+    sharePos(e, sizeof(e));
+}
+
+void Chasqui::distBearing(double la1, double lo1, double la2, double lo2, double &km, int &deg)
+{
+    const double R = 6371.0088, d2r = M_PI / 180.0;
+    double p1 = la1 * d2r, p2 = la2 * d2r, dp = (la2 - la1) * d2r, dl = (lo2 - lo1) * d2r;
+    double a = sin(dp / 2) * sin(dp / 2) + cos(p1) * cos(p2) * sin(dl / 2) * sin(dl / 2);
+    km = 2 * R * atan2(sqrt(a), sqrt(1 - a));
+    double y = sin(dl) * cos(p2), x = cos(p1) * sin(p2) - sin(p1) * cos(p2) * cos(dl);
+    double b = atan2(y, x) / d2r;
+    deg = ((int)lround(b) % 360 + 360) % 360;
+}
+} // namespace hx
