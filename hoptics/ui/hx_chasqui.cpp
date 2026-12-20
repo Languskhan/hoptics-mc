@@ -84,9 +84,11 @@ void Chasqui::begin(void)
 
 int Chasqui::find(void)
 {
-    int c = h.findChannel(team_);
     uint8_t fp[4];
-    return c >= 0 && h.channelPrint(c, fp) && !memcmp(fp, print_, 4) ? c : -1;
+    for (int c = h.findChannel(team_, 0), n = 0; c >= 0 && n < 256; c = h.findChannel(team_, c + 1), n++) // every slot of that name
+        if (h.channelPrint(c, fp) && !memcmp(fp, print_, 4))
+            return c;
+    return -1;
 }
 
 void Chasqui::save(void)
@@ -132,6 +134,7 @@ bool Chasqui::join(const char *name, const char *code, char *err, size_t n)
     beaconMin = 0;
     nr = nm = 0;
     roll_ = Roll{};
+    memset(answered_, 0, sizeof(answered_));
     helpFrom[0] = 0;
     sent = posSent = false;
     save();
@@ -153,6 +156,7 @@ void Chasqui::leave(void)
     mySt = ST_OK;
     nr = nm = 0;
     roll_ = Roll{};
+    memset(answered_, 0, sizeof(answered_));
     helpFrom[0] = 0;
     save();
     ver++;
@@ -299,17 +303,23 @@ bool Chasqui::onMessage(int channel, const char *from, const char *text, int8_t 
         u->st = ST_HELP, u->help = true;
         copy(u->note, m.note, sizeof(u->note));
         break;
-    case CQ_ROLL:
-        // a new roll call (or the same one heard again before it was answered) waits for this runner's answer
-        if (m.seq != roll_.seq || strcmp(roll_.from, who) || !roll_.answered) {
-            if (m.seq != roll_.seq || strcmp(roll_.from, who))
-                roll_.answered = false;
+    case CQ_ROLL: {
+        // a new roll call waits for this runner's answer; one heard again doesn't ask again, and one already
+        // answered (even before another command post's) stays answered
+        const bool same = m.seq == roll_.seq && !strcmp(roll_.from, who);
+        if (!same) {
+            bool done = false;
+            for (const Answered &a : answered_)
+                done |= a.seq == m.seq && !strcmp(a.from, who);
             roll_.seq = m.seq;
             copy(roll_.from, who, sizeof(roll_.from));
             roll_.ms = now;
-            roll_.open = !roll_.answered;
+            roll_.answered = done;
+            roll_.open = !done;
+            roll_.count++;
         }
         break;
+    }
     case CQ_ANS:
         u->st = m.st, u->help = m.st == ST_HELP, u->ansSeq = m.seq;
         break;
@@ -424,6 +434,9 @@ bool Chasqui::answerRoll(char *err, size_t n)
         return false;
     roll_.answered = true;
     roll_.open = false;
+    answered_[answeredAt].seq = roll_.seq;
+    copy(answered_[answeredAt].from, roll_.from, sizeof(answered_[answeredAt].from));
+    answeredAt = (answeredAt + 1) % 4;
     return true;
 }
 

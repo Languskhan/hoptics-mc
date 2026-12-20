@@ -1791,6 +1791,10 @@ bool UITask::feedChannel(const mesh::Packet &pkt)
     for (int c = 0; c < MAX_GROUP_CHANNELS; c++) {
         if (!the_mesh.getChannel(c, d) || !d.name[0] || d.channel.hash[0] != pkt.payload[0])
             continue;
+        // a Chasqui team's channel is the mesh's alone: its copy from the internet is left out, so the radio's own
+        // copy (which drives the team page, a roll call and a NEED HELP) is the one shown, never dropped as a repeat
+        if (app && app->isTeamChannel(c))
+            continue;
         int len = mesh::Utils::MACThenDecrypt(d.channel.secret, data, &pkt.payload[1], pkt.payload_len - 1);
         if (len < 5 || (data[4] >> 2) != 0) // [timestamp 4][text type 1][text]: plain text only
             continue;

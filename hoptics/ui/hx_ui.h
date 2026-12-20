@@ -235,7 +235,7 @@ class App : public Ui
     int chqAsk = 0; // what the box asks: one of ChqAsk
     enum ChqAsk { CA_NONE, CA_HELP, CA_ROLL, CA_ALARM, CA_LEAVE, CA_MARK };
     bool chqOpen = false;
-    uint32_t chqDrawnVer = 0, chqDrawnAt = 0, chqHelpSeen = 0, chqHelpSounded = 0, chqRollShown = 0;
+    uint32_t chqDrawnVer = 0, chqDrawnAt = 0, chqHelpSeen = 0, chqHelpSounded = 0, chqSoundAt = 0, chqRollShown = 0;
     void chqStart(void);
     void chqTick(uint32_t t);
     void buildChq(void);
@@ -430,6 +430,7 @@ class App : public Ui
     void kbHide(void);
     bool kbFor(lv_obj_t *ta) const; // the keyboard is open, typing into ta
     bool chqSend(int channel, const char *wire, const char *shown); // a Chasqui line out (hx_ui_chasqui.inc)
+    bool isTeamChannel(int channel) const { return chq && chqLevel && chq->on() && chq->channel() == channel; }
     friend struct HarnessAccess; // desktop screenshot harness only
 };
 

@@ -19,11 +19,11 @@ struct App::ChqHost : ChasquiHost {
         la = x / 1e6, lo = y / 1e6;
         return true;
     }
-    int findChannel(const char *n) override
+    int findChannel(const char *n, int from) override
     {
         Channel c;
         for (size_t i = 0; i < a.m.channelCount(); i++)
-            if (a.m.channelAt(i, c) && !strncmp(c.name, n, sizeof(c.name) - 1))
+            if (a.m.channelAt(i, c) && c.index >= from && !strncmp(c.name, n, sizeof(c.name) - 1))
                 return c.index;
         return -1;
     }
@@ -70,7 +70,7 @@ const char *chqCompass(int deg)
 // how long ago, from ticks: "now", "4 min", "2 h"
 void chqAge(uint32_t then, char *o, size_t n)
 {
-    const uint32_t s = (uint32_t)std::max<int32_t>(0, (int32_t)(lv_tick_get() - then)) / 1000;
+    const uint32_t s = (lv_tick_get() - then) / 1000; // unsigned: weeks old reads as weeks, not "now"
     if (s < 60)
         snprintf(o, n, "now");
     else if (s < 3600)
@@ -177,6 +177,7 @@ void App::chqMoreCard(lv_obj_t *parent)
             const bool ok = self->chq->join(lv_textarea_get_text(self->chqName), lv_textarea_get_text(self->chqCode), err, sizeof(err));
             if (ok) {
                 lv_textarea_set_text(self->chqCode, ""); // the code doesn't stay in a text field
+                self->chqHelpSeen = self->chqHelpSounded = self->chq->helpCount();
                 self->kbHide();
             }
             self->chqSay(ok, LV_SYMBOL_OK " Joined. Set your status on the team page.", err);
@@ -599,7 +600,11 @@ void App::chqRender(void)
             prefer = lv_obj_get_child(chqList, std::min<int32_t>(keepRow, (int32_t)lv_obj_get_child_count(chqList) - 1));
         else if (keepMark >= 0 && chqMarkList && (uint32_t)keepMark < lv_obj_get_child_count(chqMarkList))
             prefer = lv_obj_get_child(lv_obj_get_child(chqMarkList, keepMark), -1);
-        refocus(prefer ? prefer : (keep && keepRow < 0 && keepMark < 0 ? keep : nullptr));
+        // only for the keys: a preferred object is focused and scrolled to, which would pull a page scrolled by touch
+        // back up every time it redraws
+        if (prefer && !lv_obj_has_flag(prefer, LV_OBJ_FLAG_CLICKABLE))
+            prefer = nullptr; // a removed marker's neighbour without an X: its label
+        refocus(keysUsed ? (prefer ? prefer : (keep && keepRow < 0 && keepMark < 0 ? keep : nullptr)) : nullptr);
     }
 }
 
@@ -703,6 +708,7 @@ void App::chqAnswer(bool yes)
             break;
         case CA_LEAVE:
             chq->leave();
+            chqHelpSeen = chqHelpSounded = chq->helpCount(); // an alarm still waiting goes with the team
             closeChq();
             toast("Left the team");
             break;
@@ -743,8 +749,9 @@ void App::chqTick(uint32_t t)
     // a teammate's NEED HELP: sounds and wakes the radio at once. Its box waits for the lock screen to be unlocked
     // (never unlocked for it: pocket taps could then send) and for a question already open to be answered
     if (chq->helpCount() != chqHelpSeen) {
-        if (chq->helpCount() != chqHelpSounded) {
+        if (chq->helpCount() != chqHelpSounded && (!chqSoundAt || t - chqSoundAt >= 5000)) { // 5 s apart at most
             chqHelpSounded = chq->helpCount();
+            chqSoundAt = t | 1;
             wake();
             m.playSound(3, std::max(70, m.uiPref("vol", 60)));
             if (!boxFree || lockObj)
@@ -758,9 +765,8 @@ void App::chqTick(uint32_t t)
     }
     // a new roll call asks once (it stays on the team page until answered), when the box is free and unlocked
     const Chasqui::Roll &rl = chq->roll();
-    const uint32_t rollKey = ((uint32_t)rl.seq << 8) ^ (uint32_t)(uint8_t)rl.from[0];
-    if (rl.open && rl.seq && rollKey != chqRollShown && boxFree && !lockObj) {
-        chqRollShown = rollKey;
+    if (rl.open && rl.seq && rl.count != chqRollShown && boxFree && !lockObj) {
+        chqRollShown = rl.count;
         wake();
         if (m.uiPref("snd", 1) > 0)
             m.playSound(2, m.uiPref("vol", 60));

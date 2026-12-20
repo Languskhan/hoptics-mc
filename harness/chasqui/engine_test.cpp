@@ -22,7 +22,7 @@ struct Host : hx::ChasquiHost {
     uint32_t ms() override { return t; }
     const char *myName() override { return "Runner One"; }
     bool myPos(double &a, double &b) override { if (!fix) return false; a = la, b = lo; return true; }
-    int findChannel(const char *n) override { for (size_t i = 0; i < ch.size(); i++) if (ch[i].name == n) return (int)i; return -1; }
+    int findChannel(const char *n, int from) override { for (size_t i = from < 0 ? 0 : from; i < ch.size(); i++) if (ch[i].name == n) return (int)i; return -1; }
     bool channelPrint(int i, uint8_t out[4]) override { if (i < 0 || i >= (int)ch.size() || ch[i].name.empty()) return false; for (int b = 0; b < 4; b++) out[b] = ch[i].key[b] ^ ch[i].key[b + 4] ^ 0xA5; return true; }
     int addChannel(const char *n, const uint8_t k[16]) override {
         uint8_t any = 0; for (int i = 0; i < 16; i++) any |= k[i];
@@ -218,6 +218,18 @@ int main()
         h.ch[0].key[0] ^= 1; h.t += 10000; c.tick(); CHECK(c.channel() == -1 && !c.setStatus(ST_OK, err, sizeof err));
         size_t before = h.sent.size(); c.leave(); CHECK(!h.ch[0].name.empty() && h.sent.size() == before); // and Leave didn't remove it
         Host h2; hx::Chasqui c2(h2); CHECK(!c2.join("Ridge", "0000-0000-0000-0000-0000-0000-00", err, sizeof err) && !c2.on());
+    }
+    { // ---- round 2: two command posts' roll calls interleaving, and a second channel of the team's name
+        Host h; hx::Chasqui c(h); c.join("Ridge", code, err, sizeof err);
+        c.onMessage(0, "Alpha", "^R 1", 1, false, sh, sizeof sh); uint32_t n1 = c.roll().count;
+        CHECK(c.answerRoll(err, sizeof err));
+        h.t += 5000; c.onMessage(0, "Bravo", "^R 1", 1, false, sh, sizeof sh); CHECK(c.roll().open && c.roll().count == n1 + 1);
+        h.t += 5000; c.onMessage(0, "Alpha", "^R 1", 1, false, sh, sizeof sh); CHECK(!c.roll().open && c.roll().answered);
+        h.t += 5000; CHECK(!c.answerRoll(err, sizeof err));
+        c.onMessage(0, "Adam", "^R 1", 1, false, sh, sizeof sh); CHECK(c.roll().open && c.roll().count == n1 + 3); // another sender, same letter
+        // the team's slot moved after another channel of the same name
+        Host h2; hx::Chasqui c2(h2); c2.join("Ridge", code, err, sizeof err);
+        h2.ch[5] = h2.ch[0]; h2.ch[0].name = "Ridge"; h2.ch[0].key[3] ^= 0x55; h2.t += 10000; c2.tick(); CHECK(c2.channel() == 5);
     }
     { // ---- distance and bearing
         double km; int deg;

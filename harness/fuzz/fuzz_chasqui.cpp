@@ -15,7 +15,7 @@ struct Host : hx::ChasquiHost {
     uint32_t ms() override { return t; }
     const char *myName() override { return "Me"; }
     bool myPos(double &a, double &b) override { a = 38.6, b = -121.2; return true; }
-    int findChannel(const char *n) override { return !strcmp(n, "Team") ? 0 : -1; }
+    int findChannel(const char *n, int from) override { return !strcmp(n, "Team") && from <= 0 ? 0 : -1; }
     int addChannel(const char *, const uint8_t *) override { return 0; }
     bool removeChannel(int) override { return true; }
     bool channelPrint(int i, uint8_t out[4]) override { memset(out, 1, 4); return i == 0; }

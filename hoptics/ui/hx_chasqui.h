@@ -20,7 +20,7 @@ class ChasquiHost
     virtual uint32_t ms() = 0;                                     // a millisecond tick (wraps)
     virtual const char *myName() = 0;                              // this node's name
     virtual bool myPos(double &lat, double &lon) = 0;              // the GPS fix, false: none
-    virtual int findChannel(const char *name) = 0;                 // the channel slot with this name, -1 none
+    virtual int findChannel(const char *name, int from) = 0;       // the first slot >= from with this name, -1 none
     // add a private channel: its slot; -1 no free slot, -2 a channel with that name (and another key) is there,
     // -3 a key no team may use (all zeros, Public's, or one another channel already has)
     virtual int addChannel(const char *name, const uint8_t key[16]) = 0;
@@ -65,6 +65,7 @@ class Chasqui
         char from[32];
         uint32_t ms;
         bool answered, open;       // open: waiting for this runner's answer on the screen
+        uint32_t count;            // goes up with each new roll call (a new number, or a new sender)
     };
 
     explicit Chasqui(ChasquiHost &h) : h(h) {}
@@ -126,6 +127,11 @@ class Chasqui
     Mark mk[kMarks] = {};
     int nm = 0;
     Roll roll_ = {};
+    struct Answered {
+        uint16_t seq;
+        char from[32];
+    } answered_[4] = {}; // the last roll calls answered: one answer each, even when two command posts interleave
+    int answeredAt = 0;
     uint32_t helpN = 0, ver = 0;
     char helpFrom[32] = {};
     uint32_t lastSend = 0, lastPos = 0, lastFind = 0, beaconAt = 0, busyAt = 0, busyAir = 0;
