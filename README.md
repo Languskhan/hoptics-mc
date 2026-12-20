@@ -79,6 +79,14 @@ build by channel (Stable, Beta, Testing) and checks each file before it installs
   act on, not a lab measurement: to prove a filter, compare the floor, the repeaters you hear and their SNR at the
   same hours a day before and a day after fitting it. **Save test report** on the web page's Site check tab saves a
   file for the community test (no names, keys or position in it).
+- **Chasqui team** (beta; T-Deck Plus, ThinkNode M9, Heltec V4 / V4-R8 kits): the runner's side of the Hoptics P4
+  Console's team picture, over the mesh only. Join with the team name and code from the command post (More > Messages >
+  CHASQUI TEAM), then from the team page: your status (OK, MOVE, RALLY, OUT) in one tap, share your position, NEED HELP
+  (asked first), answer a roll call, and see your teammates with their status, distance and direction. A teammate's
+  NEED HELP wakes the radio with an alarm. An optional position beacon (off by default) sends every 5, 10 or 15 minutes,
+  twice as far apart when the mesh is busy. The T-Deck Plus also shows markers, can drop its own, and puts teammates
+  and markers on the map. Nothing is sent unless you tap something (or switch the beacon on). How-to:
+  [docs/CHASQUI.md](docs/CHASQUI.md).
 - **Settings** (the More tab): quick switches for Wi-Fi, Bluetooth, GPS and sound (tap to flip, hold for
   their page), then six categories, each showing what it's set to: **Radio** (presets or a custom radio, asked
   before they change anything; path hash size; region), **Messages** (auto-add rules, telemetry privacy),
