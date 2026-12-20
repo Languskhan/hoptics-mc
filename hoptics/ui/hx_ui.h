@@ -235,7 +235,7 @@ class App : public Ui
     int chqAsk = 0; // what the box asks: one of ChqAsk
     enum ChqAsk { CA_NONE, CA_HELP, CA_ROLL, CA_ALARM, CA_LEAVE, CA_MARK };
     bool chqOpen = false;
-    uint32_t chqDrawnVer = 0, chqDrawnAt = 0, chqHelpSeen = 0, chqRollShown = 0;
+    uint32_t chqDrawnVer = 0, chqDrawnAt = 0, chqHelpSeen = 0, chqHelpSounded = 0, chqRollShown = 0;
     void chqStart(void);
     void chqTick(uint32_t t);
     void buildChq(void);

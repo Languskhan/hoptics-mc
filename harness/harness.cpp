@@ -215,6 +215,7 @@ class Fake : public hx::Model
     }
     bool removeChannel(uint8_t i) override { if (i >= channels.size()) return false; channels.erase(channels.begin() + i); return true; }
     bool channelTeamCode(uint8_t, char out[34]) const override { chq_code_make(teamKey, out); return true; }
+    bool channelPrint(uint8_t i, uint8_t out[4]) const override { if (i >= channels.size()) return false; memcpy(out, teamKey, 4); return true; }
     uint8_t teamKey[16] = {};
     void randomBytes(uint8_t *o, size_t n) override { for (size_t i = 0; i < n; i++) o[i] = (uint8_t)rand(); }
     bool resetPath(const uint8_t *) override { return true; }

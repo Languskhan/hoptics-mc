@@ -1886,6 +1886,8 @@ void App::msgAction(int a)
         return openNode(key);
     }
     case A_RESEND: {
+        if (!l.text.compare(0, 10, "[Chasqui] ")) // its words, not its code: send it again from the team page
+            return toast("Send it again from the team page"), refocus(chatInput);
         const uint32_t id = sendLine(chatKey, l.text.c_str());
         addLine(conv(chatKey).lines.back());
         toast(id ? LV_SYMBOL_REFRESH " Sent again" : "Couldn't send: the radio is busy, try again");
@@ -2238,10 +2240,14 @@ void App::onMessage(const Message &msg)
     // a Chasqui line on the team's channel: read as words; it updates the team, and makes no sound or toast of its
     // own (a roll call and a teammate's NEED HELP ask in their own box)
     char shown[160];
+    int kind = CQ_NONE;
     const bool team = chq && chqLevel && !msg.conv.dm && msg.text &&
-                      chq->onMessage(msg.conv.channel, msg.from, msg.text, msg.viaNet ? -2 : msg.pathLen, shown, sizeof(shown));
+                      chq->onMessage(msg.conv.channel, msg.from, msg.text, msg.pathLen, msg.viaNet, shown, sizeof(shown), &kind);
     if (team)
         l.text = shown;
+    // positions, statuses and answers are the team page's: they don't ring or count as unread. Reports and markers
+    // are for reading, so they do; a roll call and a NEED HELP have their own box
+    const bool quiet = team && kind != CQ_REPORT && kind != CQ_MARK;
     l.time = msg.time ? msg.time : m.now();
     l.hops = msg.viaNet ? -2 : msg.pathLen;
     if (!msg.viaNet)
@@ -2255,14 +2261,12 @@ void App::onMessage(const Message &msg)
     bool visible = chatOpen && chatKey == msg.conv && awake;
     // a sound for messages heard on the radio (not the internet feed's copies), as set under More > Sound
     const int tone = m.uiPref("snd", 1);
-    if (tone > 0 && !team && !msg.viaNet && (msg.conv.dm || m.uiPref("snd_all", 1)))
+    if (tone > 0 && !quiet && !msg.viaNet && (msg.conv.dm || m.uiPref("snd_all", 1)))
         m.playSound(tone, m.uiPref("vol", 60));
     if (visible) {
         addLine(c.lines.back());
-    } else if (team) {
-        c.unread++;
-        if (chqOpen)
-            chqRender();
+    } else if (quiet) {
+        // the team page redraws itself (App::chqTick)
     } else {
         c.unread++;
         std::string b = mentions(l.text, m.nodeName()) ? "@ " : ""; // a mention of this node says so first
@@ -5456,7 +5460,7 @@ void App::goBack(void)
 {
     if (kb && !lv_obj_has_flag(kb, LV_OBJ_FLAG_HIDDEN))
         return kbHide(); // Back closes the keyboard first
-    if (topOverlay() == chqBox)
+    if (chqBox && topOverlay() == chqBox)
         chqAnswer(false);
     else if (topOverlay() == msgBox)
         closeMsgMenu();
@@ -5464,7 +5468,7 @@ void App::goBack(void)
         closeChat();
     else if (rm)
         closeRemote();
-    else if (topOverlay() == chqOv)
+    else if (chqOv && topOverlay() == chqOv)
         closeChq();
     else if (topOverlay() == nodeOv)
         closeNode();
@@ -5520,6 +5524,7 @@ void App::lock(void)
     if (lockObj || !scr)
         return;
     kbHide();
+    chqRefreshMore(); // a team code left showing is hidden
     lockObj = plain(scr);
     lv_obj_set_size(lockObj, W(), H());
     lv_obj_set_style_bg_color(lockObj, C_BG, 0);

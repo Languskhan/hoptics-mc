@@ -23,7 +23,10 @@ struct Host : hx::ChasquiHost {
     const char *myName() override { return "Runner One"; }
     bool myPos(double &a, double &b) override { if (!fix) return false; a = la, b = lo; return true; }
     int findChannel(const char *n) override { for (size_t i = 0; i < ch.size(); i++) if (ch[i].name == n) return (int)i; return -1; }
+    bool channelPrint(int i, uint8_t out[4]) override { if (i < 0 || i >= (int)ch.size() || ch[i].name.empty()) return false; for (int b = 0; b < 4; b++) out[b] = ch[i].key[b] ^ ch[i].key[b + 4] ^ 0xA5; return true; }
     int addChannel(const char *n, const uint8_t k[16]) override {
+        uint8_t any = 0; for (int i = 0; i < 16; i++) any |= k[i];
+        if (!any) return -3;
         int f = -1;
         for (size_t i = 0; i < ch.size(); i++) {
             if (ch[i].name == n) return memcmp(ch[i].key, k, 16) ? -2 : (int)i;
@@ -95,47 +98,47 @@ int main()
     }
     { // ---- incoming: teammates, roll call, HELP alarm, markers
         Host h; hx::Chasqui c(h); c.join("Ridge", code, err, sizeof err);
-        CHECK(!c.onMessage(1, "Bo", "^S MOVE", 1, sh, sizeof sh)); // another channel
-        CHECK(!c.onMessage(0, "Bo", "hello", 1, sh, sizeof sh));   // ordinary chat
-        CHECK(c.onMessage(0, "Bo", "^P 38.7,-121.1 MOVE", 2, sh, sizeof sh) && c.runnerCount() == 1);
+        CHECK(!c.onMessage(1, "Bo", "^S MOVE", 1, false, sh, sizeof sh)); // another channel
+        CHECK(!c.onMessage(0, "Bo", "hello", 1, false, sh, sizeof sh));   // ordinary chat
+        CHECK(c.onMessage(0, "Bo", "^P 38.7,-121.1 MOVE", 2, false, sh, sizeof sh) && c.runnerCount() == 1);
         CHECK(!strcmp(sh, "[Chasqui] Position 38.70000,-121.10000 \xC2\xB7 MOVE"));
         const hx::Chasqui::Runner &b = c.runner(0); CHECK(!strcmp(b.name, "Bo") && b.hasPos && b.st == ST_MOVE && b.hops == 2);
         h.t += 10;
-        CHECK(c.onMessage(0, "Cy", "^S RALLY at the gate", -1, sh, sizeof sh) && c.runnerCount() == 2 && !strcmp(c.runner(0).name, "Cy"));
+        CHECK(c.onMessage(0, "Cy", "^S RALLY at the gate", -1, false, sh, sizeof sh) && c.runnerCount() == 2 && !strcmp(c.runner(0).name, "Cy"));
         uint32_t hn = c.helpCount();
-        CHECK(c.onMessage(0, "Bo", "^H - fell", 3, sh, sizeof sh) && c.helpCount() == hn + 1 && !strcmp(c.lastHelp(), "Bo"));
+        CHECK(c.onMessage(0, "Bo", "^H - fell", 3, false, sh, sizeof sh) && c.helpCount() == hn + 1 && !strcmp(c.lastHelp(), "Bo"));
         CHECK(!strcmp(c.runner(0).name, "Bo") && c.runner(0).help); // HELP first
-        CHECK(c.onMessage(0, "Bo", "^S OK", 3, sh, sizeof sh) && !c.runner(0).help);
+        CHECK(c.onMessage(0, "Bo", "^S OK", 3, false, sh, sizeof sh) && !c.runner(0).help);
         // roll call: one answer each
         CHECK(!c.answerRoll(err, sizeof err));
-        CHECK(c.onMessage(0, "Base", "^R 12", 1, sh, sizeof sh) && c.roll().seq == 12 && c.roll().open);
+        CHECK(c.onMessage(0, "Base", "^R 12", 1, false, sh, sizeof sh) && c.roll().seq == 12 && c.roll().open);
         CHECK(c.answerRoll(err, sizeof err) && h.sent.back() == "^A 12 OK 38.67890,-121.22580" && !c.roll().open);
         h.t += 5000; CHECK(!c.answerRoll(err, sizeof err));
-        CHECK(c.onMessage(0, "Base", "^R 12", 1, sh, sizeof sh) && !c.roll().open); // heard again: still answered
-        CHECK(c.onMessage(0, "Base", "^R 13", 1, sh, sizeof sh) && c.roll().open);
+        CHECK(c.onMessage(0, "Base", "^R 12", 1, false, sh, sizeof sh) && !c.roll().open); // heard again: still answered
+        CHECK(c.onMessage(0, "Base", "^R 13", 1, false, sh, sizeof sh) && c.roll().open);
         h.fix = false; CHECK(c.answerRoll(err, sizeof err) && h.sent.back() == "^A 13 OK"); h.fix = true;
         // markers
-        CHECK(c.onMessage(0, "Base", "^M a1z WATER 38.5,-121.5 Spring", 1, sh, sizeof sh) && c.markCount() == 1);
-        CHECK(c.onMessage(0, "Base", "^M a1z MED 38.5,-121.6", 1, sh, sizeof sh) && c.markCount() == 1 && c.markAt(0).kind == MK_MED);
-        CHECK(c.onMessage(0, "Cy", "^M a1z HAZ 38.4,-121.6", 1, sh, sizeof sh) && c.markCount() == 2); // same id, another owner
+        CHECK(c.onMessage(0, "Base", "^M a1z WATER 38.5,-121.5 Spring", 1, false, sh, sizeof sh) && c.markCount() == 1);
+        CHECK(c.onMessage(0, "Base", "^M a1z MED 38.5,-121.6", 1, false, sh, sizeof sh) && c.markCount() == 1 && c.markAt(0).kind == MK_MED);
+        CHECK(c.onMessage(0, "Cy", "^M a1z HAZ 38.4,-121.6", 1, false, sh, sizeof sh) && c.markCount() == 2); // same id, another owner
         CHECK(!c.unmark("a1z", err, sizeof err)); // not ours
-        CHECK(c.onMessage(0, "Base", "^M a1z DEL", 1, sh, sizeof sh) && c.markCount() == 1);
+        CHECK(c.onMessage(0, "Base", "^M a1z DEL", 1, false, sh, sizeof sh) && c.markCount() == 1);
         h.t += 5000; CHECK(c.mark(MK_HAZ, 38.61, -121.21, "Washout", err, sizeof err) && c.markCount() == 2);
         const hx::Chasqui::Mark &mine = c.markAt(1); CHECK(mine.mine && !strcmp(mine.owner, "Runner One") && !strcmp(mine.label, "Washout"));
         std::string id = mine.id;
         h.t += 5000; CHECK(c.unmark(id.c_str(), err, sizeof err) && h.sent.back() == "^M " + id + " DEL" && c.markCount() == 1);
         h.t += 5000; CHECK(!c.mark(MK_N, 38, -121, "", err, sizeof err) && !c.mark(MK_CP, 91, 0, "", err, sizeof err) && !c.mark(MK_CP, 0.000001, 0, "", err, sizeof err));
         // full tables make room, never grow
-        for (int i = 0; i < 100; i++) { char n[16], t[64]; snprintf(n, sizeof n, "R%d", i); snprintf(t, sizeof t, "^M %03d CP 38.%d,-121.1", i, i % 10 + 1); h.t += 1; c.onMessage(0, n, t, 1, sh, sizeof sh); }
+        for (int i = 0; i < 100; i++) { char n[16], t[64]; snprintf(n, sizeof n, "R%d", i); snprintf(t, sizeof t, "^M %03d CP 38.%d,-121.1", i, i % 10 + 1); h.t += 1; c.onMessage(0, n, t, 1, false, sh, sizeof sh); }
         CHECK(c.runnerCount() == hx::Chasqui::kRunners && c.markCount() == hx::Chasqui::kMarks);
         // a runner calling for help keeps a place
         bool boThere = false; for (int i = 0; i < c.runnerCount(); i++) boThere |= !strcmp(c.runner(i).name, "Bo");
         CHECK(!boThere); // Bo had cleared HELP: room was made
         // names are cleaned; an empty one files nothing
         int before = c.runnerCount();
-        CHECK(c.onMessage(0, "", "^S OK", 1, sh, sizeof sh) && c.runnerCount() == before);
+        CHECK(c.onMessage(0, "", "^S OK", 1, false, sh, sizeof sh) && c.runnerCount() == before);
         h.t += 1;
-        CHECK(c.onMessage(0, "Ev\x01il\x1b[2J", "^S OK", 1, sh, sizeof sh) && !strcmp(c.runner(0).name, "Ev il [2J"));
+        CHECK(c.onMessage(0, "Ev\x01il\x1b[2J", "^S OK", 1, false, sh, sizeof sh) && !strcmp(c.runner(0).name, "Ev il [2J"));
     }
     { // ---- beacon: off by default, its gap, doubled when busy, and never a burst
         Host h; hx::Chasqui c(h); c.join("Ridge", code, err, sizeof err);
@@ -166,13 +169,15 @@ int main()
         h.t += 600000; c.tick(); CHECK(h.sent.size() == m && !c.setStatus(ST_OK, err, sizeof err));
     }
     { // ---- the saved file is hostile too
-        const char *bad[] = {"v2\tRidge\t5\t0", "v1\t#Ridge\t5\t0", "v1\tRidge\t5", "v1\t\t5\t0", "v1\tRidge\t99999999999999999999\t0"};
+        const char *bad[] = {"v2\tRidge\t5\t0\t01234567", "v1\t#Ridge\t5\t0\t01234567", "v1\tRidge\t5\t0", "v1\t\t5\t0\t01234567",
+                             "v1\tRidge\t99999999999999999999\t0\t01234567", "v1\tRidge\t5\t0\t0123456g", "v1\tRidge\t5\t0\t0123456"};
         for (const char *b : bad) { Host h; h.file = b; hx::Chasqui c(h); c.begin(); if (!strncmp(b, "v1\tRidge\t9", 10)) CHECK(c.on() && c.beacon() == 0); else CHECK(!c.on()); }
-        Host h; h.file = "v1\tRidge\t15\t7"; hx::Chasqui c(h); c.begin(); CHECK(c.on() && c.beacon() == 15 && c.myStatus() == ST_OK && c.channel() == -1);
+        Host h; h.file = "v1\tRidge\t15\t7\t0a0b0c0d"; hx::Chasqui c(h); c.begin(); CHECK(c.on() && c.beacon() == 15 && c.myStatus() == ST_OK && c.channel() == -1);
         h.file = std::string(300, 'v'); hx::Chasqui c2(h); c2.begin(); CHECK(!c2.on());
         srand(7);
         for (int r = 0; r < 20000; r++) {
             std::string j; int n = rand() % 80; for (int i = 0; i < n; i++) j += (char)(rand() % 3 ? "v1\tR5 0#"[rand() % 8] : rand() % 256);
+            if (rand() % 2) j += "\t0a0b0c0d";
             Host hh; hh.file = j; hx::Chasqui cc(hh); cc.begin(); if (cc.on()) CHECK(hx::Chasqui::nameOk(cc.team()));
         }
     }
@@ -184,11 +189,35 @@ int main()
             if (n > 2 && rand() % 2) { t[0] = '^'; t[1] = "PSHRAMTX"[rand() % 8]; t[2] = ' '; }
             int fn = rand() % 47; for (int i = 0; i < fn; i++) f[i] = (char)(rand() % 255 + 1); f[fn] = 0;
             h.t += (uint32_t)rand();
-            if (c.onMessage(0, f, t, (int8_t)(rand() % 300 - 150), sh, sizeof sh)) CHECK(strlen(sh) < sizeof sh);
+            if (c.onMessage(0, f, t, (int8_t)(rand() % 300 - 150), false, sh, sizeof sh)) CHECK(strlen(sh) < sizeof sh);
             if (r % 1000 == 0) { c.tick(); char e[96]; c.answerRoll(e, sizeof e); }
         }
         CHECK(c.runnerCount() <= hx::Chasqui::kRunners && c.markCount() <= hx::Chasqui::kMarks);
         for (int i = 0; i < c.runnerCount(); i++) CHECK(strlen(c.runner(i).name) < 32 && strlen(c.runner(i).note) < CHQ_NOTE);
+    }
+    { // ---- review fixes: the internet feed, the alarm's limit, weeks without a send, a list full of callers,
+      // keys no team may use, and a channel of the same name with another key
+        Host h; hx::Chasqui c(h); c.join("Ridge", code, err, sizeof err);
+        uint32_t hn = c.helpCount();
+        CHECK(c.onMessage(0, "Bo", "^H - fell", 1, true, sh, sizeof sh) && c.helpCount() == hn && c.runnerCount() == 0); // feed: words only
+        CHECK(c.onMessage(0, "Base", "^R 5", 1, true, sh, sizeof sh) && !c.roll().seq);
+        CHECK(c.onMessage(0, "Bo", "^H - fell", 1, false, sh, sizeof sh) && c.helpCount() == hn + 1);
+        h.t += 1000; c.onMessage(0, "Bo", "^H - fell", 1, false, sh, sizeof sh); CHECK(c.helpCount() == hn + 1); // same caller, soon after
+        h.t += 60000; c.onMessage(0, "Bo", "^H - fell", 1, false, sh, sizeof sh); CHECK(c.helpCount() == hn + 2); // a minute on: again
+        c.onMessage(0, "Bo", "^S OK", 1, false, sh, sizeof sh); c.onMessage(0, "Bo", "^H -", 1, false, sh, sizeof sh); CHECK(c.helpCount() == hn + 3); // a new call
+        // 25 days without sending: HELP still goes at once
+        CHECK(c.setStatus(ST_OK, err, sizeof err));
+        h.t += 25u * 86400000u; CHECK(c.help("", err, sizeof err));
+        h.t += 25u * 86400000u; CHECK(c.sharePos(err, sizeof err));
+        // 24 made-up callers can't hide a real one
+        for (int i = 0; i < 30; i++) { char n[16]; snprintf(n, sizeof n, "Fake%d", i); h.t += 10; c.onMessage(0, n, "^H -", 1, false, sh, sizeof sh); }
+        hn = c.helpCount(); h.t += 10;
+        CHECK(c.onMessage(0, "Real", "^H 38.6,-121.2 hurt", 1, false, sh, sizeof sh) && c.helpCount() == hn + 1 && !strcmp(c.lastHelp(), "Real"));
+        bool real = false; for (int i = 0; i < c.runnerCount(); i++) real |= !strcmp(c.runner(i).name, "Real"); CHECK(real);
+        // the team's channel replaced by one of the same name and another key: nothing goes out on it
+        h.ch[0].key[0] ^= 1; h.t += 10000; c.tick(); CHECK(c.channel() == -1 && !c.setStatus(ST_OK, err, sizeof err));
+        size_t before = h.sent.size(); c.leave(); CHECK(!h.ch[0].name.empty() && h.sent.size() == before); // and Leave didn't remove it
+        Host h2; hx::Chasqui c2(h2); CHECK(!c2.join("Ridge", "0000-0000-0000-0000-0000-0000-00", err, sizeof err) && !c2.on());
     }
     { // ---- distance and bearing
         double km; int deg;

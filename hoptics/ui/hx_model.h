@@ -311,9 +311,12 @@ class Model
     // when the name is no good or every channel slot is taken. Already joined: its index
     virtual int joinHashChannel(const char *name) { (void)name; return -1; }
     // a private channel (a Chasqui team): its slot; -1 when every slot is taken, -2 when a channel of that name with
-    // another key is there. The same name and key: its slot. The key is only kept in the radio's channel table
+    // another key is there, -3 for a key no team may use (all zeros, Public's, or another channel's). The same name
+    // and key: its slot. The key is only kept in the radio's channel table
     virtual int addPrivateChannel(const char *name, const uint8_t key[16]) { (void)name, (void)key; return -1; }
     virtual bool removeChannel(uint8_t index) { (void)index; return false; } // the slot is emptied, as the apps do
+    // the first 4 bytes of SHA-256 of a channel's key: tells one channel from another of the same name
+    virtual bool channelPrint(uint8_t index, uint8_t out[4]) const { (void)index, (void)out; return false; }
     // a private channel's 128-bit key as a Chasqui team code ("XXXX-...-XX"), to show on this screen only (never
     // on the web page); false for 256-bit keys and empty slots
     virtual bool channelTeamCode(uint8_t index, char out[34]) const { (void)index, (void)out; return false; }

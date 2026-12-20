@@ -21,8 +21,12 @@ class ChasquiHost
     virtual const char *myName() = 0;                              // this node's name
     virtual bool myPos(double &lat, double &lon) = 0;              // the GPS fix, false: none
     virtual int findChannel(const char *name) = 0;                 // the channel slot with this name, -1 none
-    // add a private channel: its slot; -1 no free slot, -2 a channel with that name (and another key) is there
+    // add a private channel: its slot; -1 no free slot, -2 a channel with that name (and another key) is there,
+    // -3 a key no team may use (all zeros, Public's, or one another channel already has)
     virtual int addChannel(const char *name, const uint8_t key[16]) = 0;
+    // a channel's key fingerprint (the start of SHA-256 of it: tells the team's channel from another of the same
+    // name, and tells nothing about the key); false: no such channel
+    virtual bool channelPrint(int index, uint8_t out[4]) = 0;
     virtual bool removeChannel(int index) = 0;
     virtual bool channelCode(int index, char out[34]) = 0;         // a private 128-bit channel's key as a team code
     // send one line on a channel; shown: how the chat shows it (the wire text read as words)
@@ -37,7 +41,7 @@ class Chasqui
 {
   public:
     static constexpr int kRunners = 24, kMarks = 32;
-    static constexpr uint32_t kGapMs = 3000, kPosGapMs = 20000;
+    static constexpr uint32_t kGapMs = 3000, kPosGapMs = 20000, kAlarmGapMs = 60000;
     struct Runner {
         char name[32];
         uint8_t st;                // ST_*
@@ -46,6 +50,7 @@ class Chasqui
         uint32_t seenMs, posMs;    // ticks of its last message, of its last position
         int8_t hops;               // -1 unknown
         uint16_t ansSeq;           // the last roll call it answered (0 none)
+        uint32_t alarmMs;          // when its NEED HELP last sounded the alarm (0 never)
         char note[CHQ_NOTE];
     };
     struct Mark {
@@ -74,8 +79,11 @@ class Chasqui
     bool code(char out[34]) const;
 
     // ---- in: a channel message (text without "Name: "). True: a Chasqui line on the team channel, read as words
-    // in shown. The sender's name is a claim inside the team: anyone with the code can send as any name
-    bool onMessage(int channel, const char *from, const char *text, int8_t hops, char *shown, size_t n);
+    // in shown, and its type (CQ_*) in type. The sender's name is a claim inside the team: anyone with the code can
+    // send as any name. viaNet: it came over the internet feed, not the radio: shown as words, nothing more (the team
+    // picture is the mesh's alone)
+    bool onMessage(int channel, const char *from, const char *text, int8_t hops, bool viaNet, char *shown, size_t n,
+                   int *type = nullptr);
     bool describe(int channel, const char *text, char *shown, size_t n) const; // same words, nothing recorded
 
     // ---- out: true = sent; false and err says why (no team, too soon, no GPS fix...)
@@ -109,6 +117,7 @@ class Chasqui
   private:
     ChasquiHost &h;
     char team_[24] = {};
+    uint8_t print_[4] = {}; // the team channel's key fingerprint
     int chan = -1;
     uint8_t mySt = ST_OK, beaconMin = 0;
     Runner r[kRunners] = {};
@@ -124,7 +133,8 @@ class Chasqui
     uint8_t busyPct = 0;
     void save(void);
     void sortRunners(void);
-    Runner *runnerFor(const char *name);
+    Runner *runnerFor(const char *name, bool help);
+    int find(void); // the team channel's slot now: its name and its key fingerprint, -1 if it's gone
     void markPut(const char *owner, const char *id, int kind, double la, double lo, const char *label, bool mine);
     void markDel(const char *owner, const char *id);
     bool canSend(char *err, size_t n);

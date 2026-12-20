@@ -33,6 +33,7 @@
 #include <SHA256.h>
 #include <esp_heap_caps.h>
 #include <mbedtls/platform.h>
+#include <mbedtls/platform_util.h>
 #include <target.h>
 #include <algorithm>
 #include <cmath>
@@ -950,8 +951,8 @@ uint32_t UITask::sendText(const hx::ConvKey &to, const char *text)
         return ack;
     }
     ChannelDetails d;
-    if (!the_mesh.getChannel(to.channel, d))
-        return 0;
+    if (!the_mesh.getChannel(to.channel, d) || !d.name[0])
+        return 0; // an empty slot: its all-zero key is anyone's
     chanSendId = ts | 1; // txLog() ties the packet to this id when it goes out
     if (!the_mesh.sendGroupMessage(ts, d.channel, prefs->node_name, text, strlen(text)))
         return chanSendId = 0;
@@ -2460,12 +2461,19 @@ int UITask::addPrivateChannel(const char *name, const uint8_t key[16])
 {
     if (!name || !name[0] || strlen(name) >= sizeof(ChannelDetails::name))
         return -1;
+    // never a key anyone can read: all zeros (an empty slot's), or Public's published one
+    static const uint8_t PUBLIC_KEY[16] = {0x8b, 0x33, 0x87, 0xe9, 0xc5, 0xcd, 0xea, 0x6a, 0xc9, 0xe5, 0xed, 0xba, 0xa1, 0x15, 0xcd, 0x72};
+    uint8_t any = 0;
+    for (int b = 0; b < 16; b++)
+        any |= key[b];
+    if (!any || !memcmp(key, PUBLIC_KEY, 16))
+        return -3;
     ChannelDetails d;
     memset(&d, 0, sizeof(d));
     strncpy(d.name, name, sizeof(d.name) - 1);
     memcpy(d.channel.secret, key, 16);
     int freeSlot = -1, found = -1;
-    for (int i = 0; i < MAX_GROUP_CHANNELS; i++) {
+    for (int i = 0; i < MAX_GROUP_CHANNELS && found != -3; i++) {
         ChannelDetails c;
         if (!the_mesh.getChannel(i, c) || !c.name[0]) {
             if (freeSlot < 0)
@@ -2473,8 +2481,12 @@ int UITask::addPrivateChannel(const char *name, const uint8_t key[16])
             continue;
         }
         const bool sameKey = !memcmp(c.channel.secret, d.channel.secret, sizeof(d.channel.secret));
-        if (!strncmp(c.name, d.name, sizeof(d.name)))
+        const bool sameName = !strncmp(c.name, d.name, sizeof(d.name));
+        if (sameName)
             found = sameKey ? i : -2;
+        else if (sameKey)
+            found = -3; // another channel's key: its messages would land there
+        mbedtls_platform_zeroize(&c, sizeof(c));
     }
     if (found == -1 && freeSlot >= 0 && the_mesh.setChannel(freeSlot, d)) {
         the_mesh.saveChannels();
@@ -2494,6 +2506,21 @@ bool UITask::removeChannel(uint8_t index)
     if (!the_mesh.setChannel(index, d))
         return false;
     the_mesh.saveChannels();
+    return true;
+}
+
+bool UITask::channelPrint(uint8_t index, uint8_t out[4]) const
+{
+    ChannelDetails d;
+    if (index >= MAX_GROUP_CHANNELS || !the_mesh.getChannel(index, d) || !d.name[0])
+        return false;
+    uint8_t h[32];
+    SHA256 sha;
+    sha.update(d.channel.secret, sizeof(d.channel.secret));
+    sha.finalize(h, sizeof(h));
+    memcpy(out, h, 4);
+    mbedtls_platform_zeroize(h, sizeof(h));
+    mbedtls_platform_zeroize(&d, sizeof(d));
     return true;
 }
 

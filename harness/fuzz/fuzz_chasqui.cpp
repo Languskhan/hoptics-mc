@@ -18,6 +18,7 @@ struct Host : hx::ChasquiHost {
     int findChannel(const char *n) override { return !strcmp(n, "Team") ? 0 : -1; }
     int addChannel(const char *, const uint8_t *) override { return 0; }
     bool removeChannel(int) override { return true; }
+    bool channelPrint(int i, uint8_t out[4]) override { memset(out, 1, 4); return i == 0; }
     bool channelCode(int, char out[34]) override { out[0] = 0; return false; }
     bool send(int, const char *w, const char *s) override { return strlen(w) < 200 && strlen(s) < 160; }
     bool airtime(uint32_t &m) override { m = t / 3; return true; }
@@ -36,7 +37,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
     hx::Chasqui c(h);
     c.begin();
     if (!c.on())
-        h.file = "v1\tTeam\t5\t0", c.begin();
+        h.file = "v1\tTeam\t5\t0\t01010101", c.begin();
     static const char *names[4] = {"Base", "Mara", "", "Tomas"};
     char shown[160], err[96];
     for (i++; i < size;) {
@@ -46,7 +47,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
             t += (char)data[i++];
         i++;
         h.t += who * 997u;
-        if (c.onMessage(who & 1 ? 0 : (who >> 1) % 3, names[who % 4], t.c_str(), (int8_t)who, shown, sizeof shown) && strlen(shown) >= sizeof shown)
+        if (c.onMessage(who & 1 ? 0 : (who >> 1) % 3, names[who % 4], t.c_str(), (int8_t)who, who % 5 == 0, shown, sizeof shown) && strlen(shown) >= sizeof shown)
             abort();
         switch (who % 9) {
         case 0: c.answerRoll(err, sizeof err); break;

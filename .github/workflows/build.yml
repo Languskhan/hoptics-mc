@@ -28,6 +28,7 @@ jobs:
           cppcheck --version
           cppcheck -q --error-exitcode=1 --std=c++17 --enable=warning,performance,portability --inline-suppr \
             --suppress=missingInclude --suppress=missingIncludeSystem --suppress=unknownMacro \
+            --suppress=memsetClassFloat:hoptics/ui/chq_fmt.h \
             -i hoptics/ui/fonts -DESP32 -DARDUINO_ARCH_ESP32 -j4 hoptics/ # fonts: generated tables
 
       - name: Web page crypto and packet decoder

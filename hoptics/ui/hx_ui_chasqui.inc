@@ -29,6 +29,7 @@ struct App::ChqHost : ChasquiHost {
     }
     int addChannel(const char *n, const uint8_t k[16]) override { return a.m.addPrivateChannel(n, k); }
     bool removeChannel(int i) override { return i >= 0 && i < 256 && a.m.removeChannel((uint8_t)i); }
+    bool channelPrint(int i, uint8_t out[4]) override { return i >= 0 && i < 256 && a.m.channelPrint((uint8_t)i, out); }
     bool channelCode(int i, char out[34]) override { return i >= 0 && i < 256 && a.m.channelTeamCode((uint8_t)i, out); }
     bool send(int i, const char *wire, const char *shown) override { return a.chqSend(i, wire, shown); }
     bool airtime(uint32_t &ms) override
@@ -102,12 +103,18 @@ void App::chqStart(void)
         chqHost = new ChqHost(*this);
         chq = new Chasqui(*chqHost);
         chq->begin();
-        chqHelpSeen = chq->helpCount();
+        chqHelpSeen = chqHelpSounded = chq->helpCount();
     }
 }
 
 namespace
 {
+void chqWipe(void *p, size_t n) // writes the compiler can't drop
+{
+    volatile uint8_t *v = (volatile uint8_t *)p;
+    while (n--)
+        *v++ = 0;
+}
 bool chqFix(Model &m)
 {
     int32_t a, b;
@@ -225,7 +232,8 @@ void App::chqMoreCard(lv_obj_t *parent)
             char b[96];
             snprintf(b, sizeof(b), "%s\nAnyone with it can read and send as the team.", code);
             lv_label_set_text(l, b);
-            memset(code, 0, sizeof(code));
+            chqWipe(code, sizeof(code));
+            chqWipe(b, sizeof(b));
             lv_obj_remove_flag(l, LV_OBJ_FLAG_HIDDEN);
         },
         LV_EVENT_CLICKED, nullptr);
@@ -239,6 +247,9 @@ void App::chqRefreshMore(void)
 {
     if (!chqLevel || !chqIn)
         return;
+    // the code shown is hidden again whenever this card is looked at anew (and when the screen locks)
+    lv_label_set_text(chqCodeLbl, "");
+    lv_obj_add_flag(chqCodeLbl, LV_OBJ_FLAG_HIDDEN);
     const bool in = chq->on();
     lv_obj_set_flag(chqIn, LV_OBJ_FLAG_HIDDEN, !in);
     lv_obj_set_flag(chqOut, LV_OBJ_FLAG_HIDDEN, in);
@@ -248,9 +259,6 @@ void App::chqRefreshMore(void)
         setText(chqTeamLbl, b);
         const uint8_t bm = chq->beacon();
         lv_dropdown_set_selected(chqBeacon, bm == 5 ? 1 : bm == 10 ? 2 : bm == 15 ? 3 : 0);
-    } else {
-        lv_label_set_text(chqCodeLbl, "");
-        lv_obj_add_flag(chqCodeLbl, LV_OBJ_FLAG_HIDDEN);
     }
 }
 
@@ -281,8 +289,8 @@ void App::chqRefreshHome(void)
     for (int i = 0; i < chq->runnerCount(); i++)
         help += chq->runner(i).help;
     char b[128];
-    snprintf(b, sizeof(b), "%s  -  you: %s\n%d teammate%s heard", chq->team(), CHQ_ST_WORD[chq->myStatus()], chq->runnerCount(),
-             chq->runnerCount() == 1 ? "" : "s");
+    snprintf(b, sizeof(b), "%s  -  you: %s\n%d teammate%s heard%s", chq->team(), CHQ_ST_WORD[chq->myStatus()], chq->runnerCount(),
+             chq->runnerCount() == 1 ? "" : "s", chq->beacon() ? "  -  beacon on" : "");
     if (help) {
         char h[40];
         snprintf(h, sizeof(h), "  -  " LV_SYMBOL_WARNING " %d NEED%s HELP", help, help == 1 ? "S" : "");
@@ -432,6 +440,10 @@ void App::openChq(void)
         return toast("Join a team first");
     }
     lv_obj_add_flag(msgBox, LV_OBJ_FLAG_HIDDEN);
+    if (chatOpen) // the keys follow what is on top: nothing left open under the team page
+        closeChat();
+    if (rm)
+        closeRemote();
     chqOpen = true;
     chqDrawnVer = chq->version() - 1; // drawn afresh
     chqRender();
@@ -490,8 +502,13 @@ void App::chqRender(void)
     }
 
     // teammates: rebuilt (24 rows at most)
+    // the rows the keys are on are rebuilt: the cursor comes back to the same place afterwards
     lv_obj_t *keep = lv_group_get_focused(group);
-    const bool focusInList = keep && lv_obj_get_parent(lv_obj_get_parent(keep)) == chqList;
+    int keepRow = -1, keepMark = -1;
+    if (keep && lv_obj_get_parent(keep) == chqList)
+        keepRow = (int)lv_obj_get_index(keep);
+    else if (keep && chqMarkList && lv_obj_get_parent(lv_obj_get_parent(keep)) == chqMarkList)
+        keepMark = (int)lv_obj_get_index(lv_obj_get_parent(keep));
     lv_obj_clean(chqList);
     if (!chq->runnerCount()) {
         lv_obj_t *e = label(chqList, F12, C_MUTED, "No teammates heard yet. They show here as their messages arrive.");
@@ -539,8 +556,6 @@ void App::chqRender(void)
         wrap(sub);
         stop(r); // the keys can scroll through the list
     }
-    if (focusInList)
-        refocus();
 
     if (chqLevel >= 2) {
         lv_obj_clean(chqMarkList);
@@ -577,6 +592,14 @@ void App::chqRender(void)
                     LV_EVENT_CLICKED, nullptr);
             }
         }
+    }
+    if (topOverlay() == chqOv) { // the new rows into the keys' list
+        lv_obj_t *prefer = nullptr;
+        if (keepRow >= 0 && lv_obj_get_child_count(chqList))
+            prefer = lv_obj_get_child(chqList, std::min<int32_t>(keepRow, (int32_t)lv_obj_get_child_count(chqList) - 1));
+        else if (keepMark >= 0 && chqMarkList && (uint32_t)keepMark < lv_obj_get_child_count(chqMarkList))
+            prefer = lv_obj_get_child(lv_obj_get_child(chqMarkList, keepMark), -1);
+        refocus(prefer ? prefer : (keep && keepRow < 0 && keepMark < 0 ? keep : nullptr));
     }
 }
 
@@ -626,6 +649,8 @@ void App::chqAskBox(int kind)
     case CA_MARK: {
         if (chqLevel < 2)
             return;
+        if (!chqFix(m) && !mapFitted)
+            return toast("No GPS fix: open the Map and centre it where the marker goes");
         title = LV_SYMBOL_PLUS " DROP A MARKER";
         snprintf(b, sizeof(b), "%s", chqFix(m) ? "At your position." : "No GPS fix: at the centre of the map.");
         yes = LV_SYMBOL_OK " Drop", yc = C_VIOLET;
@@ -653,8 +678,8 @@ void App::chqAskBox(int kind)
     setButtonText(chqBoxNo, no);
     lv_obj_remove_flag(chqBox, LV_OBJ_FLAG_HIDDEN);
     lv_obj_move_foreground(chqBox);
-    // a question that sends something starts on Cancel, so a stray Enter sends nothing
-    refocus(kind == CA_ALARM || kind == CA_ROLL ? chqBoxYes : chqBoxNo);
+    // a question that sends something starts on Cancel (or Later), so a stray Enter sends nothing
+    refocus(kind == CA_ALARM ? chqBoxYes : chqBoxNo);
 }
 
 void App::chqAnswer(bool yes)
@@ -684,6 +709,8 @@ void App::chqAnswer(bool yes)
         case CA_MARK: {
             double la, lo;
             if (!chqHost->myPos(la, lo)) { // no fix: the centre of the map (Web Mercator back to degrees)
+                if (!mapFitted)
+                    return toast("No GPS fix: open the Map and centre it where the marker goes"), refocus();
                 const double n = 256.0 * (double)(1u << mapZ);
                 lo = mapCX / n * 360.0 - 180.0;
                 la = atan(sinh(M_PI * (1 - 2 * mapCY / n))) * 180.0 / M_PI;
@@ -711,28 +738,39 @@ void App::chqTick(uint32_t t)
     chq->tick();
     if (!chq->on())
         return;
-    // a teammate's NEED HELP: the alarm comes first, whatever is open
+    // the box is free for a new question: nothing else asking, and not the user's own question half answered
+    const bool boxFree = chqBox && lv_obj_has_flag(chqBox, LV_OBJ_FLAG_HIDDEN) && (!askBox || lv_obj_has_flag(askBox, LV_OBJ_FLAG_HIDDEN));
+    // a teammate's NEED HELP: sounds and wakes the radio at once. Its box waits for the lock screen to be unlocked
+    // (never unlocked for it: pocket taps could then send) and for a question already open to be answered
     if (chq->helpCount() != chqHelpSeen) {
-        chqHelpSeen = chq->helpCount();
-        wake();
-        if (lockObj)
-            unlock();
-        m.playSound(3, std::max(70, m.uiPref("vol", 60)));
-        chqAskBox(CA_ALARM);
-        return;
+        if (chq->helpCount() != chqHelpSounded) {
+            chqHelpSounded = chq->helpCount();
+            wake();
+            m.playSound(3, std::max(70, m.uiPref("vol", 60)));
+            if (!boxFree || lockObj)
+                toast(LV_SYMBOL_WARNING " A teammate NEEDS HELP");
+        }
+        if (boxFree && !lockObj) {
+            chqHelpSeen = chq->helpCount();
+            chqAskBox(CA_ALARM);
+            return;
+        }
     }
-    // a new roll call asks once (it stays on the team page until answered)
+    // a new roll call asks once (it stays on the team page until answered), when the box is free and unlocked
     const Chasqui::Roll &rl = chq->roll();
-    const bool boxFree = lv_obj_has_flag(chqBox, LV_OBJ_FLAG_HIDDEN) && (!askBox || lv_obj_has_flag(askBox, LV_OBJ_FLAG_HIDDEN));
-    const uint32_t rollKey = ((uint32_t)rl.seq << 16) ^ (rl.ms & 0xFFFF);
-    if (rl.open && rl.seq && rollKey != chqRollShown && boxFree) {
+    const uint32_t rollKey = ((uint32_t)rl.seq << 8) ^ (uint32_t)(uint8_t)rl.from[0];
+    if (rl.open && rl.seq && rollKey != chqRollShown && boxFree && !lockObj) {
         chqRollShown = rollKey;
         wake();
-        m.playSound(2, m.uiPref("vol", 60));
+        if (m.uiPref("snd", 1) > 0)
+            m.playSound(2, m.uiPref("vol", 60));
         chqAskBox(CA_ROLL);
     }
-    if (chqOpen && awake && topOverlay() == chqOv && (chq->version() != chqDrawnVer || (int32_t)(t - chqDrawnAt) >= 15000))
-        chqRender(); // new messages, or the ages and distances moving on
+    // new messages, or the ages and distances moving on: at most once a second (a burst of answers to a roll call
+    // must not rebuild the page for each one)
+    if (chqOpen && awake && topOverlay() == chqOv && t - chqDrawnAt >= 1000 &&
+        (chq->version() != chqDrawnVer || t - chqDrawnAt >= 15000))
+        chqRender();
 }
 
 // teammates and markers on the map (the full version)

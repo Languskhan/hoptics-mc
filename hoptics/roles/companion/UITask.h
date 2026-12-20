@@ -111,6 +111,7 @@ class UITask : public AbstractUITask, public hx::Model
     int joinHashChannel(const char *name) override;
     int addPrivateChannel(const char *name, const uint8_t key[16]) override;
     bool removeChannel(uint8_t index) override;
+    bool channelPrint(uint8_t index, uint8_t out[4]) const override;
     bool channelTeamCode(uint8_t index, char out[34]) const override;
     void randomBytes(uint8_t *out, size_t n) override { esp_fill_random(out, n); }
 #ifdef HOPTICS_CHASQUI_FULL
