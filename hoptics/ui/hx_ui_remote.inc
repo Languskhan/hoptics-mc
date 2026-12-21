@@ -16,7 +16,7 @@ struct RSet {
     const char *opts; // RK_CHOICE: the options as shown, "\n" between
     const char *vals; // RK_CHOICE: what each option is on its command line (nullptr: as shown)
     const char *help;
-    const char *cmd = nullptr; // a command of its own instead of "get <key>" / "set <key> <value>": asked as "<cmd>",
+    const char *cmd; // (left out: nullptr) a command of its own instead of "get <key>" / "set <key> <value>": asked as "<cmd>",
                                // changed with "<cmd> <value>" (the repeater's gps commands); key then only names the row
 };
 // the settings MeshCore's repeater and room server command line has ("get <key>" / "set <key> <value>"); a node
