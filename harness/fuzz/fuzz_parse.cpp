@@ -1,6 +1,7 @@
 // libFuzzer: the web server's text helpers (hoptics/net/hx_parse) on random input, under ASan/UBSan. Everything here
 // reads what a browser or a backup file sends. Run: bash harness/fuzz/run.sh [seconds]
 #include "hx_parse.h"
+#include "hx_text.h"
 #include "hx_litecmd.h"
 #include "hx_battery.h"
 #include <stdint.h>
@@ -21,6 +22,18 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
     hxparse::jsonText(p, out, 1);
     std::string o;
     hxparse::jsonString(o, p);
+    { // mesh text: what comes out is well-formed, never longer than 3 bytes for each byte in, and the cut copy fits
+        const std::string c = hxtext::clean(p, size, (size & 1) != 0);
+        if (c.size() > 3 * size || hxtext::clean(c.c_str(), c.size(), true) != c)
+            __builtin_trap();
+        for (unsigned char ch : c)
+            if (ch == 0)
+                __builtin_trap();
+        char f[33];
+        hxtext::cleanInto(p, size, f, sizeof(f), false);
+        if (strlen(f) >= sizeof(f) || hxtext::clean(f, sizeof(f), false) != f)
+            __builtin_trap(); // already clean, so cleaning again changes nothing
+    }
     // the page's requests: /api/remote and /api/send, into buffers the size the server uses and a tiny one
     {
         uint8_t act = 0, key[6];

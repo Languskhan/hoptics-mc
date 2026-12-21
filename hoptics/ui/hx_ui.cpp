@@ -1,5 +1,6 @@
 // Hoptics-MC screens. MIT licence, see LICENSE.
 #include "hx_ui.h"
+#include "hx_text.h"
 #include "hx_sitecheck.h"
 #include "map/hx_tiles.h"
 #include "src/misc/cache/instance/lv_image_cache.h" // lv_image_cache_drop: the wallpaper reuses its buffer
@@ -2314,8 +2315,14 @@ uint32_t App::sendLine(const ConvKey &key, const char *t, const char *shown)
     return id;
 }
 
-void App::onMessage(const Message &msg)
+void App::onMessage(const Message &raw)
 {
+    // strangers' bytes: MeshCore checks a direct message's text is UTF-8, not a channel's or a room's. Made
+    // well-formed here, once, so the screen, the toast, the web page and the saved chats only ever get clean text
+    Message msg = raw;
+    hxtext::cleanInto(raw.from, sizeof(raw.from), msg.from, sizeof(msg.from), false);
+    const std::string cleanText = hxtext::clean(raw.text, 1024, true);
+    msg.text = raw.text ? cleanText.c_str() : nullptr;
     if (isBlocked(msg.conv, msg.from))
         return; // blocked: no line, no sound, no notice
     Conv &c = conv(msg.conv);
@@ -2339,28 +2346,6 @@ void App::onMessage(const Message &msg)
     if (!msg.viaNet)
         l.snr4 = msg.snr4;
     l.seq = ++lineSeq;
-    // its route: the newest packet this radio heard in the last few seconds of the same kind, flooded, with the same
-    // hop count (and for a channel the same sender when the packet names one)
-    if (!msg.viaNet && msg.pathLen > 0) {
-        const PktType want = msg.conv.dm ? PktType::Text : PktType::GroupText;
-        const uint32_t now = m.now();
-        for (int i = 0; i < liveCount; i++) {
-            const Packet &pk = live[(liveHead - 1 - i + kLive) % kLive];
-            if (now && pk.time && (int64_t)now - (int64_t)pk.time > 8)
-                break; // older than the message: no later packet can be it
-            if (pk.mine || pk.direct || pk.type != want || pk.pathLen != (uint8_t)msg.pathLen)
-                continue;
-            if (!msg.conv.dm && pk.from[0] && strncmp(pk.from, msg.from, sizeof(pk.from)))
-                continue;
-            MsgPath &mp = paths[pathsHead];
-            pathsHead = (pathsHead + 1) % kPaths;
-            mp.seq = l.seq;
-            mp.hops = pk.pathLen;
-            mp.hashSize = pk.hashSize ? pk.hashSize : 1;
-            memcpy(mp.path, pk.path, sizeof(mp.path));
-            break;
-        }
-    }
     // its route: the newest packet this radio heard in the last few seconds of the same kind, flooded, with the same
     // hop count (and for a channel the same sender when the packet names one)
     if (!msg.viaNet && msg.pathLen > 0) {

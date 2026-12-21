@@ -10,7 +10,7 @@ T=${1:-60}
 N=../../hoptics/net
 B=$(mktemp -d)
 F="-g -O1 -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=all -I$N -I../../hoptics/hal"
-clang++ -std=gnu++14 $F fuzz_parse.cpp $N/hx_parse.cpp -o $B/fuzz_parse
+clang++ -std=gnu++14 $F -I../../hoptics/ui fuzz_parse.cpp $N/hx_parse.cpp -o $B/fuzz_parse
 clang++ -std=gnu++14 $F fuzz_feed.cpp $N/hx_feed.cpp -o $B/fuzz_feed
 clang++ -std=gnu++14 $F -I../../hoptics/ui fuzz_sitecheck.cpp ../../hoptics/ui/hx_sitecheck.cpp -o $B/fuzz_sitecheck
 clang++ -std=gnu++14 $F -I../../hoptics/ui fuzz_city.cpp ../../hoptics/ui/hx_city.cpp -o $B/fuzz_city

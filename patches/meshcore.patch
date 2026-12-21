@@ -154,6 +154,172 @@ index 57a33c1..44ed5df 100644
  }
  
  // Work that must keep running even while the UI is blocked (e.g. by an e-ink refresh).
+diff --git a/src/helpers/BaseChatMesh.cpp b/src/helpers/BaseChatMesh.cpp
+index 0e0b9be..c3cbb9b 100644
+--- a/src/helpers/BaseChatMesh.cpp
++++ b/src/helpers/BaseChatMesh.cpp
+@@ -126,6 +126,11 @@ void BaseChatMesh::onAdvertRecv(mesh::Packet* packet, const mesh::Identity& id,
+     MESH_DEBUG_PRINTLN("onAdvertRecv: invalid app_data, or name is missing: len=%d", app_data_len);
+     return;
+   }
++  if (parser.getType() == ADV_TYPE_NONE) {
++    // ADV_TYPE_NONE marks our own temporary (anon request) slots; a contact must never be stored with it
++    MESH_DEBUG_PRINTLN("onAdvertRecv: ignoring advert with type NONE");
++    return;
++  }
+ 
+   ContactInfo* from = NULL;
+   for (int i = 0; i < num_contacts; i++) {
+diff --git a/src/helpers/ESP32Board.h b/src/helpers/ESP32Board.h
+index a479812..3a10478 100644
+--- a/src/helpers/ESP32Board.h
++++ b/src/helpers/ESP32Board.h
+@@ -56,7 +56,7 @@ public:
+ 
+   // Temperature from ESP32 MCU
+   float getMCUTemperature() override {
+-    uint32_t raw = 0;
++    float raw = 0;
+ 
+     // To get and average the temperature so it is more accurate, especially in low temperature
+     for (int i = 0; i < 4; i++) {
+diff --git a/src/helpers/radiolib/CustomLLCC68Wrapper.h b/src/helpers/radiolib/CustomLLCC68Wrapper.h
+index b8b4096..4149989 100644
+--- a/src/helpers/radiolib/CustomLLCC68Wrapper.h
++++ b/src/helpers/radiolib/CustomLLCC68Wrapper.h
+@@ -9,6 +9,7 @@ public:
+   CustomLLCC68Wrapper(CustomLLCC68& radio, mesh::MainBoard& board) : RadioLibWrapper(radio, board) { }
+ 
+   void setParams(float freq, float bw, uint8_t sf, uint8_t cr) override {
++    idle();  // standby while reconfiguring; the next recvRaw() restarts Rx
+     ((CustomLLCC68 *)_radio)->setFrequency(freq);
+     ((CustomLLCC68 *)_radio)->setSpreadingFactor(sf);
+     ((CustomLLCC68 *)_radio)->setBandwidth(bw);
+diff --git a/src/helpers/radiolib/CustomLR1110Wrapper.h b/src/helpers/radiolib/CustomLR1110Wrapper.h
+index 3c8acbb..d0bd129 100644
+--- a/src/helpers/radiolib/CustomLR1110Wrapper.h
++++ b/src/helpers/radiolib/CustomLR1110Wrapper.h
+@@ -9,6 +9,7 @@ public:
+   CustomLR1110Wrapper(CustomLR1110& radio, mesh::MainBoard& board) : RadioLibWrapper(radio, board) { }
+ 
+   void setParams(float freq, float bw, uint8_t sf, uint8_t cr) override {
++    idle();  // standby while reconfiguring; the next recvRaw() restarts Rx
+     ((CustomLR1110 *)_radio)->setFrequency(freq);
+     ((CustomLR1110 *)_radio)->setSpreadingFactor(sf);
+     ((CustomLR1110 *)_radio)->setBandwidth(bw);
+diff --git a/src/helpers/radiolib/CustomLR1121Wrapper.h b/src/helpers/radiolib/CustomLR1121Wrapper.h
+index d1b6814..9c83e95 100644
+--- a/src/helpers/radiolib/CustomLR1121Wrapper.h
++++ b/src/helpers/radiolib/CustomLR1121Wrapper.h
+@@ -9,6 +9,7 @@ public:
+   CustomLR1121Wrapper(CustomLR1121& radio, mesh::MainBoard& board) : RadioLibWrapper(radio, board) { }
+ 
+   void setParams(float freq, float bw, uint8_t sf, uint8_t cr) override {
++    idle();  // standby while reconfiguring; the next recvRaw() restarts Rx
+     ((CustomLR1121 *)_radio)->setFrequency(freq);
+     ((CustomLR1121 *)_radio)->setSpreadingFactor(sf);
+     ((CustomLR1121 *)_radio)->setBandwidth(bw);
+diff --git a/src/helpers/radiolib/CustomSTM32WLxWrapper.h b/src/helpers/radiolib/CustomSTM32WLxWrapper.h
+index bc93de7..61e1ab3 100644
+--- a/src/helpers/radiolib/CustomSTM32WLxWrapper.h
++++ b/src/helpers/radiolib/CustomSTM32WLxWrapper.h
+@@ -10,6 +10,7 @@ public:
+   CustomSTM32WLxWrapper(CustomSTM32WLx& radio, mesh::MainBoard& board) : RadioLibWrapper(radio, board) { }
+ 
+   void setParams(float freq, float bw, uint8_t sf, uint8_t cr) override {
++    idle();  // standby while reconfiguring; the next recvRaw() restarts Rx
+     ((CustomSTM32WLx *)_radio)->setFrequency(freq);
+     ((CustomSTM32WLx *)_radio)->setSpreadingFactor(sf);
+     ((CustomSTM32WLx *)_radio)->setBandwidth(bw);
+diff --git a/src/helpers/radiolib/CustomSX1262.h b/src/helpers/radiolib/CustomSX1262.h
+index b4ee6c9..b6079d6 100644
+--- a/src/helpers/radiolib/CustomSX1262.h
++++ b/src/helpers/radiolib/CustomSX1262.h
+@@ -3,6 +3,10 @@
+ #include <RadioLib.h>
+ #include "MeshCore.h"
+ 
++#ifndef SX126X_REGISTER_PATCH
++  #define SX126X_REGISTER_PATCH 1
++#endif
++
+ class CustomSX1262 : public SX1262 {
+   uint32_t _preambleMillis = 66;
+   uint32_t _maxPayloadMillis = 3934;
+@@ -87,19 +91,23 @@ class CustomSX1262 : public SX1262 {
+       setRfSwitchPins(SX126X_RXEN, SX126X_TXEN);
+   #endif 
+ 
+-  // for improved RX with Heltec v4
+-  #ifdef SX126X_REGISTER_PATCH
+-    uint8_t r_data = 0;
+-    readRegister(0x8B5, &r_data, 1);
+-    r_data |= 0x01;
+-    writeRegister(0x8B5, &r_data, 1);
+-  #endif
++      applyAgcLockupFix();
+ 
+       MESH_DEBUG_PRINTLN("SX1262 status=0x%02X device_errors=0x%04X", getStatus(), getDeviceErrors());
+ 
+       return true;  // success
+     }
+ 
++    // Prevent AGC lockup under strong off-channel interference. Build with -D SX126X_REGISTER_PATCH=0 to disable.
++    void applyAgcLockupFix() {
++    #if SX126X_REGISTER_PATCH
++      uint8_t r_data = 0;
++      readRegister(0x8B5, &r_data, 1);
++      r_data |= 0x01;
++      writeRegister(0x8B5, &r_data, 1);
++    #endif
++    }
++
+     int16_t startReceive() override {
+       // include the PREAMBLE_DETECTED irq bit in reported flags
+       return SX1262::startReceive(RADIOLIB_SX126X_RX_TIMEOUT_INF, RADIOLIB_IRQ_RX_DEFAULT_FLAGS | (1UL << RADIOLIB_IRQ_PREAMBLE_DETECTED), RADIOLIB_IRQ_RX_DEFAULT_MASK, 0);
+diff --git a/src/helpers/radiolib/CustomSX1262Wrapper.h b/src/helpers/radiolib/CustomSX1262Wrapper.h
+index cf39320..6f3b37f 100644
+--- a/src/helpers/radiolib/CustomSX1262Wrapper.h
++++ b/src/helpers/radiolib/CustomSX1262Wrapper.h
+@@ -13,6 +13,7 @@ public:
+   CustomSX1262Wrapper(CustomSX1262& radio, mesh::MainBoard& board) : RadioLibWrapper(radio, board) { }
+ 
+   void setParams(float freq, float bw, uint8_t sf, uint8_t cr) override {
++    idle();  // standby while reconfiguring; the next recvRaw() restarts Rx
+     ((CustomSX1262 *)_radio)->setFrequency(freq);
+     ((CustomSX1262 *)_radio)->setSpreadingFactor(sf);
+     ((CustomSX1262 *)_radio)->setBandwidth(bw);
+@@ -54,5 +55,5 @@ public:
+     return ((CustomSX1262 *)_radio)->getRxBoostedGainMode();
+   }
+ 
+-  void doResetAGC() override { sx126xResetAGC((SX126x *)_radio, getRxBoostedGainMode()); }
++  void doResetAGC() override { sx126xResetAGC((SX126x *)_radio, getRxBoostedGainMode()); ((CustomSX1262 *)_radio)->applyAgcLockupFix(); }
+ };
+diff --git a/src/helpers/radiolib/CustomSX1268Wrapper.h b/src/helpers/radiolib/CustomSX1268Wrapper.h
+index ba1a635..47cbff6 100644
+--- a/src/helpers/radiolib/CustomSX1268Wrapper.h
++++ b/src/helpers/radiolib/CustomSX1268Wrapper.h
+@@ -13,6 +13,7 @@ public:
+   CustomSX1268Wrapper(CustomSX1268& radio, mesh::MainBoard& board) : RadioLibWrapper(radio, board) { }
+ 
+   void setParams(float freq, float bw, uint8_t sf, uint8_t cr) override {
++    idle();  // standby while reconfiguring; the next recvRaw() restarts Rx
+     ((CustomSX1268 *)_radio)->setFrequency(freq);
+     ((CustomSX1268 *)_radio)->setSpreadingFactor(sf);
+     ((CustomSX1268 *)_radio)->setBandwidth(bw);
+diff --git a/src/helpers/radiolib/CustomSX1276Wrapper.h b/src/helpers/radiolib/CustomSX1276Wrapper.h
+index 9d75ce1..f748a62 100644
+--- a/src/helpers/radiolib/CustomSX1276Wrapper.h
++++ b/src/helpers/radiolib/CustomSX1276Wrapper.h
+@@ -12,6 +12,7 @@ public:
+   CustomSX1276Wrapper(CustomSX1276& radio, mesh::MainBoard& board) : RadioLibWrapper(radio, board) { }
+ 
+   void setParams(float freq, float bw, uint8_t sf, uint8_t cr) override {
++    idle();  // standby while reconfiguring; the next recvRaw() restarts Rx
+     ((CustomSX1276 *)_radio)->setFrequency(freq);
+     ((CustomSX1276 *)_radio)->setSpreadingFactor(sf);
+     ((CustomSX1276 *)_radio)->setBandwidth(bw);
 diff --git a/src/helpers/radiolib/RadioLibWrappers.cpp b/src/helpers/radiolib/RadioLibWrappers.cpp
 index 0faeeba..e9f5867 100644
 --- a/src/helpers/radiolib/RadioLibWrappers.cpp
@@ -184,6 +350,21 @@ index 02ce834..c219fce 100644
  
    void loop() override;
  
+diff --git a/src/helpers/radiolib/SX126xReset.h b/src/helpers/radiolib/SX126xReset.h
+index bce8419..93d4da5 100644
+--- a/src/helpers/radiolib/SX126xReset.h
++++ b/src/helpers/radiolib/SX126xReset.h
+@@ -27,10 +27,4 @@ inline void sx126xResetAGC(SX126x* radio, bool rx_boost_gain) {
+ #endif
+   // always reapply: the gain may have been changed at runtime even when no build default is set
+   radio->setRxBoostedGainMode(rx_boost_gain);
+-#ifdef SX126X_REGISTER_PATCH
+-  uint8_t r_data = 0;
+-  radio->readRegister(0x8B5, &r_data, 1);
+-  r_data |= 0x01;
+-  radio->writeRegister(0x8B5, &r_data, 1);
+-#endif
+ }
 diff --git a/src/helpers/sensors/EnvironmentSensorManager.cpp b/src/helpers/sensors/EnvironmentSensorManager.cpp
 index d038031..5b6db54 100644
 --- a/src/helpers/sensors/EnvironmentSensorManager.cpp
@@ -248,6 +429,18 @@ index 9beacdc..9cca475 100644
      NmeaGpsDriver(UART_TYPE& serial, int txPin = PIN_GPS_TX, int rxPin = PIN_GPS_RX,
                    int resetPin = GPS_RESET, int enablePin = GPS_EN,
                    RefCountedDigitalPin* peripheralPower = nullptr,
+diff --git a/variants/ebyte_eora_s3/target.cpp b/variants/ebyte_eora_s3/target.cpp
+index f66fc22..81e39d9 100644
+--- a/variants/ebyte_eora_s3/target.cpp
++++ b/variants/ebyte_eora_s3/target.cpp
+@@ -62,6 +62,7 @@ bool radio_init() {
+   radio.setRxBoostedGainMode(SX126X_RX_BOOSTED_GAIN);
+ #endif
+ 
++  radio.applyAgcLockupFix();
+   return true;  // success
+ }
+ 
 diff --git a/variants/lilygo_tdeck/target.cpp b/variants/lilygo_tdeck/target.cpp
 index 74026a2..aad05c9 100644
 --- a/variants/lilygo_tdeck/target.cpp
