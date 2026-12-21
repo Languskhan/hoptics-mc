@@ -25,7 +25,7 @@ rm -f /etc/systemd/system/hoptics-zero.service /etc/systemd/system/hoptics-radio
   /etc/systemd/system/hoptics-tv.service /etc/systemd/system/hoptics-tv.path \
   /etc/systemd/system/lightdm.service.d/hoptics-tv.conf \
   /etc/udev/rules.d/90-hoptics-cap.rules /etc/udev/rules.d/90-hoptics-backlight.rules \
-  /etc/udev/rules.d/90-hoptics-rtlsdr.rules /etc/sudoers.d/hoptics-zero \
+  /etc/udev/rules.d/90-hoptics-rtlsdr.rules /etc/modprobe.d/hoptics-rtlsdr-blacklist.conf /etc/sudoers.d/hoptics-zero \
   "$APPS/applications/hoptics-zero.desktop" "$APPS/share/images/hoptics_100.png" \
   /usr/local/bin/hoptics-zero /usr/local/bin/hoptics-radio /usr/local/bin/hoptics-tv /usr/local/bin/hoptics-open /usr/local/bin/hoptics-tv-mode \
   /usr/local/bin/hoptics-zero-uninstall

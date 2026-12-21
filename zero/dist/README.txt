@@ -161,9 +161,11 @@ using are never offered. Needs esptool (sudo apt install esptool).
 
 QR scan: needs the camera and sudo apt install rpicam-apps zbar-tools. Nothing is added until you press OK.
 
-RTL-SDR waterfall: sudo apt install rtl-sdr, then unplug and plug the stick in again (so the TV-tuner driver lets it
-go). Plug an RTL-SDR (RTL2832U) into USB, through a hub with the Meshtastic radio, and within a few seconds the TV's
-noise panel becomes a live waterfall 1 MHz wide around the MeshCore radio's frequency. Each packet MeshCore decodes is
+RTL-SDR waterfall: the installer adds rtl-sdr and keeps the TV-tuner driver off the stick, so it works straight away.
+Any RTL2832U stick rtl-sdr knows: RTL-SDR Blog V3 and V4, Nooelec NESDR, generic RTL2832U and the DVB-T / DAB sticks
+(rtl_test lists yours). If the waterfall says the stick is busy, unplug it and plug it in again.
+Plug an RTL-SDR (RTL2832U) into USB, through a hub with the Meshtastic radio, and within a few seconds the TV's noise
+panel becomes a live waterfall 1 MHz wide around the MeshCore radio's frequency. Each packet MeshCore decodes is
 ticked at its edges. ctrl+W shows it on the Zero's screen. Settings: --sdr-freq MHz, --sdr-gain dB (40), --sdr-rate
 (1024000), --sdr off, or --sdr on for a stick with another USB id.
 

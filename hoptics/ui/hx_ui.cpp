@@ -577,6 +577,8 @@ void App::begin(void)
     }
     if (convs.empty())
         loadChats();
+    if (blocked.empty())
+        loadBlocked();
     chqStart(); // before the screens are built: they show the team
     applyTheme(m.uiPref("theme", 0));
     bootDone(); // the start-up screen is no longer showing
@@ -1768,10 +1770,10 @@ void App::buildChatOverlay(void)
 
 namespace
 {
-enum MsgAct { A_REPLY, A_PRIVATE, A_NODE, A_RESEND, A_DELETE, A_CLOSE };
+enum MsgAct { A_REPLY, A_PRIVATE, A_NODE, A_RESEND, A_DELETE, A_CLOSE, A_PATH, A_BLOCK };
 }
 
-void App::openMsgMenu(uint32_t seq)
+void App::openMsgMenu(uint32_t seq, bool showPath)
 {
     busy = "message menu";
     const Conv &c = conv(chatKey);
@@ -1847,6 +1849,37 @@ void App::openMsgMenu(uint32_t seq)
             snprintf(b, sizeof(b), "\nSignal %+.1f dB SNR (the last hop to this radio)", l->snr4 / 4.0f);
             t += b;
         }
+        const MsgPath *mp = showPath ? pathFor(l->seq) : nullptr;
+        if (mp) { // the repeaters by name where they are contacts, else their hash
+            t += "\n\nROUTE, AS THIS RADIO HEARD IT\n";
+            t += chatKey.dm ? c.title : l->from;
+            const int hs = std::max<int>(1, mp->hashSize);
+            const int hops = std::min<int>(mp->hops, (int)sizeof(mp->path) / hs);
+            for (int h = 0; h < hops; h++) {
+                const uint8_t *hh = mp->path + h * hs;
+                Contact r, best;
+                bool found = false;
+                for (size_t i = 0; i < m.contactCount(); i++)
+                    if (m.contactAt(i, r) && r.type == NodeType::Repeater && !memcmp(r.key, hh, (size_t)std::min(hs, 6)) &&
+                        (!found || r.lastHeard > best.lastHeard))
+                        best = r, found = true;
+                t += "\n > ";
+                if (found && best.name[0])
+                    t += best.name;
+                else {
+                    for (int k = 0; k < hs && k < 6; k++) {
+                        snprintf(b, sizeof(b), "%02x", hh[k]);
+                        t += b;
+                    }
+                    t += " (unknown repeater)";
+                }
+            }
+            if (mp->hops > hops) {
+                snprintf(b, sizeof(b), "\n > ... %d more", mp->hops - hops);
+                t += b;
+            }
+            t += "\n > this radio";
+        }
     }
     unsigned chars = 0;
     for (unsigned char ch : l->text)
@@ -1871,6 +1904,10 @@ void App::openMsgMenu(uint32_t seq)
         act(LV_SYMBOL_ENVELOPE " Private", C_CYAN, A_PRIVATE);
     if (msgFromKnown)
         act(LV_SYMBOL_LIST " Node info", C_BLUE, A_NODE);
+    if (!l->mine && !showPath && pathFor(l->seq))
+        act(LV_SYMBOL_SHUFFLE " View path", C_BLUE, A_PATH);
+    if (!l->mine && (chatKey.dm || !l->from.empty()) && !isRoom(chatKey))
+        act(LV_SYMBOL_CLOSE " Block sender", C_AMBER, A_BLOCK);
     if (l->mine)
         first = act(LV_SYMBOL_REFRESH " Send again", C_CYAN, A_RESEND);
     act(LV_SYMBOL_TRASH " Delete", C_RED, A_DELETE);
@@ -1927,6 +1964,17 @@ void App::msgAction(int a)
         const uint32_t id = sendLine(chatKey, l.text.c_str());
         addLine(conv(chatKey).lines.back());
         toast(id ? LV_SYMBOL_REFRESH " Sent again" : "Couldn't send: the radio is busy, try again");
+        return refocus(chatInput);
+    }
+    case A_PATH:
+        return openMsgMenu(l.seq, true);
+    case A_BLOCK: {
+        std::string name = chatKey.dm ? c.title : l.from;
+        blockSender(name, chatKey.dm ? chatKey.key : (msgFromKnown ? msgFrom : nullptr));
+        std::string t = LV_SYMBOL_CLOSE " Blocked " + name + ". Unblock in More > Messages";
+        toast(t.c_str());
+        if (chatKey.dm)
+            return closeChat();
         return refocus(chatInput);
     }
     case A_DELETE:
@@ -2268,6 +2316,8 @@ uint32_t App::sendLine(const ConvKey &key, const char *t, const char *shown)
 
 void App::onMessage(const Message &msg)
 {
+    if (isBlocked(msg.conv, msg.from))
+        return; // blocked: no line, no sound, no notice
     Conv &c = conv(msg.conv);
     c.title = convTitle(msg.conv);
     Line l;
@@ -2289,6 +2339,50 @@ void App::onMessage(const Message &msg)
     if (!msg.viaNet)
         l.snr4 = msg.snr4;
     l.seq = ++lineSeq;
+    // its route: the newest packet this radio heard in the last few seconds of the same kind, flooded, with the same
+    // hop count (and for a channel the same sender when the packet names one)
+    if (!msg.viaNet && msg.pathLen > 0) {
+        const PktType want = msg.conv.dm ? PktType::Text : PktType::GroupText;
+        const uint32_t now = m.now();
+        for (int i = 0; i < liveCount; i++) {
+            const Packet &pk = live[(liveHead - 1 - i + kLive) % kLive];
+            if (now && pk.time && (int64_t)now - (int64_t)pk.time > 8)
+                break; // older than the message: no later packet can be it
+            if (pk.mine || pk.direct || pk.type != want || pk.pathLen != (uint8_t)msg.pathLen)
+                continue;
+            if (!msg.conv.dm && pk.from[0] && strncmp(pk.from, msg.from, sizeof(pk.from)))
+                continue;
+            MsgPath &mp = paths[pathsHead];
+            pathsHead = (pathsHead + 1) % kPaths;
+            mp.seq = l.seq;
+            mp.hops = pk.pathLen;
+            mp.hashSize = pk.hashSize ? pk.hashSize : 1;
+            memcpy(mp.path, pk.path, sizeof(mp.path));
+            break;
+        }
+    }
+    // its route: the newest packet this radio heard in the last few seconds of the same kind, flooded, with the same
+    // hop count (and for a channel the same sender when the packet names one)
+    if (!msg.viaNet && msg.pathLen > 0) {
+        const PktType want = msg.conv.dm ? PktType::Text : PktType::GroupText;
+        const uint32_t now = m.now();
+        for (int i = 0; i < liveCount; i++) {
+            const Packet &pk = live[(liveHead - 1 - i + kLive) % kLive];
+            if (now && pk.time && (int64_t)now - (int64_t)pk.time > 8)
+                break; // older than the message: no later packet can be it
+            if (pk.mine || pk.direct || pk.type != want || pk.pathLen != (uint8_t)msg.pathLen)
+                continue;
+            if (!msg.conv.dm && pk.from[0] && strncmp(pk.from, msg.from, sizeof(pk.from)))
+                continue;
+            MsgPath &mp = paths[pathsHead];
+            pathsHead = (pathsHead + 1) % kPaths;
+            mp.seq = l.seq;
+            mp.hops = pk.pathLen;
+            mp.hashSize = pk.hashSize ? pk.hashSize : 1;
+            memcpy(mp.path, pk.path, sizeof(mp.path));
+            break;
+        }
+    }
     c.lines.push_back(l);
     if (c.lines.size() > 60)
         c.lines.erase(c.lines.begin());
@@ -2517,6 +2611,115 @@ void App::loadChats(void)
     }
     convs = got; // a damaged file keeps what read cleanly before the damage
     dirtyChats = true;
+}
+
+const App::MsgPath *App::pathFor(uint32_t seq) const
+{
+    if (!seq)
+        return nullptr;
+    for (const auto &p : paths)
+        if (p.seq == seq && p.hops)
+            return &p;
+    return nullptr;
+}
+
+// ---- blocked senders on flash: "HXB1", then each: has-key byte, 6 key bytes, name (2-byte length, bytes)
+bool App::isBlocked(const ConvKey &conv, const char *from) const
+{
+    for (const auto &b : blocked) {
+        if (conv.dm) {
+            if (b.hasKey && !memcmp(b.key, conv.key, 6))
+                return true;
+        } else if (from && !b.name.empty() && b.name == from)
+            return true;
+    }
+    return false;
+}
+
+void App::blockSender(const std::string &name, const uint8_t *key)
+{
+    if (name.empty() && !key)
+        return;
+    for (auto &b : blocked)
+        if ((key && b.hasKey && !memcmp(b.key, key, 6)) || (!name.empty() && b.name == name)) {
+            if (key && !b.hasKey)
+                memcpy(b.key, key, 6), b.hasKey = true;
+            if (b.name.empty())
+                b.name = name;
+            saveBlocked();
+            return refreshBlocked();
+        }
+    if (blocked.size() >= kMaxBlocked)
+        blocked.erase(blocked.begin()); // the oldest goes
+    Blocked b;
+    b.name = name.substr(0, 31);
+    if (key)
+        memcpy(b.key, key, 6), b.hasKey = true;
+    blocked.push_back(b);
+    saveBlocked();
+    refreshBlocked();
+}
+
+void App::unblock(size_t i)
+{
+    if (i >= blocked.size())
+        return;
+    std::string t = LV_SYMBOL_OK " Unblocked " + blocked[i].name;
+    blocked.erase(blocked.begin() + (long)i);
+    saveBlocked();
+    refreshBlocked();
+    toast(t.c_str());
+}
+
+void App::saveBlocked(void)
+{
+    std::string o = "HXB1";
+    for (const auto &b : blocked) {
+        putv<uint8_t>(o, b.hasKey);
+        put(o, b.key, 6);
+        putStr(o, b.name.substr(0, 31));
+    }
+    m.saveData("blocked", o);
+}
+
+void App::loadBlocked(void)
+{
+    blocked.clear();
+    std::string s;
+    if (!m.loadData("blocked", s) || s.size() > 4096 || s.compare(0, 4, "HXB1") != 0)
+        return;
+    Reader r(s);
+    r.at = 4;
+    while (r.ok && r.at < s.size() && blocked.size() < kMaxBlocked) {
+        Blocked b;
+        b.hasKey = r.get<uint8_t>() != 0;
+        for (auto &k : b.key)
+            k = r.get<uint8_t>();
+        b.name = r.str();
+        if (!r.ok || b.name.size() > 31 || (!b.hasKey && b.name.empty()))
+            break;
+        blocked.push_back(b);
+    }
+    refreshBlocked();
+}
+
+void App::refreshBlocked(void)
+{
+    if (!blockList)
+        return;
+    lv_obj_clean(blockList);
+    if (blocked.empty()) {
+        label(blockList, F12, C_MUTED, "Nobody is blocked.");
+        return;
+    }
+    for (size_t i = 0; i < blocked.size(); i++) {
+        std::string t = LV_SYMBOL_CLOSE " Unblock " + (blocked[i].name.empty() ? std::string("a contact") : blocked[i].name);
+        lv_obj_t *bt = button(blockList, t.c_str(), C_AMBER, LV_PCT(100), 30);
+        lv_obj_set_user_data(bt, (void *)(intptr_t)i);
+        lv_obj_add_event_cb(
+            bt, [](lv_event_t *e) { self->unblock((size_t)(intptr_t)lv_obj_get_user_data((lv_obj_t *)lv_event_get_current_target(e))); },
+            LV_EVENT_CLICKED, nullptr);
+    }
 }
 
 // ================================================================= more (settings)
@@ -2839,6 +3042,15 @@ void App::buildMore(lv_obj_t *p)
     }
     addSetting(cg, "adv_loc", LV_SYMBOL_UPLOAD " Share my position in adverts", nullptr, nullptr, 0,
                "Puts you on other people's maps. Off keeps your location to yourself.");
+
+    lv_obj_t *cbk = card(moreSec[M_MESSAGES], "BLOCKED SENDERS");
+    lv_obj_t *bkh = label(cbk, F10, C_DIM, "Their messages are dropped here: no line, sound or notice. Block someone from a message's menu.");
+    wrap(bkh);
+    blockList = plain(cbk);
+    lv_obj_set_size(blockList, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(blockList, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(blockList, 4, 0);
+    refreshBlocked();
 
     chqMoreCard(moreSec[M_MESSAGES]);
     lv_obj_t *cp = card(moreSec[M_MESSAGES], "PRIVACY: WHO CAN ASK THIS RADIO FOR...");

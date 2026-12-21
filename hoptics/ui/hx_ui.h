@@ -197,7 +197,34 @@ class App : public Ui
     uint8_t msgFrom[6] = {};  // its sender, when they are a contact
     bool msgFromKnown = false;
     bool keyClick = false;    // the CLICKED being handled came from a key, not a tap
-    void openMsgMenu(uint32_t seq);
+    void openMsgMenu(uint32_t seq, bool showPath = false);
+    // the route a received message came by, as this radio heard it: matched from the Live list when the message
+    // arrives (kept while running, for the newest few)
+    struct MsgPath {
+        uint32_t seq = 0;
+        uint8_t hops = 0, hashSize = 1;
+        uint8_t path[16] = {};
+    };
+    static constexpr int kPaths = 32;
+    MsgPath paths[kPaths];
+    int pathsHead = 0;
+    const MsgPath *pathFor(uint32_t seq) const;
+    // senders whose messages are dropped: a contact by key (direct messages) and by name (channels, which carry only a
+    // name). Kept across restarts.
+    struct Blocked {
+        bool hasKey = false;
+        uint8_t key[6] = {};
+        std::string name;
+    };
+    std::vector<Blocked> blocked;
+    static constexpr size_t kMaxBlocked = 32;
+    bool isBlocked(const ConvKey &conv, const char *from) const;
+    void blockSender(const std::string &name, const uint8_t *key);
+    void unblock(size_t i);
+    void saveBlocked(void);
+    void loadBlocked(void);
+    lv_obj_t *blockList = nullptr; // Settings > Messages: who is blocked, each with Unblock
+    void refreshBlocked(void);
     void closeMsgMenu(void);
     void msgAction(int a);
     ConvKey chatKey;
