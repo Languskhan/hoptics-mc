@@ -49,7 +49,11 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
         h.t += who * 997u;
         if (c.onMessage(who & 1 ? 0 : (who >> 1) % 3, names[who % 4], t.c_str(), (int8_t)who, who % 5 == 0, shown, sizeof shown) && strlen(shown) >= sizeof shown)
             abort();
-        switch (who % 9) {
+        switch (who % 13) {
+        case 9: c.quick(who % 10 - 1, err, sizeof err); break;
+        case 10: c.help(t.c_str(), err, sizeof err); break;
+        case 11: c.setBeacon(who % 16); break;
+        case 12: c.setAutoAnswer(who & 2), c.setRepeatHelp(who & 4); break;
         case 0: c.answerRoll(err, sizeof err); break;
         case 1: c.sharePos(err, sizeof err); break;
         case 2: c.setStatus(who % 5, err, sizeof err); break;
@@ -62,6 +66,14 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
         abort();
     for (int k = 0; k < c.runnerCount(); k++)
         if (strlen(c.runner(k).name) >= 32 || strlen(c.runner(k).note) >= CHQ_NOTE)
+            abort();
+    if (c.quickCount() < 1 || c.quickCount() > CHQ_QUICKS || c.helpAnswers() > 3)
+        abort();
+    for (int k = 0; k < c.quickCount(); k++)
+        if (!chq_key_ok(c.quickAt(k).key) || !chq_qtext_ok(c.quickAt(k).text))
+            abort();
+    for (int k = 0; k < c.helpAnswers(); k++)
+        if (strlen(c.helpAnswer(k)) >= 48)
             abort();
     for (int k = 0; k < c.markCount(); k++)
         if (strlen(c.markAt(k).label) >= 25 || strlen(c.markAt(k).owner) >= 32)
