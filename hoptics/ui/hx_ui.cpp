@@ -5727,8 +5727,45 @@ void App::key(uint32_t k)
             lv_obj_scroll_by_bounded(chatMsgs, 0, 40, LV_ANIM_ON);
             return;
         }
-        if (lv_obj_t *n = nearest(f, k)) // the thing above / below on the screen
-            return jump(n);
+        {
+            lv_obj_t *n = nearest(f, k);
+            // a long page: Up / Down read it a page at a time, so nothing between the stops (or inside a stop
+            // taller than the screen) flies past unread
+            lv_obj_t *sc = f ? lv_obj_get_parent(f) : nullptr;
+            while (sc && !(lv_obj_has_flag(sc, LV_OBJ_FLAG_SCROLLABLE) && (lv_obj_get_scroll_top(sc) > 0 || lv_obj_get_scroll_bottom(sc) > 0)))
+                sc = lv_obj_get_parent(sc);
+            if (sc) {
+                const bool down = k == K_DOWN;
+                lv_area_t v, a, b;
+                lv_obj_get_coords(sc, &v);
+                lv_obj_get_coords(f, &a);
+                const int32_t more = down ? lv_obj_get_scroll_bottom(sc) : lv_obj_get_scroll_top(sc);
+                const int32_t step = std::min<int32_t>(more, std::max<int32_t>(20, lv_area_get_height(&v) * 3 / 4));
+                const bool restOfThis = down ? a.y2 > v.y2 : a.y1 < v.y1; // the focused one goes on past the edge
+                bool shows = false;
+                if (n) {
+                    lv_obj_get_coords(n, &b);
+                    shows = b.y2 > v.y1 && b.y1 < v.y2;
+                }
+                if (more > 0 && (restOfThis || !shows)) {
+                    lv_obj_scroll_by(sc, 0, down ? -step : step, LV_ANIM_ON);
+                    return;
+                }
+                if (n && lv_area_get_height(&b) > lv_area_get_height(&v)) {
+                    // taller than the screen: focus it where it is, then show its first part (its last going up)
+                    const bool had = lv_obj_has_flag(n, LV_OBJ_FLAG_SCROLL_ON_FOCUS);
+                    lv_obj_remove_flag(n, LV_OBJ_FLAG_SCROLL_ON_FOCUS);
+                    jump(n);
+                    if (had)
+                        lv_obj_add_flag(n, LV_OBJ_FLAG_SCROLL_ON_FOCUS);
+                    const int32_t by = down ? v.y1 + 4 - b.y1 : v.y2 - 4 - b.y2;
+                    lv_obj_scroll_by_bounded(sc, 0, by, LV_ANIM_ON);
+                    return;
+                }
+            }
+            if (n) // the thing above / below on the screen
+                return jump(n);
+        }
         return move(k == K_DOWN); // nothing that way: round to the other end
     case K_TAB:
         return move(true);
