@@ -38,6 +38,10 @@ async function run(mod, board, w, h, tag) {
   run(800); shot("0_boot");
   run(3000); shot("1_home");
   run(30000); shot("2_home_later");
+  // the demo's Chasqui team: its card on Home opens the team page; a roll call and a teammate's NEED HELP come later
+  tap(w * 0.6, w > h ? h * 0.48 : h * 0.4); run(800); shot("2b_chasqui_team");
+  run(150000); shot("2c_chasqui_later");
+  e.hx_key(0x110100 + 0); run(600);
   // every tab by its key, then a few touches
   for (let tab = 1; tab < 6; tab++) { e.hx_key(0x110100 + tab); run(600); shot(`3_tab${tab}`); }
   e.hx_key(0x110100 + 4); run(500);

@@ -160,6 +160,105 @@ void chatter(void)
     message(l.ch, l.from, l.text, 0, (int)rnd(4));
 }
 
+// Chasqui: the demo radio is already on a made-up team, "Ridge-7", whose command post and teammates talk now and then
+// (positions, a roll call, a call for help that gets cleared). The code is a demo key, shown under CHASQUI TEAM > Code
+int teamCh = -1;
+uint32_t nextTeam = 0, nextRoll = 0, nextHelp = 0, helpClear = 0;
+uint16_t rollSeq = 40;
+struct Mate {
+    const char *name;
+    double lat, lon, dlat, dlon;
+    const char *st;
+} mates[] = {
+    {"Mara", 38.70120, -121.18050, 0.00031, -0.00022, "MOVE"},
+    {"Tomas", 38.67810, -121.20530, -0.00012, 0.00027, "OK"},
+    {"Ana", 38.68920, -121.16240, 0.00018, 0.00015, "MOVE"},
+    {"Kai", 38.66350, -121.18810, 0.00008, -0.00030, "RALLY"},
+};
+
+void team(const char *from, const char *text, int hops)
+{
+    if (teamCh < 0)
+        return;
+    hx::Message mm;
+    mm.conv.channel = (uint8_t)teamCh;
+    strncpy(mm.from, from, sizeof(mm.from) - 1);
+    mm.text = text;
+    mm.time = realNow();
+    mm.pathLen = (int8_t)hops;
+    mm.snr4 = (int8_t)(20 - (int)rnd(40));
+    app->onMessage(mm);
+}
+
+void matePos(Mate &m, int hops)
+{
+    char t[64];
+    m.lat += m.dlat, m.lon += m.dlon;
+    snprintf(t, sizeof t, "^P %.5f,%.5f %s", m.lat, m.lon, m.st);
+    team(m.name, t, hops);
+}
+
+void joinTeam(void)
+{
+    uint8_t key[16];
+    for (int i = 0; i < 16; i++)
+        key[i] = (uint8_t)(0xC3 ^ (i * 41)); // a demo key, the same for every visitor
+    char code[34], err[96];
+    chq_code_make(key, code);
+    hx::Chasqui &c = hx::HarnessAccess::chq(*app);
+    if (!c.on() && !c.join("Ridge-7", code, err, sizeof err))
+        return;
+    teamCh = c.channel();
+    team("Ridge Base", "^S OK command post up at the trailhead", 1);
+    for (int i = 0; i < 4; i++)
+        matePos(mates[i], 1 + i % 3);
+    team("Ridge Base", "^M a1z WATER 38.68400,-121.17900 Spring by the oak", 1);
+    team("Ridge Base", "^M c7k HAZ 38.69900,-121.19500 Washout", 1);
+    team("Ridge Base", "^M r2p RALLY 38.67600,-121.17200 Lower lot", 1);
+    nextTeam = fakeMs + 12000;
+    nextRoll = fakeMs + 70000;
+    nextHelp = fakeMs + 140000;
+}
+
+void teamTraffic(void)
+{
+    if (teamCh < 0)
+        return;
+    if (fakeMs >= nextTeam) {
+        matePos(mates[rnd(4)], 1 + (int)rnd(3));
+        nextTeam = fakeMs + 18000 + rnd(20000);
+    }
+    if (fakeMs >= nextRoll) { // the command post calls the roll: the box asks the visitor to answer
+        char t[16];
+        snprintf(t, sizeof t, "^R %u", (unsigned)++rollSeq);
+        team("Ridge Base", t, 1);
+        for (int i = 0; i < 4; i++) {
+            Mate *m = &mates[i];
+            const uint16_t s = rollSeq;
+            gDemo->later.push_back({fakeMs + 3000 + 2500 * i, [m, s] {
+                char a[64];
+                snprintf(a, sizeof a, "^A %u %s %.5f,%.5f", (unsigned)s, m->st, m->lat, m->lon);
+                team(m->name, a, 2);
+            }});
+        }
+        nextRoll = fakeMs + 240000;
+    }
+    if (fakeMs >= nextHelp) { // a teammate calls for help, and is fine again a minute and a half later
+        Mate &t = mates[1];
+        char h[64];
+        snprintf(h, sizeof h, "^H %.5f,%.5f twisted ankle at the creek", t.lat, t.lon);
+        t.st = "HELP";
+        team(t.name, h, 2);
+        helpClear = fakeMs + 90000;
+        nextHelp = fakeMs + 420000;
+    }
+    if (helpClear && fakeMs >= helpClear) {
+        helpClear = 0;
+        mates[1].st = "OK";
+        team("Tomas", "^S OK walking out with Mara", 2);
+    }
+}
+
 void startApp(void)
 {
     hx::bootDone();
@@ -173,6 +272,7 @@ void startApp(void)
     message(1, "Hilltop Base", "@[Hoptics Demo] can you hear the ridge repeater?", 940, 1);
     message(1, "Trail Tracker", "Summit! \xF0\x9F\x8F\x94\xEF\xB8\x8F Signal is great up here \xF0\x9F\x93\xA1\xF0\x9F\x91\x8D", 900, 2);
     message(0, "Hilltop Base", "Did the new repeater come up?", 200, 0, true);
+    joinTeam();
     app->selectTab(hx::App::T_HOME);
     phase = P_RUN;
     nextPkt = fakeMs + 2500;
@@ -252,6 +352,7 @@ EXPORT("hx_frame") int hx_frame(uint32_t ms)
                 chatter();
                 nextMsg = fakeMs + 20000 + rnd(25000);
             }
+            teamTraffic();
             app->loop(fakeMs);
         }
     }
