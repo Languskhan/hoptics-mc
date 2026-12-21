@@ -338,6 +338,7 @@ class App : public Ui
     void closeNode(void);
     void nodeTelemetry(void); // ask the open node page's node for its telemetry
     void ntTick(void);        // ...and give up on it when no answer came
+    void ntShow(void);        // the node page again with it, when that page is in front
     void mapShowAt(int32_t lat, int32_t lon); // the Map tab, centred on a place
     void openStat(int s);
     void renderStat(void);

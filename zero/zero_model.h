@@ -135,6 +135,14 @@ class ZeroModel : public hx::Model
         memcpy(rq.key, key, 6);
     }
     bool remoteWaitingForTest() const { return rq.kind != 0; }
+    // for tests: as if a CMD_SET_RADIO_PARAMS with this repeat byte were waiting for its answer; what's queued
+    void radioInFlightForTest(bool repeat)
+    {
+        inFlight = true, flightKind = K_RADIO, flightId = repeat ? 1 : 0;
+        flightFrame = {11, 0x08, 0xE0, 0x0D, 0x00, 0x24, 0xF4, 0x00, 0x00, 11, 5, (uint8_t)(repeat ? 1 : 0)};
+    }
+    size_t queuedForTest() const { return q.size(); }
+    std::vector<uint8_t> queuedFrameForTest(size_t i) const { return i < q.size() ? q[i].frame : std::vector<uint8_t>(); }
     // for tests: feed a frame as if it came from link i
     void injectFrame(size_t link, const uint8_t *p, size_t n) { onFrame(link, p, n); }
     // for tests: raw bytes as if they came from Meshtastic radio i (framing included)
@@ -234,7 +242,7 @@ class ZeroModel : public hx::Model
         uint32_t until = 0;    // nowMs: give up after this
     };
     RemoteAsk rq;
-    std::vector<uint8_t> radioFrame; // the last CMD_SET_RADIO_PARAMS sent: sent again without repeat if refused
+    std::vector<uint8_t> flightFrame; // the K_RADIO frame in flight: sent again without repeat if refused
     void sendRadioParams(uint32_t freq, uint32_t bw, uint8_t sf, uint8_t cr, bool repeat);
     uint32_t cliTs = 0; // the last command line's time: the next one is always later
     uint32_t remoteSend(const uint8_t key[6], uint8_t kind, uint8_t cmd, const uint8_t *req, size_t len);

@@ -1540,32 +1540,6 @@ void App::openNode(const uint8_t key[6])
     refocus(hero);
 }
 
-void App::nodeTelemetry(void)
-{
-    if (ntUntil)
-        return toast("Still waiting for its last answer");
-    const uint32_t wait = m.remoteTelemetry(nodeOvKey);
-    if (!wait)
-        return toast("Couldn't ask: the radio is busy, or this radio can't ask for telemetry");
-    memcpy(ntKey, nodeOvKey, 6);
-    ntUntil = (lv_tick_get() + wait) | 1;
-    ntHave = false;
-    char b[96];
-    snprintf(b, sizeof(b), "Asking for its telemetry (up to %u s)...", (unsigned)((wait + 999) / 1000));
-    toast(b);
-    openNode(nodeOvKey); // the button says it's waiting
-}
-
-void App::ntTick(void)
-{
-    if (!ntUntil || (int32_t)(lv_tick_get() - ntUntil) < 0)
-        return;
-    ntUntil = 0;
-    toast("No telemetry came back: it may be out of range, or not share it with you");
-    if (!lv_obj_has_flag(nodeOv, LV_OBJ_FLAG_HIDDEN) && !memcmp(nodeOvKey, ntKey, 6))
-        openNode(ntKey);
-}
-
 void App::closeNode(void)
 {
     lv_obj_add_flag(nodeOv, LV_OBJ_FLAG_HIDDEN);
@@ -2493,6 +2467,10 @@ void App::loadChats(void)
         c.title = r.str();
         if (!c.key.dm && c.title.compare(0, 2, "##") == 0) // saved by a build that doubled a #hashtag's "#"
             c.title.erase(0, 1);
+        // Hoptics Zero up to 0.15.2 kept its Meshtastic chat in channel slot 39, now past MeshCore's slots (40)
+        Channel mt;
+        if (!c.key.dm && c.key.channel == 39 && c.title == "Meshtastic" && m.channelAt(40, mt) && !strcmp(mt.name, "Meshtastic"))
+            c.key.channel = 40;
         c.unread = r.get<uint16_t>();
         c.last = r.get<uint32_t>();
         uint16_t n = r.get<uint16_t>();

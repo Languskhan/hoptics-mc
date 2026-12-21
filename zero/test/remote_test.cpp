@@ -237,6 +237,32 @@ int main()
         feed(m, f);
     }
 
+    // radio settings with the repeat byte (index 11, after sf and cr): OK sets it, a refusal with repeat on is sent
+    // again with repeat off (the radio settings still go), any other refusal isn't sent again
+    {
+        ZeroModel r("/tmp/hz-remote-test2");
+        r.addLink("cap", "tcp:127.0.0.1:1");
+        RecUi u2;
+        r.setUi(&u2);
+        const uint8_t ok[1] = {0 /*RESP_OK*/}, err[2] = {1 /*RESP_ERR*/, 6};
+        r.radioInFlightForTest(true);
+        r.injectFrame(0, ok, 1);
+        CHECK(r.repeatEnabled());
+        r.radioInFlightForTest(false);
+        r.injectFrame(0, ok, 1);
+        CHECK(!r.repeatEnabled());
+        const size_t before = r.queuedForTest();
+        r.radioInFlightForTest(true);
+        r.injectFrame(0, err, 2);
+        CHECK(r.queuedForTest() == before + 1);
+        const std::vector<uint8_t> again = r.queuedFrameForTest(before);
+        CHECK(again.size() == 12 && again[0] == 11 && again[9] == 11 && again[10] == 5 && again[11] == 0); // sf, cr kept
+        CHECK(!r.repeatEnabled());
+        r.radioInFlightForTest(false);
+        r.injectFrame(0, err, 2);
+        CHECK(r.queuedForTest() == before + 1); // no second resend
+    }
+
     printf(fails ? "remote tests: %d FAILED\n" : "remote tests: ok\n", fails);
     return fails ? 1 : 0;
 }

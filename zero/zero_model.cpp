@@ -311,6 +311,8 @@ void ZeroModel::pump(uint32_t ms)
         appCmd = c.frame[0];
     flightKind = c.kind;
     flightId = c.id;
+    if (c.kind == K_RADIO)
+        flightFrame = c.frame;
     flightAt = ms;
     if (c.kind == K_CONTACTS)
         incoming.clear();
@@ -767,8 +769,8 @@ void ZeroModel::onFrame(size_t link, const uint8_t *p, size_t n)
         break;
     }
     case RESP_OK:
-        if (flightKind == K_RADIO && radioFrame.size() >= 11)
-            clientRepeat = radioFrame[10] != 0;
+        if (flightKind == K_RADIO) // the id is the repeat byte that frame carried
+            clientRepeat = flightId != 0;
         if (flightKind == K_SETCHAN && flightId < 40)
             queue(K_CHANNEL, frame({CMD_GET_CHANNEL, (uint8_t)flightId}), flightId);
         break;
@@ -787,10 +789,11 @@ void ZeroModel::onFrame(size_t link, const uint8_t *p, size_t n)
                 ui->onContactsChanged();
             }
         }
-        else if (flightKind == K_RADIO && radioFrame.size() >= 11 && radioFrame[10]) {
+        else if (flightKind == K_RADIO && flightId && flightFrame.size() == 12) {
             // refused with repeat on (not a frequency repeating is allowed on): the radio settings still go, repeat off
-            radioFrame[10] = 0;
-            queue(K_RADIO, radioFrame);
+            std::vector<uint8_t> f = flightFrame;
+            f[11] = 0; // [cmd, freq 4, bw 4, sf, cr, repeat]
+            queue(K_RADIO, f, 0);
             if (ui)
                 ui->toast("Repeating is off: the radio doesn't allow it on this frequency");
         } else if (flightKind == K_RADIO && ui)
@@ -1378,9 +1381,8 @@ void ZeroModel::sendRadioParams(uint32_t freq, uint32_t bw, uint8_t sf, uint8_t 
     put32(f, bw);
     f.push_back(sf);
     f.push_back(cr);
-    f.push_back(repeat ? 1 : 0); // index 10
-    radioFrame = f;
-    queue(K_RADIO, f);
+    f.push_back(repeat ? 1 : 0); // index 11 (MyMesh.cpp reads it after cr)
+    queue(K_RADIO, f, repeat ? 1 : 0);
 }
 
 bool ZeroModel::setRepeat(bool on)
