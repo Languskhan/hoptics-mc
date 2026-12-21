@@ -145,4 +145,15 @@ for p in /etc/sudoers.d/hoptics-zero applications/hoptics-zero.desktop share/ima
   check "uninstall removes or restores $p" "grep -q '$p' '$D/hoptics-uninstall.sh'"
 done
 
+# --- the one-line install (zero/get.sh): the updater's checks, nothing weaker
+G="$Z/get.sh"
+check "get.sh: parses" "sh -n '$G'"
+check "get.sh: HTTPS only, no redirects" "grep -q -- '--proto =https --tlsv1.2 --max-redirs 0' '$G'"
+check "get.sh: the same place the updater downloads from" "[ \"\$(grep -o '^BASE=.*' '$G')\" = \"\$(grep -o '^BASE=.*' '$D/hoptics-update.sh')\" ]"
+check "get.sh: the checksum must match" "grep -q '\\[ \"\$WANT\" = \"\$GOT\" \\]' '$G'"
+check "get.sh: archive names vetted as the updater does" "grep -qF \"\$(grep -o \"grep -Evq '[^']*'\" '$D/hoptics-update.sh')\" '$G' && grep -q 'type f ! -type d' '$G'"
+if [ "$(id -u)" != 0 ]; then
+  check "get.sh: refuses without root, before downloading" "! sh '$G' > '$T/get.out' 2>&1 && grep -q 'run it with sudo' '$T/get.out'"
+fi
+
 [ "$fails" = 0 ] && echo "launcher_test: all ok" || { echo "launcher_test: $fails failed"; exit 1; }

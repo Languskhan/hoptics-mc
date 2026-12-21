@@ -7,11 +7,15 @@ First time: set your region in More > Radio > Preset. Coming from MeshCoreRPI? T
 its identity, contacts and channels over; for another MeshCore companion use --import-from <its data folder>.
 Logs: journalctl -u hoptics-radio -u hoptics-zero -f
 
-Install:  copy it to the Zero from your computer (the ":/home/pi" at the end matters: without it scp makes a local copy):
+Install:  on the Zero itself (its terminal, or ssh pi@<the Zero's IP address>), with the Zero on Wi-Fi, one line:
+            curl -fsSL https://raw.githubusercontent.com/Languskhan/hoptics-mc/main/zero/get.sh | sudo sh
+          It downloads the latest build, checks it and installs it (the QR scan's camera tools too). Updates after
+          that: ctrl+U in Hoptics. Options go after "-s --", e.g.  ... | sudo sh -s -- --boot launcher
+          Without Wi-Fi on the Zero, from your computer (the ":/home/pi" at the end matters: without it scp makes a
+          local copy):
             scp hoptics-zero.tar.gz pi@<the Zero's IP address>:/home/pi
-          then on the Zero (ssh pi@<the Zero's IP address>):
-            tar xzf hoptics-zero.tar.gz && cd hoptics-zero && sudo ./install.sh
-          (Ground0 or the stock launcher: see "The home screen". The installer also adds the QR scan's tools.)
+          then on the Zero:  tar xzf hoptics-zero.tar.gz && cd hoptics-zero && sudo ./install.sh
+          (Ground0 or the stock launcher: see "The home screen".)
 
 Keys (the Cardputer Zero's printed legends)
   fn + F / X / Z / C   up, down, left, right       OK (Enter)   select / send
