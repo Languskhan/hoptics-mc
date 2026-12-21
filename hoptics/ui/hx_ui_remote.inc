@@ -623,6 +623,8 @@ void App::onRemoteAccessList(const uint8_t key[6], const RemoteClient *c, int co
 
 void App::onRemoteReply(const uint8_t key[6], const char *raw)
 {
+    if (!raw)
+        return; // nothing came: the timeouts say so
     const std::string clean = hxtext::clean(raw, 512, true); // a repeater's answer is its owner's text, not ours
     const char *text = clean.c_str();
     if (!rm || !sameKey(key, rm->key) || (!rm->busy && wr && wr->busy && sameKey(key, wr->key))) {

@@ -2357,8 +2357,6 @@ void App::onMessage(const Message &raw)
                 break; // older than the message: no later packet can be it
             if (pk.mine || pk.direct || pk.type != want || pk.pathLen != (uint8_t)msg.pathLen)
                 continue;
-            if (!msg.conv.dm && pk.from[0] && strncmp(pk.from, msg.from, sizeof(pk.from)))
-                continue;
             MsgPath &mp = paths[pathsHead];
             pathsHead = (pathsHead + 1) % kPaths;
             mp.seq = l.seq;
@@ -2564,7 +2562,7 @@ void App::loadChats(void)
         c.key.channel = r.get<uint8_t>();
         for (auto &b : c.key.key)
             b = r.get<uint8_t>();
-        c.title = r.str();
+        c.title = hxtext::clean(r.str().c_str(), 64, false); // a backup file is outside input too
         if (!c.key.dm && c.title.compare(0, 2, "##") == 0) // saved by a build that doubled a #hashtag's "#"
             c.title.erase(0, 1);
         // Hoptics Zero up to 0.15.2 kept its Meshtastic chat in channel slot 39, now past MeshCore's slots (40)
@@ -2576,8 +2574,8 @@ void App::loadChats(void)
         uint16_t n = r.get<uint16_t>();
         for (uint16_t i = 0; i < n && r.ok; i++) {
             Line l;
-            l.from = r.str();
-            l.text = r.str();
+            l.from = hxtext::clean(r.str().c_str(), 64, false); // saved by an older build, or from a backup file
+            l.text = hxtext::clean(r.str().c_str(), 1024, true);
             l.time = r.get<uint32_t>();
             l.mine = r.get<uint8_t>() != 0;
             l.state = r.get<uint8_t>();
@@ -2680,8 +2678,11 @@ void App::loadBlocked(void)
         b.hasKey = r.get<uint8_t>() != 0;
         for (auto &k : b.key)
             k = r.get<uint8_t>();
-        b.name = r.str();
-        if (!r.ok || b.name.size() > 31 || (!b.hasKey && b.name.empty()))
+        const std::string raw = r.str();
+        char nm[32];
+        hxtext::cleanInto(raw.c_str(), raw.size(), nm, sizeof(nm), false); // cleaned as onMessage cleans a sender, so they still match
+        b.name = nm;
+        if (!r.ok || raw.size() > 31 || (!b.hasKey && b.name.empty()))
             break;
         blocked.push_back(b);
     }

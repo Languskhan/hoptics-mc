@@ -11,7 +11,9 @@ namespace hxtext
 {
 // s (up to max bytes, or to its NUL) as well-formed UTF-8 (RFC 3629): a byte that doesn't start a whole, shortest-form
 // character, a surrogate or anything past U+10FFFF becomes U+FFFD; control characters and DEL become a space, except a
-// newline when lines is true. Never reads past max bytes or the NUL; s may be null.
+// newline when lines is true. A name (lines false) also loses what can make one line pretend to be another: the
+// direction overrides and isolates (U+202A-202E, U+2066-2069) and the line and paragraph separators (U+2028, U+2029)
+// become a space. Never reads past max bytes or the NUL; s may be null.
 inline std::string clean(const char *s, size_t max, bool lines)
 {
     std::string o;
@@ -60,7 +62,8 @@ inline std::string clean(const char *s, size_t max, bool lines)
             i++;
             continue;
         }
-        if (cp >= 0x80 && cp <= 0x9F) // C1 controls
+        if ((cp >= 0x80 && cp <= 0x9F) || // C1 controls
+            (!lines && ((cp >= 0x202A && cp <= 0x202E) || (cp >= 0x2066 && cp <= 0x2069) || cp == 0x2028 || cp == 0x2029)))
             o += ' ';
         else
             o.append((const char *)p + i, len);

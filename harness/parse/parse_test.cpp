@@ -468,6 +468,26 @@ int main()
         OK(hxtext::clean("a\nb", 100, false) == "a b");
         OK(hxtext::clean("\xC2\x85" "x", 100, true) == " x");                  // a C1 control
         OK(hxtext::clean(nullptr, 100, true).empty() && hxtext::clean("abc", 0, true).empty());
+        // every valid character comes through unchanged (but the C1 controls, and in a name the direction marks)
+        int lost = 0;
+        for (uint32_t cp = 0x20; cp <= 0x10FFFF; cp++) {
+            if (cp == 0x7f || (cp >= 0x80 && cp <= 0x9F) || (cp >= 0xD800 && cp <= 0xDFFF))
+                continue;
+            char e[5] = {};
+            if (cp < 0x80)
+                e[0] = (char)cp;
+            else if (cp < 0x800)
+                e[0] = (char)(0xC0 | (cp >> 6)), e[1] = (char)(0x80 | (cp & 0x3F));
+            else if (cp < 0x10000)
+                e[0] = (char)(0xE0 | (cp >> 12)), e[1] = (char)(0x80 | ((cp >> 6) & 0x3F)), e[2] = (char)(0x80 | (cp & 0x3F));
+            else
+                e[0] = (char)(0xF0 | (cp >> 18)), e[1] = (char)(0x80 | ((cp >> 12) & 0x3F)), e[2] = (char)(0x80 | ((cp >> 6) & 0x3F)),
+                e[3] = (char)(0x80 | (cp & 0x3F));
+            lost += hxtext::clean(e, 4, true) != e;
+        }
+        OK(lost == 0);
+        OK(hxtext::clean("a\xE2\x80\xAE" "b\xE2\x81\xA6" "c\xE2\x80\xA8" "d", 100, false) == "a b c d"); // no RTL override in a name
+        OK(hxtext::clean("a\xE2\x80\xAE" "b", 100, true) == "a\xE2\x80\xAE" "b");                          // text keeps it
         char b[6];
         hxtext::cleanInto("ab\xF0\x9F\x93\xA1", 100, b, sizeof(b), false);
         OK(!strcmp(b, "ab"));                                                // not cut through the emoji

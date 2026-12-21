@@ -9,6 +9,7 @@
 #include "hx_ota.h"
 #include "hx_parse.h"
 #include "hx_sitecheck.h"
+#include "hx_text.h"
 #include "chq_fmt.h"
 #include "hx_sd.h"
 #ifdef HOPTICS_CITY
@@ -534,9 +535,8 @@ void UITask::decode(const uint8_t *raw, int len, hx::Packet &p) const
         if (flags & ADV_FEAT2_MASK)
             j += 2;
         if ((flags & ADV_NAME_MASK) && j < alen) {
-            int n = std::min<int>(alen - j, sizeof(p.from) - 1);
-            memcpy(p.from, app + j, n);
-            p.from[n] = 0;
+            // this reads the raw packet, not MeshCore's advert parser: a stranger's bytes, cut to fit on whole characters
+            hxtext::cleanInto((const char *)app + j, alen - j, p.from, sizeof(p.from), false);
         }
     } else if (type == PAYLOAD_TYPE_GRP_TXT || type == PAYLOAD_TYPE_GRP_DATA) {
         if (plen >= 1) { // channel hash: name the channel if it is one of ours
@@ -887,8 +887,7 @@ namespace
 void toContact(const ContactInfo &c, hx::Contact &o)
 {
     memcpy(o.key, c.id.pub_key, 6);
-    strncpy(o.name, c.name, sizeof(o.name) - 1);
-    o.name[sizeof(o.name) - 1] = 0;
+    hxtext::cleanInto(c.name, sizeof(c.name), o.name, sizeof(o.name), false); // valid UTF-8 from MeshCore, but may hold control characters
     o.type = (hx::NodeType)(c.type <= 4 ? c.type : 0);
     o.pathLen = c.out_path_len == OUT_PATH_UNKNOWN ? -1 : (int8_t)(c.out_path_len & 63);
     o.lastAdvert = c.last_advert_timestamp;
