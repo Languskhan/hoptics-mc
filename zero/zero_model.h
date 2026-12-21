@@ -81,6 +81,7 @@ class ZeroModel : public hx::Model
     bool setSetting(const char *key, int32_t value) override;
     bool contactKeyHex(const uint8_t key[6], char out[65]) const override;
     int joinHashChannel(const char *name) override;
+    void randomBytes(uint8_t *out, size_t n) override; // getrandom(): the kernel's generator
     // remote admin of a repeater or room server, through the companion (CMD_SEND_LOGIN / _STATUS_REQ / _BINARY_REQ)
     uint32_t remoteLogin(const uint8_t key[6], const char *password) override;
     uint32_t remoteStatus(const uint8_t key[6]) override;

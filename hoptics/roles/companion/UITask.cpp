@@ -9,6 +9,7 @@
 #include "hx_ota.h"
 #include "hx_parse.h"
 #include "hx_sitecheck.h"
+#include "chq_fmt.h"
 #include "hx_sd.h"
 #ifdef HOPTICS_CITY
 #include <ff.h>
@@ -32,6 +33,7 @@
 #include <SHA256.h>
 #include <esp_heap_caps.h>
 #include <mbedtls/platform.h>
+#include <mbedtls/platform_util.h>
 #include <target.h>
 #include <algorithm>
 #include <cmath>
@@ -689,6 +691,8 @@ hx::Stats UITask::stats() const
         hxsite::setBoardLna(17.0f, 2.0f);
 #endif
     s.airtimeTxMs = the_mesh.getTotalAirTime();
+    s.airtimeRxMs = the_mesh.getReceiveAirTime();
+    s.hasRxAir = true;
     s.uptimeS = millis() / 1000;
     if (s.rx) { // until a packet is heard the chip's status register holds leftovers, not a reading
         s.lastRssi = (int16_t)radio_driver.getLastRSSI();
@@ -947,8 +951,8 @@ uint32_t UITask::sendText(const hx::ConvKey &to, const char *text)
         return ack;
     }
     ChannelDetails d;
-    if (!the_mesh.getChannel(to.channel, d))
-        return 0;
+    if (!the_mesh.getChannel(to.channel, d) || !d.name[0])
+        return 0; // an empty slot: its all-zero key is anyone's
     chanSendId = ts | 1; // txLog() ties the packet to this id when it goes out
     if (!the_mesh.sendGroupMessage(ts, d.channel, prefs->node_name, text, strlen(text)))
         return chanSendId = 0;
@@ -1787,6 +1791,10 @@ bool UITask::feedChannel(const mesh::Packet &pkt)
     for (int c = 0; c < MAX_GROUP_CHANNELS; c++) {
         if (!the_mesh.getChannel(c, d) || !d.name[0] || d.channel.hash[0] != pkt.payload[0])
             continue;
+        // a Chasqui team's channel is the mesh's alone: its copy from the internet is left out, so the radio's own
+        // copy (which drives the team page, a roll call and a NEED HELP) is the one shown, never dropped as a repeat
+        if (app && app->isTeamChannel(c))
+            continue;
         int len = mesh::Utils::MACThenDecrypt(d.channel.secret, data, &pkt.payload[1], pkt.payload_len - 1);
         if (len < 5 || (data[4] >> 2) != 0) // [timestamp 4][text type 1][text]: plain text only
             continue;
@@ -2449,6 +2457,90 @@ int UITask::joinHashChannel(const char *name)
     the_mesh.saveChannels();
     hxlog::line("joined a #channel"); // no names in the log
     return freeSlot;
+}
+
+// a Chasqui team's private channel (hx_chasqui.h): the key arrives from the typed team code and goes straight into
+// MeshCore's channel table, which is where it lives from then on. The name has been checked by the screens
+int UITask::addPrivateChannel(const char *name, const uint8_t key[16])
+{
+    if (!name || !name[0] || strlen(name) >= sizeof(ChannelDetails::name))
+        return -1;
+    // never a key anyone can read: all zeros (an empty slot's), or Public's published one
+    static const uint8_t PUBLIC_KEY[16] = {0x8b, 0x33, 0x87, 0xe9, 0xc5, 0xcd, 0xea, 0x6a, 0xc9, 0xe5, 0xed, 0xba, 0xa1, 0x15, 0xcd, 0x72};
+    uint8_t any = 0;
+    for (int b = 0; b < 16; b++)
+        any |= key[b];
+    if (!any || !memcmp(key, PUBLIC_KEY, 16))
+        return -3;
+    ChannelDetails d;
+    memset(&d, 0, sizeof(d));
+    strncpy(d.name, name, sizeof(d.name) - 1);
+    memcpy(d.channel.secret, key, 16);
+    int freeSlot = -1, found = -1;
+    for (int i = 0; i < MAX_GROUP_CHANNELS && found != -3; i++) {
+        ChannelDetails c;
+        if (!the_mesh.getChannel(i, c) || !c.name[0]) {
+            if (freeSlot < 0)
+                freeSlot = i;
+            continue;
+        }
+        const bool sameKey = !memcmp(c.channel.secret, d.channel.secret, sizeof(d.channel.secret));
+        const bool sameName = !strncmp(c.name, d.name, sizeof(d.name));
+        if (sameName)
+            found = sameKey ? i : -2;
+        else if (sameKey)
+            found = -3; // another channel's key: its messages would land there
+        mbedtls_platform_zeroize(&c, sizeof(c));
+    }
+    if (found == -1 && freeSlot >= 0 && the_mesh.setChannel(freeSlot, d)) {
+        the_mesh.saveChannels();
+        hxlog::line("joined a private channel"); // never the name or the key
+        found = freeSlot;
+    }
+    mbedtls_platform_zeroize(&d, sizeof(d));
+    return found;
+}
+
+bool UITask::removeChannel(uint8_t index)
+{
+    ChannelDetails d;
+    if (index >= MAX_GROUP_CHANNELS || !the_mesh.getChannel(index, d) || !d.name[0])
+        return false;
+    mbedtls_platform_zeroize(&d, sizeof(d)); // an empty slot, as the apps leave it
+    if (!the_mesh.setChannel(index, d))
+        return false;
+    the_mesh.saveChannels();
+    return true;
+}
+
+bool UITask::channelPrint(uint8_t index, uint8_t out[4]) const
+{
+    ChannelDetails d;
+    if (index >= MAX_GROUP_CHANNELS || !the_mesh.getChannel(index, d) || !d.name[0])
+        return false;
+    uint8_t h[32];
+    SHA256 sha;
+    sha.update(d.channel.secret, sizeof(d.channel.secret));
+    sha.finalize(h, sizeof(h));
+    memcpy(out, h, 4);
+    mbedtls_platform_zeroize(h, sizeof(h));
+    mbedtls_platform_zeroize(&d, sizeof(d));
+    return true;
+}
+
+bool UITask::channelTeamCode(uint8_t index, char out[34]) const
+{
+    ChannelDetails d;
+    out[0] = 0;
+    if (index >= MAX_GROUP_CHANNELS || !the_mesh.getChannel(index, d) || !d.name[0])
+        return false;
+    bool ok = true;
+    for (int b = 16; b < 32; b++)
+        ok &= !d.channel.secret[b]; // 256-bit keys don't fit a team code
+    if (ok)
+        chq_code_make(d.channel.secret, out);
+    mbedtls_platform_zeroize(&d, sizeof(d));
+    return ok;
 }
 
 // Public's key is published, and a #hashtag channel's key is the start of SHA-256 of its name: anyone can work them out,

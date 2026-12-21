@@ -74,6 +74,8 @@ struct Radio {
 struct Stats {
     uint32_t rx = 0, tx = 0, rxFlood = 0, rxDirect = 0, dups = 0;
     uint32_t airtimeTxMs = 0, uptimeS = 0;
+    uint32_t airtimeRxMs = 0; // airtime of what was heard (hasRxAir: this radio counts it)
+    bool hasRxAir = false;
     int16_t noiseFloor = 0; // dBm, 0 = unknown
     int16_t lastRssi = 0;
     int8_t lastSnr4 = 0;
@@ -308,6 +310,20 @@ class Model
     // join a #hashtag channel (its key is the start of SHA-256 of its name, as in the MeshCore apps): its index, or -1
     // when the name is no good or every channel slot is taken. Already joined: its index
     virtual int joinHashChannel(const char *name) { (void)name; return -1; }
+    // a private channel (a Chasqui team): its slot; -1 when every slot is taken, -2 when a channel of that name with
+    // another key is there, -3 for a key no team may use (all zeros, Public's, or another channel's). The same name
+    // and key: its slot. The key is only kept in the radio's channel table
+    virtual int addPrivateChannel(const char *name, const uint8_t key[16]) { (void)name, (void)key; return -1; }
+    virtual bool removeChannel(uint8_t index) { (void)index; return false; } // the slot is emptied, as the apps do
+    // the first 4 bytes of SHA-256 of a channel's key: tells one channel from another of the same name
+    virtual bool channelPrint(uint8_t index, uint8_t out[4]) const { (void)index, (void)out; return false; }
+    // a private channel's 128-bit key as a Chasqui team code ("XXXX-...-XX"), to show on this screen only (never
+    // on the web page); false for 256-bit keys and empty slots
+    virtual bool channelTeamCode(uint8_t index, char out[34]) const { (void)index, (void)out; return false; }
+    virtual void randomBytes(uint8_t *out, size_t n) = 0; // the hardware random number generator
+    // Chasqui, the team page (hx_chasqui.h): 0 none, 1 compact (status, position, roll call, HELP, teammates),
+    // 2 full (also markers, and teammates on the map)
+    virtual int chasquiLevel() const { return 0; }
     // what the node adds to the page's data: hardware, load, the live feed's server, and the 24-hour history (only when
     // it has a newer sample than the page's, whose end time is 'histHave')
     virtual void webExtras(std::string &out, uint32_t histHave) const { (void)out, (void)histHave; }

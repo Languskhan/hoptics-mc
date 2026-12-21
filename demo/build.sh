@@ -30,13 +30,14 @@ for O in land port; do
 done
 $CXX -c ../hoptics/ui/hx_ui.cpp -o $B/hx_ui.o
 $CXX -c ../hoptics/ui/hx_sitecheck.cpp -o $B/hx_sitecheck.o
+$CXX -c ../hoptics/ui/hx_chasqui.cpp -o $B/hx_chasqui.o
 $CXX -c tiles_demo.cpp -o $B/tiles_demo.o
 $CXX -I../hoptics/ui/map -c demo.cpp -o $B/demo.o
 mkdir -p out
 for O in land port; do
   $CXX -I$B/boot_$O -c ../hoptics/ui/hx_bootscreen.cpp -o $B/boot_$O.o
   $ZIG c++ $T -Os -mexec-model=reactor -Wl,--strip-all \
-    $B/demo.o $B/hx_ui.o $B/hx_sitecheck.o $B/tiles_demo.o $B/boot_$O.o $B/hx_emoji_*.o $B/hx_text_*.o $B/hx_sym_*.o $B/liblvgl.a \
+    $B/demo.o $B/hx_ui.o $B/hx_sitecheck.o $B/hx_chasqui.o $B/tiles_demo.o $B/boot_$O.o $B/hx_emoji_*.o $B/hx_text_*.o $B/hx_sym_*.o $B/liblvgl.a \
     -o out/hx-mc-$O.wasm
 done
 ls -l out
