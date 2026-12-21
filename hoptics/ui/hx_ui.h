@@ -1,6 +1,7 @@
 // Hoptics-MC screens (LVGL 9). Landscape 320x240 (T-Deck Plus, ThinkNode M9) and portrait 240x320 (Heltec V4 kits)
 // from one layout: a rail on the left in landscape, tabs along the bottom in portrait. MIT licence, see LICENSE.
 #pragma once
+#include "hx_chasqui.h"
 #include "hx_model.h"
 #include "lvgl.h"
 #include <string>
@@ -223,6 +224,37 @@ class App : public Ui
     bool wrTakes(const uint8_t key[6], int ask) const;
     void wrTick(void);
     lv_obj_t *rmOv = nullptr, *rmTitle = nullptr, *rmTabs = nullptr, *rmBody = nullptr;
+    // Chasqui, the team page (hx_ui_chasqui.inc): the engine, its page, the box it asks in, and its cards
+    struct ChqHost;
+    ChqHost *chqHost = nullptr;
+    Chasqui *chq = nullptr;
+    int chqLevel = 0; // Model::chasquiLevel(): 0 none, 1 compact, 2 full
+    lv_obj_t *chqOv = nullptr, *chqTitle = nullptr, *chqBody = nullptr, *chqHead = nullptr, *chqHeadSub = nullptr;
+    lv_obj_t *chqStBtn[7] = {}, *chqHelpBtn = nullptr, *chqRollCard = nullptr, *chqRollTxt = nullptr, *chqRollBtn = nullptr;
+    lv_obj_t *chqList = nullptr, *chqMarks = nullptr, *chqMarkList = nullptr;
+    lv_obj_t *chqHome = nullptr, *chqHomeTxt = nullptr;
+    lv_obj_t *chqOut = nullptr, *chqIn = nullptr, *chqName = nullptr, *chqCode = nullptr, *chqTeamLbl = nullptr, *chqCodeLbl = nullptr,
+             *chqBeacon = nullptr;
+    lv_obj_t *chqBox = nullptr, *chqBoxTitle = nullptr, *chqBoxText = nullptr, *chqBoxYes = nullptr, *chqBoxNo = nullptr,
+             *chqBoxKind = nullptr, *chqBoxLabel = nullptr;
+    int chqAsk = 0; // what the box asks: one of ChqAsk
+    enum ChqAsk { CA_NONE, CA_HELP, CA_ROLL, CA_ALARM, CA_LEAVE, CA_MARK };
+    bool chqOpen = false;
+    uint32_t chqDrawnVer = 0, chqDrawnAt = 0, chqHelpSeen = 0, chqHelpSounded = 0, chqSoundAt = 0, chqRollShown = 0;
+    void chqStart(void);
+    void chqTick(uint32_t t);
+    void buildChq(void);
+    void chqMoreCard(lv_obj_t *parent);
+    void chqHomeCard(lv_obj_t *parent);
+    void openChq(void);
+    void closeChq(void);
+    void chqRender(void);
+    void chqRefreshMore(void);
+    void chqRefreshHome(void);
+    void chqAskBox(int kind);
+    void chqAnswer(bool yes);
+    void chqMapDraw(lv_layer_t *layer, int32_t ox, int32_t oy);
+    void chqSay(bool ok, const char *okText, const char *err);
     // keys on the menu (the rail in landscape, the tabs in portrait) instead of the page
     bool railFocus = false;
     // map: nodes at their positions, packets animated along their route, links learned from the paths
@@ -333,7 +365,8 @@ class App : public Ui
     void openChat(const ConvKey &k);
     void closeChat(void);
     void sendFromInput(void);
-    uint32_t sendLine(const ConvKey &key, const char *text); // sends, and adds it to the conversation
+    // sends, and adds it to the conversation (shown: the text the chat shows instead, for a Chasqui line)
+    uint32_t sendLine(const ConvKey &key, const char *text, const char *shown = nullptr);
     void openNode(const uint8_t key[6]);
     void closeNode(void);
     void nodeTelemetry(void); // ask the open node page's node for its telemetry
@@ -405,6 +438,8 @@ class App : public Ui
     void kbShow(lv_obj_t *ta);
     void kbHide(void);
     bool kbFor(lv_obj_t *ta) const; // the keyboard is open, typing into ta
+    bool chqSend(int channel, const char *wire, const char *shown); // a Chasqui line out (hx_ui_chasqui.inc)
+    bool isTeamChannel(int channel) const { return chq && chqLevel && chq->on() && chq->channel() == channel; }
     friend struct HarnessAccess; // desktop screenshot harness only
 };
 
