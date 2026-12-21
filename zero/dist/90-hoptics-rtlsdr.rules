@@ -1,7 +1,7 @@
 # Hoptics Zero's waterfall: RTL2832U sticks readable by the plugdev group (the hoptics service and pi are in it).
 # The rtl-sdr package's own rule may only open them to whoever sits at the desktop, not to a service or ssh.
 # Every stick rtl-sdr knows (its known_devices list, rtl-sdr 2.0.3): RTL-SDR Blog V3/V4, Nooelec, generic and the
-# DVB-T / DAB sticks it also drives.
+# DVB-T / DAB sticks it also drives. zero/hx_sdr.cpp (kSticks) starts the waterfall for the same list.
 # Generic RTL2832U
 SUBSYSTEM=="usb", ATTR{idVendor}=="0bda", ATTR{idProduct}=="2832", MODE="0660", GROUP="plugdev"
 # Generic RTL2832U OEM

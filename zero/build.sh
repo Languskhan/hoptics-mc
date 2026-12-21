@@ -56,6 +56,14 @@ if [ "$ARCH" = arm64 ]; then
   cp "$BD/meshcore-linux/license.txt" "$L/MeshCore.txt"; cp "$BD/meshcore-linux/lib/ed25519/license.txt" "$L/ed25519.txt"
   cp "$BD/RadioLib/license.txt" "$L/RadioLib.txt"; cp "$BD/CayenneLPP/LICENSE.md" "$L/CayenneLPP.txt"
   cp "$BD/base64_arduino/LICENSE" "$L/base64_arduino.txt"; sed -n '1,22p' "$BD/arduinolibs/libraries/Crypto/Crypto.h" > "$L/Crypto.txt"
+  # the waterfall's rtl_sdr and rtl_test (RTL-SDR Blog drivers, GPL-2.0, with libusb, LGPL-2.1), with their source
+  ARCH=arm64 bash "$Z/sdr/build.sh"
+  install -m 0755 "$Z/sdr/build-arm64/rtl_sdr" "$O/rtl_sdr"; install -m 0755 "$Z/sdr/build-arm64/rtl_test" "$O/rtl_test"
+  cp "$BD/rtl-sdr-blog/COPYING" "$L/rtl-sdr-blog.txt"; cp "$BD/libusb/COPYING" "$L/libusb.txt"
+  mkdir -p "$L/source"
+  git -C "$BD/rtl-sdr-blog" archive --format=tar.gz --prefix=rtl-sdr-blog/ -o "$L/source/rtl-sdr-blog.tar.gz" HEAD
+  git -C "$BD/libusb" archive --format=tar.gz --prefix=libusb/ -o "$L/source/libusb.tar.gz" HEAD
+  cp "$Z/sdr/build.sh" "$L/source/build-rtl-sdr.sh"; cp "$Z/sdr/libusb_config.h" "$L/source/libusb_config.h"
   cp -r "$Z/dist/." "$O/"; rm -rf "$O/__pycache__"; chmod 0755 "$O/install.sh" "$O/hoptics-update.sh" "$O/hoptics-tv.sh" "$O/hoptics-open.sh" "$O/hoptics-uninstall.sh" "$O/hoptics-hold.sh" "$O/hoptics-tv-mode.sh"
   # the version, for the updater to compare with what it finds published (ctrl+U)
   sed -n 's/^#define HZ_VERSION "\([^"]*\)".*/\1/p' "$Z/zero_model.h" | head -1 > "$O/version"

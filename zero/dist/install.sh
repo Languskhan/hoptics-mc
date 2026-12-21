@@ -139,6 +139,15 @@ udevadm control --reload && udevadm trigger --subsystem-match=backlight --subsys
 # the waterfall's sticks: keep the TV-tuner drivers off them (now and at every boot), so a stick plugged in before the
 # install works without unplugging it
 install -m 0644 hoptics-rtlsdr-blacklist.conf /etc/modprobe.d/hoptics-rtlsdr-blacklist.conf
+# the waterfall's own rtl_sdr, built from the RTL-SDR Blog drivers (zero/sdr/build.sh): V3, V4 and V4 Lite (the V4's
+# R828D tuner needs these drivers; Debian bookworm's rtl-sdr 0.6 can't tune it) and every other RTL2832U stick. It
+# also lets go of the TV-tuner driver by itself. rtl_test checks a stick: sudo hoptics-rtl-test -t
+for p in rtl_sdr rtl_test; do
+  if [ -f "$p" ]; then install -m 0755 -o root -g root "$p" "/usr/local/lib/hoptics-zero/$p"; fi
+done
+if [ -x /usr/local/lib/hoptics-zero/rtl_test ]; then ln -sfn /usr/local/lib/hoptics-zero/rtl_test /usr/local/bin/hoptics-rtl-test; fi
+BUNDLED_SDR=0
+if [ -x /usr/local/lib/hoptics-zero/rtl_sdr ]; then BUNDLED_SDR=1; fi
 for mod in dvb_usb_rtl28xxu rtl2832_sdr rtl2832 rtl2830; do modprobe -r "$mod" 2>/dev/null || true; done
 # the optional tools, installed here when missing: QR scan (ctrl+S) zbar-tools and rpicam-apps, RTL-SDR waterfall
 # (ctrl+W) rtl-sdr, field flasher esptool. At a terminal or from the one-line install (zero/get.sh); ctrl+U's updater
@@ -147,10 +156,12 @@ if { [ -t 0 ] || [ "${HOPTICS_INSTALL_TOOLS:-}" = 1 ]; } && command -v apt-get >
   want=""
   command -v zbarimg >/dev/null || want="$want zbar-tools"
   command -v rpicam-still >/dev/null || want="$want rpicam-apps"
-  command -v rtl_sdr >/dev/null || want="$want rtl-sdr"
+  [ "$BUNDLED_SDR" = 1 ] || command -v rtl_sdr >/dev/null || want="$want rtl-sdr"
   command -v esptool >/dev/null || command -v esptool.py >/dev/null || want="$want esptool"
   if [ -n "$want" ]; then
     echo "installing the optional tools:$want ..."
+    # a fresh system's package lists can be empty or stale ("unable to locate package"): bring them up to date first
+    apt-get update -q </dev/null >/dev/null 2>&1 || true
     # shellcheck disable=SC2086 # one word per package, from the fixed list above
     DEBIAN_FRONTEND=noninteractive apt-get install -y -q $want </dev/null >/dev/null 2>&1 \
       || echo "couldn't install them now (no internet?): later, sudo apt install$want"
@@ -161,6 +172,7 @@ if { [ -t 0 ] || [ "${HOPTICS_INSTALL_TOOLS:-}" = 1 ]; } && command -v apt-get >
 fi
 missing=""
 for t in esptool:esptool rpicam-still:rpicam-apps zbarimg:zbar-tools python3:python3 rtl_sdr:rtl-sdr; do
+  if [ "${t%%:*}" = rtl_sdr ] && [ "$BUNDLED_SDR" = 1 ]; then continue; fi # Hoptics' own is installed
   command -v "${t%%:*}" >/dev/null || { [ "${t%%:*}" = esptool ] && command -v esptool.py >/dev/null; } || missing="$missing ${t##*:}"
 done
 [ -z "$missing" ] || echo "optional tools not installed:$missing  (field flasher: esptool; QR scan: rpicam-apps zbar-tools; #alerts: python3; RTL-SDR waterfall: rtl-sdr)
