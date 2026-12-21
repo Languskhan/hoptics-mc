@@ -161,9 +161,11 @@ using are never offered. Needs esptool (sudo apt install esptool).
 
 QR scan: needs the camera and sudo apt install rpicam-apps zbar-tools. Nothing is added until you press OK.
 
-RTL-SDR waterfall: the installer adds rtl-sdr and keeps the TV-tuner driver off the stick, so it works straight away.
-Any RTL2832U stick rtl-sdr knows: RTL-SDR Blog V3 and V4, Nooelec NESDR, generic RTL2832U and the DVB-T / DAB sticks
-(rtl_test lists yours). If the waterfall says the stick is busy, unplug it and plug it in again.
+RTL-SDR waterfall: nothing to install. Hoptics brings its own rtl_sdr, built from the RTL-SDR Blog drivers, so the
+RTL-SDR Blog V3, V4 and V4 Lite work (Debian's rtl-sdr 0.6 can't tune the V4), as do Nooelec NESDR, generic RTL2832U
+and the DVB-T / DAB sticks: 42 USB ids in all. It takes the stick from the TV-tuner driver itself, so a stick plugged in
+before the install works without unplugging. To check yours: sudo hoptics-rtl-test -t (it names the tuner: R828D on a
+V4, R820T on a V3). If the waterfall still says the stick is busy, unplug it and plug it in again.
 Plug an RTL-SDR (RTL2832U) into USB, through a hub with the Meshtastic radio, and within a few seconds the TV's noise
 panel becomes a live waterfall 1 MHz wide around the MeshCore radio's frequency. Each packet MeshCore decodes is
 ticked at its edges. ctrl+W shows it on the Zero's screen. Settings: --sdr-freq MHz, --sdr-gain dB (40), --sdr-rate

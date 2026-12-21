@@ -1,4 +1,4 @@
-// Hoptics Zero: an RTL-SDR waterfall. rtl_sdr (from the rtl-sdr package) runs as a child process, tuned to the mesh
+// Hoptics Zero: an RTL-SDR waterfall. rtl_sdr (Hoptics' own, from the RTL-SDR Blog drivers) runs as a child process, tuned to the mesh
 // frequency, and sends raw 8-bit I/Q down a pipe. This turns it into lines of signal power across the band, about ten a
 // second, for the TV dashboard and the Zero's own screen. The bytes are only ever numbers to add up: there is nothing
 // in them to parse. MIT licence, see LICENSE.
@@ -28,6 +28,8 @@ class Sdr
     // a finished line: power in dB for each slice, lowest frequency first, and the noise floor estimate
     std::function<void(const float *db, int n, float floor)> onLine;
     static bool donglePresent(); // an RTL2832U stick on USB (from /sys, no USB access needed)
+    static bool knownStick(uint16_t vendor, uint16_t product); // a USB id the RTL-SDR drivers can open
+    static bool usbId(const std::string &sysfs, uint16_t &out); // "0bda\n" (four hex digits) to 0x0bda
     double center = 0;          // MHz
     int rate = 0;               // samples a second (the width shown, in Hz)
     std::string status;         // for the screens: why it isn't running

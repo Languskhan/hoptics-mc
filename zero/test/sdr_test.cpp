@@ -58,6 +58,19 @@ int main()
     CHECK(finite);
     // out-of-range settings are refused
     CHECK(!s.start(5, 1024000, 40) && !s.start(910, 10, 40) && !s.start(910, 1024000, 99) && !s.start(NAN, 1024000, 40));
+    // the sticks it starts for by itself: RTL-SDR Blog V3/V4/V4 Lite (0bda:2838), generic 2832, a Terratec DAB stick and
+    // a MyGica; not a CP2102 radio, nor a near miss
+    CHECK(hz::Sdr::knownStick(0x0bda, 0x2838) && hz::Sdr::knownStick(0x0bda, 0x2832));
+    CHECK(hz::Sdr::knownStick(0x0ccd, 0x00b3) && hz::Sdr::knownStick(0x1f4d, 0xd286));
+    CHECK(!hz::Sdr::knownStick(0x10c4, 0xea60) && !hz::Sdr::knownStick(0x0bda, 0x2839) && !hz::Sdr::knownStick(0, 0));
+    {
+        uint16_t v = 0;
+        CHECK(hz::Sdr::usbId("0bda\n", v) && v == 0x0bda && hz::Sdr::usbId("2838", v) && v == 0x2838);
+        CHECK(hz::Sdr::usbId("D286\n", v) && v == 0xd286);
+        for (const char *bad : {"", "0bd", "0bdax", "0bda\n\n", "0bda ", "-bda", "0x0b"})
+            CHECK(!hz::Sdr::usbId(bad, v));
+        CHECK(!hz::Sdr::usbId(std::string("0bd\0", 4), v));
+    }
     printf(fails ? "%d FAILED\n" : "sdr tests: ok\n", fails);
     return fails;
 }
