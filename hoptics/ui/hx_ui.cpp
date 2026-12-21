@@ -2239,7 +2239,12 @@ void App::onMessage(const Message &msg)
         c.lines.erase(c.lines.begin());
     c.last = m.now() ? m.now() : l.time;
     chatsChanged(true);
-    bool visible = chatOpen && chatKey == msg.conv && awake;
+    // the open chat takes its own messages even while the screen is dark: they used to go to a notification instead,
+    // and the chat (still open under it) never showed them until it was opened again. A message wakes the screen
+    // either way, so this one is drawn as it is added
+    const bool visible = chatOpen && chatKey == msg.conv;
+    if (visible && !awake)
+        wake();
     // a sound for messages heard on the radio (not the internet feed's copies), as set under More > Sound
     const int tone = m.uiPref("snd", 1);
     if (tone > 0 && !msg.viaNet && (msg.conv.dm || m.uiPref("snd_all", 1)))

@@ -81,6 +81,13 @@ class ZeroModel : public hx::Model
     bool setSetting(const char *key, int32_t value) override;
     bool contactKeyHex(const uint8_t key[6], char out[65]) const override;
     int joinHashChannel(const char *name) override;
+    // remote admin of a repeater or room server, through the companion (CMD_SEND_LOGIN / _STATUS_REQ / _BINARY_REQ)
+    uint32_t remoteLogin(const uint8_t key[6], const char *password) override;
+    uint32_t remoteStatus(const uint8_t key[6]) override;
+    uint32_t remoteNeighbours(const uint8_t key[6]) override;
+    uint32_t remoteTelemetry(const uint8_t key[6]) override;
+    uint32_t remoteAccessList(const uint8_t key[6]) override;
+    uint32_t remoteCommand(const uint8_t key[6], const char *cmd) override;
     int noiseHistory(int16_t *out, int max) const override;
     int noiseTimeline(int16_t *out, int max) const; // a slot every 5 minutes, newest last; 0 where none was taken
     bool saveData(const char *name, const std::string &data) override;
@@ -119,6 +126,15 @@ class ZeroModel : public hx::Model
     }
     // for tests: as if the start command (or, with autoadd, the auto-add query) were waiting for its answer
     void awaitForTest(bool autoadd) { inFlight = true, flightKind = autoadd ? K_AUTOADD : K_START; }
+    // for tests: as if a remote-admin request (kind: 1 login, 2 status, 3 neighbours, 4 telemetry, 5 access list) to
+    // node key were waiting, with the tag its RESP_SENT gave
+    void remoteAwaitForTest(uint8_t kind, const uint8_t key[6], uint32_t tag)
+    {
+        rq = RemoteAsk();
+        rq.kind = kind, rq.tag = tag, rq.tagKnown = true, rq.until = nowMs + 60000;
+        memcpy(rq.key, key, 6);
+    }
+    bool remoteWaitingForTest() const { return rq.kind != 0; }
     // for tests: feed a frame as if it came from link i
     void injectFrame(size_t link, const uint8_t *p, size_t n) { onFrame(link, p, n); }
     // for tests: raw bytes as if they came from Meshtastic radio i (framing included)
@@ -138,7 +154,7 @@ class ZeroModel : public hx::Model
         uint8_t secret[16] = {};
         bool set = false;
     };
-    enum Kind : uint8_t { K_DEVQ, K_START, K_CONTACTS, K_CONTACT, K_CHANNEL, K_SYNC, K_STATS, K_DM, K_CHAN, K_OK, K_SETCHAN, K_APP, K_AUTOADD };
+    enum Kind : uint8_t { K_DEVQ, K_START, K_CONTACTS, K_CONTACT, K_CHANNEL, K_SYNC, K_STATS, K_DM, K_CHAN, K_OK, K_SETCHAN, K_APP, K_AUTOADD, K_REMOTE };
     struct Cmd {
         std::vector<uint8_t> frame;
         Kind kind;
@@ -209,6 +225,18 @@ class ZeroModel : public hx::Model
     uint32_t flightId = 0, flightAt = 0, nowMs = 0;
     uint32_t nextId = 1, statsAt = 0, noiseAt = 0;
     std::vector<PendingAck> acks;
+    // the one remote-admin request waiting for its answer (the screen asks one at a time)
+    struct RemoteAsk {
+        uint8_t kind = 0; // R_... in zero_model.cpp, 0: none
+        uint8_t key[6] = {};
+        uint32_t tag = 0;      // from RESP_SENT: a binary answer carries it
+        bool tagKnown = false; // RESP_SENT came back
+        uint32_t until = 0;    // nowMs: give up after this
+    };
+    RemoteAsk rq;
+    uint32_t cliTs = 0; // the last command line's time: the next one is always later
+    uint32_t remoteSend(const uint8_t key[6], uint8_t kind, uint8_t cmd, const uint8_t *req, size_t len);
+    void onRemoteFrame(uint8_t code, const uint8_t *p, size_t n);
     int16_t noise[288] = {};
     int noiseN = 0;
     std::map<std::string, int> prefs;

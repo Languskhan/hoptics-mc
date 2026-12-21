@@ -15,6 +15,7 @@
 #include <netinet/tcp.h>
 #include <sys/socket.h>
 #include <strings.h>
+#include <sys/random.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -29,14 +30,34 @@ enum : uint8_t {
     CMD_SET_ADVERT_NAME = 8, CMD_SYNC_NEXT_MESSAGE = 10, CMD_SET_RADIO_PARAMS = 11, CMD_SET_RADIO_TX_POWER = 12,
     CMD_RESET_PATH = 13, CMD_SET_ADVERT_LATLON = 14, CMD_DEVICE_QUERY = 22, CMD_GET_CONTACT_BY_KEY = 30, CMD_GET_CHANNEL = 31, CMD_SET_CHANNEL = 32,
     CMD_SET_OTHER_PARAMS = 38, CMD_GET_STATS = 56, CMD_SET_AUTOADD_CONFIG = 58, CMD_GET_AUTOADD_CONFIG = 59,
-    CMD_SET_PATH_HASH_MODE = 61,
+    CMD_SET_PATH_HASH_MODE = 61, CMD_SEND_LOGIN = 26, CMD_SEND_STATUS_REQ = 27, CMD_SEND_BINARY_REQ = 50,
     RESP_OK = 0, RESP_ERR = 1, RESP_CONTACTS_START = 2, RESP_CONTACT = 3, RESP_END_OF_CONTACTS = 4, RESP_SELF_INFO = 5,
     RESP_SENT = 6, RESP_NO_MORE_MESSAGES = 10, RESP_DEVICE_INFO = 13, RESP_CONTACT_MSG_RECV_V3 = 16,
     RESP_CHANNEL_MSG_RECV_V3 = 17, RESP_CHANNEL_INFO = 18, RESP_STATS = 24, RESP_AUTOADD_CONFIG = 25,
     PUSH_ADVERT = 0x80, PUSH_PATH_UPDATED = 0x81, PUSH_SEND_CONFIRMED = 0x82, PUSH_MSG_WAITING = 0x83,
     PUSH_LOG_RX_DATA = 0x88, PUSH_NEW_ADVERT = 0x8A, PUSH_CONTACT_DELETED = 0x8F,
+    PUSH_LOGIN_OK = 0x85, PUSH_LOGIN_FAIL = 0x86, PUSH_STATUS = 0x87, PUSH_BINARY = 0x8C,
 };
 constexpr uint8_t APP_VER = 3; // the V3 message frames (with SNR)
+// remote admin: what the one waiting request is, and the request types a repeater or room server answers
+// (the same ones hoptics/roles/companion/UITask.cpp sends)
+enum : uint8_t { R_NONE, R_LOGIN, R_STATUS, R_NEIGH, R_TELEM, R_ACL };
+constexpr uint8_t REQ_STATUS = 0x01, REQ_TELEMETRY = 0x03, REQ_ACCESS_LIST = 0x05, REQ_NEIGHBOURS = 0x06;
+constexpr uint8_t TXT_CLI = 1; // a text message that is a command line (and its reply)
+template <typename T> T rdAt(const uint8_t *p, size_t at)
+{
+    T v;
+    memcpy(&v, p + at, sizeof(T));
+    return v;
+}
+void randomBytes(uint8_t *out, size_t n) // only to keep two requests' packets apart, not for secrets
+{
+    if (getrandom(out, n, GRND_NONBLOCK) == (ssize_t)n)
+        return;
+    uint32_t x = (uint32_t)time(nullptr) ^ (uint32_t)(uintptr_t)out ^ 0x9E3779B9u;
+    for (size_t i = 0; i < n; i++)
+        x = x * 1664525u + 1013904223u, out[i] = (uint8_t)(x >> 24);
+}
 // the companion's contact auto-add bits (MeshCore's autoadd_config) and its telemetry answer modes
 constexpr uint8_t ADD_OVERWRITE = 1 << 0, ADD_CHAT = 1 << 1, ADD_REP = 1 << 2, ADD_ROOM = 1 << 3, ADD_SENSOR = 1 << 4;
 constexpr uint8_t ADD_TYPES = ADD_CHAT | ADD_REP | ADD_ROOM | ADD_SENSOR;
@@ -426,8 +447,16 @@ void ZeroModel::onMessageFrame(Reader &r, uint8_t code)
     uint8_t author[4] = {};
     if (dm && type == 2)
         r.bytes(author, 4); // a room server post: who wrote it
-    if (!r.ok || type == 1)
-        return; // too short, or a command line reply (not a chat line)
+    if (!r.ok)
+        return; // too short
+    if (type == TXT_CLI) { // a repeater's (or room server's) command line answering: the Manage screen's
+        if (dm && ui) {
+            char text[180];
+            safeText(text, sizeof(text), p + r.i, r.left());
+            ui->onRemoteReply(m.conv.key, text);
+        }
+        return;
+    }
     m.pathLen = pl == 0xFF ? -1 : (int8_t)(pl & 63);
     char text[180];
     safeText(text, sizeof(text), p + r.i, r.left());
@@ -540,6 +569,12 @@ void ZeroModel::onFrame(size_t link, const uint8_t *p, size_t n)
             }
         return;
     }
+    case PUSH_LOGIN_OK:
+    case PUSH_LOGIN_FAIL:
+    case PUSH_STATUS:
+    case PUSH_BINARY:
+        onRemoteFrame(code, p, n);
+        return;
     case PUSH_CONTACT_DELETED: {
         uint8_t key[32];
         if (!r.bytes(key, 32))
@@ -676,6 +711,8 @@ void ZeroModel::onFrame(size_t link, const uint8_t *p, size_t n)
             if (acks.size() < 64)
                 acks.push_back({ack, flightId, nowMs + std::min<uint32_t>(est ? est : 15000, 120000) + 5000});
         }
+        if (r.ok && flightKind == K_REMOTE && rq.kind && flightId == rq.kind)
+            rq.tag = ack, rq.tagKnown = true; // a binary answer carries this tag
         break;
     }
     case RESP_STATS: {
@@ -737,6 +774,11 @@ void ZeroModel::onFrame(size_t link, const uint8_t *p, size_t n)
             channels[flightId] = ChannelSlot(); // no such slot
         else if (flightKind == K_SETCHAN && ui)
             ui->toast("Couldn't join that channel");
+        else if (flightKind == K_REMOTE && rq.kind && flightId == rq.kind) {
+            rq.kind = R_NONE; // the radio didn't send it (not a contact, or its queue is full): the screen times out
+            if (ui)
+                ui->toast("The radio couldn't send that request");
+        }
         break;
     default:
         return; // not an answer we know: leave the command waiting (it times out)
@@ -1450,7 +1492,7 @@ void ZeroModel::pushPosition(uint32_t ms)
     if (other.locPolicy == 0 && ((other.telemetry >> 2) & 3) == 0)
         return; // nothing shares the position: keep it on the Zero
     const uint32_t every = (uint32_t)std::max(10, std::min(3600, uiPref("gps_int", 60))) * 1000u;
-    if (posSentAt && ms - posSentAt < every)
+    if (posSentAt && (int32_t)(ms - posSentAt) < (int32_t)every)
         return;
     int32_t lat, lon;
     if (!gpsFix(lat, lon) || lat < -90000000 || lat > 90000000 || lon < -180000000 || lon > 180000000 || (!lat && !lon))
@@ -1733,6 +1775,165 @@ void ZeroModel::setBacklight(uint8_t level)
         break;
     }
     closedir(d);
+}
+
+// ---- remote admin (repeaters, room servers) ----
+// The companion sends the request and says RESP_SENT (with a tag); the answer comes later as a push: login OK / failed
+// and status are matched by who sent them, a binary request's answer by the tag.
+uint32_t ZeroModel::remoteSend(const uint8_t key[6], uint8_t kind, uint8_t cmd, const uint8_t *req, size_t len)
+{
+    const Full *c = key ? byPrefix(key) : nullptr;
+    if (!c || !radioUp() || len > 160)
+        return 0;
+    std::vector<uint8_t> f = frame({cmd});
+    f.insert(f.end(), c->pub, c->pub + 32);
+    if (req && len)
+        f.insert(f.end(), req, req + len);
+    // how long to wait: a known route is quick, a flood over the mesh much slower (the companion's own estimate
+    // only comes back with RESP_SENT, after the screen has been told)
+    const int hops = c->c.pathLen;
+    const uint32_t wait = hops < 0 ? 30000 : std::min<uint32_t>(6000 + 3000u * (uint32_t)hops, 30000);
+    rq = RemoteAsk();
+    rq.kind = kind;
+    memcpy(rq.key, key, 6);
+    rq.until = nowMs + wait + 5000; // a little longer than the screen waits: a late answer still lands
+    queue(K_REMOTE, f, kind);
+    return wait;
+}
+
+uint32_t ZeroModel::remoteLogin(const uint8_t key[6], const char *password)
+{
+    const char *pw = password ? password : "";
+    const size_t n = strnlen(pw, 16); // MeshCore passwords are at most 15 characters
+    if (n >= 16)
+        return 0;
+    return remoteSend(key, R_LOGIN, CMD_SEND_LOGIN, (const uint8_t *)pw, n);
+}
+
+uint32_t ZeroModel::remoteStatus(const uint8_t key[6])
+{
+    return remoteSend(key, R_STATUS, CMD_SEND_STATUS_REQ, nullptr, 0);
+}
+
+uint32_t ZeroModel::remoteNeighbours(const uint8_t key[6])
+{
+    // version 0, as many as fit, from the first, strongest first, 6-byte keys, then 4 random bytes
+    uint8_t q[11] = {REQ_NEIGHBOURS, 0, 20, 0, 0, 2, 6};
+    randomBytes(q + 7, 4);
+    return remoteSend(key, R_NEIGH, CMD_SEND_BINARY_REQ, q, sizeof(q));
+}
+
+uint32_t ZeroModel::remoteTelemetry(const uint8_t key[6])
+{
+    // the permissions mask goes as 0: everything we're allowed to read; then reserved, then 4 random bytes
+    uint8_t q[9] = {REQ_TELEMETRY, 0, 0, 0, 0};
+    randomBytes(q + 5, 4);
+    return remoteSend(key, R_TELEM, CMD_SEND_BINARY_REQ, q, sizeof(q));
+}
+
+uint32_t ZeroModel::remoteAccessList(const uint8_t key[6])
+{
+    uint8_t q[8] = {REQ_ACCESS_LIST, 0, 0, 0};
+    randomBytes(q + 4, 4);
+    return remoteSend(key, R_ACL, CMD_SEND_BINARY_REQ, q, sizeof(q));
+}
+
+uint32_t ZeroModel::remoteCommand(const uint8_t key[6], const char *cmd)
+{
+    const Full *c = key ? byPrefix(key) : nullptr;
+    if (!c || !cmd || !*cmd || !radioUp())
+        return 0;
+    const size_t len = strnlen(cmd, 200);
+    if (len > 150)
+        return 0;
+    // the node drops anything not newer than the last thing it got from us: always rising
+    uint32_t ts = now();
+    if (!ts)
+        ts = (uint32_t)time(nullptr);
+    if (ts <= cliTs)
+        ts = cliTs + 1;
+    cliTs = ts;
+    std::vector<uint8_t> f = frame({CMD_SEND_TXT_MSG, TXT_CLI, 0 /*attempt*/});
+    put32(f, ts);
+    f.insert(f.end(), key, key + 6);
+    f.insert(f.end(), cmd, cmd + len);
+    queue(K_OK, f);
+    const int hops = c->c.pathLen;
+    return hops < 0 ? 30000 : std::min<uint32_t>(6000 + 3000u * (uint32_t)hops, 30000);
+}
+
+void ZeroModel::onRemoteFrame(uint8_t code, const uint8_t *p, size_t n)
+{
+    if (!rq.kind || !ui)
+        return;
+    if ((int32_t)(nowMs - rq.until) > 0) { // the screen gave up long ago
+        rq.kind = R_NONE;
+        return;
+    }
+    const uint8_t kind = rq.kind;
+    if (code == PUSH_LOGIN_OK || code == PUSH_LOGIN_FAIL) {
+        // [code, is-admin (0 from old repeaters), key prefix 6] then, from newer nodes: their clock 4, ACL permissions,
+        // firmware level
+        if (kind != R_LOGIN || n < 8 || memcmp(p + 2, rq.key, 6) != 0)
+            return;
+        rq.kind = R_NONE;
+        const bool ok = code == PUSH_LOGIN_OK;
+        uint8_t perms = 0;
+        if (ok)
+            perms = n < 13 ? 3 /* old firmware didn't say; the commands will tell */ : (uint8_t)((p[12] & 3) | (p[1] == 1 ? 3 : 0));
+        ui->onRemoteLogin(rq.key, ok, perms);
+        return;
+    }
+    if (code == PUSH_STATUS) { // [code, 0, key prefix 6, RepeaterStats / ServerStats]
+        if (kind != R_STATUS || n < 8 || memcmp(p + 2, rq.key, 6) != 0)
+            return;
+        rq.kind = R_NONE;
+        const uint8_t *d = p + 8;
+        const size_t len = n - 8;
+        if (len < 48)
+            return; // too short to be the stats: the screen times out
+        hx::RemoteStatus s;
+        s.battMv = rdAt<uint16_t>(d, 0), s.txQueue = rdAt<uint16_t>(d, 2);
+        s.noiseFloor = rdAt<int16_t>(d, 4), s.lastRssi = rdAt<int16_t>(d, 6);
+        s.rx = rdAt<uint32_t>(d, 8), s.tx = rdAt<uint32_t>(d, 12), s.airtimeS = rdAt<uint32_t>(d, 16), s.uptimeS = rdAt<uint32_t>(d, 20);
+        s.sentFlood = rdAt<uint32_t>(d, 24), s.sentDirect = rdAt<uint32_t>(d, 28);
+        s.recvFlood = rdAt<uint32_t>(d, 32), s.recvDirect = rdAt<uint32_t>(d, 36);
+        s.errFlags = rdAt<uint16_t>(d, 40), s.lastSnr4 = (int8_t)rdAt<int16_t>(d, 42);
+        s.dupDirect = rdAt<uint16_t>(d, 44), s.dupFlood = rdAt<uint16_t>(d, 46);
+        const Full *c = byPrefix(rq.key);
+        if (len >= 56 && c && c->c.type == hx::NodeType::Repeater) {
+            s.hasRx = true;
+            s.rxAirtimeS = rdAt<uint32_t>(d, 48), s.rxErrors = rdAt<uint32_t>(d, 52);
+        }
+        ui->onRemoteStatus(rq.key, s);
+        return;
+    }
+    // PUSH_BINARY: [code, 0, tag 4, answer]
+    if (kind == R_LOGIN || kind == R_STATUS || n < 6 || !rq.tagKnown || rdAt<uint32_t>(p, 2) != rq.tag)
+        return;
+    rq.kind = R_NONE;
+    const uint8_t *d = p + 6;
+    const size_t len = n - 6;
+    if (kind == R_NEIGH && len >= 4) { // total 2, count 2, then per neighbour: key prefix 6, heard-ago 4, SNR*4 1
+        hx::RemoteNeighbour nb[12];
+        int cnt = 0;
+        for (size_t at = 4; at + 11 <= len && cnt < 12; at += 11, cnt++) {
+            memcpy(nb[cnt].key, d + at, 6);
+            nb[cnt].heardAgoS = rdAt<uint32_t>(d, at + 6);
+            nb[cnt].snr4 = (int8_t)d[at + 10];
+        }
+        ui->onRemoteNeighbours(rq.key, rdAt<uint16_t>(d, 0), nb, cnt);
+    } else if (kind == R_TELEM) {
+        ui->onRemoteTelemetry(rq.key, d, (int)std::min<size_t>(len, 255));
+    } else if (kind == R_ACL) { // per client: key prefix 6, permissions 1
+        hx::RemoteClient cl[24];
+        int cnt = 0;
+        for (size_t at = 0; at + 7 <= len && cnt < 24; at += 7, cnt++) {
+            memcpy(cl[cnt].key, d + at, 6);
+            cl[cnt].perms = d[at + 6];
+        }
+        ui->onRemoteAccessList(rq.key, cl, cnt);
+    }
 }
 
 } // namespace hz
