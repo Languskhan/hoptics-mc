@@ -136,6 +136,14 @@ install -m 0644 90-hoptics-backlight.rules /etc/udev/rules.d/90-hoptics-backligh
 install -m 0644 90-hoptics-rtlsdr.rules /etc/udev/rules.d/90-hoptics-rtlsdr.rules
 udevadm control --reload && udevadm trigger --subsystem-match=backlight --subsystem-match=usb \
   --subsystem-match=leds --subsystem-match=spidev --subsystem-match=gpio --subsystem-match=i2c-dev || true
+# the QR scan's tools (ctrl+S): installed here when missing, on an install run by hand (an update from ctrl+U runs with
+# no terminal and only reports them). A failure (no internet) only leaves the scan saying what to install.
+# at a terminal, or from the one-line install (zero/get.sh); not from ctrl+U's updater
+if { [ -t 0 ] || [ "${HOPTICS_INSTALL_TOOLS:-}" = 1 ]; } && command -v apt-get >/dev/null && { ! command -v zbarimg >/dev/null || ! command -v rpicam-still >/dev/null; }; then
+  echo "installing the QR scan's tools (zbar-tools, rpicam-apps)..."
+  DEBIAN_FRONTEND=noninteractive apt-get install -y -q zbar-tools rpicam-apps </dev/null >/dev/null 2>&1 \
+    || echo "couldn't install them now (no internet?): later, sudo apt install zbar-tools rpicam-apps"
+fi
 missing=""
 for t in esptool:esptool rpicam-still:rpicam-apps zbarimg:zbar-tools python3:python3 rtl_sdr:rtl-sdr; do
   command -v "${t%%:*}" >/dev/null || { [ "${t%%:*}" = esptool ] && command -v esptool.py >/dev/null; } || missing="$missing ${t##*:}"
