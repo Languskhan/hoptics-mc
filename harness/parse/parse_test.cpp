@@ -1,6 +1,7 @@
 // The web server's text helpers (hoptics/net/hx_parse): card paths from the page, %-escapes, and JSON read a field at a
 // time, including what a hostile page could send. Run: bash harness/parse/run.sh (ASan/UBSan, exits non-zero on failure)
 #include "hx_parse.h"
+#include "hx_text.h"
 #include "hx_litecmd.h"
 #include "hx_battery.h"
 #include "hx_session.h"
@@ -432,6 +433,78 @@ int main()
         const char cut[] = "{\"flood\":true}";
         for (size_t i = 0; i + 1 < sizeof(cut); i++)
             OK(!hxparse::advertBody(cut, cut + i, fl) && !fl);
+    }
+    { // hx_text: mesh text made well-formed UTF-8 (channel messages, room posts, repeater answers)
+        auto wf = [](const std::string &x) { // a strict check, written apart from the cleaner
+            for (size_t i = 0; i < x.size();) {
+                const unsigned char c = x[i];
+                size_t l = c < 0x80 ? 1 : (c >> 5) == 6 ? 2 : (c >> 4) == 14 ? 3 : (c >> 3) == 30 ? 4 : 0;
+                if (!l || i + l > x.size())
+                    return false;
+                uint32_t cp = l == 1 ? c : c & (0x7F >> l);
+                for (size_t k = 1; k < l; k++) {
+                    if (((unsigned char)x[i + k] & 0xC0) != 0x80)
+                        return false;
+                    cp = (cp << 6) | (x[i + k] & 0x3F);
+                }
+                const uint32_t mn[] = {0, 0, 0x80, 0x800, 0x10000};
+                if (cp < mn[l] || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF) || (l == 1 && cp < 0x20 && cp != '\n') || cp == 0x7f)
+                    return false;
+                i += l;
+            }
+            return true;
+        };
+        const std::string R = "\xEF\xBF\xBD";
+        OK(hxtext::clean("hello", 100, true) == "hello");
+        OK(hxtext::clean("caf\xC3\xA9 \xF0\x9F\x93\xA1 \xE2\x82\xAC", 100, true) == "caf\xC3\xA9 \xF0\x9F\x93\xA1 \xE2\x82\xAC");
+        OK(hxtext::clean("a\xFF" "b", 100, true) == "a" + R + "b");
+        OK(hxtext::clean("\xC0\xAF", 100, true) == R + R);                     // overlong '/'
+        OK(hxtext::clean("\xE0\x80\xAF", 100, true) == R + R + R);             // overlong, 3 bytes
+        OK(hxtext::clean("\xED\xA0\x80", 100, true) == R + R + R);             // a surrogate
+        OK(hxtext::clean("\xF4\x90\x80\x80", 100, true) == R + R + R + R);     // past U+10FFFF
+        OK(hxtext::clean("x\xF0\x9F\x93", 100, true) == "x" + R + R + R);       // cut off at the end
+        OK(hxtext::clean("x\xF0\x9F\x93\xA1", 4, true) == "x" + R + R + R);     // ...or by max
+        OK(hxtext::clean("a\tb\rc\nd\x1b" "e\x7f", 100, true) == "a b c\nd e ");
+        OK(hxtext::clean("a\nb", 100, false) == "a b");
+        OK(hxtext::clean("\xC2\x85" "x", 100, true) == " x");                  // a C1 control
+        OK(hxtext::clean(nullptr, 100, true).empty() && hxtext::clean("abc", 0, true).empty());
+        // every valid character comes through unchanged (but the C1 controls, and in a name the direction marks)
+        int lost = 0;
+        for (uint32_t cp = 0x20; cp <= 0x10FFFF; cp++) {
+            if (cp == 0x7f || (cp >= 0x80 && cp <= 0x9F) || (cp >= 0xD800 && cp <= 0xDFFF))
+                continue;
+            char e[5] = {};
+            if (cp < 0x80)
+                e[0] = (char)cp;
+            else if (cp < 0x800)
+                e[0] = (char)(0xC0 | (cp >> 6)), e[1] = (char)(0x80 | (cp & 0x3F));
+            else if (cp < 0x10000)
+                e[0] = (char)(0xE0 | (cp >> 12)), e[1] = (char)(0x80 | ((cp >> 6) & 0x3F)), e[2] = (char)(0x80 | (cp & 0x3F));
+            else
+                e[0] = (char)(0xF0 | (cp >> 18)), e[1] = (char)(0x80 | ((cp >> 12) & 0x3F)), e[2] = (char)(0x80 | ((cp >> 6) & 0x3F)),
+                e[3] = (char)(0x80 | (cp & 0x3F));
+            lost += hxtext::clean(e, 4, true) != e;
+        }
+        OK(lost == 0);
+        OK(hxtext::clean("a\xE2\x80\xAE" "b\xE2\x81\xA6" "c\xE2\x80\xA8" "d", 100, false) == "a b c d"); // no RTL override in a name
+        OK(hxtext::clean("a\xE2\x80\xAE" "b", 100, true) == "a\xE2\x80\xAE" "b");                          // text keeps it
+        char b[6];
+        hxtext::cleanInto("ab\xF0\x9F\x93\xA1", 100, b, sizeof(b), false);
+        OK(!strcmp(b, "ab"));                                                // not cut through the emoji
+        hxtext::cleanInto("\xFF\xFF", 100, b, sizeof(b), false);
+        OK(!strcmp(b, "\xEF\xBF\xBD"));
+        hxtext::cleanInto("anything", 100, b, 1, false);
+        OK(b[0] == 0);
+        // every 1- and 2-byte input, and 3-byte ones from a spread of leads, come out well-formed
+        for (int x = 0; x < 256; x++)
+            for (int y = 0; y < 256; y++) {
+                const char s2[3] = {(char)x, (char)y, 0};
+                OK(wf(hxtext::clean(s2, 2, true)));
+                for (int z : {0x00, 0x41, 0x80, 0x9F, 0xA0, 0xBF, 0xC0, 0xFF}) {
+                    const char s3[5] = {(char)x, (char)y, (char)z, (char)0x80, 0};
+                    OK(wf(hxtext::clean(s3, 4, true)));
+                }
+            }
     }
     printf("hx_parse: %d checks passed\n", n);
     return 0;

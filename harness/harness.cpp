@@ -466,6 +466,11 @@ struct HarnessAccess {
     static void stat(App &a, int i) { a.openStat(i); }
     static void remotePage(App &a, int p) { a.rmShowPage(p); }
     static void saveChats(App &a) { a.saveChats(); }
+    static std::string lastLine(App &a, const ConvKey &k, bool from) // the newest line in a conversation
+    {
+        const App::Line &l = a.conv(k).lines.back();
+        return from ? l.from : l.text;
+    }
     static void lock(App &a) { a.lock(); }
     static lv_obj_t *volume(App &a) { return a.setVol; }
     static void more(App &a, int s) { a.openMore(s); }
@@ -1758,6 +1763,18 @@ int main(int argc, char **argv)
         printf("map panning: %u decodes for a 200 px drag and back, %d failed checks\n", (unsigned)(d1 - d0), pf);
         if (pf)
             return 1;
+    }
+    { // a channel message with broken bytes (MeshCore doesn't check a channel's text): kept, but well-formed
+        msg(false, 2, "Bad\xFF\xC0Name\x01", "hi\xED\xA0\x80 \xF0\x9F\x93 x\x1b[2J\nok", 100, 1);
+        hx::ConvKey k;
+        k.dm = false;
+        k.channel = 2;
+        const std::string f = hx::HarnessAccess::lastLine(app, k, true), t = hx::HarnessAccess::lastLine(app, k, false);
+        const std::string R = "\xEF\xBF\xBD";
+        if (f != "Bad" + R + R + "Name " || t != "hi" + R + R + R + " " + R + R + R + " x [2J\nok") {
+            fprintf(stderr, "FAIL: broken bytes in a channel message: from '%s', text '%s'\n", f.c_str(), t.c_str());
+            return 1;
+        }
     }
     printf("ok\n");
     return 0;

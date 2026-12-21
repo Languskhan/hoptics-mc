@@ -1,5 +1,6 @@
 // Hoptics-MC screens. MIT licence, see LICENSE.
 #include "hx_ui.h"
+#include "hx_text.h"
 #include "hx_sitecheck.h"
 #include "map/hx_tiles.h"
 #include "src/misc/cache/instance/lv_image_cache.h" // lv_image_cache_drop: the wallpaper reuses its buffer
@@ -2314,8 +2315,14 @@ uint32_t App::sendLine(const ConvKey &key, const char *t, const char *shown)
     return id;
 }
 
-void App::onMessage(const Message &msg)
+void App::onMessage(const Message &raw)
 {
+    // strangers' bytes: MeshCore checks a direct message's text is UTF-8, not a channel's or a room's. Made
+    // well-formed here, once, so the screen, the toast, the web page and the saved chats only ever get clean text
+    Message msg = raw;
+    hxtext::cleanInto(raw.from, sizeof(raw.from), msg.from, sizeof(msg.from), false);
+    const std::string cleanText = hxtext::clean(raw.text, 1024, true);
+    msg.text = raw.text ? cleanText.c_str() : nullptr;
     if (isBlocked(msg.conv, msg.from))
         return; // blocked: no line, no sound, no notice
     Conv &c = conv(msg.conv);
@@ -2349,30 +2356,6 @@ void App::onMessage(const Message &msg)
             if (now && pk.time && (int64_t)now - (int64_t)pk.time > 8)
                 break; // older than the message: no later packet can be it
             if (pk.mine || pk.direct || pk.type != want || pk.pathLen != (uint8_t)msg.pathLen)
-                continue;
-            if (!msg.conv.dm && pk.from[0] && strncmp(pk.from, msg.from, sizeof(pk.from)))
-                continue;
-            MsgPath &mp = paths[pathsHead];
-            pathsHead = (pathsHead + 1) % kPaths;
-            mp.seq = l.seq;
-            mp.hops = pk.pathLen;
-            mp.hashSize = pk.hashSize ? pk.hashSize : 1;
-            memcpy(mp.path, pk.path, sizeof(mp.path));
-            break;
-        }
-    }
-    // its route: the newest packet this radio heard in the last few seconds of the same kind, flooded, with the same
-    // hop count (and for a channel the same sender when the packet names one)
-    if (!msg.viaNet && msg.pathLen > 0) {
-        const PktType want = msg.conv.dm ? PktType::Text : PktType::GroupText;
-        const uint32_t now = m.now();
-        for (int i = 0; i < liveCount; i++) {
-            const Packet &pk = live[(liveHead - 1 - i + kLive) % kLive];
-            if (now && pk.time && (int64_t)now - (int64_t)pk.time > 8)
-                break; // older than the message: no later packet can be it
-            if (pk.mine || pk.direct || pk.type != want || pk.pathLen != (uint8_t)msg.pathLen)
-                continue;
-            if (!msg.conv.dm && pk.from[0] && strncmp(pk.from, msg.from, sizeof(pk.from)))
                 continue;
             MsgPath &mp = paths[pathsHead];
             pathsHead = (pathsHead + 1) % kPaths;
@@ -2579,7 +2562,7 @@ void App::loadChats(void)
         c.key.channel = r.get<uint8_t>();
         for (auto &b : c.key.key)
             b = r.get<uint8_t>();
-        c.title = r.str();
+        c.title = hxtext::clean(r.str().c_str(), 64, false); // a backup file is outside input too
         if (!c.key.dm && c.title.compare(0, 2, "##") == 0) // saved by a build that doubled a #hashtag's "#"
             c.title.erase(0, 1);
         // Hoptics Zero up to 0.15.2 kept its Meshtastic chat in channel slot 39, now past MeshCore's slots (40)
@@ -2591,8 +2574,8 @@ void App::loadChats(void)
         uint16_t n = r.get<uint16_t>();
         for (uint16_t i = 0; i < n && r.ok; i++) {
             Line l;
-            l.from = r.str();
-            l.text = r.str();
+            l.from = hxtext::clean(r.str().c_str(), 64, false); // saved by an older build, or from a backup file
+            l.text = hxtext::clean(r.str().c_str(), 1024, true);
             l.time = r.get<uint32_t>();
             l.mine = r.get<uint8_t>() != 0;
             l.state = r.get<uint8_t>();
@@ -2695,8 +2678,11 @@ void App::loadBlocked(void)
         b.hasKey = r.get<uint8_t>() != 0;
         for (auto &k : b.key)
             k = r.get<uint8_t>();
-        b.name = r.str();
-        if (!r.ok || b.name.size() > 31 || (!b.hasKey && b.name.empty()))
+        const std::string raw = r.str();
+        char nm[32];
+        hxtext::cleanInto(raw.c_str(), raw.size(), nm, sizeof(nm), false); // cleaned as onMessage cleans a sender, so they still match
+        b.name = nm;
+        if (!r.ok || raw.size() > 31 || (!b.hasKey && b.name.empty()))
             break;
         blocked.push_back(b);
     }
