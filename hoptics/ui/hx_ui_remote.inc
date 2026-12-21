@@ -308,6 +308,8 @@ void App::rmLogin(void)
 {
     if (!rm || rm->asking == Remote::A_LOGIN)
         return;
+    if (ntUntil)
+        return toast("Still waiting for a node's telemetry: try again in a moment");
     if (rm->pass)
         rm->pw = lv_textarea_get_text(rm->pass);
     uint32_t wait = m.remoteLogin(rm->key, rm->pw.c_str());
@@ -332,6 +334,8 @@ void App::rmAsk(int what)
         return;
     if (rm->asking != Remote::A_NONE)
         return toast("Still waiting for its last answer");
+    if (ntUntil)
+        return toast("Still waiting for a node's telemetry: try again in a moment");
     uint32_t wait = 0;
     switch (what) {
     case Remote::A_STATUS:
@@ -571,6 +575,18 @@ void App::onRemoteNeighbours(const uint8_t key[6], uint16_t total, const RemoteN
 
 void App::onRemoteTelemetry(const uint8_t key[6], const uint8_t *lpp, int len)
 {
+    if (ntUntil && sameKey(key, ntKey) && !(rm && rm->asking == Remote::A_TELEM) &&
+        !(wr && wr->asking == Remote::A_TELEM && sameKey(key, wr->key))) { // the node page asked
+        ntUntil = 0;
+        ntLines.clear();
+        lppLines(lpp, len, ntLines);
+        ntHave = true;
+        if (topOverlay() == nodeOv && sameKey(nodeOvKey, ntKey))
+            ntShow();
+        else
+            toast("Its telemetry came: open its page to see it");
+        return;
+    }
     if (!rm || !sameKey(key, rm->key) || rm->asking != Remote::A_TELEM) {
         if (wrTakes(key, Remote::A_TELEM)) {
             wr->asking = Remote::A_NONE;
@@ -1279,7 +1295,7 @@ std::string App::webRemote(uint8_t action, const uint8_t key[6], const char *tex
         wr = nullptr;
         return "{\"ok\":true}";
     }
-    if (rm && (rm->asking != Remote::A_NONE || rm->busy)) // the radio answers one request at a time
+    if ((rm && (rm->asking != Remote::A_NONE || rm->busy)) || ntUntil) // the radio answers one request at a time
         return "{\"error\":\"The radio's screen is talking to a node. Try again in a moment.\"}";
     if (action == WR_LOGIN) {
         Contact c;
@@ -1496,4 +1512,38 @@ void App::webRemoteJson(std::string &o)
         o += '}';
     }
     o += "]}";
+}
+
+// ------------------------------------------------------------------ a node page's telemetry
+// The radio waits for one answer at a time (the Zero's rq, the ESP32's rreq): asked only when nothing else is waiting
+void App::nodeTelemetry(void)
+{
+    if (ntUntil || (rm && (rm->asking != Remote::A_NONE || rm->busy)) || (wr && wr->asking != Remote::A_NONE))
+        return toast("Still waiting for an answer from a node: try again in a moment");
+    const uint32_t wait = m.remoteTelemetry(nodeOvKey);
+    if (!wait)
+        return toast("Couldn't ask: the radio is busy, or this radio can't ask for telemetry");
+    memcpy(ntKey, nodeOvKey, 6);
+    ntUntil = (lv_tick_get() + wait) | 1;
+    ntHave = false;
+    char b[96];
+    snprintf(b, sizeof(b), "Asking for its telemetry (up to %u s)...", (unsigned)((wait + 999) / 1000));
+    toast(b);
+    ntShow();
+}
+
+// the node page again, with what's new, only when it's the screen in front (never over a panel opened from it)
+void App::ntShow(void)
+{
+    if (!lv_obj_has_flag(nodeOv, LV_OBJ_FLAG_HIDDEN) && topOverlay() == nodeOv && sameKey(nodeOvKey, ntKey))
+        openNode(ntKey);
+}
+
+void App::ntTick(void)
+{
+    if (!ntUntil || (int32_t)(lv_tick_get() - ntUntil) < 0)
+        return;
+    ntUntil = 0;
+    toast("No telemetry came back: it may be out of range, or not share it with you");
+    ntShow();
 }

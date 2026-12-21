@@ -122,6 +122,52 @@ int main()
         CHECK(!m.setRadio(r));
         CHECK(m.joinHashChannel("#Bad Name") == -1);
     }
+    // the radio's other settings from its self info: read when the frame is whole, out-of-range modes clamped, a cut
+    // frame changes nothing, and an auto-add answer nobody asked for is ignored
+    {
+        ZeroModel m("/tmp/hz-parse-test");
+        m.addLink("cap", "tcp:127.0.0.1:1");
+        int32_t v = -1;
+        CHECK(!m.getSetting("multi_acks", v) && !m.getSetting("tel_loc", v) && !m.getSetting("add_chat", v));
+        std::vector<uint8_t> si = {0x05, 1, 22, 22};
+        si.insert(si.end(), 32, 0xAB);                                       // public key
+        for (int k = 0; k < 8; k++) si.push_back(0);                         // lat, lon
+        si.push_back(1);                                                     // multi acks
+        si.push_back(1);                                                     // share position
+        si.push_back((uint8_t)(3 | (1 << 2) | (2 << 4)));                    // telemetry: base 3 (junk), loc 1, env 2
+        si.push_back(1);                                                     // manual add
+        for (int k = 0; k < 8; k++) si.push_back(0);                         // freq, bw
+        si.push_back(9), si.push_back(5);                                    // sf, cr
+        std::vector<uint8_t> cut(si.begin(), si.begin() + 40);
+        m.injectFrame(0, si.data(), si.size()); // nothing asked: ignored
+        CHECK(!m.getSetting("multi_acks", v));
+        m.awaitForTest(false);
+        m.injectFrame(0, cut.data(), cut.size());
+        CHECK(!m.getSetting("multi_acks", v));
+        m.awaitForTest(false);
+        m.injectFrame(0, si.data(), si.size());
+        CHECK(m.getSetting("multi_acks", v) && v == 1);
+        CHECK(m.getSetting("adv_loc", v) && v == 1);
+        CHECK(m.getSetting("tel_base", v) && v == 2); // clamped to "anyone"
+        CHECK(m.getSetting("tel_loc", v) && v == 1);
+        CHECK(m.getSetting("tel_env", v) && v == 2);
+        CHECK(m.getSetting("add_mode", v) && v == 2); // manual, auto-add config unknown
+        const uint8_t aa[] = {25, 0xFF, 200};
+        m.injectFrame(0, aa, sizeof(aa));
+        CHECK(!m.getSetting("add_chat", v) && !m.getSetting("add_hops", v));
+        m.awaitForTest(true);
+        m.injectFrame(0, aa, 2); // cut
+        CHECK(!m.getSetting("add_chat", v));
+        m.awaitForTest(true);
+        m.injectFrame(0, aa, sizeof(aa));
+        CHECK(m.getSetting("add_chat", v) && v == 1);
+        CHECK(m.getSetting("add_full", v) && v == 1);
+        CHECK(m.getSetting("add_hops", v) && v == 64); // clamped
+        CHECK(m.getSetting("add_mode", v) && v == 1);
+        CHECK(!m.getSetting("gps", v)); // no GPS has spoken
+        CHECK(!m.setSetting("multi_acks", 0)); // link down: refused
+        CHECK(!m.setSetting(nullptr, 0) && !m.getSetting(nullptr, v));
+    }
     // GPS sentences: good ones read, bad checksums and junk refused
     {
         Gps g("off");

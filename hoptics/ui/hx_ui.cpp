@@ -1453,10 +1453,17 @@ void App::openNode(const uint8_t key[6])
     lv_obj_t *info = card(nodeOvBody, "DETAILS");
     char b[160];
     uint32_t now = m.now();
-    snprintf(b, sizeof(b), "Route: %s\nLast heard: %s ago\nLast advert: %s ago\nKey: %02x%02x%02x%02x%02x%02x...", route(c.pathLen).c_str(),
-             ago(now, c.lastHeard).c_str(), ago(now, c.lastAdvert).c_str(), c.key[0], c.key[1], c.key[2], c.key[3], c.key[4], c.key[5]);
+    snprintf(b, sizeof(b), "Type: %s\nRoute: %s\nLast heard: %s ago\nLast advert: %s ago", nodeTypeName(c.type), route(c.pathLen).c_str(),
+             ago(now, c.lastHeard).c_str(), ago(now, c.lastAdvert).c_str());
     lv_obj_t *il = label(info, F12, C_TEXT, b);
     wrap(il);
+    char hex[65];
+    if (m.contactKeyHex(key, hex)) { // the whole public key, in two lines that fit the narrow screens
+        snprintf(b, sizeof(b), "Key: %.32s\n     %.32s", hex, hex + 32);
+    } else
+        snprintf(b, sizeof(b), "Key: %02x%02x%02x%02x%02x%02x...", c.key[0], c.key[1], c.key[2], c.key[3], c.key[4], c.key[5]);
+    lv_obj_t *kl = label(info, F12, C_MUTED, b);
+    wrap(kl);
     if (c.hasPos) {
         int32_t la, lo;
         if (m.gpsFix(la, lo)) {
@@ -1472,6 +1479,17 @@ void App::openNode(const uint8_t key[6])
         wrap(pl);
     }
     stop(info);
+
+    // its telemetry, when asked for on this page (the Telemetry button below)
+    if (ntHave && !memcmp(ntKey, key, 6)) {
+        lv_obj_t *tc = card(nodeOvBody, "TELEMETRY");
+        std::string t;
+        for (auto &l : ntLines)
+            t += (t.empty() ? "" : "\n") + l;
+        lv_obj_t *tl = label(tc, F12, C_TEXT, t.empty() ? "It answered with no readings." : t.c_str());
+        wrap(tl);
+        stop(tc);
+    }
 
     lv_obj_t *acts = plain(nodeOvBody);
     lv_obj_set_size(acts, LV_PCT(100), LV_SIZE_CONTENT);
@@ -1496,6 +1514,24 @@ void App::openNode(const uint8_t key[6])
         // a room: you join it to read and post; its owner signs in the same way with the admin password to manage it
         lv_obj_t *mg = button(acts, c.type == NodeType::Room ? LV_SYMBOL_RIGHT " Join room" : LV_SYMBOL_SETTINGS " Manage", C_GREEN, bw, 32);
         lv_obj_add_event_cb(mg, [](lv_event_t *) { self->openRemote(self->nodeOvKey); }, LV_EVENT_CLICKED, nullptr);
+    }
+    if (c.hasPos) {
+        lv_obj_t *mp = button(acts, LV_SYMBOL_GPS " View on map", C_CYAN, bw, 32);
+        lv_obj_add_event_cb(
+            mp,
+            [](lv_event_t *) {
+                Contact n;
+                if (!self->m.findContact(self->nodeOvKey, n) || !n.hasPos)
+                    return;
+                self->closeNode();
+                self->mapShowAt(n.lat, n.lon);
+            },
+            LV_EVENT_CLICKED, nullptr);
+    }
+    if (c.type != NodeType::Repeater) { // a repeater's is under Manage (it needs the login)
+        const bool asking = ntUntil && !memcmp(ntKey, key, 6);
+        lv_obj_t *tb = button(acts, asking ? "Asking..." : LV_SYMBOL_LIST " Telemetry", C_GREEN, bw, 32);
+        lv_obj_add_event_cb(tb, [](lv_event_t *) { self->nodeTelemetry(); }, LV_EVENT_CLICKED, nullptr);
     }
     lv_obj_t *rp = button(acts, LV_SYMBOL_REFRESH " Reset path", C_AMBER, bw, 32);
     lv_obj_add_event_cb(
@@ -2258,7 +2294,12 @@ void App::onMessage(const Message &msg)
         c.lines.erase(c.lines.begin());
     c.last = m.now() ? m.now() : l.time;
     chatsChanged(true);
-    bool visible = chatOpen && chatKey == msg.conv && awake;
+    // the open chat takes its own messages even while the screen is dark: they used to go to a notification instead,
+    // and the chat (still open under it) never showed them until it was opened again. A message wakes the screen
+    // either way, so this one is drawn as it is added
+    const bool visible = chatOpen && chatKey == msg.conv;
+    if (visible && !awake)
+        wake();
     // a sound for messages heard on the radio (not the internet feed's copies), as set under More > Sound
     const int tone = m.uiPref("snd", 1);
     if (tone > 0 && !quiet && !msg.viaNet && (msg.conv.dm || m.uiPref("snd_all", 1)))
@@ -2447,6 +2488,10 @@ void App::loadChats(void)
         c.title = r.str();
         if (!c.key.dm && c.title.compare(0, 2, "##") == 0) // saved by a build that doubled a #hashtag's "#"
             c.title.erase(0, 1);
+        // Hoptics Zero up to 0.15.2 kept its Meshtastic chat in channel slot 39, now past MeshCore's slots (40)
+        Channel mt;
+        if (!c.key.dm && c.key.channel == 39 && c.title == "Meshtastic" && m.channelAt(40, mt) && !strcmp(mt.name, "Meshtastic"))
+            c.key.channel = 40;
         c.unread = r.get<uint16_t>();
         c.last = r.get<uint32_t>();
         uint16_t n = r.get<uint16_t>();
@@ -3891,6 +3936,30 @@ void App::refreshSettings(void)
             lv_dropdown_set_selected(sr.ctl, (uint32_t)best);
         }
     }
+    // a card holding only settings this radio doesn't have is hidden, not left on the page as an empty box
+    for (auto &sr : setRows) {
+        lv_obj_t *crd = lv_obj_get_parent(sr.row);
+        bool any = false, onlyRows = true;
+        const uint32_t n = lv_obj_get_child_count(crd);
+        for (uint32_t c = 0; c < n && onlyRows; c++) {
+            lv_obj_t *ch = lv_obj_get_child(crd, (int32_t)c);
+            bool isRow = false;
+            for (auto &o : setRows)
+                if (o.row == ch) {
+                    isRow = true;
+                    any |= !lv_obj_has_flag(ch, LV_OBJ_FLAG_HIDDEN);
+                    break;
+                }
+            if (!isRow && c > 0)
+                onlyRows = false; // something else lives in it too (child 0 is its title)
+        }
+        if (!onlyRows)
+            continue;
+        if (any)
+            lv_obj_remove_flag(crd, LV_OBJ_FLAG_HIDDEN);
+        else
+            lv_obj_add_flag(crd, LV_OBJ_FLAG_HIDDEN);
+    }
     if (setScope) {
         char sc[32] = "";
         bool has = m.getSettingText("scope", sc, sizeof(sc));
@@ -4413,6 +4482,18 @@ void App::mapCentre(void)
     if (!m.gpsFix(la, lo))
         toast(LV_SYMBOL_GPS " No position yet: the GPS has no fix (it needs open sky). Showing the middle of the mesh.");
     mapFit();
+}
+
+// a contact's page: View on map
+void App::mapShowAt(int32_t lat, int32_t lon)
+{
+    selectTab(T_MAP);
+    lv_obj_update_layout(mapObj);
+    mapZ = std::max(mapZ, std::min(MAP_MAX_Z, 14)); // close enough to see the streets around it
+    geoToWorld(lat / 1e6, lon / 1e6, mapZ, mapCX, mapCY);
+    mapScaleChanged();
+    mapFitted = true; // stays on it: not fitted to the whole mesh again
+    lv_obj_invalidate(mapObj);
 }
 
 // one zoom level in (factor < 1) or out, about the centre
@@ -5737,8 +5818,45 @@ void App::key(uint32_t k)
             lv_obj_scroll_by_bounded(chatMsgs, 0, 40, LV_ANIM_ON);
             return;
         }
-        if (lv_obj_t *n = nearest(f, k)) // the thing above / below on the screen
-            return jump(n);
+        {
+            lv_obj_t *n = nearest(f, k);
+            // a long page: Up / Down read it a page at a time, so nothing between the stops (or inside a stop
+            // taller than the screen) flies past unread
+            lv_obj_t *sc = f ? lv_obj_get_parent(f) : nullptr;
+            while (sc && !(lv_obj_has_flag(sc, LV_OBJ_FLAG_SCROLLABLE) && (lv_obj_get_scroll_top(sc) > 0 || lv_obj_get_scroll_bottom(sc) > 0)))
+                sc = lv_obj_get_parent(sc);
+            if (sc) {
+                const bool down = k == K_DOWN;
+                lv_area_t v, a, b;
+                lv_obj_get_coords(sc, &v);
+                lv_obj_get_coords(f, &a);
+                const int32_t more = down ? lv_obj_get_scroll_bottom(sc) : lv_obj_get_scroll_top(sc);
+                const int32_t step = std::min<int32_t>(more, std::max<int32_t>(20, lv_area_get_height(&v) * 3 / 4));
+                const bool restOfThis = down ? a.y2 > v.y2 : a.y1 < v.y1; // the focused one goes on past the edge
+                bool shows = false;
+                if (n) {
+                    lv_obj_get_coords(n, &b);
+                    shows = b.y2 > v.y1 && b.y1 < v.y2;
+                }
+                if (more > 0 && (restOfThis || !shows)) {
+                    lv_obj_scroll_by(sc, 0, down ? -step : step, LV_ANIM_ON);
+                    return;
+                }
+                if (n && lv_area_get_height(&b) > lv_area_get_height(&v)) {
+                    // taller than the screen: focus it where it is, then show its first part (its last going up)
+                    const bool had = lv_obj_has_flag(n, LV_OBJ_FLAG_SCROLL_ON_FOCUS);
+                    lv_obj_remove_flag(n, LV_OBJ_FLAG_SCROLL_ON_FOCUS);
+                    jump(n);
+                    if (had)
+                        lv_obj_add_flag(n, LV_OBJ_FLAG_SCROLL_ON_FOCUS);
+                    const int32_t by = down ? v.y1 + 4 - b.y1 : v.y2 - 4 - b.y2;
+                    lv_obj_scroll_by_bounded(sc, 0, by, LV_ANIM_ON);
+                    return;
+                }
+            }
+            if (n) // the thing above / below on the screen
+                return jump(n);
+        }
         return move(k == K_DOWN); // nothing that way: round to the other end
     case K_TAB:
         return move(true);
@@ -6011,6 +6129,7 @@ void App::loop(uint32_t ms)
     }
     keyLightTick(t);
     rmTick(); // answers a repeater being managed never sent
+    ntTick(); // ...and a node page's telemetry
     wrTick(); // the same, for the web page
     // each save rewrites up to 96 KB of flash: never more than once every 30 s, however busy the mesh is
     const bool gapOk = !chatsSavedAt || (int32_t)(t - chatsSavedAt) >= 30000;
