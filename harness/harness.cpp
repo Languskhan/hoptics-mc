@@ -1445,6 +1445,7 @@ int main(int argc, char **argv)
         team("Ridge Base", "^M a1z WATER 38.68400,-121.20100 Spring by the oak", 1);
         team("Ridge Base", "^M c7k HAZ 38.69900,-121.25500 Washout", 1);
         pump(300);
+        team("Ridge Base", "^L SAFE|EN ROUTE|AT CP|OUT|STAGING|SEARCHING|", 1); // the command post names the buttons
         char err[96];
         HA::chq(app).setStatus(ST_MOVE, err, sizeof err);
         pump(3100);

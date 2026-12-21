@@ -231,6 +231,24 @@ int main()
         Host h2; hx::Chasqui c2(h2); c2.join("Ridge", code, err, sizeof err);
         h2.ch[5] = h2.ch[0]; h2.ch[0].name = "Ridge"; h2.ch[0].key[3] ^= 0x55; h2.t += 10000; c2.tick(); CHECK(c2.channel() == 5);
     }
+    { // ---- the command post names the status buttons (^L); S1-S3 are offered once named
+        Host h; hx::Chasqui c(h); c.join("Ridge", code, err, sizeof err);
+        CHECK(!c.stOffered(ST_S1) && c.stOffered(ST_OK) && !c.stOffered(ST_HELP) && !c.setStatus(ST_S1, err, sizeof err));
+        CHECK(c.onMessage(0, "Base", "^L SAFE|EN ROUTE||OUT|STAGING||RTB", 1, false, sh, sizeof sh));
+        CHECK(!strcmp(c.stName(ST_OK), "SAFE") && !strcmp(c.stName(ST_RALLY), "RALLY") && c.stOffered(ST_S1) && !c.stOffered(ST_S2) && c.stOffered(ST_S3));
+        CHECK(c.setStatus(ST_S1, err, sizeof err) && h.sent.back() == "^S S1" && h.shown.back() == "[Chasqui] Status STAGING");
+        CHECK(c.onMessage(0, "Mara", "^P 38.7,-121.1 MOVE", 1, false, sh, sizeof sh) && !strcmp(sh, "[Chasqui] Position 38.70000,-121.10000 \xC2\xB7 EN ROUTE"));
+        // kept with the team, read back after a restart
+        hx::Chasqui c2(h); c2.begin(); CHECK(c2.on() && !strcmp(c2.stName(ST_S3), "RTB") && c2.myStatus() == ST_S1);
+        // the command post takes S1 away: this radio's status goes back to OK, nothing sent
+        size_t n = h.sent.size();
+        CHECK(c.onMessage(0, "Base", "^L ||||||", 1, false, sh, sizeof sh) && c.myStatus() == ST_OK && h.sent.size() == n && !strcmp(c.stName(ST_OK), "OK"));
+        // from the internet: words only
+        CHECK(c.onMessage(0, "Base", "^L A|B|C|D|E|F|G", 1, true, sh, sizeof sh) && !strcmp(c.stName(ST_OK), "OK"));
+        // bad names in the saved file: the team is forgotten, never half-read
+        Host h3; h3.file = "v1\tRidge\t0\t0\t0a0b0c0d\tA|B"; hx::Chasqui c3(h3); c3.begin(); CHECK(!c3.on());
+        h3.file = "v1\tRidge\t0\t5\t0a0b0c0d\tA|B|C|D|E||"; hx::Chasqui c4(h3); c4.begin(); CHECK(c4.on() && !strcmp(c4.stName(ST_S1), "E") && c4.myStatus() == ST_S1);
+    }
     { // ---- distance and bearing
         double km; int deg;
         hx::Chasqui::distBearing(38.0, -121.0, 39.0, -121.0, km, deg); CHECK(km > 110 && km < 112 && deg == 0);

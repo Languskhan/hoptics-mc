@@ -98,6 +98,10 @@ class Chasqui
     void setBeacon(uint8_t minutes);                  // 0 (off), 5, 10 or 15
     uint8_t beacon(void) const { return beaconMin; }
     uint8_t myStatus(void) const { return mySt; }
+    // the status buttons' names: the command post's (^L, kept with the team) or the tokens. S1-S3 are only offered
+    // once the command post has named them
+    const char *stName(int st) const { return chq_st_name(labels_, st); }
+    bool stOffered(int st) const { return st >= 0 && st < ST_N && st != ST_HELP && (st < ST_S1 || stName(st) != CHQ_ST[st]); }
     void tick(void); // often: finds the team channel, the beacon
 
     // ---- read
@@ -119,6 +123,7 @@ class Chasqui
     ChasquiHost &h;
     char team_[24] = {};
     uint8_t print_[4] = {}; // the team channel's key fingerprint
+    char labels_[CHQ_LABELS][CHQ_LABEL + 1] = {}; // the status buttons' names from the command post
     int chan = -1;
     uint8_t mySt = ST_OK, beaconMin = 0;
     Runner r[kRunners] = {};
@@ -140,6 +145,7 @@ class Chasqui
     void save(void);
     void sortRunners(void);
     Runner *runnerFor(const char *name, bool help);
+    void named(const chq_msg_t &m, char *shown, size_t n) const;
     int find(void); // the team channel's slot now: its name and its key fingerprint, -1 if it's gone
     void markPut(const char *owner, const char *id, int kind, double la, double lo, const char *label, bool mine);
     void markDel(const char *owner, const char *id);

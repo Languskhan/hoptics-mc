@@ -54,6 +54,12 @@ Open the team page from the **CHASQUI TEAM** card on Home (or More > Messages > 
 - Tap **Share position** (Position on the Heltec kits) to send your GPS position with your status. It needs a GPS
   fix.
 
+### The team's own button names
+
+The command post can rename OK, MOVE, RALLY and OUT, and add up to three more buttons (S1, S2, S3), for example SAFE,
+EN ROUTE, AT CP, STAGING. Your radio picks the names up from the team channel and keeps them. Only the command post
+can change them. Names of 8 letters or fewer per word fit best on the buttons. NEED HELP always stays NEED HELP.
+
 ## NEED HELP
 
 1. Tap **NEED HELP** on the team page.

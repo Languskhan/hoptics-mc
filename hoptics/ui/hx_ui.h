@@ -225,7 +225,7 @@ class App : public Ui
     Chasqui *chq = nullptr;
     int chqLevel = 0; // Model::chasquiLevel(): 0 none, 1 compact, 2 full
     lv_obj_t *chqOv = nullptr, *chqTitle = nullptr, *chqBody = nullptr, *chqHead = nullptr, *chqHeadSub = nullptr;
-    lv_obj_t *chqStBtn[4] = {}, *chqHelpBtn = nullptr, *chqRollCard = nullptr, *chqRollTxt = nullptr, *chqRollBtn = nullptr;
+    lv_obj_t *chqStBtn[7] = {}, *chqHelpBtn = nullptr, *chqRollCard = nullptr, *chqRollTxt = nullptr, *chqRollBtn = nullptr;
     lv_obj_t *chqList = nullptr, *chqMarks = nullptr, *chqMarkList = nullptr;
     lv_obj_t *chqHome = nullptr, *chqHomeTxt = nullptr;
     lv_obj_t *chqOut = nullptr, *chqIn = nullptr, *chqName = nullptr, *chqCode = nullptr, *chqTeamLbl = nullptr, *chqCodeLbl = nullptr,

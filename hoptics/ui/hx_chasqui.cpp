@@ -49,21 +49,26 @@ void Chasqui::begin(void)
     std::string d;
     if (!h.load(d) || d.size() > 256)
         return;
-    // "v1\tteam name\tbeacon minutes\tstatus\tkey fingerprint": anything else and the team is forgotten (the channel
-    // stays in the radio)
+    // "v1\tteam name\tbeacon minutes\tstatus\tkey fingerprint[\tstatus button names, as ^L carries them]":
+    // anything else and the team is forgotten (the channel stays in the radio)
     char b[257];
     memcpy(b, d.data(), d.size());
     b[d.size()] = 0;
-    char *f[5] = {};
+    char *f[6] = {};
     int k = 0;
-    for (char *p = b; k < 5 && p;) {
+    for (char *p = b; k < 6 && p;) {
         f[k++] = p;
         char *t = strchr(p, '\t');
         if (t)
             *t = 0;
         p = t ? t + 1 : nullptr;
     }
-    if (k != 5 || strcmp(f[0], "v1") || !nameOk(f[1]) || strlen(f[4]) != 8)
+    if ((k != 5 && k != 6) || strcmp(f[0], "v1") || !nameOk(f[1]) || strlen(f[4]) != 8)
+        return;
+    chq_msg_t lm;
+    char line[160];
+    snprintf(line, sizeof(line), "^L %s", k == 6 ? f[5] : "");
+    if (k == 6 && (!chq_parse(line, &lm) || lm.type != CQ_LABELS))
         return;
     uint8_t fp[4];
     for (int i = 0; i < 8; i++) {
@@ -74,9 +79,13 @@ void Chasqui::begin(void)
         fp[i / 2] = (uint8_t)(i % 2 ? (fp[i / 2] << 4) | v : v);
     }
     memcpy(print_, fp, 4);
+    if (k == 6)
+        memcpy(labels_, lm.labels, sizeof(labels_));
     copy(team_, f[1], sizeof(team_));
     beaconMin = !strcmp(f[2], "5") ? 5 : !strcmp(f[2], "10") ? 10 : !strcmp(f[2], "15") ? 15 : 0;
     mySt = (f[3][0] >= '0' && f[3][0] < '0' + ST_N && !f[3][1]) ? (uint8_t)(f[3][0] - '0') : (uint8_t)ST_OK;
+    if (mySt != ST_HELP && !stOffered(mySt)) // S1-S3 without a name from the command post
+        mySt = ST_OK;
     chan = find();
     lastFind = beaconAt = h.ms();
     ver++;
@@ -93,10 +102,13 @@ int Chasqui::find(void)
 
 void Chasqui::save(void)
 {
-    char b[64];
-    if (on())
-        snprintf(b, sizeof(b), "v1\t%s\t%u\t%u\t%02x%02x%02x%02x", team_, beaconMin, mySt, print_[0], print_[1], print_[2], print_[3]);
-    else
+    char b[192];
+    if (on()) {
+        char l[96];
+        chq_make_labels(l, sizeof(l), labels_);
+        snprintf(b, sizeof(b), "v1\t%s\t%u\t%u\t%02x%02x%02x%02x\t%s", team_, beaconMin, mySt, print_[0], print_[1], print_[2],
+                 print_[3], l + 3);
+    } else
         b[0] = 0;
     h.save(b);
 }
@@ -135,6 +147,7 @@ bool Chasqui::join(const char *name, const char *code, char *err, size_t n)
     nr = nm = 0;
     roll_ = Roll{};
     memset(answered_, 0, sizeof(answered_));
+    memset(labels_, 0, sizeof(labels_));
     helpFrom[0] = 0;
     sent = posSent = false;
     save();
@@ -157,6 +170,7 @@ void Chasqui::leave(void)
     nr = nm = 0;
     roll_ = Roll{};
     memset(answered_, 0, sizeof(answered_));
+    memset(labels_, 0, sizeof(labels_));
     helpFrom[0] = 0;
     save();
     ver++;
@@ -256,8 +270,29 @@ bool Chasqui::describe(int channel, const char *text, char *shown, size_t n) con
     chq_msg_t m;
     if (!chq_parse(text, &m))
         return false;
-    chq_describe(&m, shown, n);
+    named(m, shown, n);
     return true;
+}
+
+// chq_describe, with the team's names for the statuses
+void Chasqui::named(const chq_msg_t &m, char *shown, size_t n) const
+{
+    char ll[32] = "";
+    if (m.has_pos)
+        chq_ll(ll, sizeof(ll), m.lat, m.lon);
+    switch (m.type) {
+    case CQ_POS:
+        snprintf(shown, n, "[Chasqui] Position %s \xC2\xB7 %s", ll, stName(m.st));
+        break;
+    case CQ_STAT:
+        snprintf(shown, n, "[Chasqui] Status %s%s%s", stName(m.st), m.note[0] ? ": " : "", m.note);
+        break;
+    case CQ_ANS:
+        snprintf(shown, n, "[Chasqui] Roll call #%u answer: %s", m.seq, stName(m.st));
+        break;
+    default:
+        chq_describe(&m, shown, n);
+    }
 }
 
 bool Chasqui::onMessage(int channel, const char *from, const char *text, int8_t hops, bool viaNet, char *shown, size_t n,
@@ -329,6 +364,12 @@ bool Chasqui::onMessage(int channel, const char *from, const char *text, int8_t 
     case CQ_UNMARK:
         markDel(who, m.id);
         break;
+    case CQ_LABELS:
+        memcpy(labels_, m.labels, sizeof(labels_));
+        if (mySt >= ST_S1 && !stOffered(mySt)) // a button the command post took away: back to OK, nothing sent
+            mySt = ST_OK;
+        save();
+        break;
     default: // a report: the chat shows it
         break;
     }
@@ -360,7 +401,7 @@ bool Chasqui::out(const char *wire, char *err, size_t n)
     char shown[160];
     if (!chq_parse(wire, &m)) // everything sent must read back exactly as the console will read it
         return say(err, n, "Couldn't make that message"), false;
-    chq_describe(&m, shown, sizeof(shown));
+    named(m, shown, sizeof(shown));
     if (!h.send(chan, wire, shown))
         return say(err, n, "Radio busy: try again"), false;
     lastSend = h.ms();
@@ -371,7 +412,7 @@ bool Chasqui::out(const char *wire, char *err, size_t n)
 
 bool Chasqui::setStatus(int st, char *err, size_t n)
 {
-    if (st < 0 || st >= ST_N || st == ST_HELP) // HELP goes through help(), which asks first
+    if (!stOffered(st)) // HELP goes through help(), which asks first; S1-S3 once the command post names them
         return say(err, n, "Not a status"), false;
     if (!canSend(err, n))
         return false;

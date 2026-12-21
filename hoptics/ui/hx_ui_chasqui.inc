@@ -58,6 +58,10 @@ lv_color_t chqColor(int st)
         return C_AMBER;
     case ST_HELP:
         return C_RED;
+    case ST_S1:
+    case ST_S2:
+    case ST_S3:
+        return C_BLUE;
     default:
         return C_MUTED;
     }
@@ -90,7 +94,8 @@ void chqWhere(Model &m, double la, double lo, char *o, size_t n)
     Chasqui::distBearing(x / 1e6, y / 1e6, la, lo, km, deg);
     snprintf(o, n, "%s %s", distText(km).c_str(), chqCompass(deg));
 }
-const char *const CHQ_ST_WORD[ST_N] = {"OK", "Moving", "At rally", "Needs help", "Out"};
+// the status buttons, in the order the command post names them (^L): HELP has its own button
+const int CHQ_BTN[CHQ_LABELS] = {ST_OK, ST_MOVE, ST_RALLY, ST_OUT, ST_S1, ST_S2, ST_S3};
 const char *const CHQ_MK_WORD[MK_N] = {"Rally point", "Hazard", "Water", "Medical", "Checkpoint", "Note"};
 } // namespace
 
@@ -290,7 +295,7 @@ void App::chqRefreshHome(void)
     for (int i = 0; i < chq->runnerCount(); i++)
         help += chq->runner(i).help;
     char b[128];
-    snprintf(b, sizeof(b), "%s  -  you: %s\n%d teammate%s heard%s", chq->team(), CHQ_ST_WORD[chq->myStatus()], chq->runnerCount(),
+    snprintf(b, sizeof(b), "%s  -  you: %s\n%d teammate%s heard%s", chq->team(), chq->stName(chq->myStatus()), chq->runnerCount(),
              chq->runnerCount() == 1 ? "" : "s", chq->beacon() ? "  -  beacon on" : "");
     if (help) {
         char h[40];
@@ -327,20 +332,26 @@ void App::buildChq(void)
     lv_obj_t *sr = plain(you);
     lv_obj_set_size(sr, LV_PCT(100), LV_SIZE_CONTENT);
     row(sr, 4);
-    static const int ST4[4] = {ST_OK, ST_MOVE, ST_RALLY, ST_OUT};
+    lv_obj_set_flex_flow(sr, LV_FLEX_FLOW_ROW_WRAP); // two rows of four: the team's names can be up to 10 letters
+    lv_obj_set_style_pad_row(sr, 4, 0);
     const int32_t bw = (inner - 16 - 3 * 4) / 4;
-    for (int i = 0; i < 4; i++) {
-        lv_obj_t *b = button(sr, CHQ_ST[ST4[i]], chqColor(ST4[i]), bw, 32);
-        lv_obj_set_style_text_font(lv_obj_get_child(b, 0), F12, 0);
+    for (int i = 0; i < CHQ_LABELS; i++) {
+        lv_obj_t *b = button(sr, CHQ_ST[CHQ_BTN[i]], chqColor(CHQ_BTN[i]), bw, 34);
+        lv_obj_t *bl = lv_obj_get_child(b, 0);
+        lv_obj_set_style_text_font(bl, LAND ? F12 : F10, 0);
+        lv_obj_set_style_pad_hor(b, 1, 0);
+        lv_obj_set_width(bl, bw - 4);
+        lv_label_set_long_mode(bl, LV_LABEL_LONG_MODE_WRAP);
+        lv_obj_set_style_text_align(bl, LV_TEXT_ALIGN_CENTER, 0);
         lv_obj_set_style_bg_opa(b, LV_OPA_80, LV_STATE_CHECKED);
         lv_obj_set_style_text_color(lv_obj_get_child(b, 0), C_ON_ACCENT, LV_STATE_CHECKED);
-        lv_obj_set_user_data(b, (void *)(intptr_t)ST4[i]);
+        lv_obj_set_user_data(b, (void *)(intptr_t)CHQ_BTN[i]);
         lv_obj_add_event_cb(
             b,
             [](lv_event_t *e) {
                 const int st = (int)(intptr_t)lv_obj_get_user_data((lv_obj_t *)lv_event_get_current_target(e));
                 char err[96], ok[48];
-                snprintf(ok, sizeof(ok), LV_SYMBOL_OK " Status %s sent", CHQ_ST[st]);
+                snprintf(ok, sizeof(ok), LV_SYMBOL_OK " Status %s sent", self->chq->stName(st));
                 self->chqSay(self->chq->setStatus(st, err, sizeof(err)), ok, err);
                 self->chqRender();
             },
@@ -478,7 +489,7 @@ void App::chqRender(void)
     snprintf(b, sizeof(b), "Team: %s", chq->team());
     setText(chqTitle, b);
     const int my = chq->myStatus();
-    setText(chqHead, CHQ_ST_WORD[my]);
+    setText(chqHead, my == ST_HELP ? "NEEDS HELP" : chq->stName(my));
     setColor(chqHead, chqColor(my));
     int32_t la, lo;
     const bool fix = m.gpsFix(la, lo);
@@ -486,9 +497,14 @@ void App::chqRender(void)
              fix ? "GPS fix: your position goes with HELP and roll-call answers." : "No GPS fix: HELP goes without a position.",
              chq->beacon() ? (chq->busy() ? "  Beacon on (mesh busy: slower)." : "  Beacon on.") : "");
     setText(chqHeadSub, b);
-    static const int ST4[4] = {ST_OK, ST_MOVE, ST_RALLY, ST_OUT};
-    for (int i = 0; i < 4; i++)
-        setOn(chqStBtn[i], my == ST4[i]); // the button and its label: the label's colour follows
+    for (int i = 0; i < CHQ_LABELS; i++) { // the command post's names; S1-S3 only once it has named them
+        const char *nm = chq->stName(CHQ_BTN[i]);
+        setButtonText(chqStBtn[i], nm);
+        // the font follows the name: up to 10 letters fit on two lines, but a long word needs the small font
+        lv_obj_set_style_text_font(lv_obj_get_child(chqStBtn[i], 0), LAND && strlen(nm) <= 5 ? F12 : F10, 0);
+        lv_obj_set_flag(chqStBtn[i], LV_OBJ_FLAG_HIDDEN, !chq->stOffered(CHQ_BTN[i]));
+        setOn(chqStBtn[i], my == CHQ_BTN[i]); // the button and its label: the label's colour follows
+    }
     lv_obj_set_style_bg_opa(chqHelpBtn, my == ST_HELP ? LV_OPA_COVER : LV_OPA_40, 0);
     setButtonText(chqHelpBtn, my == ST_HELP ? LV_SYMBOL_WARNING " HELP SENT" : LV_SYMBOL_WARNING " NEED HELP");
 
@@ -551,7 +567,7 @@ void App::chqRender(void)
             snprintf(hops, sizeof(hops), "  -  %d hop%s", u.hops, u.hops == 1 ? "" : "s");
         else if (u.hops == -2)
             snprintf(hops, sizeof(hops), "  -  via internet");
-        snprintf(b, sizeof(b), "%s  -  %s%s%s%s%s", CHQ_ST_WORD[u.st < ST_N ? u.st : ST_OK], age, hops,
+        snprintf(b, sizeof(b), "%s  -  %s%s%s%s%s", chq->stName(u.st), age, hops,
                  u.ansSeq && u.ansSeq == rl.seq ? "  -  answered" : "", u.note[0] ? "\n" : "", u.note);
         lv_obj_t *sub = label(r, F10, u.help ? C_RED : C_MUTED, b);
         wrap(sub);
@@ -626,7 +642,7 @@ void App::chqAskBox(int kind)
     case CA_ROLL: {
         const Chasqui::Roll &rl = chq->roll();
         title = LV_SYMBOL_BELL " ROLL CALL";
-        snprintf(b, sizeof(b), "%s asks everyone to answer (#%u). You answer: %s%s.", rl.from, rl.seq, CHQ_ST_WORD[chq->myStatus()],
+        snprintf(b, sizeof(b), "%s asks everyone to answer (#%u). You answer: %s%s.", rl.from, rl.seq, chq->stName(chq->myStatus()),
                  chqFix(m) ? ", with your position" : "");
         yes = LV_SYMBOL_OK " Answer", no = "Later", yc = C_AMBER;
         break;
