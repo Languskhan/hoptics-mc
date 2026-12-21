@@ -365,6 +365,8 @@ bool Chasqui::onMessage(int channel, const char *from, const char *text, int8_t 
         markDel(who, m.id);
         break;
     case CQ_LABELS:
+        if (!memcmp(labels_, m.labels, sizeof(labels_)))
+            break; // the same names again (after each roll call): no flash write
         memcpy(labels_, m.labels, sizeof(labels_));
         if (mySt >= ST_S1 && !stOffered(mySt)) // a button the command post took away: back to OK, nothing sent
             mySt = ST_OK;

@@ -238,6 +238,8 @@ int main()
         CHECK(!strcmp(c.stName(ST_OK), "SAFE") && !strcmp(c.stName(ST_RALLY), "RALLY") && c.stOffered(ST_S1) && !c.stOffered(ST_S2) && c.stOffered(ST_S3));
         CHECK(c.setStatus(ST_S1, err, sizeof err) && h.sent.back() == "^S S1" && h.shown.back() == "[Chasqui] Status STAGING");
         CHECK(c.onMessage(0, "Mara", "^P 38.7,-121.1 MOVE", 1, false, sh, sizeof sh) && !strcmp(sh, "[Chasqui] Position 38.70000,-121.10000 \xC2\xB7 EN ROUTE"));
+        std::string before = h.file; h.file = "x"; // the same names again: nothing written
+        CHECK(c.onMessage(0, "Base", "^L SAFE|EN ROUTE||OUT|STAGING||RTB", 1, false, sh, sizeof sh) && h.file == "x"); h.file = before;
         // kept with the team, read back after a restart
         hx::Chasqui c2(h); c2.begin(); CHECK(c2.on() && !strcmp(c2.stName(ST_S3), "RTB") && c2.myStatus() == ST_S1);
         // the command post takes S1 away: this radio's status goes back to OK, nothing sent
