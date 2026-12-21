@@ -88,6 +88,17 @@ const API = DEMO ? DEMO.api : {
     if (!r.ok) throw new Error("HTTP " + r.status);
     return r.json();
   },
+  async chq() { // Chasqui: the team as this radio sees it (never the team code)
+    const r = await fetch("/api/chq", { cache: "no-store" });
+    if (r.status === 401) return null;
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    return r.json();
+  },
+  async chqDo(op, extra) {
+    const r = await fetch("/api/chq", { method: "POST", headers: { "Content-Type": "application/json", "X-Hoptics": "1" }, body: JSON.stringify(Object.assign({ op }, extra || {})) });
+    const j = await r.json().catch(() => ({}));
+    return r.ok && j.ok ? { ok: true, msg: j.msg || "Done" } : { ok: false, error: j.error || "No answer (" + r.status + ")" };
+  },
   async siteRun() {
     const r = await fetch("/api/site/run", { method: "POST", headers: { "X-Hoptics": "1" } });
     const j = await r.json().catch(() => ({}));
@@ -391,9 +402,10 @@ const ICON = {
   device: "M7 3h10v18H7zM10 18h4",
   files: "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z",
   site: "M3 12h3l2-5 3 10 2-7 2 4h6M4 20h16",
+  team: "M8 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm8 0a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM2 20c0-3 3-5 6-5s6 2 6 5m-2-4.6c1-.3 2-.4 4-.4 3 0 6 2 6 5",
   manage: "M12 8a4 4 0 1 1 0 8 4 4 0 0 1 0-8zm0-6v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2",
 };
-const VIEWS = [["overview", "Overview"], ["live", "Live"], ["map", "Map"], ["messages", "Messages"], ["los", "Line of sight"], ["nodes", "Nodes"], ["manage", "Manage"], ["device", "Device"], ["site", "Site check"], ["files", "Files"]];
+const VIEWS = [["overview", "Overview"], ["live", "Live"], ["map", "Map"], ["messages", "Messages"], ["los", "Line of sight"], ["nodes", "Nodes"], ["manage", "Manage"], ["team", "Team"], ["device", "Device"], ["site", "Site check"], ["files", "Files"]];
 function svgIcon(d) {
   const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("fill", "none"); s.setAttribute("stroke", "currentColor"); s.setAttribute("stroke-width", "1.8"); s.setAttribute("stroke-linecap", "round"); s.setAttribute("stroke-linejoin", "round");
@@ -1861,6 +1873,91 @@ const SITE_HELP = [
     "This feature is being tested with the community. Its thresholds come from the SX1262 data sheet and published testing (CSRA's MeshCore noise-floor figures, RF Index filter sweeps), and they will be tuned from the test reports people send in: save one with the button above and post it in the Hoptics Discord. It is a guide to act on, not a lab measurement.",
   ]],
 ];
+// ------------------------------------------------------------------ Team: Chasqui, as on the radio's team page
+const CHQ_COL = ["--green", "--cyan", "--amber", "--red", "--muted", "--blue", "--blue", "--blue"], CHQ_MK = ["Rally point", "Hazard", "Water", "Medical", "Checkpoint", "Note"];
+V.team = {
+  d: null, timer: 0, busy: false,
+  build() {
+    const v = $("v-team"), grid = el("div", "grid");
+    this.off = card("Team", "c12"); this.offTxt = this.off.appendChild(el("p", "muted"));
+    this.you = card("Your status", "c6"); this.head = this.you.appendChild(el("div", "chqhead")); this.sub = this.you.appendChild(el("p", "muted"));
+    this.stRow = this.you.appendChild(el("div", "siterow"));
+    const ar = this.you.appendChild(el("div", "siterow"));
+    const pos = el("button", "btn", "Share position"); pos.onclick = () => this.act("pos");
+    this.helpBtn = el("button", "btn danger", "NEED HELP"); this.helpBtn.onclick = () => { if (confirm("Send NEED HELP to everyone on the team" + (this.d && this.d.fix ? ", with this radio's position?" : "? (no GPS fix: without a position)"))) this.act("help", { s: "" }); };
+    ar.append(pos, this.helpBtn);
+    this.ans = this.you.appendChild(el("div", "chqans"));
+    this.rollC = card("Roll call", "c6"); this.rollTxt = this.rollC.appendChild(el("p", ""));
+    this.rollBtn = this.rollC.appendChild(el("button", "btn primary", "Answer")); this.rollBtn.onclick = () => this.act("answer");
+    this.qc = card("Quick reports", "c6", el("span", "dim", "sent with your position"));
+    this.qRow = this.qc.appendChild(el("div", "chqquick"));
+    this.set = card("On this radio", "c6");
+    const br = this.set.appendChild(el("div", "siterow")); br.append(el("span", "muted", "Position beacon"));
+    this.beacon = el("select");
+    [["0", "Off"], ["1", "Smart: when you move"], ["2", "Every 5 minutes"], ["3", "Every 10 minutes"], ["4", "Every 15 minutes"]].forEach(([k, t]) => { const o = el("option", "", t); o.value = k; this.beacon.append(o); });
+    this.beacon.onchange = () => this.act("beacon", { n: Number(this.beacon.value) }); br.append(this.beacon);
+    const chk = (t, op) => { const l = el("label", "siterow"), c = el("input"); c.type = "checkbox"; c.onchange = () => this.act(op, { n: c.checked ? 1 : 0 }); l.append(c, el("span", "", t)); this.set.append(l); return c; };
+    this.auto = chk("Answer roll calls for me after a minute", "auto"); this.rep = chk("Repeat NEED HELP until someone answers (every 30 s, 3 times)", "repeat");
+    this.set.append(el("p", "muted", "Joining, leaving and the team code stay on the radio's screen (More > Messages > CHASQUI TEAM): the code never comes to this page."));
+    this.mates = card("Teammates", "c12"); this.list = this.mates.appendChild(el("div", "chqlist"));
+    this.marks = card("Markers and reports", "c12"); this.mlist = this.marks.appendChild(el("div", "chqlist"));
+    const mr = this.marks.appendChild(el("div", "siterow"));
+    this.mKind = el("select"); CHQ_MK.forEach((t, i) => { const o = el("option", "", t); o.value = String(i); this.mKind.append(o); });
+    this.mLabel = el("input"); this.mLabel.maxLength = 24; this.mLabel.placeholder = "Label (optional)"; this.mLabel.autocomplete = "off";
+    const mb = el("button", "btn", "Drop at my position"); mb.onclick = () => this.act("mark", { n: Number(this.mKind.value), s: this.mLabel.value });
+    mr.append(this.mKind, this.mLabel, mb);
+    grid.append(this.off, this.you, this.rollC, this.qc, this.set, this.mates, this.marks); v.append(grid);
+    this.timer = setInterval(() => { if (UI.view === "team") this.load(); }, 3000);
+    this.load();
+  },
+  async act(op, extra) {
+    if (this.busy) return; this.busy = true;
+    const r = await API.chqDo(op, extra).catch(() => ({ ok: false, error: "No answer from the node" }));
+    this.busy = false; toast(r.ok ? r.msg : r.error); this.load();
+  },
+  async load() { const d = await API.chq().catch(() => null); if (d && typeof d === "object") { this.d = d; this.draw(); } },
+  render() { if (this.d) this.draw(); },
+  draw() {
+    const d = this.d, on = !!d.on, me = Array.isArray(d.pos) ? { lat: d.pos[0], lon: d.pos[1] } : null;
+    this.off.hidden = on; for (const c of [this.you, this.rollC, this.qc, this.set, this.mates, this.marks]) c.hidden = !on;
+    if (!on) { this.offTxt.textContent = d.level ? "This radio isn't on a team. Join one on its screen: More > Messages > CHASQUI TEAM, with the team name and code from the command post." : "This radio has no Chasqui team page (a board without a screen): use the MeshCore app's private channel, or a Hoptics handheld."; return; }
+    const st = (i) => (Array.isArray(d.st) && typeof d.st[i] === "string" && d.st[i]) || "?";
+    this.you.querySelector("h3").firstChild.textContent = "Team: " + (d.team || "");
+    this.head.textContent = d.my === 3 ? "NEEDS HELP" : st(d.my); this.head.style.color = css(CHQ_COL[d.my] || "--text");
+    this.sub.textContent = (d.chan ? "" : "The team's channel is missing on the radio: leave and join again there. ") + (d.fix ? "GPS fix: your position goes with HELP, reports and roll-call answers." : "No GPS fix: HELP goes without a position.") + (d.busy ? " The mesh is busy: the beacon waits longer." : "");
+    this.stRow.replaceChildren();
+    (d.offered || []).forEach((o, i) => { if (!o) return; const b = el("button", "btn" + (d.my === i ? " primary" : ""), st(i)); b.onclick = () => this.act("status", { n: i }); this.stRow.append(b); });
+    this.helpBtn.textContent = d.my === 3 ? "HELP SENT" : "NEED HELP";
+    this.ans.replaceChildren();
+    if (d.my === 3) { const a = Array.isArray(d.answers) ? d.answers : []; this.ans.append(el("b", "", a.length ? "Help is coming:" : "No answer yet. Set your status when you're safe.")); for (const x of a) this.ans.append(el("div", "", x)); this.ans.style.color = css(a.length ? "--green" : "--red"); }
+    const rl = d.roll || {};
+    this.rollTxt.textContent = rl.seq ? `#${rl.seq} from ${rl.from || "?"}, ${ago(nowS() - (rl.age || 0))}` + (rl.answered ? " · answered" : " · waiting for your answer") : "No roll call yet.";
+    this.rollBtn.hidden = !rl.seq || rl.answered;
+    this.qRow.replaceChildren();
+    (d.quick || []).forEach((q, i) => { const b = el("button", "btn", Array.isArray(q) ? q[1] : "?"); b.onclick = () => this.act("quick", { n: i }); this.qRow.append(b); });
+    if (document.activeElement !== this.beacon) this.beacon.value = String({ 0: 0, 1: 1, 5: 2, 10: 3, 15: 4 }[d.beacon] || 0);
+    this.auto.checked = !!d.auto; this.rep.checked = !!d.repeat;
+    const where = (p) => { if (!Array.isArray(p)) return "no position"; const t = { lat: p[0], lon: p[1] }; return me ? km(distKm(me, t)) + " " + compass(bearing(me, t)) : p[0].toFixed(5) + ", " + p[1].toFixed(5); };
+    this.list.replaceChildren();
+    const R = Array.isArray(d.runners) ? d.runners : [];
+    if (!R.length) this.list.append(el("p", "muted", "No teammates heard yet. They show here as their messages arrive."));
+    for (const u of R) {
+      const r = el("div", "chqrow" + (u.help ? " help" : "")), dot = el("i"); dot.style.background = css(CHQ_COL[u.st] || "--muted");
+      r.append(dot, el("b", "", u.n || "?"), el("span", "", st(u.st) + (u.ans ? " ✓" : "")), el("span", "muted", ago(nowS() - (u.age || 0)) + (u.hops >= 0 ? " · " + u.hops + " hop" + (u.hops === 1 ? "" : "s") : "")),
+        el("span", "muted", where(u.pos)), el("span", "muted", u.note || ""));
+      this.list.append(r);
+    }
+    this.mlist.replaceChildren();
+    const M = Array.isArray(d.marks) ? d.marks : [];
+    if (!M.length) this.mlist.append(el("p", "muted", "No markers or reports yet."));
+    for (const m of M) {
+      const r = el("div", "chqrow"), dot = el("i"); dot.style.background = css("--violet"); r.append(dot, el("b", "", CHQ_MK[m.k] || "Note"), el("span", "", m.l || ""), el("span", "muted", m.mine ? "you" : m.o || ""), el("span", "muted", where(m.pos)));
+      if (m.mine) { const x = el("button", "btn sm", "Remove"); x.onclick = () => { if (confirm("Remove it from every map on the team?")) this.act("unmark", { s: m.id }); }; r.append(x); }
+      this.mlist.append(r);
+    }
+  },
+};
+
 V.site = {
   rep: null, polling: 0,
   build() {

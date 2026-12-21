@@ -434,6 +434,26 @@ int main()
         for (size_t i = 0; i + 1 < sizeof(cut); i++)
             OK(!hxparse::advertBody(cut, cut + i, fl) && !fl);
     }
+    { // POST /api/chq: the Team tab's actions
+        uint8_t op = 9; int n = 9; char t[64];
+        auto cb = [&](const char *j) { return hxparse::chqBody(j, j + strlen(j), op, n, t, sizeof(t)); };
+        OK(cb("{\"op\":\"status\",\"n\":1}") && op == hxparse::CHQ_STATUS && n == 1 && !t[0]);
+        OK(cb("{\"op\":\"help\",\"s\":\"fell at the ford\"}") && op == hxparse::CHQ_HELP && !strcmp(t, "fell at the ford"));
+        OK(cb(" { \"x\":[1,{}], \"op\" : \"answer\" } ") && op == hxparse::CHQ_ANSWER && n == 0);
+        OK(cb("{\"op\":\"quick\",\"n\":7}") && op == hxparse::CHQ_QUICK && n == 7);
+        OK(cb("{\"op\":\"unmark\",\"s\":\"q1a\"}") && op == hxparse::CHQ_UNMARK && !strcmp(t, "q1a"));
+        OK(cb("{\"op\":\"repeat\",\"n\":0}") && op == hxparse::CHQ_REPEAT && n == 0);
+        const char *bad[] = {"{}", "{\"op\":\"join\"}", "{\"op\":\"leave\"}", "{\"op\":\"code\"}", "{\"op\":1}", "{\"op\":\"status\",\"n\":16}",
+                             "{\"op\":\"status\",\"n\":-1}", "{\"op\":\"status\",\"n\":1.5}", "{\"op\":\"status\",\"n\":\"1\"}", "{\"op\":\"status\",\"n\":1e30}",
+                             "{\"op\":\"status\",\"op\":\"help\"}", "{\"op\":\"help\",\"s\":1}", "{\"op\":\"statusX\"}", "{\"op\":\"STATUS\"}", "[\"status\"]", "",
+                             "{\"op\":\"help\",\"s\":\"a\",\"s\":\"b\"}", "{\"op\":\"status\",\"n\":1,\"n\":2}"};
+        for (const char *b : bad) { bool r = cb(b); if (r) printf("  chq accepted: %s\n", b); OK(!r && op == hxparse::CHQ_NONE && n == 0 && !t[0]); }
+        std::string longs = "{\"op\":\"help\",\"s\":\"" + std::string(80, 'x') + "\"}";
+        OK(!cb(longs.c_str()) && !t[0]);
+        const char cut[] = "{\"op\":\"help\",\"s\":\"x\"}";
+        for (size_t i = 0; i + 1 < sizeof(cut); i++)
+            OK(!hxparse::chqBody(cut, cut + i, op, n, t, sizeof(t)) && op == hxparse::CHQ_NONE);
+    }
     { // hx_text: mesh text made well-formed UTF-8 (channel messages, room posts, repeater answers)
         auto wf = [](const std::string &x) { // a strict check, written apart from the cleaner
             for (size_t i = 0; i < x.size();) {

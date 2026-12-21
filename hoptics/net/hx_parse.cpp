@@ -470,6 +470,38 @@ bool settingsBody(const char *p, const char *end, Settings &out)
     return true;
 }
 
+bool chqBody(const char *p, const char *end, uint8_t &op, int &num, char *text, size_t n)
+{
+    char o[8] = "";
+    int seenOp = 0, seenN = 0, seenS = 0;
+    bool bad = false;
+    op = CHQ_NONE, num = 0;
+    if (n)
+        text[0] = 0;
+    const bool parsed = object(p, end, [&](const Value &k, const Value &v) {
+        if (is(k, "op"))
+            bad |= seenOp++ || !hxparse::text(v, o, sizeof(o));
+        else if (is(k, "n")) {
+            const double d = number(v, NAN);
+            const long x = v.kind == 'n' && d == floor(d) ? integer(v, 0, 15, -1) : -1;
+            bad |= seenN++ || x < 0;
+            num = (int)(x < 0 ? 0 : x);
+        } else if (is(k, "s"))
+            bad |= seenS++ || !n || !hxparse::text(v, text, n);
+    });
+    static const char *const names[] = {"", "status", "help", "pos", "quick", "answer", "mark", "unmark", "beacon", "auto", "repeat"};
+    for (uint8_t i = 1; i < sizeof(names) / sizeof(names[0]) && !bad; i++)
+        if (!strcmp(o, names[i]))
+            op = i;
+    if (!parsed || bad || op == CHQ_NONE) {
+        op = CHQ_NONE, num = 0;
+        if (n)
+            text[0] = 0;
+        return false;
+    }
+    return true;
+}
+
 bool advertBody(const char *p, const char *end, bool &flood)
 {
     int seen = 0;

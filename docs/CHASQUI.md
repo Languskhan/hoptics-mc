@@ -126,6 +126,16 @@ limits:
 - at least 20 seconds between position shares (the beacon counts)
 - one answer per roll call
 
+## On the radio's web page
+
+Signed in to the radio's web page (More > Connect > Web page), the **Team** tab shows the same team page: your
+status buttons, Share position, NEED HELP (it asks first) and who answered it, the roll call with **Answer**, the
+quick reports, your teammates with their distance and direction, the markers (drop one at your position, remove your
+own), and the beacon, Auto-answer and Repeat NEED HELP settings. Joining, leaving and the team code stay on the
+radio's screen: the code never goes to the page.
+
+The P4 Console's web dashboard has a **Chasqui team** card for the command post (see the console's `docs/chasqui.md`).
+
 ## Radios on older firmware
 
 Hoptics-MC 0.3.5 and the P4 Console 0.5.2 add quick reports (`^Q`), the team's list of them (`^U`), answers to a
