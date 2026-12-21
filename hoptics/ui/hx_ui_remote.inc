@@ -16,9 +16,11 @@ struct RSet {
     const char *opts; // RK_CHOICE: the options as shown, "\n" between
     const char *vals; // RK_CHOICE: what each option is on its command line (nullptr: as shown)
     const char *help;
+    const char *cmd; // (left out: nullptr) a command of its own instead of "get <key>" / "set <key> <value>": asked as "<cmd>",
+                               // changed with "<cmd> <value>" (the repeater's gps commands); key then only names the row
 };
 // the settings MeshCore's repeater and room server command line has ("get <key>" / "set <key> <value>"); a node
-// whose firmware is older answers "??" for the newer ones, and their rows say so
+// whose firmware is older answers "??" (or "Unknown") for the newer ones, and their rows say so
 const RSet RSETS[] = {
     {"IDENTITY AND LOCATION", "Name", "name", RK_TEXT, nullptr, nullptr, nullptr},
     {nullptr, "Latitude", "lat", RK_NUM, nullptr, nullptr, nullptr},
@@ -43,11 +45,35 @@ const RSet RSETS[] = {
     {nullptr, "Flood send delay", "txdelay", RK_NUM, nullptr, nullptr, "Random wait before repeating a flood (0-2)."},
     {nullptr, "Direct send delay", "direct.txdelay", RK_NUM, nullptr, nullptr, "The same, for direct packets (0-2)."},
     {"ACCESS", "Guest password", "guest.password", RK_TEXT, nullptr, nullptr, "Lets people see its status, not change it."},
+    {nullptr, "Read-only password", "ro.password", RK_TEXT, nullptr, nullptr,
+     "Lets someone see its status, settings and live updates, but change nothing (MeshCore 1.19). Must differ from the "
+     "admin and guest passwords."},
     {nullptr, "Open to guests", "allow.read.only", RK_ONOFF, nullptr, nullptr,
      "Room servers: anyone can read the posts without the guest password."},
+    // repeaters with a GPS (MeshCore 1.19): rows that a node without one answers with an error show as not there
+    {"GPS", "Location in its adverts", "gps.advert", RK_CHOICE, "Not shared\nIts saved position\nIts GPS position",
+     "none\nprefs\nshare", "Which position others see on their maps.", "gps advert"},
+    {nullptr, "GPS reading every (seconds)", "gps.period", RK_NUM, nullptr, nullptr,
+     "0 = the GPS stays on. A longer wait saves battery on a solar node.", "gps period"},
+    {nullptr, "Give up on a first fix after (seconds)", "gps.firstfix", RK_NUM, nullptr, nullptr, "0 = keep trying.",
+     "gps firstfix"},
 };
 constexpr int N_RSETS = sizeof(RSETS) / sizeof(RSETS[0]);
 const char *const NOT_HERE = "\x01"; // a value: its firmware doesn't have this setting
+// how a row is asked for, and how a value is sent
+std::string rsGet(const RSet &s) { return s.cmd ? std::string(s.cmd) : std::string("get ") + s.key; }
+std::string rsSet(const RSet &s, const std::string &v) { return (s.cmd ? std::string(s.cmd) : std::string("set ") + s.key) + " " + v; }
+// an answer's value: "> 300" is 300; a number's note after it goes ("> 0 (continuous)" is 0)
+std::string rsValue(const RSet &s, const char *answer)
+{
+    std::string v(answer + 2);
+    if (s.kind == RK_NUM) {
+        const size_t sp = v.find(' ');
+        if (sp != std::string::npos)
+            v.resize(sp);
+    }
+    return v;
+}
 int rsetIndex(const char *key)
 {
     for (int i = 0; i < N_RSETS; i++)
@@ -414,7 +440,7 @@ void App::rmAnswer(const char *text)
             if (rm->readsLeft > 0)
                 rm->readsLeft--;
             if (text && !strncmp(text, "> ", 2))
-                rm->vals[c.row] = text + 2;
+                rm->vals[c.row] = rsValue(s, text);
             else if (text && err)
                 rm->vals[c.row] = NOT_HERE;
             rmShowValue(c.row);
@@ -1028,7 +1054,7 @@ void App::rmReadAll(void)
     if (!rm)
         return;
     for (int i = 0; i < N_RSETS; i++) {
-        rmCommand(std::string("get ") + RSETS[i].key, i, false);
+        rmCommand(rsGet(RSETS[i]), i, false);
         rm->readsLeft++;
     }
     rmReadProgress();
@@ -1125,7 +1151,7 @@ void App::rmSettingsPage(void)
                     v = lv_textarea_get_text(o);
                 if (v.empty() || v == self->rm->vals[i])
                     return;
-                self->rmCommand(std::string("set ") + s.key + " " + v, i, true, v);
+                self->rmCommand(rsSet(s, v), i, true, v);
             },
             s.kind == RK_TEXT || s.kind == RK_NUM ? LV_EVENT_READY : LV_EVENT_VALUE_CHANGED, (void *)(intptr_t)i);
         if (s.help)
@@ -1253,7 +1279,7 @@ lv_obj_t *App::rmConsolePage(const std::string &typed)
     lv_obj_set_flex_flow(q, LV_FLEX_FLOW_ROW_WRAP);
     lv_obj_set_style_pad_column(q, 4, 0);
     lv_obj_set_style_pad_row(q, 4, 0);
-    static const char *quick[] = {"ver", "clock", "neighbors", "get radio", "get tx", "region", "get public.key", "board"};
+    static const char *quick[] = {"ver", "clock", "neighbors", "get radio", "get tx", "region", "get public.key", "gps", "gps fix", "board"};
     for (auto *qc : quick) {
         lv_obj_t *b = smallButton(q, qc, C_MUTED, LV_SIZE_CONTENT);
         lv_obj_set_style_pad_hor(b, 8, 0);
@@ -1512,6 +1538,10 @@ void App::webRemoteJson(std::string &o)
         if (s.help) {
             o += ",\"h\":";
             jsStr(o, s.help);
+        }
+        if (s.cmd) {
+            o += ",\"c\":";
+            jsStr(o, s.cmd);
         }
         o += '}';
     }

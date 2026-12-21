@@ -22,9 +22,9 @@ ok(from > 0 && to > from, "found V.manage in app.js");
 const SETS = ["name", "lat", "lon", "radio", "tx", "repeat", "af"].map((k) => ({ l: k, k, t: k === "repeat" ? 2 : 0 }));
 const tick = () => new Promise((r) => setImmediate(r));
 
-async function run({ perms = 3, hops = 0, answer, steps = 60, each, refuse }) {
+async function run({ perms = 3, hops = 0, answer, steps = 60, each, refuse, sets = SETS }) {
   document.activeElement = null;
-  const sent = [], st = { on: true, k: "aabbccddeeff", name: "R", type: "repeater", state: "in", perms, hops, asking: "", busy: false, ls: 0, log: [], sets: SETS };
+  const sent = [], st = { on: true, k: "aabbccddeeff", name: "R", type: "repeater", state: "in", perms, hops, asking: "", busy: false, ls: 0, log: [], sets };
   const add = (l) => { st.ls++; st.log.push(l); };
   const API = {
     async remote(a, k, x) { if (a !== "cmd") return { ok: true }; if (st.busy) return { ok: false, error: "busy" }; if (refuse && refuse(x.x)) { sent.push(x.x); return { ok: false, error: refuse(x.x) }; } sent.push(x.x); add("> " + x.x); st.busy = true; return { ok: true }; },
@@ -48,6 +48,15 @@ async function run({ perms = 3, hops = 0, answer, steps = 60, each, refuse }) {
   ok(r.field("name").value === "v-name" && r.field("af").value === "v-af", "the values land in their own boxes");
   ok(!/to go|No answer/.test(r.text), "nothing left over when all answered");
 
+  { // rows with a command of their own (the repeater's gps ones): asked with it, and a number's note dropped
+    const G = [{ l: "Location", k: "gps.advert", t: 3, o: "Not shared\nSaved\nGPS", v: "none\nprefs\nshare", c: "gps advert" },
+      { l: "Every", k: "gps.period", t: 1, c: "gps period" }, { l: "Name", k: "name", t: 0 }];
+    const g = await run({ sets: G, answer: (c) => ({ "gps advert": "> share", "gps period": "> 0 (continuous)", "get name": "> Ridge (north)" })[c] });
+    ok(g.sent.join() === "gps advert,gps period,get name", "asked with their own commands: " + g.sent);
+    ok(g.m.vals["gps.period"] === "0" && g.m.vals["gps.advert"] === "share" && g.m.vals["name"] === "Ridge (north)", "a number keeps only the number, text keeps all: " + JSON.stringify(g.m.vals));
+    const e = await run({ sets: G, answer: (c) => c === "get name" ? "> x" : "Error, unknown command" });
+    ok(e.m.vals["gps.period"] === "\u0001" && e.sent.length === 3, "a node without them says so, and the rest still load");
+  }
   r = await run({ perms: 0, answer: () => null });
   ok(r.sent.length === 0 && /admin password/.test(r.text) && !r.field("name"), "a guest is told why, and nothing is sent");
 

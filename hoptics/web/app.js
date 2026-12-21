@@ -1209,11 +1209,11 @@ V.manage = {
   readSets() {
     this.wasRead = true; this.noAns.clear(); this.silent = 0; this.why = "";
     this.q = this.q.filter((c) => !c.get);
-    const ask = (st, again) => this.q.push({ text: "get " + st.k, get: true, done: (a, why) => {
+    const ask = (st, again) => this.q.push({ text: st.c || "get " + st.k, get: true, done: (a, why) => {
       if (a === null) {
         this.vals[st.k] = ""; this.noAns.add(st.k); this.why = why || "";
         if (++this.silent >= 3) this.q = this.q.filter((c) => !c.get); else if (!again) ask(st, true);
-      } else { this.silent = 0; this.noAns.delete(st.k); this.vals[st.k] = /^> /.test(a) ? a.slice(2) : "\u0001"; }
+      } else { this.silent = 0; this.noAns.delete(st.k); this.vals[st.k] = /^> /.test(a) ? (st.t === 1 ? a.slice(2).split(" ")[0] : a.slice(2)) : "\u0001"; } // a number's note goes: "> 0 (continuous)" is 0
       this.psig = ""; this.render();
     } });
     for (const st of this.rs.sets) ask(st);
@@ -1322,7 +1322,7 @@ V.manage = {
         const save = btn("Save", () => {
           const val = inp.value.trim(); if (!val) return toast("Nothing to save");
           if (/[\u0000-\u001f]/.test(val)) return toast("One line of text only");
-          this.cmd("set " + st.k + " " + val, (a, why) => { toast(st.l + ": " + (a || why || "no answer")); if (a && !/^(\?\?|err|unknown)/i.test(a)) { this.vals[st.k] = val; delete this.drafts[st.k]; } this.psig = ""; this.render(); });
+          this.cmd((st.c || "set " + st.k) + " " + val, (a, why) => { toast(st.l + ": " + (a || why || "no answer")); if (a && !/^(\?\?|err|unknown)/i.test(a)) { this.vals[st.k] = val; delete this.drafts[st.k]; } this.psig = ""; this.render(); });
         });
         const line = el("div"); line.style.cssText = "display:flex;gap:6px"; inp.style.flex = "1"; line.append(inp, save);
         row.append(line); if (st.h) row.append(el("div", "dim", st.h)); if (this.noAns.has(st.k)) row.append(el("div", "dim", "No answer")); box.append(row);
@@ -1336,7 +1336,7 @@ V.manage = {
       inp.style.cssText = "flex:1;min-width:0;background:var(--card2);border:1px solid var(--line);border-radius:10px;color:var(--text);padding:8px 10px;font:inherit";
       f.style.cssText = "display:flex;gap:6px"; f.append(inp, Object.assign(el("button", "btn primary", "Send"), { type: "submit" }));
       f.onsubmit = (e) => { e.preventDefault(); const t = inp.value.trim(); if (t) { this.cmd(t); inp.value = ""; delete this.drafts["\u0000con"]; } };
-      box.append(log, f, bar(...["ver", "clock", "neighbors", "get radio", "get tx", "board"].map((q) => btn(q, () => this.cmd(q)))));
+      box.append(log, f, bar(...["ver", "clock", "neighbors", "get radio", "get tx", "gps", "gps fix", "board"].map((q) => btn(q, () => this.cmd(q)))));
       setTimeout(() => { log.scrollTop = log.scrollHeight; inp.focus(); }, 0);
     }
   },
