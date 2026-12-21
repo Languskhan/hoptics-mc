@@ -253,10 +253,14 @@ struct Kbd {
     std::string path;
     bool mouse = false; // moves the TV's pointer (a mouse, or the mouse half of a combo receiver)
     int mdx = 0, mdy = 0; // a move being added up until its report ends
+    bool zero = false;    // the Zero's own keyboard (tca8418c): its sym layer has codes of its own
 };
 hz::Dashboard *gDash = nullptr; // the TV's dashboard, when there is one
 std::vector<Kbd> gKbds;
 bool gGrab = true, gShift = false, gCtrl = false, gAlt = false, gCaps = false;
+// the Zero keyboard's sym key (KEY_CD from its driver): held, tapped once for the next key, or tapped twice to lock
+bool gSym = false, gSymOnce = false, gSymLock = false, gSymUsed = false;
+uint64_t gSymTapAt = 0;
 bool gTvDesktop = false;           // the TV switch gave the TV to the Pi desktop: so are USB and Bluetooth keyboards
 std::vector<std::string> gLeftKbds; // keyboards left to the desktop (said once, not opened again)
 
@@ -324,7 +328,9 @@ void scanKeyboards()
         ioctl(fd, EVIOCGNAME(sizeof(name) - 1), name);
         fprintf(stderr, "[zero] %s %s (%s)\n", mouse && !isKeyboard(fd) ? "mouse" : mouse ? "keyboard and mouse" : "keyboard",
                 p.c_str(), name);
-        gKbds.push_back({fd, p, mouse});
+        Kbd kb{fd, p, mouse};
+        kb.zero = !strncmp(name, "tca8418", 7) && !isExternal(fd);
+        gKbds.push_back(kb);
     }
     closedir(d);
 }
@@ -346,6 +352,27 @@ const KeyMap kPrint[] = {
     {KEY_KPASTERISK, '*', '*'}, {KEY_KPPLUS, '+', '+'}, {KEY_KPMINUS, '-', '-'}, {KEY_KPSLASH, '/', '/'},
     {KEY_KPDOT, '.', '.'}, {KEY_KPEQUAL, '=', '='},
 };
+
+// the Zero keyboard's sym layer (the blue legends): its driver sends these codes, not the PC punctuation keys. From
+// M5Stack's own map (tca8418_keypad_m5stack_keymap.map). Codes 69 and up only ever come from the sym layer; the lower
+// ones are ordinary PC keys too, so they read as symbols only while sym is down, tapped or locked.
+struct SymMap {
+    uint16_t code;
+    char c;
+};
+const SymMap kSym[] = {
+    {26, '!'}, {27, '@'}, {39, '#'}, {40, '$'}, {41, '%'}, {43, '^'}, {51, '&'}, {52, '*'}, {53, '('}, {55, '~'},
+    {69, '`'}, {70, '_'}, {71, '-'}, {72, '+'}, {73, '='}, {74, '['}, {75, ']'}, {76, '{'}, {77, '}'}, {79, ';'},
+    {80, ':'}, {81, '\''}, {82, '"'}, {83, '<'}, {85, '>'}, {86, '\\'}, {89, '|'}, {90, ','}, {91, '.'}, {92, '/'},
+    {93, '?'},
+};
+char symChar(int code, bool symOn)
+{
+    for (const SymMap &m : kSym)
+        if (m.code == code)
+            return (code >= 69 || symOn) ? m.c : 0;
+    return 0;
+}
 
 int gBright = 200;
 hz::Tools *gTools = nullptr; // the Zero's own tools (QR, scan, flasher): they take the keys while one is open
@@ -414,9 +441,18 @@ void refreshScreens(hx::App &app)
     app.toast("Screens refreshed (ctrl+L).");
 }
 
-void onKey(hx::App &app, hz::ZeroModel &model, int code)
+void onKey(hx::App &app, hz::ZeroModel &model, int code, bool zeroKbd = false)
 {
     using namespace hx;
+    if (zeroKbd && !gCtrl && !gAlt) { // the Zero's sym layer, before anything reads the code as a PC key
+        const bool symOn = gSym || gSymOnce || gSymLock;
+        gSymUsed |= gSym;
+        if (const char c = symChar(code, symOn)) {
+            gSymOnce = false;
+            return toApp(app, (uint32_t)(unsigned char)c);
+        }
+        gSymOnce = false; // a tap applies to the next key only, whatever it is
+    }
     if (gCtrl && code == KEY_T && gDash) // the keyboards to the TV and back
         return gDash->setKeys(!gDash->keysOn());
     if (gCtrl && code == KEY_L) // refresh the screens: the TV's mode set again, everything drawn again
@@ -532,15 +568,35 @@ void readKeys(hx::App &app, hz::ZeroModel &model)
             case KEY_RIGHTCTRL: gCtrl = down; continue;
             case KEY_LEFTALT:
             case KEY_RIGHTALT: gAlt = down; continue;
-            case KEY_DVD: // the Zero's Fn and symbol layers are done in its kernel keymap: these are only markers
-            case KEY_CD:
+            case KEY_CD: // the Zero's sym key: a tap is for the next key, two quick taps lock it, a hold while it's down
+                if (gKbds[i].zero && e.value != 2) {
+                    if (down) {
+                        gSym = true, gSymUsed = false;
+                    } else {
+                        gSym = false;
+                        if (!gSymUsed) { // tapped, not held over a key
+                            timespec ts;
+                            clock_gettime(CLOCK_MONOTONIC, &ts);
+                            const uint64_t now = (uint64_t)ts.tv_sec * 1000 + (uint64_t)ts.tv_nsec / 1000000;
+                            if (gSymLock)
+                                gSymLock = gSymOnce = false; // a tap ends the lock
+                            else if (gSymOnce && now - gSymTapAt < 500)
+                                gSymLock = true, gSymOnce = false;
+                            else
+                                gSymOnce = true;
+                            gSymTapAt = now;
+                        }
+                    }
+                }
+                continue;
+            case KEY_DVD: // the Zero's Fn layer is done in its kernel keymap: this is only a marker
             case KEY_FN:
             case KEY_LEFTMETA:
             case KEY_RIGHTMETA: continue;
             default: break;
             }
             if (e.value == 1 || e.value == 2) // press and auto-repeat
-                onKey(app, model, e.code);
+                onKey(app, model, e.code, gKbds[i].zero);
         }
         i++;
     }

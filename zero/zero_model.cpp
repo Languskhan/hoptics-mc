@@ -27,15 +27,24 @@ namespace
 enum : uint8_t {
     CMD_APP_START = 1, CMD_SEND_TXT_MSG = 2, CMD_SEND_CHANNEL_TXT_MSG = 3, CMD_GET_CONTACTS = 4, CMD_SEND_SELF_ADVERT = 7,
     CMD_SET_ADVERT_NAME = 8, CMD_SYNC_NEXT_MESSAGE = 10, CMD_SET_RADIO_PARAMS = 11, CMD_SET_RADIO_TX_POWER = 12,
-    CMD_RESET_PATH = 13, CMD_DEVICE_QUERY = 22, CMD_GET_CONTACT_BY_KEY = 30, CMD_GET_CHANNEL = 31, CMD_SET_CHANNEL = 32,
-    CMD_GET_STATS = 56, CMD_SET_PATH_HASH_MODE = 61,
+    CMD_RESET_PATH = 13, CMD_SET_ADVERT_LATLON = 14, CMD_DEVICE_QUERY = 22, CMD_GET_CONTACT_BY_KEY = 30, CMD_GET_CHANNEL = 31, CMD_SET_CHANNEL = 32,
+    CMD_SET_OTHER_PARAMS = 38, CMD_GET_STATS = 56, CMD_SET_AUTOADD_CONFIG = 58, CMD_GET_AUTOADD_CONFIG = 59,
+    CMD_SET_PATH_HASH_MODE = 61,
     RESP_OK = 0, RESP_ERR = 1, RESP_CONTACTS_START = 2, RESP_CONTACT = 3, RESP_END_OF_CONTACTS = 4, RESP_SELF_INFO = 5,
     RESP_SENT = 6, RESP_NO_MORE_MESSAGES = 10, RESP_DEVICE_INFO = 13, RESP_CONTACT_MSG_RECV_V3 = 16,
-    RESP_CHANNEL_MSG_RECV_V3 = 17, RESP_CHANNEL_INFO = 18, RESP_STATS = 24,
+    RESP_CHANNEL_MSG_RECV_V3 = 17, RESP_CHANNEL_INFO = 18, RESP_STATS = 24, RESP_AUTOADD_CONFIG = 25,
     PUSH_ADVERT = 0x80, PUSH_PATH_UPDATED = 0x81, PUSH_SEND_CONFIRMED = 0x82, PUSH_MSG_WAITING = 0x83,
     PUSH_LOG_RX_DATA = 0x88, PUSH_NEW_ADVERT = 0x8A, PUSH_CONTACT_DELETED = 0x8F,
 };
 constexpr uint8_t APP_VER = 3; // the V3 message frames (with SNR)
+// the companion's contact auto-add bits (MeshCore's autoadd_config) and its telemetry answer modes
+constexpr uint8_t ADD_OVERWRITE = 1 << 0, ADD_CHAT = 1 << 1, ADD_REP = 1 << 2, ADD_ROOM = 1 << 3, ADD_SENSOR = 1 << 4;
+constexpr uint8_t ADD_TYPES = ADD_CHAT | ADD_REP | ADD_ROOM | ADD_SENSOR;
+constexpr uint8_t TEL_MAX = 2; // deny, favourites only, anyone
+uint8_t addBit(const char *k)
+{
+    return !strcmp(k, "add_chat") ? ADD_CHAT : !strcmp(k, "add_rep") ? ADD_REP : !strcmp(k, "add_room") ? ADD_ROOM : !strcmp(k, "add_sensor") ? ADD_SENSOR : 0;
+}
 
 uint32_t timeoutFor(uint8_t kind) { return kind == 2 /*K_CONTACTS*/ ? 15000 : 4000; }
 
@@ -229,6 +238,7 @@ void ZeroModel::requestAll()
     const char *n = "Hoptics Zero";
     s.insert(s.end(), n, n + strlen(n));
     queue(K_START, s);
+    queue(K_AUTOADD, frame({CMD_GET_AUTOADD_CONFIG})); // an older radio answers ERR: its auto-add rows stay hidden
     queue(K_CONTACTS, frame({CMD_GET_CONTACTS}));
     for (uint8_t i = 0; i < maxChannels && i < 40; i++)
         queue(K_CHANNEL, frame({CMD_GET_CHANNEL, i}), i);
@@ -291,6 +301,7 @@ void ZeroModel::poll(uint32_t ms)
         l->poll(ms);
     if (gps)
         gps->poll(ms);
+    pushPosition(ms);
     for (auto &l : mtLinks)
         l->poll(ms);
     appPoll();
@@ -592,11 +603,14 @@ void ZeroModel::onFrame(size_t link, const uint8_t *p, size_t n)
         uint8_t pub[32];
         r.bytes(pub, 32);
         const int32_t lat = (int32_t)r.u32(), lon = (int32_t)r.u32(); // the position its adverts carry, degrees * 1e6
-        r.skip(4); // multi acks, loc policy, telemetry, manual add
+        Other o;
+        o.multiAcks = r.u8(), o.locPolicy = r.u8(), o.telemetry = r.u8(), o.manualAdd = r.u8();
         const uint32_t freq = r.u32(), bw = r.u32();
         const uint8_t sf = r.u8(), cr = r.u8();
         if (!r.ok)
             break;
+        o.known = true;
+        other = o;
         memcpy(self.pub, pub, 32);
         // kept only when it is a place on Earth (0,0 is MeshCore's "none"; anything past +-90 / +-180 is junk)
         const bool posOk = (lat || lon) && lat >= -90000000 && lat <= 90000000 && lon >= -180000000 && lon <= 180000000;
@@ -701,6 +715,17 @@ void ZeroModel::onFrame(size_t link, const uint8_t *p, size_t n)
         }
         break;
     }
+    case RESP_AUTOADD_CONFIG: {
+        if (flightKind != K_AUTOADD)
+            return; // not ours: leave the command in flight waiting
+        const uint8_t cfg = r.u8(), hops = r.u8();
+        if (r.ok) {
+            autoCfg = cfg;
+            autoHops = std::min<uint8_t>(hops, 64);
+            autoKnown = true;
+        }
+        break;
+    }
     case RESP_OK:
         if (flightKind == K_SETCHAN && flightId < 40)
             queue(K_CHANNEL, frame({CMD_GET_CHANNEL, (uint8_t)flightId}), flightId);
@@ -752,7 +777,7 @@ uint16_t ZeroModel::batteryMv() const
 
 bool ZeroModel::gpsFix(int32_t &lat, int32_t &lon) const
 {
-    if (!gps || !gps->state().fix)
+    if (!gps || !gps->state().fix || !uiPref("gps_on", 1)) // GPS off in Settings > Location: no position from it
         return false;
     lat = gps->state().lat;
     lon = gps->state().lon;
@@ -1289,21 +1314,156 @@ bool ZeroModel::setRadio(const hx::Radio &r)
 
 bool ZeroModel::getSetting(const char *key, int32_t &value) const
 {
+    if (!key)
+        return false;
     if (!strcmp(key, "hash_mode") && hashMode >= 0) {
         value = hashMode;
         return true;
     }
+    // the Zero's own GPS (the cap's): off stops it being used anywhere; the interval is how often its position goes
+    // to the radio. Hidden until the GPS has said something.
+    if (!strcmp(key, "gps") || !strcmp(key, "gps_int")) {
+        if (!gps || !gps->state().present)
+            return false;
+        value = !strcmp(key, "gps") ? (uiPref("gps_on", 1) ? 1 : 0) : std::max(1, uiPref("gps_int", 60));
+        return true;
+    }
+    if (other.known) { // from the radio's self info
+        if (!strcmp(key, "multi_acks"))
+            return value = other.multiAcks ? 1 : 0, true;
+        if (!strcmp(key, "adv_loc"))
+            return value = other.locPolicy == 0 ? 0 : 1, true;
+        if (!strcmp(key, "tel_base"))
+            return value = std::min<int>(other.telemetry & 3, TEL_MAX), true;
+        if (!strcmp(key, "tel_loc"))
+            return value = std::min<int>((other.telemetry >> 2) & 3, TEL_MAX), true;
+        if (!strcmp(key, "tel_env"))
+            return value = std::min<int>((other.telemetry >> 4) & 3, TEL_MAX), true;
+        if (!strcmp(key, "add_mode")) {
+            if (!(other.manualAdd & 1))
+                value = 0;
+            else
+                value = autoKnown && (autoCfg & ADD_TYPES) ? 1 : 2;
+            return true;
+        }
+    }
+    if (autoKnown) { // from the radio's auto-add config
+        if (const uint8_t b = addBit(key))
+            return value = (autoCfg & b) ? 1 : 0, true;
+        if (!strcmp(key, "add_full"))
+            return value = (autoCfg & ADD_OVERWRITE) ? 1 : 0, true;
+        if (!strcmp(key, "add_hops"))
+            return value = autoHops, true;
+    }
     return false;
+}
+
+void ZeroModel::sendOther()
+{
+    queue(K_OK, frame({CMD_SET_OTHER_PARAMS, other.manualAdd, other.telemetry, other.locPolicy, other.multiAcks}));
+}
+
+void ZeroModel::sendAutoAdd()
+{
+    queue(K_OK, frame({CMD_SET_AUTOADD_CONFIG, autoCfg, autoHops}));
 }
 
 bool ZeroModel::setSetting(const char *key, int32_t value)
 {
-    if (!strcmp(key, "hash_mode") && value >= 0 && value <= 2 && radioUp()) {
+    if (!key)
+        return false;
+    if (!strcmp(key, "hash_mode")) {
+        if (value < 0 || value > 2 || !radioUp())
+            return false;
         queue(K_OK, frame({CMD_SET_PATH_HASH_MODE, 0, (uint8_t)value}));
         hashMode = value;
         return true;
     }
-    return false;
+    if (!strcmp(key, "gps")) {
+        if (!gps)
+            return false;
+        setUiPref("gps_on", value ? 1 : 0);
+        posSentAt = 0; // on again: send the next fix straight away
+        return true;
+    }
+    if (!strcmp(key, "gps_int")) {
+        if (!gps || value < 1 || value > 3600)
+            return false;
+        setUiPref("gps_int", (int)value);
+        return true;
+    }
+    if (!radioUp() || !other.known)
+        return false; // these live on the radio: nothing to change until it has told us what it has
+    if (!strcmp(key, "multi_acks")) {
+        other.multiAcks = value ? 1 : 0;
+    } else if (!strcmp(key, "adv_loc")) {
+        other.locPolicy = value ? 1 : 0; // MeshCore's ADVERT_LOC_SHARE / ADVERT_LOC_NONE
+        posSentAt = 0;
+    } else if (!strcmp(key, "tel_base") || !strcmp(key, "tel_loc") || !strcmp(key, "tel_env")) {
+        if (value < 0 || value > TEL_MAX)
+            return false;
+        const int sh = !strcmp(key, "tel_base") ? 0 : !strcmp(key, "tel_loc") ? 2 : 4;
+        other.telemetry = (uint8_t)((other.telemetry & ~(3 << sh)) | (value << sh));
+        posSentAt = 0;
+    } else if (!strcmp(key, "add_mode")) {
+        if (value < 0 || value > 2 || (value == 1 && !autoKnown))
+            return false;
+        if (value == 0)
+            other.manualAdd &= ~1;
+        else {
+            other.manualAdd |= 1;
+            if (autoKnown) {
+                const uint8_t was = autoCfg;
+                if (value == 1 && !(autoCfg & ADD_TYPES))
+                    autoCfg |= ADD_TYPES; // start from every type ticked
+                if (value == 2)
+                    autoCfg &= ~ADD_TYPES;
+                if (autoCfg != was)
+                    sendAutoAdd();
+            }
+        }
+    } else if (autoKnown && (addBit(key) || !strcmp(key, "add_full") || !strcmp(key, "add_hops"))) {
+        if (const uint8_t b = addBit(key))
+            autoCfg = value ? (autoCfg | b) : (autoCfg & ~b);
+        else if (!strcmp(key, "add_full"))
+            autoCfg = value ? (autoCfg | ADD_OVERWRITE) : (autoCfg & ~ADD_OVERWRITE);
+        else {
+            if (value < 0 || value > 64)
+                return false;
+            autoHops = (uint8_t)value;
+        }
+        sendAutoAdd();
+        return true;
+    } else
+        return false;
+    sendOther();
+    return true;
+}
+
+// the Zero's GPS fix to the radio, which puts it in its adverts (when sharing is on) and its location answers. Sent
+// only when something can use it, at most once per the chosen interval, and only after a real move (about 10 m): each
+// one is saved to the radio's storage.
+void ZeroModel::pushPosition(uint32_t ms)
+{
+    if (!gps || !radioUp() || !other.known || !uiPref("gps_on", 1))
+        return;
+    if (other.locPolicy == 0 && ((other.telemetry >> 2) & 3) == 0)
+        return; // nothing shares the position: keep it on the Zero
+    const uint32_t every = (uint32_t)std::max(10, std::min(3600, uiPref("gps_int", 60))) * 1000u;
+    if (posSentAt && ms - posSentAt < every)
+        return;
+    int32_t lat, lon;
+    if (!gpsFix(lat, lon) || lat < -90000000 || lat > 90000000 || lon < -180000000 || lon > 180000000 || (!lat && !lon))
+        return;
+    posSentAt = ms | 1;
+    const int64_t dl = (int64_t)lat - self.lat, dn = (int64_t)lon - self.lon;
+    if (self.lat && (dl < 0 ? -dl : dl) < 100 && (dn < 0 ? -dn : dn) < 100)
+        return; // hasn't moved
+    std::vector<uint8_t> f = frame({CMD_SET_ADVERT_LATLON});
+    put32(f, (uint32_t)lat);
+    put32(f, (uint32_t)lon);
+    queue(K_OK, f);
+    self.lat = lat, self.lon = lon;
 }
 
 bool ZeroModel::contactKeyHex(const uint8_t key[6], char out[65]) const

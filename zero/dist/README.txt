@@ -7,7 +7,11 @@ First time: set your region in More > Radio > Preset. Coming from MeshCoreRPI? T
 its identity, contacts and channels over; for another MeshCore companion use --import-from <its data folder>.
 Logs: journalctl -u hoptics-radio -u hoptics-zero -f
 
-Install:  tar xzf hoptics-zero.tar.gz && cd hoptics-zero && sudo ./install.sh   (Ground0 or the stock launcher: see "The home screen")
+Install:  copy it to the Zero from your computer (the ":/home/pi" at the end matters: without it scp makes a local copy):
+            scp hoptics-zero.tar.gz pi@<the Zero's IP address>:/home/pi
+          then on the Zero (ssh pi@<the Zero's IP address>):
+            tar xzf hoptics-zero.tar.gz && cd hoptics-zero && sudo ./install.sh
+          (Ground0 or the stock launcher: see "The home screen". The installer also adds the QR scan's tools.)
 
 Keys (the Cardputer Zero's printed legends)
   fn + F / X / Z / C   up, down, left, right       OK (Enter)   select / send
@@ -15,6 +19,8 @@ Keys (the Cardputer Zero's printed legends)
   fn + 1..6 (F1-F6)    Home, Map, Live, Nodes, Chats, More
   fn + K (Home)        back to Home                 fn + L / M   page up / down
   fn + U / I           brightness down / up         any key      wakes the screen
+  sym + key            the blue symbols (. - : / ? and the rest): hold sym, or tap it once for the next key, twice
+                       to lock it on (tap again to unlock)
   ctrl + P             Public channel, ready to type
   ctrl + A             zero-hop advert              ctrl + shift + A   flood advert
   ctrl + R             my contact QR (scan it with the MeshCore app to add this radio)

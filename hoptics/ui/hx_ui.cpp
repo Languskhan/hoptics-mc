@@ -3868,6 +3868,30 @@ void App::refreshSettings(void)
             lv_dropdown_set_selected(sr.ctl, (uint32_t)best);
         }
     }
+    // a card holding only settings this radio doesn't have is hidden, not left on the page as an empty box
+    for (auto &sr : setRows) {
+        lv_obj_t *crd = lv_obj_get_parent(sr.row);
+        bool any = false, onlyRows = true;
+        const uint32_t n = lv_obj_get_child_count(crd);
+        for (uint32_t c = 0; c < n && onlyRows; c++) {
+            lv_obj_t *ch = lv_obj_get_child(crd, (int32_t)c);
+            bool isRow = false;
+            for (auto &o : setRows)
+                if (o.row == ch) {
+                    isRow = true;
+                    any |= !lv_obj_has_flag(ch, LV_OBJ_FLAG_HIDDEN);
+                    break;
+                }
+            if (!isRow && c > 0)
+                onlyRows = false; // something else lives in it too (child 0 is its title)
+        }
+        if (!onlyRows)
+            continue;
+        if (any)
+            lv_obj_remove_flag(crd, LV_OBJ_FLAG_HIDDEN);
+        else
+            lv_obj_add_flag(crd, LV_OBJ_FLAG_HIDDEN);
+    }
     if (setScope) {
         char sc[32] = "";
         bool has = m.getSettingText("scope", sc, sizeof(sc));

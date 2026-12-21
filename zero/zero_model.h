@@ -12,7 +12,7 @@
 #include <string>
 #include <vector>
 
-#define HZ_VERSION "0.15.1-beta" // the one place the version is set (build.sh reads it for the Download page)
+#define HZ_VERSION "0.15.2-beta" // the one place the version is set (build.sh reads it for the Download page)
 
 namespace hz
 {
@@ -117,6 +117,8 @@ class ZeroModel : public hx::Model
     {
         st.noiseFloor = noiseFloor, st.airtimeTxMs = airtimeTxMs, rxAirMs = rxMs;
     }
+    // for tests: as if the start command (or, with autoadd, the auto-add query) were waiting for its answer
+    void awaitForTest(bool autoadd) { inFlight = true, flightKind = autoadd ? K_AUTOADD : K_START; }
     // for tests: feed a frame as if it came from link i
     void injectFrame(size_t link, const uint8_t *p, size_t n) { onFrame(link, p, n); }
     // for tests: raw bytes as if they came from Meshtastic radio i (framing included)
@@ -136,7 +138,7 @@ class ZeroModel : public hx::Model
         uint8_t secret[16] = {};
         bool set = false;
     };
-    enum Kind : uint8_t { K_DEVQ, K_START, K_CONTACTS, K_CONTACT, K_CHANNEL, K_SYNC, K_STATS, K_DM, K_CHAN, K_OK, K_SETCHAN, K_APP };
+    enum Kind : uint8_t { K_DEVQ, K_START, K_CONTACTS, K_CONTACT, K_CHANNEL, K_SYNC, K_STATS, K_DM, K_CHAN, K_OK, K_SETCHAN, K_APP, K_AUTOADD };
     struct Cmd {
         std::vector<uint8_t> frame;
         Kind kind;
@@ -152,6 +154,18 @@ class ZeroModel : public hx::Model
         int32_t lat = 0, lon = 0; // the position the radio's adverts carry (degrees * 1e6); 0,0: none set
     };
     uint32_t rxAirMs = 0xFFFFFFFFu; // see rxAirtimeMs()
+    // the radio's other settings, as its self info gives them (CMD_SET_OTHER_PARAMS sets them all at once)
+    struct Other {
+        uint8_t multiAcks = 0, locPolicy = 0, telemetry = 0, manualAdd = 0;
+        bool known = false;
+    };
+    Other other;
+    uint8_t autoCfg = 0, autoHops = 0; // its contact auto-add config (CMD_GET_AUTOADD_CONFIG), when it has one
+    bool autoKnown = false;
+    uint32_t posSentAt = 0; // when the GPS position last went to the radio (0: send the next fix)
+    void sendOther();
+    void sendAutoAdd();
+    void pushPosition(uint32_t ms);
 
     void onFrame(size_t link, const uint8_t *p, size_t n);
     void onMessageFrame(Reader &r, uint8_t code);
