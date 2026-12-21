@@ -180,7 +180,12 @@ void Sdr::reapChild()
         for (char &c : last)
             if ((unsigned char)c < 0x20 || (unsigned char)c > 0x7E)
                 c = '?';
-        status = "SDR stopped" + (last.empty() ? std::string() : ": " + last.substr(0, 80));
+        if (err.find("usb_claim_interface") != std::string::npos || err.find("Kernel driver is active") != std::string::npos)
+            status = "SDR busy: the TV-tuner driver has the stick. Unplug it and plug it in again";
+        else if (err.find("No supported devices found") != std::string::npos)
+            status = "SDR: no RTL-SDR stick found (rtl_test lists what it sees)";
+        else
+            status = "SDR stopped" + (last.empty() ? std::string() : ": " + last.substr(0, 80));
     }
 }
 
