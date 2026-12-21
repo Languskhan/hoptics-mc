@@ -444,7 +444,8 @@ void refreshScreens(hx::App &app)
 void onKey(hx::App &app, hz::ZeroModel &model, int code, bool zeroKbd = false)
 {
     using namespace hx;
-    if (zeroKbd && !gCtrl && !gAlt) { // the Zero's sym layer, before anything reads the code as a PC key
+    // the Zero's sym layer, before anything reads the code as a PC key; not while ctrl+T gives the keys to the TV
+    if (zeroKbd && !gCtrl && !gAlt && !(gDash && gDash->keysOn())) {
         const bool symOn = gSym || gSymOnce || gSymLock;
         gSymUsed |= gSym;
         if (const char c = symChar(code, symOn)) {

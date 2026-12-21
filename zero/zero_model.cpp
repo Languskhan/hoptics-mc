@@ -7,6 +7,7 @@
 #include <cerrno>
 #include <cstdio>
 #include <cstdlib>
+#include <cmath>
 #include <ctime>
 #include <dirent.h>
 #include <arpa/inet.h>
@@ -442,6 +443,8 @@ void ZeroModel::onMessageFrame(Reader &r, uint8_t code)
         r.bytes(m.conv.key, 6);
     else
         m.conv.channel = r.u8();
+    if (!dm && m.conv.channel >= 40)
+        return; // MeshCore has slots 0-39 only (40 and up are the Zero's own chats, e.g. Meshtastic)
     const uint8_t pl = r.u8(), type = r.u8();
     m.time = r.u32();
     uint8_t author[4] = {};
@@ -764,6 +767,8 @@ void ZeroModel::onFrame(size_t link, const uint8_t *p, size_t n)
         break;
     }
     case RESP_OK:
+        if (flightKind == K_RADIO && radioFrame.size() >= 11)
+            clientRepeat = radioFrame[10] != 0;
         if (flightKind == K_SETCHAN && flightId < 40)
             queue(K_CHANNEL, frame({CMD_GET_CHANNEL, (uint8_t)flightId}), flightId);
         break;
@@ -772,8 +777,24 @@ void ZeroModel::onFrame(size_t link, const uint8_t *p, size_t n)
             ui->onDelivered(flightId, false);
         else if (flightKind == K_CHANNEL && flightId < 40)
             channels[flightId] = ChannelSlot(); // no such slot
-        else if (flightKind == K_SETCHAN && ui)
-            ui->toast("Couldn't join that channel");
+        else if (flightKind == K_SETCHAN) {
+            if (flightId < 40) {
+                channels[flightId] = ChannelSlot(); // shown at once when asked: not there after all
+                cver++;
+            }
+            if (ui) {
+                ui->toast("Couldn't join that channel");
+                ui->onContactsChanged();
+            }
+        }
+        else if (flightKind == K_RADIO && radioFrame.size() >= 11 && radioFrame[10]) {
+            // refused with repeat on (not a frequency repeating is allowed on): the radio settings still go, repeat off
+            radioFrame[10] = 0;
+            queue(K_RADIO, radioFrame);
+            if (ui)
+                ui->toast("Repeating is off: the radio doesn't allow it on this frequency");
+        } else if (flightKind == K_RADIO && ui)
+            ui->toast("The radio refused those settings");
         else if (flightKind == K_REMOTE && rq.kind && flightId == rq.kind) {
             rq.kind = R_NONE; // the radio didn't send it (not a contact, or its queue is full): the screen times out
             if (ui)
@@ -1339,12 +1360,8 @@ bool ZeroModel::setRadio(const hx::Radio &r)
     if (freq < 300000 || freq > 2500000 || bw < 7000 || bw > 500000 || r.sf < 5 || r.sf > 12 || r.cr < 5 || r.cr > 8 ||
         r.txPower < -9 || r.txPower > 30)
         return false;
-    std::vector<uint8_t> f = frame({CMD_SET_RADIO_PARAMS});
-    put32(f, freq);
-    put32(f, bw);
-    f.push_back(r.sf);
-    f.push_back(r.cr);
-    queue(K_OK, f);
+    // the repeat byte goes too: without it the companion turns client repeat off (MyMesh.cpp, CMD_SET_RADIO_PARAMS)
+    sendRadioParams(freq, bw, r.sf, r.cr, clientRepeat);
     queue(K_OK, frame({CMD_SET_RADIO_TX_POWER, (uint8_t)r.txPower}));
     self.radio = r;
     std::vector<uint8_t> s = frame({CMD_APP_START, APP_VER, 0, 0, 0, 0, 0, 0}); // read back what it took
@@ -1352,6 +1369,30 @@ bool ZeroModel::setRadio(const hx::Radio &r)
     s.insert(s.end(), n, n + strlen(n));
     queue(K_START, s);
     return true;
+}
+
+void ZeroModel::sendRadioParams(uint32_t freq, uint32_t bw, uint8_t sf, uint8_t cr, bool repeat)
+{
+    std::vector<uint8_t> f = frame({CMD_SET_RADIO_PARAMS});
+    put32(f, freq);
+    put32(f, bw);
+    f.push_back(sf);
+    f.push_back(cr);
+    f.push_back(repeat ? 1 : 0); // index 10
+    radioFrame = f;
+    queue(K_RADIO, f);
+}
+
+bool ZeroModel::setRepeat(bool on)
+{
+    if (!radioUp())
+        return false;
+    const hx::Radio &r = self.radio;
+    const uint32_t freq = (uint32_t)(r.freq * 1000.0f + 0.5f), bw = (uint32_t)(r.bw * 1000.0f + 0.5f);
+    if (freq < 300000 || freq > 2500000 || bw < 7000 || bw > 500000 || r.sf < 5 || r.sf > 12 || r.cr < 5 || r.cr > 8)
+        return false; // the radio's settings aren't known yet
+    sendRadioParams(freq, bw, r.sf, r.cr, on);
+    return true; // the answer sets clientRepeat; a refusal says why (a toast) and the settings page reads it back
 }
 
 bool ZeroModel::getSetting(const char *key, int32_t &value) const
@@ -1780,6 +1821,26 @@ void ZeroModel::setBacklight(uint8_t level)
 // ---- remote admin (repeaters, room servers) ----
 // The companion sends the request and says RESP_SENT (with a tag); the answer comes later as a push: login OK / failed
 // and status are matched by who sent them, a binary request's answer by the tag.
+// How long a request and its answer can take: the companion's own estimate (MyMesh.cpp calcFloodTimeoutMillisFor /
+// calcDirectTimeoutMillisFor, which the ESP32 firmware waits for), from this radio's settings, plus the 2.5 s the
+// node waits before it answers. Worked out here because the screen is told before the companion's RESP_SENT comes.
+uint32_t ZeroModel::remoteWait(int hops) const
+{
+    const hx::Radio &r = self.radio;
+    double airMs = 1500; // settings not known yet: as slow as SF11 / 125 kHz
+    if (r.sf >= 5 && r.sf <= 12 && r.bw > 0 && r.cr >= 5 && r.cr <= 8) {
+        // Semtech's LoRa time on air for a request-sized packet (100 bytes), explicit header, CRC, 16-symbol preamble
+        const double tsym = std::pow(2.0, r.sf) / (r.bw * 1000.0);
+        const int de = tsym > 0.016 ? 1 : 0;
+        const double num = 8.0 * 100 - 4.0 * r.sf + 28 + 16;
+        const double payloadSym = 8 + std::fmax(std::ceil(num / (4.0 * (r.sf - 2 * de))) * r.cr, 0);
+        airMs = (16 + 4.25 + payloadSym) * tsym * 1000.0;
+    }
+    double ms = hops < 0 ? 500 + 16.0 * airMs : 500 + (6.0 * airMs + 250) * ((hops & 63) + 1);
+    ms += 2500;
+    return (uint32_t)std::min(ms, 120000.0);
+}
+
 uint32_t ZeroModel::remoteSend(const uint8_t key[6], uint8_t kind, uint8_t cmd, const uint8_t *req, size_t len)
 {
     const Full *c = key ? byPrefix(key) : nullptr;
@@ -1789,10 +1850,7 @@ uint32_t ZeroModel::remoteSend(const uint8_t key[6], uint8_t kind, uint8_t cmd, 
     f.insert(f.end(), c->pub, c->pub + 32);
     if (req && len)
         f.insert(f.end(), req, req + len);
-    // how long to wait: a known route is quick, a flood over the mesh much slower (the companion's own estimate
-    // only comes back with RESP_SENT, after the screen has been told)
-    const int hops = c->c.pathLen;
-    const uint32_t wait = hops < 0 ? 30000 : std::min<uint32_t>(6000 + 3000u * (uint32_t)hops, 30000);
+    const uint32_t wait = remoteWait(c->c.pathLen);
     rq = RemoteAsk();
     rq.kind = kind;
     memcpy(rq.key, key, 6);
@@ -1804,9 +1862,7 @@ uint32_t ZeroModel::remoteSend(const uint8_t key[6], uint8_t kind, uint8_t cmd, 
 uint32_t ZeroModel::remoteLogin(const uint8_t key[6], const char *password)
 {
     const char *pw = password ? password : "";
-    const size_t n = strnlen(pw, 16); // MeshCore passwords are at most 15 characters
-    if (n >= 16)
-        return 0;
+    const size_t n = strnlen(pw, 15); // MeshCore uses at most 15 characters of it (BaseChatMesh::sendLogin)
     return remoteSend(key, R_LOGIN, CMD_SEND_LOGIN, (const uint8_t *)pw, n);
 }
 
@@ -1858,8 +1914,7 @@ uint32_t ZeroModel::remoteCommand(const uint8_t key[6], const char *cmd)
     f.insert(f.end(), key, key + 6);
     f.insert(f.end(), cmd, cmd + len);
     queue(K_OK, f);
-    const int hops = c->c.pathLen;
-    return hops < 0 ? 30000 : std::min<uint32_t>(6000 + 3000u * (uint32_t)hops, 30000);
+    return remoteWait(c->c.pathLen);
 }
 
 void ZeroModel::onRemoteFrame(uint8_t code, const uint8_t *p, size_t n)

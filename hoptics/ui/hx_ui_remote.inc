@@ -571,6 +571,17 @@ void App::onRemoteNeighbours(const uint8_t key[6], uint16_t total, const RemoteN
 
 void App::onRemoteTelemetry(const uint8_t key[6], const uint8_t *lpp, int len)
 {
+    if (ntUntil && sameKey(key, ntKey) && !(rm && rm->asking == Remote::A_TELEM)) { // the node page asked
+        ntUntil = 0;
+        ntLines.clear();
+        lppLines(lpp, len, ntLines);
+        ntHave = true;
+        if (!lv_obj_has_flag(nodeOv, LV_OBJ_FLAG_HIDDEN) && sameKey(nodeOvKey, ntKey))
+            openNode(ntKey);
+        else
+            toast("Its telemetry came: open its page to see it");
+        return;
+    }
     if (!rm || !sameKey(key, rm->key) || rm->asking != Remote::A_TELEM) {
         if (wrTakes(key, Remote::A_TELEM)) {
             wr->asking = Remote::A_NONE;

@@ -206,6 +206,11 @@ class App : public Ui
     bool haveLastIn = false, toastIsMsg = false;
     lv_obj_t *nodeOv = nullptr, *nodeOvBody = nullptr;
     uint8_t nodeOvKey[6] = {};
+    // the node page's telemetry: asked of nodeOvKey's node, its answer (Cayenne LPP as lines) shown on its page
+    uint8_t ntKey[6] = {};
+    uint32_t ntUntil = 0; // lv_tick_get() to give up at, 0: not asked
+    bool ntHave = false;
+    std::vector<std::string> ntLines;
     // stat details: a Home tile (or the top card, or the activity chart) opened full screen
     enum Stat { S_HEARD, S_REPEATERS, S_PACKETS, S_NOISE, S_RADIO, S_COUNT };
     lv_obj_t *statOv = nullptr, *statTitle = nullptr, *statBody = nullptr;
@@ -331,6 +336,9 @@ class App : public Ui
     uint32_t sendLine(const ConvKey &key, const char *text); // sends, and adds it to the conversation
     void openNode(const uint8_t key[6]);
     void closeNode(void);
+    void nodeTelemetry(void); // ask the open node page's node for its telemetry
+    void ntTick(void);        // ...and give up on it when no answer came
+    void mapShowAt(int32_t lat, int32_t lon); // the Map tab, centred on a place
     void openStat(int s);
     void renderStat(void);
     void closeStat(void);

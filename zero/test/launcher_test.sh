@@ -149,7 +149,9 @@ done
 G="$Z/get.sh"
 check "get.sh: parses" "sh -n '$G'"
 check "get.sh: HTTPS only, no redirects" "grep -q -- '--proto =https --tlsv1.2 --max-redirs 0' '$G'"
-check "get.sh: the same place the updater downloads from" "[ \"\$(grep -o '^BASE=.*' '$G')\" = \"\$(grep -o '^BASE=.*' '$D/hoptics-update.sh')\" ]"
+check "get.sh: the same place the updater downloads from" "[ \"\$(grep -o '^ *BASE=.*' '$G' | tr -d ' ')\" = \"\$(grep -o '^BASE=.*' '$D/hoptics-update.sh')\" ]"
+check "get.sh: runs only when whole (main on the last line)" "[ \"\$(tail -n 1 '$G')\" = 'main \"\$@\"' ]"
+check "get.sh: the installer adds the QR tools (no terminal when piped)" "grep -q 'HOPTICS_INSTALL_TOOLS=1 sh ./install.sh' '$G' && grep -q 'HOPTICS_INSTALL_TOOLS:-}\" = 1' '$D/install.sh'"
 check "get.sh: the checksum must match" "grep -q '\\[ \"\$WANT\" = \"\$GOT\" \\]' '$G'"
 check "get.sh: archive names vetted as the updater does" "grep -qF \"\$(grep -o \"grep -Evq '[^']*'\" '$D/hoptics-update.sh')\" '$G' && grep -q 'type f ! -type d' '$G'"
 if [ "$(id -u)" != 0 ]; then

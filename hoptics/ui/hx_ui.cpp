@@ -1448,10 +1448,17 @@ void App::openNode(const uint8_t key[6])
     lv_obj_t *info = card(nodeOvBody, "DETAILS");
     char b[160];
     uint32_t now = m.now();
-    snprintf(b, sizeof(b), "Route: %s\nLast heard: %s ago\nLast advert: %s ago\nKey: %02x%02x%02x%02x%02x%02x...", route(c.pathLen).c_str(),
-             ago(now, c.lastHeard).c_str(), ago(now, c.lastAdvert).c_str(), c.key[0], c.key[1], c.key[2], c.key[3], c.key[4], c.key[5]);
+    snprintf(b, sizeof(b), "Type: %s\nRoute: %s\nLast heard: %s ago\nLast advert: %s ago", nodeTypeName(c.type), route(c.pathLen).c_str(),
+             ago(now, c.lastHeard).c_str(), ago(now, c.lastAdvert).c_str());
     lv_obj_t *il = label(info, F12, C_TEXT, b);
     wrap(il);
+    char hex[65];
+    if (m.contactKeyHex(key, hex)) { // the whole public key, in two lines that fit the narrow screens
+        snprintf(b, sizeof(b), "Key: %.32s\n     %.32s", hex, hex + 32);
+    } else
+        snprintf(b, sizeof(b), "Key: %02x%02x%02x%02x%02x%02x...", c.key[0], c.key[1], c.key[2], c.key[3], c.key[4], c.key[5]);
+    lv_obj_t *kl = label(info, F12, C_MUTED, b);
+    wrap(kl);
     if (c.hasPos) {
         int32_t la, lo;
         if (m.gpsFix(la, lo)) {
@@ -1467,6 +1474,17 @@ void App::openNode(const uint8_t key[6])
         wrap(pl);
     }
     stop(info);
+
+    // its telemetry, when asked for on this page (the Telemetry button below)
+    if (ntHave && !memcmp(ntKey, key, 6)) {
+        lv_obj_t *tc = card(nodeOvBody, "TELEMETRY");
+        std::string t;
+        for (auto &l : ntLines)
+            t += (t.empty() ? "" : "\n") + l;
+        lv_obj_t *tl = label(tc, F12, C_TEXT, t.empty() ? "It answered with no readings." : t.c_str());
+        wrap(tl);
+        stop(tc);
+    }
 
     lv_obj_t *acts = plain(nodeOvBody);
     lv_obj_set_size(acts, LV_PCT(100), LV_SIZE_CONTENT);
@@ -1492,6 +1510,24 @@ void App::openNode(const uint8_t key[6])
         lv_obj_t *mg = button(acts, c.type == NodeType::Room ? LV_SYMBOL_RIGHT " Join room" : LV_SYMBOL_SETTINGS " Manage", C_GREEN, bw, 32);
         lv_obj_add_event_cb(mg, [](lv_event_t *) { self->openRemote(self->nodeOvKey); }, LV_EVENT_CLICKED, nullptr);
     }
+    if (c.hasPos) {
+        lv_obj_t *mp = button(acts, LV_SYMBOL_GPS " View on map", C_CYAN, bw, 32);
+        lv_obj_add_event_cb(
+            mp,
+            [](lv_event_t *) {
+                Contact n;
+                if (!self->m.findContact(self->nodeOvKey, n) || !n.hasPos)
+                    return;
+                self->closeNode();
+                self->mapShowAt(n.lat, n.lon);
+            },
+            LV_EVENT_CLICKED, nullptr);
+    }
+    if (c.type != NodeType::Repeater) { // a repeater's is under Manage (it needs the login)
+        const bool asking = ntUntil && !memcmp(ntKey, key, 6);
+        lv_obj_t *tb = button(acts, asking ? "Asking..." : LV_SYMBOL_LIST " Telemetry", C_GREEN, bw, 32);
+        lv_obj_add_event_cb(tb, [](lv_event_t *) { self->nodeTelemetry(); }, LV_EVENT_CLICKED, nullptr);
+    }
     lv_obj_t *rp = button(acts, LV_SYMBOL_REFRESH " Reset path", C_AMBER, bw, 32);
     lv_obj_add_event_cb(
         rp, [](lv_event_t *) { self->toast(self->m.resetPath(self->nodeOvKey) ? "Path reset: the next message floods to find a new route" : "Couldn't reset the path"); },
@@ -1502,6 +1538,32 @@ void App::openNode(const uint8_t key[6])
     lv_obj_move_foreground(toastBox);
     lv_obj_scroll_to_y(nodeOvBody, 0, LV_ANIM_OFF);
     refocus(hero);
+}
+
+void App::nodeTelemetry(void)
+{
+    if (ntUntil)
+        return toast("Still waiting for its last answer");
+    const uint32_t wait = m.remoteTelemetry(nodeOvKey);
+    if (!wait)
+        return toast("Couldn't ask: the radio is busy, or this radio can't ask for telemetry");
+    memcpy(ntKey, nodeOvKey, 6);
+    ntUntil = (lv_tick_get() + wait) | 1;
+    ntHave = false;
+    char b[96];
+    snprintf(b, sizeof(b), "Asking for its telemetry (up to %u s)...", (unsigned)((wait + 999) / 1000));
+    toast(b);
+    openNode(nodeOvKey); // the button says it's waiting
+}
+
+void App::ntTick(void)
+{
+    if (!ntUntil || (int32_t)(lv_tick_get() - ntUntil) < 0)
+        return;
+    ntUntil = 0;
+    toast("No telemetry came back: it may be out of range, or not share it with you");
+    if (!lv_obj_has_flag(nodeOv, LV_OBJ_FLAG_HIDDEN) && !memcmp(nodeOvKey, ntKey, 6))
+        openNode(ntKey);
 }
 
 void App::closeNode(void)
@@ -4417,6 +4479,18 @@ void App::mapCentre(void)
     mapFit();
 }
 
+// a contact's page: View on map
+void App::mapShowAt(int32_t lat, int32_t lon)
+{
+    selectTab(T_MAP);
+    lv_obj_update_layout(mapObj);
+    mapZ = std::max(mapZ, std::min(MAP_MAX_Z, 14)); // close enough to see the streets around it
+    geoToWorld(lat / 1e6, lon / 1e6, mapZ, mapCX, mapCY);
+    mapScaleChanged();
+    mapFitted = true; // stays on it: not fitted to the whole mesh again
+    lv_obj_invalidate(mapObj);
+}
+
 // one zoom level in (factor < 1) or out, about the centre
 void App::mapZoom(float factor)
 {
@@ -6043,6 +6117,7 @@ void App::loop(uint32_t ms)
     }
     keyLightTick(t);
     rmTick(); // answers a repeater being managed never sent
+    ntTick(); // ...and a node page's telemetry
     wrTick(); // the same, for the web page
     // each save rewrites up to 96 KB of flash: never more than once every 30 s, however busy the mesh is
     const bool gapOk = !chatsSavedAt || (int32_t)(t - chatsSavedAt) >= 30000;

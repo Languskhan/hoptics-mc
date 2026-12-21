@@ -138,9 +138,10 @@ udevadm control --reload && udevadm trigger --subsystem-match=backlight --subsys
   --subsystem-match=leds --subsystem-match=spidev --subsystem-match=gpio --subsystem-match=i2c-dev || true
 # the QR scan's tools (ctrl+S): installed here when missing, on an install run by hand (an update from ctrl+U runs with
 # no terminal and only reports them). A failure (no internet) only leaves the scan saying what to install.
-if [ -t 0 ] && command -v apt-get >/dev/null && { ! command -v zbarimg >/dev/null || ! command -v rpicam-still >/dev/null; }; then
+# at a terminal, or from the one-line install (zero/get.sh); not from ctrl+U's updater
+if { [ -t 0 ] || [ "${HOPTICS_INSTALL_TOOLS:-}" = 1 ]; } && command -v apt-get >/dev/null && { ! command -v zbarimg >/dev/null || ! command -v rpicam-still >/dev/null; }; then
   echo "installing the QR scan's tools (zbar-tools, rpicam-apps)..."
-  DEBIAN_FRONTEND=noninteractive apt-get install -y -q zbar-tools rpicam-apps >/dev/null 2>&1 \
+  DEBIAN_FRONTEND=noninteractive apt-get install -y -q zbar-tools rpicam-apps </dev/null >/dev/null 2>&1 \
     || echo "couldn't install them now (no internet?): later, sudo apt install zbar-tools rpicam-apps"
 fi
 missing=""

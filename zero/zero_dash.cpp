@@ -1302,7 +1302,7 @@ void Dashboard::fillMc(uint32_t now)
         setText(ui.mcContacts.val, b);
         int ch = 0;
         hx::Channel chn;
-        for (size_t k = 0; k < model.channelCount() && k < 39; k++)
+        for (size_t k = 0; k < model.channelCount() && k < 40; k++) // MeshCore's slots, not the Meshtastic chat (kMtChan)
             ch += model.channelAt(k, chn);
         snprintf(b, sizeof(b), "%d channels", ch);
         setText(ui.mcContacts.sub, b);
