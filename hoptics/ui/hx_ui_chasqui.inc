@@ -201,20 +201,40 @@ void App::chqMoreCard(lv_obj_t *parent)
     lv_obj_t *o = button(chqIn, LV_SYMBOL_RIGHT " Open the team page", C_CYAN, LV_PCT(100), 30);
     lv_obj_add_event_cb(o, [](lv_event_t *) { self->openChq(); }, LV_EVENT_CLICKED, nullptr);
     r = fieldRow(chqIn, "Position beacon (off unless you choose)");
-    chqBeacon = dropdown(r, "Off\nEvery 5 minutes\nEvery 10 minutes\nEvery 15 minutes");
+    chqBeacon = dropdown(r, "Off\nSmart: when you move\nEvery 5 minutes\nEvery 10 minutes\nEvery 15 minutes");
     lv_obj_set_width(chqBeacon, LV_PCT(100));
     lv_obj_add_event_cb(
         chqBeacon,
         [](lv_event_t *) {
-            static const uint8_t M[4] = {0, 5, 10, 15};
+            static const uint8_t M[5] = {0, Chasqui::kSmart, 5, 10, 15};
             const uint32_t i = lv_dropdown_get_selected(self->chqBeacon);
-            self->chq->setBeacon(M[i < 4 ? i : 0]);
-            self->toast(self->chq->beacon() ? LV_SYMBOL_GPS " Beacon on: twice as far apart when the mesh is busy" : "Beacon off");
+            self->chq->setBeacon(M[i < 5 ? i : 0]);
+            self->toast(self->chq->beacon() == Chasqui::kSmart ? LV_SYMBOL_GPS " Smart beacon: after you move 150 m, or every 15 minutes"
+                        : self->chq->beacon()                ? LV_SYMBOL_GPS " Beacon on: twice as far apart when the mesh is busy"
+                                                             : "Beacon off");
         },
         LV_EVENT_VALUE_CHANGED, nullptr);
     lv_obj_t *bh = label(chqIn, F10, C_DIM, "Sends your position on its own. It needs the GPS, and uses airtime: leave it off unless "
-                                            "the command post asks for it.");
+                                            "the command post asks for it. Smart sends only when you've moved.");
     wrap(bh);
+    toggle(chqIn, "Auto-answer roll calls", &chqAutoSw);
+    lv_obj_add_event_cb(
+        chqAutoSw,
+        [](lv_event_t *) {
+            self->chq->setAutoAnswer(lv_obj_has_state(self->chqAutoSw, LV_STATE_CHECKED));
+            self->toast(self->chq->autoAnswer() ? "A roll call answers itself after a minute" : "You answer roll calls yourself");
+        },
+        LV_EVENT_VALUE_CHANGED, nullptr);
+    toggle(chqIn, "Repeat NEED HELP", &chqRepSw);
+    lv_obj_add_event_cb(
+        chqRepSw,
+        [](lv_event_t *) {
+            self->chq->setRepeatHelp(lv_obj_has_state(self->chqRepSw, LV_STATE_CHECKED));
+            self->toast(self->chq->repeatHelp() ? "NEED HELP goes again every 30 s (3 times) until someone answers" : "NEED HELP goes once");
+        },
+        LV_EVENT_VALUE_CHANGED, nullptr);
+    wrap(label(chqIn, F10, C_DIM, "Auto-answer: a roll call answers itself after a minute. Repeat: NEED HELP goes again every 30 s, "
+                                  "3 times at most, until someone answers it."));
     chqCodeLbl = label(chqIn, F14, C_BLUE, "");
     wrap(chqCodeLbl);
     lv_obj_add_flag(chqCodeLbl, LV_OBJ_FLAG_HIDDEN);
@@ -264,7 +284,9 @@ void App::chqRefreshMore(void)
         snprintf(b, sizeof(b), LV_SYMBOL_LIST " %s%s", chq->team(), chq->channel() < 0 ? " (channel missing)" : "");
         setText(chqTeamLbl, b);
         const uint8_t bm = chq->beacon();
-        lv_dropdown_set_selected(chqBeacon, bm == 5 ? 1 : bm == 10 ? 2 : bm == 15 ? 3 : 0);
+        lv_dropdown_set_selected(chqBeacon, bm == Chasqui::kSmart ? 1 : bm == 5 ? 2 : bm == 10 ? 3 : bm == 15 ? 4 : 0);
+        lv_obj_set_state(chqAutoSw, LV_STATE_CHECKED, chq->autoAnswer());
+        lv_obj_set_state(chqRepSw, LV_STATE_CHECKED, chq->repeatHelp());
     }
 }
 
@@ -372,7 +394,67 @@ void App::buildChq(void)
         LV_EVENT_CLICKED, nullptr);
     chqHelpBtn = button(ar, LV_SYMBOL_WARNING " NEED HELP", C_RED, (inner - PAD) / 2, 36);
     lv_obj_set_style_bg_opa(chqHelpBtn, LV_OPA_40, 0);
-    lv_obj_add_event_cb(chqHelpBtn, [](lv_event_t *) { self->chqAskBox(CA_HELP); }, LV_EVENT_CLICKED, nullptr);
+    // tap: it asks first. Hold it 1.5 s: it goes at once (quicker with gloves on, and a pocket rarely holds that long)
+    lv_obj_add_event_cb(
+        chqHelpBtn,
+        [](lv_event_t *e) {
+            const lv_event_code_t c = lv_event_get_code(e);
+            if (c == LV_EVENT_PRESSED) {
+                self->chqHelpDownAt = lv_tick_get() | 1;
+                self->chqHeld = false;
+            } else if (c == LV_EVENT_PRESSING && self->chqHelpDownAt && !self->chqHeld && lv_tick_elaps(self->chqHelpDownAt) >= 1500) {
+                self->chqHeld = true;
+                self->chqHelpDownAt = 0;
+                char err[96];
+                self->chqSay(self->chq->help("", err, sizeof(err)), LV_SYMBOL_WARNING " NEED HELP sent. Set OK when you're safe.", err);
+                self->chqRender();
+            } else if (c == LV_EVENT_PRESS_LOST || c == LV_EVENT_RELEASED)
+                self->chqHelpDownAt = 0;
+            else if (c == LV_EVENT_CLICKED) {
+                if (self->chqHeld)
+                    self->chqHeld = false;
+                else
+                    self->chqAskBox(CA_HELP);
+            }
+        },
+        LV_EVENT_ALL, nullptr);
+
+    // who has answered your call for help (while it lasts)
+    chqAckCard = card(chqBody, "YOUR CALL FOR HELP");
+    lv_obj_set_style_border_width(chqAckCard, 2, 0);
+    lv_obj_set_style_border_color(chqAckCard, C_RED, 0);
+    chqAckTxt = label(chqAckCard, F14, C_TEXT, "");
+    wrap(chqAckTxt);
+
+    // quick reports: one tap sends it, with your position when there is a fix
+    chqQuickCard = card(chqBody, "QUICK REPORTS");
+    lv_obj_t *qr = plain(chqQuickCard);
+    lv_obj_set_size(qr, LV_PCT(100), LV_SIZE_CONTENT);
+    row(qr, 4);
+    lv_obj_set_flex_flow(qr, LV_FLEX_FLOW_ROW_WRAP);
+    lv_obj_set_style_pad_row(qr, 4, 0);
+    const int32_t qw = LAND ? (inner - 16 - 2 * 4) / 3 : (inner - 16 - 4) / 2; // "At checkpoint" on two lines, whole words
+    for (int i = 0; i < CHQ_QUICKS; i++) {
+        lv_obj_t *b = button(qr, "", C_VIOLET, qw, 34);
+        lv_obj_t *bl = lv_obj_get_child(b, 0);
+        lv_obj_set_style_text_font(bl, F10, 0);
+        lv_obj_set_style_pad_hor(b, 1, 0);
+        lv_obj_set_width(bl, qw - 4);
+        lv_label_set_long_mode(bl, LV_LABEL_LONG_MODE_WRAP);
+        lv_obj_set_style_text_align(bl, LV_TEXT_ALIGN_CENTER, 0);
+        lv_obj_set_user_data(b, (void *)(intptr_t)i);
+        lv_obj_add_event_cb(
+            b,
+            [](lv_event_t *e) {
+                const int i = (int)(intptr_t)lv_obj_get_user_data((lv_obj_t *)lv_event_get_current_target(e));
+                char err[96], ok[64];
+                snprintf(ok, sizeof(ok), LV_SYMBOL_OK " Sent: %s", self->chq->quickAt(i).text);
+                self->chqSay(self->chq->quick(i, err, sizeof(err)), ok, err);
+                self->chqRender();
+            },
+            LV_EVENT_CLICKED, nullptr);
+        chqQuickBtn[i] = b;
+    }
 
     // the roll call, while there is one
     chqRollCard = card(chqBody, "ROLL CALL");
@@ -494,7 +576,7 @@ void App::chqRender(void)
     int32_t la, lo;
     const bool fix = m.gpsFix(la, lo);
     snprintf(b, sizeof(b), "%s%s%s", chq->channel() < 0 ? LV_SYMBOL_WARNING " The team's channel is missing: leave and join again. " : "",
-             fix ? "GPS fix: your position goes with HELP and roll-call answers." : "No GPS fix: HELP goes without a position.",
+             fix ? "GPS fix: your position goes with HELP, reports and roll-call answers." : "No GPS fix: HELP goes without a position.",
              chq->beacon() ? (chq->busy() ? "  Beacon on (mesh busy: slower)." : "  Beacon on.") : "");
     setText(chqHeadSub, b);
     for (int i = 0; i < CHQ_LABELS; i++) { // the command post's names; S1-S3 only once it has named them
@@ -507,6 +589,27 @@ void App::chqRender(void)
     }
     lv_obj_set_style_bg_opa(chqHelpBtn, my == ST_HELP ? LV_OPA_COVER : LV_OPA_40, 0);
     setButtonText(chqHelpBtn, my == ST_HELP ? LV_SYMBOL_WARNING " HELP SENT" : LV_SYMBOL_WARNING " NEED HELP");
+    lv_obj_set_style_text_color(lv_obj_get_child(chqHelpBtn, 0), my == ST_HELP ? lv_color_white() : C_RED, 0); // red on red can't be read
+    lv_obj_set_flag(chqAckCard, LV_OBJ_FLAG_HIDDEN, my != ST_HELP);
+    if (my == ST_HELP && lv_obj_get_index(chqAckCard) != 0)
+        lv_obj_move_to_index(chqAckCard, 0); // while it lasts, who answered comes first
+    if (my == ST_HELP) {
+        if (chq->helpAnswers()) {
+            int k = snprintf(b, sizeof(b), LV_SYMBOL_OK " Help is coming:");
+            for (int i = 0; i < chq->helpAnswers() && k > 0 && (size_t)k < sizeof(b); i++)
+                k += snprintf(b + k, sizeof(b) - (size_t)k, "\n%s", chq->helpAnswer(i));
+        } else
+            snprintf(b, sizeof(b), "No answer yet.%s Set OK when you're safe.",
+                     chq->repeatHelp() ? " It goes again every 30 s, 3 times, until someone answers." : "");
+        setText(chqAckTxt, b);
+        setColor(chqAckTxt, chq->helpAnswers() ? C_GREEN : C_TEXT);
+        lv_obj_set_style_border_color(chqAckCard, chq->helpAnswers() ? C_GREEN : C_RED, 0);
+    }
+    for (int i = 0; i < CHQ_QUICKS; i++) {
+        lv_obj_set_flag(chqQuickBtn[i], LV_OBJ_FLAG_HIDDEN, i >= chq->quickCount());
+        if (i < chq->quickCount())
+            setButtonText(chqQuickBtn[i], chq->quickAt(i).text);
+    }
 
     const Chasqui::Roll &rl = chq->roll();
     lv_obj_set_flag(chqRollCard, LV_OBJ_FLAG_HIDDEN, !rl.seq);
@@ -777,6 +880,27 @@ void App::chqTick(uint32_t t)
             chqHelpSeen = chq->helpCount();
             chqAskBox(CA_ALARM);
             return;
+        }
+    }
+    // v2: the command post hears you (after joining); a roll call answered by itself; your call for help answered
+    if (chq->heardCount() != chqHeardSeen) {
+        chqHeardSeen = chq->heardCount();
+        toast(LV_SYMBOL_OK " The command post hears you");
+    }
+    if (chq->autoAnswered() != chqAutoSeen) {
+        chqAutoSeen = chq->autoAnswered();
+        toast(LV_SYMBOL_OK " Your radio answered the roll call");
+    }
+    if (chq->helpAnswers() != chqAckSeen) {
+        const bool more = chq->helpAnswers() > chqAckSeen;
+        chqAckSeen = chq->helpAnswers();
+        if (more) {
+            wake();
+            if (m.uiPref("snd", 1) > 0)
+                m.playSound(2, m.uiPref("vol", 60));
+            char b[80];
+            snprintf(b, sizeof(b), LV_SYMBOL_OK " %s", chq->helpAnswer(chqAckSeen - 1));
+            toast(b);
         }
     }
     // a new roll call asks once (it stays on the team page until answered), when the box is free and unlocked

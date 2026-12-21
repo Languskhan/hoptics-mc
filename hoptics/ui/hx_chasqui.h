@@ -95,8 +95,24 @@ class Chasqui
     void dismissRoll(void) { roll_.open = false, ver++; }
     bool mark(int kind, double lat, double lon, const char *label, char *err, size_t n);
     bool unmark(const char *id, char *err, size_t n); // your own markers only
-    void setBeacon(uint8_t minutes);                  // 0 (off), 5, 10 or 15
+    bool quick(int i, char *err, size_t n);           // quick report i (quickAt), with the position if there is a fix
+    void setBeacon(uint8_t minutes);                  // 0 (off), kSmart, 5, 10 or 15
     uint8_t beacon(void) const { return beaconMin; }
+    static constexpr uint8_t kSmart = 1;              // the beacon when you've moved 150 m (a minute apart), else 15 min
+    // ---- v2 settings (kept with the team): answer a roll call by itself after a minute (off unless chosen), and
+    // send NEED HELP again every 30 s, three times at most, until someone answers it (on unless switched off)
+    bool autoAnswer(void) const { return autoAns; }
+    void setAutoAnswer(bool on) { autoAns = on, save(), ver++; }
+    bool repeatHelp(void) const { return helpRep; }
+    void setRepeatHelp(bool on) { helpRep = on, save(), ver++; }
+    // ---- your call for help: who answered it (^K ACK / ENRT), and the command post's HEARD for you
+    int helpAnswers(void) const { return nAck; }
+    const char *helpAnswer(int i) const { return i >= 0 && i < nAck ? ack[i] : ""; } // "Command post has your call", "Rosa is on the way"
+    uint32_t heardCount(void) const { return heardN; } // goes up with each ^K HEARD for this radio
+    uint32_t autoAnswered(void) const { return autoN; } // goes up each time a roll call was answered by itself
+    // ---- the team's quick reports (^U from the command post, or chq_fmt.h's defaults)
+    int quickCount(void) const { return nq; }
+    const chq_quick_t &quickAt(int i) const { return quick_[i < 0 || i >= nq ? 0 : i]; }
     uint8_t myStatus(void) const { return mySt; }
     // the status buttons' names: the command post's (^L, kept with the team) or the tokens. S1-S3 are only offered
     // once the command post has named them
@@ -141,6 +157,20 @@ class Chasqui
     char helpFrom[32] = {};
     uint32_t lastSend = 0, lastPos = 0, lastFind = 0, beaconAt = 0, busyAt = 0, busyAir = 0;
     bool sent = false, posSent = false, busyHave = false;
+    // v2
+    chq_quick_t quick_[CHQ_QUICKS] = {}, qPend[CHQ_QUICKS] = {};
+    int nq = 0;
+    uint8_t qPendTotal = 0, qPendMask = 0;
+    bool autoAns = false, helpRep = true, helpOn = false;
+    char helpLine[128] = {};
+    uint32_t helpAt = 0, heardN = 0, autoN = 0;
+    int helpTries = 0, nAck = 0;
+    char ack[3][48] = {};
+    double posLa = 0, posLo = 0; // where the last position went from (the smart beacon)
+    bool posHave = false;
+    uint32_t smartAt = 0;
+    void ackAdd(const char *t);
+    void defaults(void);
     uint8_t busyPct = 0;
     void save(void);
     void sortRunners(void);

@@ -567,6 +567,7 @@ struct HarnessAccess {
         lv_textarea_set_text(a.chqCode, code);
     }
     static lv_obj_t *chqJoinBtn(App &a) { return lv_obj_get_child(a.chqOut, -1); }
+    static void chqShowMore(App &a) { lv_obj_scroll_to_view_recursive(a.chqRepSw, LV_ANIM_OFF); }
     static void chqScroll(App &a, int dy) { lv_obj_scroll_by_bounded(a.chqBody, 0, -dy, LV_ANIM_OFF); }
     static void history(App &a)
     {
@@ -1457,6 +1458,10 @@ int main(int argc, char **argv)
         HA::chqOpen(app);
         pump(300);
         shot("41_chasqui_team");
+        HA::chqScroll(app, 160);
+        pump(100);
+        shot("41b_chasqui_quick_reports");
+        HA::chqScroll(app, -400);
         // the roll call asks in its box, and its answer goes once
         team("Ridge Base", "^R 12", 1);
         pump(300);
@@ -1483,6 +1488,24 @@ int main(int argc, char **argv)
         shot("45_chasqui_send_help");
         HA::chqAnswer(app, false);
         if (HA::chq(app).myStatus() == ST_HELP) { printf("chasqui: Cancel sent HELP\n"); return 1; }
+        // v2: your call for help answered (the command post, then a teammate on the way)
+        HA::chq(app).help("fell at the ford", err, sizeof err);
+        pump(300);
+        {
+            char k[64];
+            snprintf(k, sizeof k, "^K ACK %s", model.name);
+            team("Ridge Base", k, 1);
+            snprintf(k, sizeof k, "^K ENRT %s", model.name);
+            team("Mara", k, 2);
+        }
+        pump(1200);
+        if (HA::chq(app).helpAnswers() != 2) { printf("chasqui: help answers not taken\n"); return 1; }
+        HA::chqScroll(app, -400);
+        pump(300);
+        shot("45b_chasqui_help_answered");
+        pump(3100);
+        HA::chq(app).setStatus(ST_OK, err, sizeof err);
+        pump(300);
         if (model.chasquiLevel() >= 2) {
             HA::chqAsk(app, 5);
             pump(100);
@@ -1504,6 +1527,9 @@ int main(int argc, char **argv)
         app.selectTab(hx::App::T_MORE);
         HA::more(app, hx::App::M_MESSAGES);
         pump(100);
+        HA::chqShowMore(app);
+        pump(300);
+        shot("49b_chasqui_more_card");
         HA::chqAsk(app, 4); // leave
         HA::chqAnswer(app, true);
         pump(100);

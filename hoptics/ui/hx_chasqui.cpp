@@ -31,7 +31,41 @@ void wipe(void *p, size_t n)
     while (n--)
         *v++ = 0;
 }
+// a quick report's pin on the map: one per sender and report (a new one moves it), with an id like the markers'
+void quickId(const char *key, char id[4])
+{
+    static const char A[] = "0123456789abcdefghijklmnopqrstuvwxyz";
+    uint32_t hsh = 2166136261u;
+    for (const char *p = key; *p; p++)
+        hsh = (hsh ^ (uint8_t)*p) * 16777619u;
+    id[0] = 'q', id[1] = A[hsh % 36], id[2] = A[(hsh / 36) % 36], id[3] = 0;
+}
+int quickKind(const char *key)
+{
+    return !strcmp(key, "WATER") ? MK_WATER : !strcmp(key, "MED") ? MK_MED : !strcmp(key, "HAZ") ? MK_HAZ : !strcmp(key, "CP") ? MK_CP
+         : !strcmp(key, "RALLY") ? MK_RALLY : MK_NOTE;
+}
 } // namespace
+
+void Chasqui::defaults(void)
+{
+    memcpy(quick_, CHQ_QDEF, sizeof(quick_));
+    nq = CHQ_QUICKS;
+    qPendTotal = qPendMask = 0;
+    autoAns = false, helpRep = true, helpOn = false;
+    helpLine[0] = 0;
+    helpTries = nAck = 0;
+    posHave = false;
+}
+
+void Chasqui::ackAdd(const char *t)
+{
+    for (int i = 0; i < nAck; i++)
+        if (!strcmp(ack[i], t))
+            return;
+    if (nAck < 3)
+        copy(ack[nAck++], t, sizeof(ack[0]));
+}
 
 bool Chasqui::nameOk(const char *t)
 {
@@ -46,30 +80,45 @@ bool Chasqui::nameOk(const char *t)
 
 void Chasqui::begin(void)
 {
+    defaults();
     std::string d;
-    if (!h.load(d) || d.size() > 256)
+    if (!h.load(d) || d.size() > 512)
         return;
-    // "v1\tteam name\tbeacon minutes\tstatus\tkey fingerprint[\tstatus button names, as ^L carries them]":
-    // anything else and the team is forgotten (the channel stays in the radio)
-    char b[257];
+    // "v1\tteam name\tbeacon minutes\tstatus\tkey fingerprint[\tstatus button names, as ^L carries them]", or v2:
+    // the same and the status button names, then the quick reports as ^U carries them, then "<auto answer><repeat
+    // help>" as two 0/1. Anything else and the team is forgotten (the channel stays in the radio)
+    char b[513];
     memcpy(b, d.data(), d.size());
     b[d.size()] = 0;
-    char *f[6] = {};
+    char *f[8] = {};
     int k = 0;
-    for (char *p = b; k < 6 && p;) {
+    for (char *p = b; k < 8 && p;) {
         f[k++] = p;
         char *t = strchr(p, '\t');
         if (t)
             *t = 0;
         p = t ? t + 1 : nullptr;
     }
-    if ((k != 5 && k != 6) || strcmp(f[0], "v1") || !nameOk(f[1]) || strlen(f[4]) != 8)
+    const bool v2 = k == 8 && !strcmp(f[0], "v2");
+    if (!v2 && ((k != 5 && k != 6) || strcmp(f[0], "v1")))
         return;
-    chq_msg_t lm;
-    char line[160];
-    snprintf(line, sizeof(line), "^L %s", k == 6 ? f[5] : "");
-    if (k == 6 && (!chq_parse(line, &lm) || lm.type != CQ_LABELS))
+    if (!nameOk(f[1]) || strlen(f[4]) != 8)
         return;
+    chq_msg_t lm, qm;
+    char line[200];
+    snprintf(line, sizeof(line), "^L %s", k >= 6 ? f[5] : "");
+    if (k >= 6 && (!chq_parse(line, &lm) || lm.type != CQ_LABELS))
+        return;
+    if (v2) {
+        int total = 1;
+        for (const char *p = f[6]; *p; p++)
+            total += *p == '|';
+        snprintf(line, sizeof(line), "^U 1/%d %s", total, f[6]);
+        if (total > CHQ_QUICKS || !chq_parse(line, &qm) || qm.type != CQ_QLIST || qm.qn != total)
+            return;
+        if (strlen(f[7]) != 2 || (f[7][0] != '0' && f[7][0] != '1') || (f[7][1] != '0' && f[7][1] != '1'))
+            return;
+    }
     uint8_t fp[4];
     for (int i = 0; i < 8; i++) {
         const char c = f[4][i];
@@ -79,10 +128,15 @@ void Chasqui::begin(void)
         fp[i / 2] = (uint8_t)(i % 2 ? (fp[i / 2] << 4) | v : v);
     }
     memcpy(print_, fp, 4);
-    if (k == 6)
+    if (k >= 6)
         memcpy(labels_, lm.labels, sizeof(labels_));
+    if (v2) {
+        memcpy(quick_, qm.quick, sizeof(quick_));
+        nq = qm.qn;
+        autoAns = f[7][0] == '1', helpRep = f[7][1] == '1';
+    }
     copy(team_, f[1], sizeof(team_));
-    beaconMin = !strcmp(f[2], "5") ? 5 : !strcmp(f[2], "10") ? 10 : !strcmp(f[2], "15") ? 15 : 0;
+    beaconMin = !strcmp(f[2], "1") ? kSmart : !strcmp(f[2], "5") ? 5 : !strcmp(f[2], "10") ? 10 : !strcmp(f[2], "15") ? 15 : 0;
     mySt = (f[3][0] >= '0' && f[3][0] < '0' + ST_N && !f[3][1]) ? (uint8_t)(f[3][0] - '0') : (uint8_t)ST_OK;
     if (mySt != ST_HELP && !stOffered(mySt)) // S1-S3 without a name from the command post
         mySt = ST_OK;
@@ -102,12 +156,16 @@ int Chasqui::find(void)
 
 void Chasqui::save(void)
 {
-    char b[192];
+    char b[512];
     if (on()) {
-        char l[96];
+        char l[96], q[300];
         chq_make_labels(l, sizeof(l), labels_);
-        snprintf(b, sizeof(b), "v1\t%s\t%u\t%u\t%02x%02x%02x%02x\t%s", team_, beaconMin, mySt, print_[0], print_[1], print_[2],
-                 print_[3], l + 3);
+        int k = 0;
+        q[0] = 0;
+        for (int i = 0; i < nq; i++)
+            k += snprintf(q + k, sizeof(q) - (size_t)k, "%s%s=%s", i ? "|" : "", quick_[i].key, quick_[i].text);
+        snprintf(b, sizeof(b), "v2\t%s\t%u\t%u\t%02x%02x%02x%02x\t%s\t%s\t%c%c", team_, beaconMin, mySt, print_[0], print_[1],
+                 print_[2], print_[3], l + 3, q, autoAns ? '1' : '0', helpRep ? '1' : '0');
     } else
         b[0] = 0;
     h.save(b);
@@ -150,6 +208,7 @@ bool Chasqui::join(const char *name, const char *code, char *err, size_t n)
     memset(labels_, 0, sizeof(labels_));
     helpFrom[0] = 0;
     sent = posSent = false;
+    defaults();
     save();
     ver++;
     return true;
@@ -172,6 +231,7 @@ void Chasqui::leave(void)
     memset(answered_, 0, sizeof(answered_));
     memset(labels_, 0, sizeof(labels_));
     helpFrom[0] = 0;
+    defaults();
     save();
     ver++;
 }
@@ -340,8 +400,18 @@ bool Chasqui::onMessage(int channel, const char *from, const char *text, int8_t 
         break;
     case CQ_ROLL: {
         // a new roll call waits for this runner's answer; one heard again doesn't ask again, and one already
-        // answered (even before another command post's) stays answered
+        // answered (even before another command post's) stays answered. v2: the same roll call again, by name, asks
+        // the runners named (who haven't answered) once more, and nobody else
+        char me[32];
+        chq_clean(h.myName(), me, sizeof(me));
+        if (m.names[0] && !chq_named(m.names, me))
+            break;
         const bool same = m.seq == roll_.seq && !strcmp(roll_.from, who);
+        if (same && m.names[0] && !roll_.answered) {
+            roll_.open = true;
+            roll_.ms = now;
+            roll_.count++;
+        }
         if (!same) {
             bool done = false;
             for (const Answered &a : answered_)
@@ -372,6 +442,52 @@ bool Chasqui::onMessage(int channel, const char *from, const char *text, int8_t 
             mySt = ST_OK;
         save();
         break;
+    case CQ_QUICK: // a quick report: under the sender's name, and a pin on the map when it came with a position
+        copy(u->note, m.note[0] ? m.note : m.key, sizeof(u->note));
+        if (m.has_pos) {
+            char id[4];
+            quickId(m.key, id);
+            markPut(who, id, quickKind(m.key), m.lat, m.lon, m.note[0] ? m.note : m.key, false);
+        }
+        break;
+    case CQ_KNOW: {
+        char me[32];
+        chq_clean(h.myName(), me, sizeof(me));
+        if (!strcmp(m.names, me)) {
+            if (m.kind == KW_HEARD)
+                heardN++;
+            else if (helpOn) { // your call for help has an answer: the repeats stop, and the screen says who
+                char t[48];
+                snprintf(t, sizeof(t), m.kind == KW_ACK ? "%s has your call" : "%s is on the way", who);
+                ackAdd(t);
+            }
+        } else if (m.kind == KW_ENRT)
+            for (int i = 0; i < nr; i++)
+                if (!strcmp(r[i].name, m.names))
+                    snprintf(r[i].note, sizeof(r[i].note), "%s is on the way", who);
+        break;
+    }
+    case CQ_QLIST: { // the team's quick reports, in parts: taken once every part of the list is in
+        if (m.qfirst == 1)
+            qPendTotal = m.qtotal, qPendMask = 0;
+        if (m.qtotal != qPendTotal || !qPendTotal)
+            break;
+        for (int i = 0; i < m.qn; i++) {
+            qPend[m.qfirst - 1 + i] = m.quick[i];
+            qPendMask |= (uint8_t)(1u << (m.qfirst - 1 + i));
+        }
+        const uint8_t all = (uint8_t)((1u << qPendTotal) - 1);
+        if (qPendMask != all)
+            break;
+        qPendMask = 0;
+        if (nq == qPendTotal && !memcmp(quick_, qPend, sizeof(chq_quick_t) * (size_t)nq))
+            break; // the same list again: no flash write
+        memset(quick_, 0, sizeof(quick_));
+        memcpy(quick_, qPend, sizeof(chq_quick_t) * qPendTotal);
+        nq = qPendTotal;
+        save();
+        break;
+    }
     default: // a report: the chat shows it
         break;
     }
@@ -423,6 +539,7 @@ bool Chasqui::setStatus(int st, char *err, size_t n)
     if (!out(b, err, n))
         return false;
     mySt = (uint8_t)st;
+    helpOn = false, nAck = 0; // OK again (or any status): the call for help is over
     save();
     return true;
 }
@@ -443,6 +560,7 @@ bool Chasqui::sharePos(char *err, size_t n)
         return false;
     lastPos = beaconAt = now;
     posSent = true;
+    posLa = la, posLo = lo, posHave = true;
     return true;
 }
 
@@ -457,7 +575,35 @@ bool Chasqui::help(const char *note, char *err, size_t n)
     if (!out(b, err, n))
         return false;
     mySt = ST_HELP;
+    chq_clean(note ? note : "", helpLine, sizeof(helpLine)); // the note goes again with each repeat
+    helpOn = true, helpAt = h.ms(), helpTries = 1, nAck = 0;
     save();
+    return true;
+}
+
+bool Chasqui::quick(int i, char *err, size_t n)
+{
+    if (i < 0 || i >= nq)
+        return say(err, n, "Not a quick report"), false;
+    if (!canSend(err, n))
+        return false;
+    double la = 0, lo = 0;
+    const bool has = h.myPos(la, lo);
+    char b[96];
+    chq_make_quick(b, sizeof(b), quick_[i].key, has, la, lo, quick_[i].text);
+    chq_msg_t m;
+    if (!chq_parse(b, &m))
+        return say(err, n, "Couldn't make that report"), false;
+    if (!out(b, err, n))
+        return false;
+    if (m.has_pos) { // your own pin, which you can take away again like a marker (^M DEL takes it off every map)
+        char id[4], me[32];
+        quickId(m.key, id);
+        chq_clean(h.myName(), me, sizeof(me));
+        markPut(me, id, quickKind(m.key), m.lat, m.lon, quick_[i].text, true);
+        lastPos = beaconAt = h.ms(), posSent = true; // it carried your position
+        posLa = m.lat, posLo = m.lon, posHave = true;
+    }
     return true;
 }
 
@@ -537,7 +683,7 @@ bool Chasqui::unmark(const char *id, char *err, size_t n)
 
 void Chasqui::setBeacon(uint8_t minutes)
 {
-    if (minutes != 0 && minutes != 5 && minutes != 10 && minutes != 15)
+    if (minutes != 0 && minutes != kSmart && minutes != 5 && minutes != 10 && minutes != 15)
         return;
     beaconMin = minutes;
     beaconAt = h.ms(); // the first beacon goes a whole gap after it is switched on
@@ -565,13 +711,53 @@ void Chasqui::tick(void)
         busyPct = (uint8_t)(span ? (used >= span ? 100 : (uint64_t)used * 100 / span) : 0);
         busyAt = now, busyAir = air;
     }
-    // the beacon: only when switched on; its gap doubled while the channel is busy. A share by hand counts too
-    if (!on() || !beaconMin || chan < 0)
+    if (!on() || chan < 0)
         return;
-    if (!after(now, beaconAt, beaconMin * 60000u * (busy() ? 2 : 1)))
+    char e[8];
+    // v2: NEED HELP again every 30 s, three repeats at most, until someone answers it (^K) or you change status
+    if (helpOn && helpRep && mySt == ST_HELP && !nAck && helpTries < 4 && after(now, helpAt, 30000u * (uint32_t)helpTries)) {
+        double la = 0, lo = 0;
+        const bool has = h.myPos(la, lo);
+        char b[120];
+        chq_make_help(b, sizeof(b), has, la, lo, helpLine);
+        if (canSend(e, sizeof(e)) && out(b, e, sizeof(e)))
+            helpTries++;
+        else
+            helpAt = now - 30000u * (uint32_t)helpTries + 3000; // too soon or busy: again in 3 s
+    }
+    // v2: a roll call answers itself after a minute, if you chose that
+    if (autoAns && roll_.seq && roll_.open && !roll_.answered && after(now, roll_.ms, 60000)) {
+        if (answerRoll(e, sizeof(e)))
+            autoN++, ver++;
+        else
+            roll_.ms = now - 60000 + 3000;
+    }
+    // the beacon: only when switched on; its gap doubled while the channel is busy. A share by hand counts too
+    if (!beaconMin)
+        return;
+    const uint32_t slow = busy() ? 2 : 1;
+    if (beaconMin == kSmart) { // when you've moved 150 m (and a minute after the last), else every 15 minutes
+        if (!after(now, smartAt, 5000))
+            return;
+        smartAt = now;
+        double la, lo, km = 0;
+        int deg;
+        bool moved = false;
+        if (h.myPos(la, lo)) {
+            if (posHave)
+                distBearing(posLa, posLo, la, lo, km, deg), moved = km >= 0.15;
+            else
+                moved = true;
+        }
+        if (!(moved && (!posSent || after(now, lastPos, 60000u * slow))) && !after(now, beaconAt, 15u * 60000u * slow))
+            return;
+        beaconAt = now;
+        sharePos(e, sizeof(e));
+        return;
+    }
+    if (!after(now, beaconAt, beaconMin * 60000u * slow))
         return;
     beaconAt = now; // no fix (or too soon): the next try is a whole gap later, never a burst
-    char e[8];
     sharePos(e, sizeof(e));
 }
 

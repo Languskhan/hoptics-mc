@@ -11,9 +11,11 @@ waystations. The **Hoptics P4 Console** (CrowPanel 10.1") is the command post. P
 |---|---|---|
 | Join, leave, show the team code | yes | yes |
 | Status (OK / MOVE / RALLY / OUT), share position | yes | yes |
+| Quick reports (one tap, with your position) | yes | yes |
 | NEED HELP, and a teammate's NEED HELP alarm | yes | yes |
+| "Help is coming": who answered your call | yes | yes |
 | Roll call answer | yes | yes |
-| Position beacon | yes | yes |
+| Position beacon (smart, or every 5, 10 or 15 minutes) | yes | yes |
 | Teammates: status, age, hops, distance and direction | yes | yes |
 | Markers (see, drop, remove your own) | yes | - |
 | Teammates and markers on the map | yes | - |
@@ -46,6 +48,17 @@ lines read as words (for example `[Chasqui] Position 38.70120,-121.18050 · MOVE
 **To leave:** More > Messages > CHASQUI TEAM > **Leave**, then confirm. The team's channel is removed from the
 radio, and you need the code to join again.
 
+## Quick reports
+
+The team page has a **QUICK REPORTS** card: one tap sends a short report with your position (if the GPS has a fix),
+for example **Need water**, **At checkpoint** or **Hazard here**. It shows on the command post's map and ops log,
+and on your teammates' radios under your name (and on the T-Deck Plus map as a pin). Remove your own pin with its
+**X** in the markers list, as with a marker.
+
+Every radio starts with the same eight: I'm here, At checkpoint, Need water, Need medic, Hazard here, All clear,
+Running late, Heading back. The command post can give the team its own (Setup > Quick reports on the console), and
+your radio picks them up from the team channel.
+
 ## Your status
 
 Open the team page from the **CHASQUI TEAM** card on Home (or More > Messages > CHASQUI TEAM > Open the team page).
@@ -62,10 +75,14 @@ can change them. Names of 8 letters or fewer per word fit best on the buttons. N
 
 ## NEED HELP
 
-1. Tap **NEED HELP** on the team page.
-2. The radio asks first. Tap **Send HELP**, or Cancel.
-3. The team is alerted, with your position if the GPS has a fix (without it, the alert still goes).
-4. When you're safe, tap **OK**. That clears it for everyone.
+1. Tap **NEED HELP** on the team page. The radio asks first: tap **Send HELP**, or Cancel.
+   Or **hold NEED HELP for 1.5 seconds**: it goes at once, without the question.
+2. The team is alerted, with your position if the GPS has a fix (without it, the alert still goes).
+3. **YOUR CALL FOR HELP** opens at the top of the team page. When the command post answers, it says so ("Ridge Base
+   has your call"), and so does a teammate on the way ("Kai is on the way"). Your radio beeps and wakes for each.
+4. Until someone answers, the radio sends the call again every 30 seconds, three times at most (switch this off
+   under More > Messages > CHASQUI TEAM > **Repeat NEED HELP**).
+5. When you're safe, tap **OK**. That clears it for everyone.
 
 When a **teammate** calls for help, your radio wakes, plays the alert tone and shows who it is, how far and which
 way, and their note. **Open team** shows them at the top of the list, in red.
@@ -76,9 +93,16 @@ When the command post calls a roll call, your radio wakes and asks. Tap **Answer
 position, if the GPS has a fix). **Later** closes the box; the roll call stays on the team page with its
 **Answer** button until you answer. Each roll call takes one answer.
 
+The command post can **ask again** only those who haven't answered: if that's you, the box comes back. Under
+More > Messages > CHASQUI TEAM, **Auto-answer roll calls** answers a roll call by itself after a minute (off unless
+you switch it on).
+
+When you join, the command post answers your first message: "The command post hears you".
+
 ## Position beacon
 
-Off unless you choose. **More > Messages > CHASQUI TEAM > Position beacon**: every 5, 10 or 15 minutes.
+Off unless you choose. **More > Messages > CHASQUI TEAM > Position beacon**: **Smart** (when you've moved 150 m,
+at most once a minute, and every 15 minutes when you stay put), or every 5, 10 or 15 minutes.
 
 - It needs a GPS fix; without one, it tries again a whole gap later.
 - When the mesh is busy (more than a quarter of the last minute on air), it waits twice as long.
@@ -102,8 +126,16 @@ limits:
 - at least 20 seconds between position shares (the beacon counts)
 - one answer per roll call
 
+## Radios on older firmware
+
+Hoptics-MC 0.3.5 and the P4 Console 0.5.2 add quick reports (`^Q`), the team's list of them (`^U`), answers to a
+call for help and "heard you" (`^K`) and roll call again by name (`^R 12 Kai,Lena`). A radio on an older version
+keeps working on the same team: it shows those lines as plain chat, and the rest (status, position, help, roll
+call, markers) works as before. Update every radio on the team for the full picture.
+
 ## On a MeshCore phone app
 
 Add a **private channel** with the team's name and its key in hex (the console shows both under Code). Chasqui
 lines then show as text starting with `^`. You can type them too, for example `^S OK` for your status, or
-`^H - fell at the ford` to call for help. The full list is in the console's `docs/chasqui.md`.
+`^H - fell at the ford` to call for help, or `^Q WATER -` for a quick report. The full list is in the console's
+`docs/chasqui.md`.

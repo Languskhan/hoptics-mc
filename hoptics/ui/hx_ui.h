@@ -264,6 +264,12 @@ class App : public Ui
              *chqBeacon = nullptr;
     lv_obj_t *chqBox = nullptr, *chqBoxTitle = nullptr, *chqBoxText = nullptr, *chqBoxYes = nullptr, *chqBoxNo = nullptr,
              *chqBoxKind = nullptr, *chqBoxLabel = nullptr;
+    // v2: quick reports, who answered your call for help, the two choices kept with the team
+    lv_obj_t *chqQuickCard = nullptr, *chqQuickBtn[CHQ_QUICKS] = {}, *chqAckCard = nullptr, *chqAckTxt = nullptr, *chqAutoSw = nullptr,
+             *chqRepSw = nullptr;
+    uint32_t chqHeardSeen = 0, chqAutoSeen = 0, chqHelpDownAt = 0;
+    int chqAckSeen = 0;
+    bool chqHeld = false; // NEED HELP went by holding the button: the click that follows the release doesn't ask
     int chqAsk = 0; // what the box asks: one of ChqAsk
     enum ChqAsk { CA_NONE, CA_HELP, CA_ROLL, CA_ALARM, CA_LEAVE, CA_MARK };
     bool chqOpen = false;

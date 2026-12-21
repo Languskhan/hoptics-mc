@@ -251,6 +251,92 @@ int main()
         Host h3; h3.file = "v1\tRidge\t0\t0\t0a0b0c0d\tA|B"; hx::Chasqui c3(h3); c3.begin(); CHECK(!c3.on());
         h3.file = "v1\tRidge\t0\t5\t0a0b0c0d\tA|B|C|D|E||"; hx::Chasqui c4(h3); c4.begin(); CHECK(c4.on() && !strcmp(c4.stName(ST_S1), "E") && c4.myStatus() == ST_S1);
     }
+    { // ---- v2: quick reports, the team's list of them, answers to a call for help, re-ping, auto answer, smart beacon
+        Host h; hx::Chasqui c(h); CHECK(c.join("Ridge", code, err, sizeof err));
+        CHECK(c.quickCount() == CHQ_QUICKS && !strcmp(c.quickAt(2).key, "WATER") && !strcmp(c.quickAt(99).key, "HERE"));
+        CHECK(c.quick(2, err, sizeof err) && h.sent.back() == "^Q WATER 38.67890,-121.22580 Need water" && h.shown.back() == "[Chasqui] Need water at 38.67890,-121.22580");
+        CHECK(c.markCount() == 1 && c.markAt(0).mine && c.markAt(0).kind == MK_WATER && c.markAt(0).id[0] == 'q');
+        CHECK(!c.quick(3, err, sizeof err)); // the 3 s gap
+        h.t += 3100; h.fix = false; CHECK(c.quick(0, err, sizeof err) && h.sent.back() == "^Q HERE - I'm here" && c.markCount() == 1);
+        CHECK(!c.quick(-1, err, sizeof err) && !c.quick(8, err, sizeof err));
+        // a teammate's quick report: under their name, and a pin that moves with the next one
+        CHECK(c.onMessage(0, "Mara", "^Q MED 38.70000,-121.10000 Need medic", 1, false, sh, sizeof sh) && !strcmp(sh, "[Chasqui] Need medic at 38.70000,-121.10000"));
+        CHECK(c.markCount() == 2 && !strcmp(c.runner(0).note, "Need medic"));
+        CHECK(c.onMessage(0, "Mara", "^Q MED 38.71000,-121.10000 Need medic", 1, false, sh, sizeof sh) && c.markCount() == 2);
+        // the command post's own list, in two parts: taken only when both are in, kept with the team
+        CHECK(c.onMessage(0, "Base", "^U 1/3 GATE=At the gate|PARK=Parking full", 1, false, sh, sizeof sh) && c.quickCount() == CHQ_QUICKS);
+        CHECK(c.onMessage(0, "Base", "^U 3/3 LOST=Lost person", 1, false, sh, sizeof sh) && c.quickCount() == 3 && !strcmp(c.quickAt(2).text, "Lost person"));
+        CHECK(c.onMessage(0, "Base", "^U 3/4 X=y", 1, false, sh, sizeof sh) && c.quickCount() == 3); // a part of another list
+        { hx::Chasqui c2(h); c2.begin(); CHECK(c2.on() && c2.quickCount() == 3 && !strcmp(c2.quickAt(1).key, "PARK")); }
+        std::string f = h.file; h.file = "x";
+        CHECK(c.onMessage(0, "Base", "^U 1/3 GATE=At the gate|PARK=Parking full|LOST=Lost person", 1, false, sh, sizeof sh) && h.file == "x"); h.file = f;
+        // NEED HELP repeats every 30 s until someone answers, three times at most
+        h.t += 5000; h.fix = true;
+        CHECK(c.help("fell at the ford", err, sizeof err));
+        size_t n = h.sent.size();
+        h.t += 29000; c.tick(); CHECK(h.sent.size() == n);
+        h.t += 1500; c.tick(); CHECK(h.sent.size() == n + 1 && h.sent.back() == "^H 38.67890,-121.22580 fell at the ford");
+        CHECK(c.onMessage(0, "Ridge Base", "^K ACK Runner One", 1, false, sh, sizeof sh) && c.helpAnswers() == 1 && !strcmp(c.helpAnswer(0), "Ridge Base has your call"));
+        CHECK(c.onMessage(0, "Kai", "^K ENRT Runner One", 2, false, sh, sizeof sh) && c.helpAnswers() == 2 && !strcmp(c.helpAnswer(1), "Kai is on the way"));
+        CHECK(c.onMessage(0, "Kai", "^K ENRT Runner One", 2, false, sh, sizeof sh) && c.helpAnswers() == 2); // the same again
+        h.t += 60000; c.tick(); CHECK(h.sent.size() == n + 1); // answered: no more repeats
+        h.t += 3100; CHECK(c.setStatus(ST_OK, err, sizeof err) && c.helpAnswers() == 0);
+        // with nobody answering: three repeats, then it stops
+        h.t += 3100; CHECK(c.help("", err, sizeof err)); n = h.sent.size();
+        for (int i = 0; i < 20; i++) { h.t += 10000; c.tick(); }
+        CHECK(h.sent.size() == n + 3);
+        // switched off: no repeats
+        h.t += 3100; c.setStatus(ST_OK, err, sizeof err); c.setRepeatHelp(false); h.t += 3100; c.help("", err, sizeof err); n = h.sent.size();
+        for (int i = 0; i < 20; i++) { h.t += 10000; c.tick(); }
+        CHECK(h.sent.size() == n && !c.repeatHelp());
+        // someone else's call: an ENRT shows on them
+        CHECK(c.onMessage(0, "Tomas", "^H - twisted ankle", 2, false, sh, sizeof sh) && c.onMessage(0, "Ana", "^K ENRT Tomas", 1, false, sh, sizeof sh));
+        bool seen = false; for (int i = 0; i < c.runnerCount(); i++) if (!strcmp(c.runner(i).name, "Tomas")) seen = !strcmp(c.runner(i).note, "Ana is on the way"); CHECK(seen);
+        // HEARD for this radio, and not for another
+        uint32_t hn = c.heardCount();
+        CHECK(c.onMessage(0, "Ridge Base", "^K HEARD Runner One", 1, false, sh, sizeof sh) && c.heardCount() == hn + 1);
+        CHECK(c.onMessage(0, "Ridge Base", "^K HEARD Runner Two", 1, false, sh, sizeof sh) && c.heardCount() == hn + 1);
+        // roll call again by name: only the runners named are asked; an answered one stays answered
+        h.t += 3100; c.setStatus(ST_OK, err, sizeof err);
+        CHECK(c.onMessage(0, "Ridge Base", "^R 21", 1, false, sh, sizeof sh) && c.roll().open);
+        c.dismissRoll(); uint32_t cnt = c.roll().count;
+        CHECK(c.onMessage(0, "Ridge Base", "^R 21 Kai,Lena", 1, false, sh, sizeof sh) && !c.roll().open && c.roll().count == cnt);
+        CHECK(c.onMessage(0, "Ridge Base", "^R 21 Kai,Runner One", 1, false, sh, sizeof sh) && c.roll().open && c.roll().count == cnt + 1);
+        h.t += 3100; CHECK(c.answerRoll(err, sizeof err));
+        CHECK(c.onMessage(0, "Ridge Base", "^R 21 Runner One", 1, false, sh, sizeof sh) && !c.roll().open && c.roll().answered);
+        // answers by itself after a minute, only when chosen
+        CHECK(c.onMessage(0, "Ridge Base", "^R 22", 1, false, sh, sizeof sh) && c.roll().open);
+        n = h.sent.size(); h.t += 61000; c.tick(); CHECK(h.sent.size() == n && c.roll().open);
+        c.setAutoAnswer(true); uint32_t an = c.autoAnswered(); c.tick();
+        CHECK(h.sent.size() == n + 1 && h.sent.back().rfind("^A 22 OK", 0) == 0 && c.autoAnswered() == an + 1 && !c.roll().open);
+        { hx::Chasqui c2(h); c2.begin(); CHECK(c2.autoAnswer() && !c2.repeatHelp()); }
+        // the smart beacon: when moved 150 m, a minute apart; else every 15 minutes
+        c.setBeacon(hx::Chasqui::kSmart); CHECK(c.beacon() == hx::Chasqui::kSmart);
+        h.t += 61000; n = h.sent.size(); c.tick(); CHECK(h.sent.size() == n);    // still since the last position: nothing
+        h.la += 0.002; h.t += 6000; c.tick(); CHECK(h.sent.size() == n + 1);       // about 220 m north
+        h.la += 0.002; h.t += 6000; c.tick(); CHECK(h.sent.size() == n + 1);       // moved again, but too soon
+        h.t += 60000; c.tick(); CHECK(h.sent.size() == n + 2);
+        h.t += 15 * 60000 + 6000; c.tick(); CHECK(h.sent.size() == n + 3);         // still, 15 minutes later
+        { hx::Chasqui c2(h); c2.begin(); CHECK(c2.beacon() == hx::Chasqui::kSmart); }
+        c.setBeacon(2); CHECK(c.beacon() == hx::Chasqui::kSmart);
+        // hostile v2 saved files: forgotten, never half-read
+        const char *badf[] = {"v2\tRidge\t0\t0\t0a0b0c0d\t||||||\tA=b\t1", "v2\tRidge\t0\t0\t0a0b0c0d\t||||||\ta=b\t11",
+                              "v2\tRidge\t0\t0\t0a0b0c0d\t||||||\tA=b|B=c|C=d|D=e|E=f|F=g|G=h|H=i|I=j\t11", "v2\tRidge\t0\t0\t0a0b0c0d\t||||||\t\t11",
+                              "v2\tRidge\t0\t0\t0a0b0c0d\t||||||\tA=b\t12", "v3\tRidge\t0\t0\t0a0b0c0d\t||||||\tA=b\t11"};
+        for (const char *bf : badf) { Host hb; hb.file = bf; hx::Chasqui cb(hb); cb.begin(); CHECK(!cb.on() && cb.quickCount() == CHQ_QUICKS); }
+        Host hg; hg.file = "v2\tRidge\t1\t0\t0a0b0c0d\t||||||\tA=b|C=d\t10"; hx::Chasqui cg(hg); cg.begin();
+        CHECK(cg.on() && cg.quickCount() == 2 && cg.autoAnswer() && !cg.repeatHelp() && cg.beacon() == hx::Chasqui::kSmart);
+        // junk on the team channel never breaks it (ASan/UBSan)
+        srand(7);
+        for (int r = 0; r < 20000; r++) {
+            char j[150]; int L = 3 + rand() % 140; j[0] = '^'; j[1] = "QUKRLP"[rand() % 6]; j[2] = ' ';
+            for (int i = 3; i < L; i++)
+                j[i] = (char)(32 + rand() % 95);
+            j[L] = 0;
+            c.onMessage(0, rand() % 2 ? "Base" : "Runner One", j, 1, false, sh, sizeof sh);
+            CHECK(c.quickCount() >= 1 && c.quickCount() <= CHQ_QUICKS && c.helpAnswers() <= 3);
+        }
+    }
     { // ---- distance and bearing
         double km; int deg;
         hx::Chasqui::distBearing(38.0, -121.0, 39.0, -121.0, km, deg); CHECK(km > 110 && km < 112 && deg == 0);
