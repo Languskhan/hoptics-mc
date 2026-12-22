@@ -617,6 +617,49 @@ esp_err_t onAdvert(httpd_req_t *r)
     return sendJson(r, out.find("\"ok\"") != std::string::npos ? "200 OK" : "429 Too Many Requests", out.c_str());
 }
 
+// Chasqui, the Team tab: GET /api/chq (the team as this radio sees it) and POST /api/chq (an action, hxparse::chqBody).
+// Done by the main loop, which owns the team. The team code is in neither: joining, leaving and showing the code stay on
+// the radio's screen
+esp_err_t onChq(httpd_req_t *r)
+{
+    headers(r);
+    if (sessionOf(r) < 0)
+        return sendJson(r, "401 Unauthorized", "{\"error\":\"Sign in\"}");
+    Query q;
+    q.kind = Query::CHQ;
+    std::string out;
+    if (!ask(q, out))
+        return sendJson(r, "503 Service Unavailable", "{\"error\":\"The node is busy, try again\"}");
+    return sendJson(r, "200 OK", out.c_str());
+}
+esp_err_t onChqDo(httpd_req_t *r)
+{
+    headers(r);
+    if (sessionOf(r) < 0)
+        return sendJson(r, "401 Unauthorized", "{\"error\":\"Sign in\"}");
+    char x[4], body[256];
+    if (httpd_req_get_hdr_value_str(r, "X-Hoptics", x, sizeof(x)) != ESP_OK)
+        return sendJson(r, "403 Forbidden", "{\"error\":\"Send it from the Hoptics page\"}");
+    if (r->content_len <= 0 || r->content_len >= sizeof(body))
+        return sendJson(r, "400 Bad Request", "{\"error\":\"Bad request\"}");
+    size_t got = 0;
+    while (got < (size_t)r->content_len) {
+        const int n = httpd_req_recv(r, body + got, r->content_len - got);
+        if (n <= 0)
+            return sendJson(r, "400 Bad Request", "{\"error\":\"Bad request\"}");
+        got += n;
+    }
+    body[got] = 0;
+    Query q;
+    q.kind = Query::CHQ_DO;
+    if (!hxparse::chqBody(body, body + got, q.op, q.num, q.text, 64))
+        return sendJson(r, "400 Bad Request", "{\"error\":\"Bad request\"}");
+    std::string out;
+    if (!ask(q, out))
+        return sendJson(r, "503 Service Unavailable", "{\"error\":\"The node is busy, try again\"}");
+    return sendJson(r, out.find("\"ok\"") != std::string::npos ? "200 OK" : "409 Conflict", out.c_str());
+}
+
 // join a #hashtag channel: POST /api/channel {"name":"#test"}. Done by the main loop, which owns the channels
 esp_err_t onJoin(httpd_req_t *r)
 {
@@ -1120,7 +1163,7 @@ bool start(uint16_t port, const char *tlsHost)
     c.stack_size = 6144;
     c.max_open_sockets = 7; // a browser opens up to 6 at once; fewer made it drop live requests (page flapping)
     c.lru_purge_enable = true;
-    c.max_uri_handlers = 30; // 3 files, 22 API calls, the certificate, 2 old page addresses, and room to spare
+    c.max_uri_handlers = 30; // 3 files, 24 API calls, the certificate, 2 old page addresses, and room to spare
     c.recv_wait_timeout = 10; // an update arrives over a slow link sometimes
     c.max_resp_headers = 12;
     c.core_id = secure ? 0 : tskNO_AFFINITY; // HTTPS: handshakes are heavy maths, kept off the core the screen and radio run on
@@ -1155,7 +1198,9 @@ bool start(uint16_t port, const char *tlsHost)
                                {"/api/site", HTTP_GET, onSite, nullptr},
                                {"/api/site/run", HTTP_POST, onSiteRun, nullptr},
                                {"/api/remote", HTTP_POST, onRemote, nullptr},
-                               {"/api/remote", HTTP_GET, onRemoteState, nullptr}};
+                               {"/api/remote", HTTP_GET, onRemoteState, nullptr},
+                               {"/api/chq", HTTP_GET, onChq, nullptr},
+                               {"/api/chq", HTTP_POST, onChqDo, nullptr}};
     for (const auto &u : api)
         httpd_register_uri_handler(srv, &u);
     const httpd_uri_t old[] = {{"/hoptics", HTTP_GET, onOldPath, nullptr}, {"/hoptics/", HTTP_GET, onOldPath, nullptr}};

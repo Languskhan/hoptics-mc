@@ -130,6 +130,28 @@
       },
       async logout() { this.ok = false; },
       async remote() { return { ok: false, error: "Not in the demo" }; },
+      // Chasqui: a made-up team, Ridge-7
+      async chq() {
+        const T = this.team || (this.team = { my: 0, beacon: 0, auto: false, repeat: true, answers: [], roll: { seq: 41, age: 90, answered: false, open: true, from: "Ridge Base" } });
+        return JSON.parse(JSON.stringify({ on: true, level: 2, team: "Ridge-7", chan: true, my: T.my, beacon: T.beacon, auto: T.auto, repeat: T.repeat, busy: false, fix: true, pos: [mePos.lat, mePos.lon],
+          st: ["OK", "MOVE", "RALLY", "HELP", "OUT", "S1", "S2", "S3"], offered: [true, true, true, false, true, false, false, false],
+          quick: [["HERE", "I'm here"], ["CP", "At checkpoint"], ["WATER", "Need water"], ["MED", "Need medic"], ["HAZ", "Hazard here"], ["CLEAR", "All clear"], ["LATE", "Running late"], ["RTB", "Heading back"]],
+          roll: T.roll, answers: T.answers,
+          runners: [{ n: "Mara", st: 1, help: false, age: 40, hops: 1, ans: true, note: "", pos: [mePos.lat + 0.012, mePos.lon + 0.009] },
+            { n: "Tomas", st: 0, help: false, age: 120, hops: 2, ans: false, note: "Need water", pos: [mePos.lat - 0.008, mePos.lon - 0.015] },
+            { n: "Ridge Base", st: 0, help: false, age: 15, hops: 1, ans: false, note: "command post up", pos: [mePos.lat - 0.002, mePos.lon + 0.004] }],
+          marks: [{ o: "Ridge Base", id: "a1z", l: "Spring by the oak", k: 2, mine: false, pos: [mePos.lat - 0.004, mePos.lon + 0.002] }] }));
+      },
+      async chqDo(op, x) {
+        const T = this.team; if (!T) return { ok: false, error: "Not ready" };
+        if (op === "status") { T.my = x.n; T.answers = []; return { ok: true, msg: "Status sent" }; }
+        if (op === "help") { T.my = 3; setTimeout(() => T.answers.push("Ridge Base has your call"), 2500); return { ok: true, msg: "NEED HELP sent to the team" }; }
+        if (op === "answer") { T.roll.answered = true; T.roll.open = false; return { ok: true, msg: "Answered the roll call" }; }
+        if (op === "beacon") { T.beacon = [0, 1, 5, 10, 15][x.n] || 0; return { ok: true, msg: T.beacon ? "Beacon on" : "Beacon off" }; }
+        if (op === "auto") { T.auto = !!x.n; return { ok: true, msg: "Saved" }; }
+        if (op === "repeat") { T.repeat = !!x.n; return { ok: true, msg: "Saved" }; }
+        return { ok: true, msg: "Sent (demo)" };
+      },
       async remoteState() { return { on: false }; },
       async files(path) { // a made-up card
         const t = "2026-11-27 14:02", tree = { "/": [{ n: "hoptics", d: true }, { n: "maps", d: true }, { n: "notes.txt", d: false, s: 1834 }],

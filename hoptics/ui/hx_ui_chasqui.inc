@@ -956,3 +956,129 @@ void App::chqMapDraw(lv_layer_t *layer, int32_t ox, int32_t oy)
         text(layer, nm, ox + x + 8, oy + y - 6, F10, u.help ? C_RED : C_TEXT, LV_OPA_COVER);
     }
 }
+
+// ------------------------------------------------------------------ the web page's Team tab
+// The team as this radio sees it, for the page (never the team code: joining, leaving and the code stay on the screen).
+// Every name and note is a stranger's text: jsStr escapes it. Ages are seconds before now
+void App::webChq(std::string &o)
+{
+    o.reserve(6144);
+    if (!chqLevel || !chq || !chq->on()) {
+        jsf(o, "{\"on\":false,\"level\":%d}", chqLevel);
+        return;
+    }
+    const uint32_t now = lv_tick_get();
+    auto age = [now](uint32_t t) { return (unsigned long)(t ? (now - t) / 1000 : 0); };
+    o += "{\"on\":true,\"team\":";
+    jsStr(o, chq->team());
+    double la = 0, lo = 0;
+    const bool fix = chqHost && chqHost->myPos(la, lo);
+    jsf(o, ",\"level\":%d,\"chan\":%s,\"my\":%u,\"beacon\":%u,\"auto\":%s,\"repeat\":%s,\"busy\":%s,\"fix\":%s", chqLevel,
+        chq->channel() >= 0 ? "true" : "false", chq->myStatus(), chq->beacon(), chq->autoAnswer() ? "true" : "false",
+        chq->repeatHelp() ? "true" : "false", chq->busy() ? "true" : "false", fix ? "true" : "false");
+    if (fix)
+        jsf(o, ",\"pos\":[%.5f,%.5f]", la, lo);
+    o += ",\"st\":[";
+    for (int i = 0; i < ST_N; i++) {
+        if (i)
+            o += ',';
+        jsStr(o, chq->stName(i));
+    }
+    o += "],\"offered\":[";
+    for (int i = 0; i < ST_N; i++)
+        o += i ? (chq->stOffered(i) ? ",true" : ",false") : (chq->stOffered(i) ? "true" : "false");
+    o += "],\"quick\":[";
+    for (int i = 0; i < chq->quickCount(); i++) {
+        o += i ? ",[" : "[";
+        jsStr(o, chq->quickAt(i).key);
+        o += ',';
+        jsStr(o, chq->quickAt(i).text);
+        o += ']';
+    }
+    const Chasqui::Roll &rl = chq->roll();
+    jsf(o, "],\"roll\":{\"seq\":%u,\"age\":%lu,\"answered\":%s,\"open\":%s,\"from\":", rl.seq, age(rl.ms), rl.answered ? "true" : "false",
+        rl.open ? "true" : "false");
+    jsStr(o, rl.from);
+    o += "},\"answers\":[";
+    for (int i = 0; i < chq->helpAnswers(); i++) {
+        if (i)
+            o += ',';
+        jsStr(o, chq->helpAnswer(i));
+    }
+    o += "],\"runners\":[";
+    for (int i = 0; i < chq->runnerCount(); i++) {
+        const Chasqui::Runner &u = chq->runner(i);
+        o += i ? ",{\"n\":" : "{\"n\":";
+        jsStr(o, u.name);
+        jsf(o, ",\"st\":%u,\"help\":%s,\"age\":%lu,\"hops\":%d,\"ans\":%s,\"note\":", u.st < ST_N ? u.st : 0, u.help ? "true" : "false",
+            age(u.seenMs), u.hops, u.ansSeq && u.ansSeq == rl.seq ? "true" : "false");
+        jsStr(o, u.note);
+        if (u.hasPos)
+            jsf(o, ",\"pos\":[%.5f,%.5f],\"page\":%lu}", u.lat, u.lon, age(u.posMs));
+        else
+            o += '}';
+    }
+    o += "],\"marks\":[";
+    for (int i = 0; i < chq->markCount(); i++) {
+        const Chasqui::Mark &k = chq->markAt(i);
+        o += i ? ",{\"o\":" : "{\"o\":";
+        jsStr(o, k.owner);
+        o += ",\"id\":";
+        jsStr(o, k.id);
+        o += ",\"l\":";
+        jsStr(o, k.label);
+        jsf(o, ",\"k\":%u,\"mine\":%s,\"pos\":[%.5f,%.5f]}", k.kind < MK_N ? k.kind : MK_NOTE, k.mine ? "true" : "false", k.lat, k.lon);
+    }
+    o += "]}";
+}
+
+// one of the Team tab's actions, with the screen's own checks. op: hxparse::ChqOp (1 status, 2 help, 3 pos, 4 quick,
+// 5 answer, 6 mark, 7 unmark, 8 beacon, 9 auto, 10 repeat)
+std::string App::webChqDo(uint8_t op, int num, const char *text)
+{
+    if (!chqLevel || !chq || !chq->on())
+        return "{\"error\":\"This radio isn't on a team: join one on its screen (More > Messages > CHASQUI TEAM)\"}";
+    char err[96] = "";
+    const char *done = nullptr;
+    bool ok = false;
+    switch (op) {
+    case 1: ok = chq->setStatus(num, err, sizeof(err)), done = "Status sent"; break;
+    case 2: ok = chq->help(text, err, sizeof(err)), done = "NEED HELP sent to the team"; break;
+    case 3: ok = chq->sharePos(err, sizeof(err)), done = "Position sent to the team"; break;
+    case 4: ok = chq->quick(num, err, sizeof(err)), done = "Report sent"; break;
+    case 5: ok = chq->answerRoll(err, sizeof(err)), done = "Answered the roll call"; break;
+    case 6: {
+        double la, lo;
+        if (!chqHost || !chqHost->myPos(la, lo)) {
+            snprintf(err, sizeof(err), "No GPS fix: drop markers from the radio's map");
+            break;
+        }
+        ok = chq->mark(num < MK_N ? num : MK_NOTE, la, lo, text, err, sizeof(err)), done = "Marker sent to the team";
+        break;
+    }
+    case 7: ok = chq->unmark(text, err, sizeof(err)), done = "Marker removed"; break;
+    case 8: {
+        static const uint8_t M[5] = {0, Chasqui::kSmart, 5, 10, 15};
+        chq->setBeacon(M[num < 5 ? num : 0]);
+        ok = true, done = chq->beacon() ? "Beacon on" : "Beacon off";
+        break;
+    }
+    case 9: chq->setAutoAnswer(num != 0), ok = true, done = num ? "Roll calls answer themselves after a minute" : "You answer roll calls yourself"; break;
+    case 10: chq->setRepeatHelp(num != 0), ok = true, done = num ? "NEED HELP repeats until answered" : "NEED HELP goes once"; break;
+    default: snprintf(err, sizeof(err), "Unknown action");
+    }
+    chqRefreshMore();
+    chqRefreshHome();
+    if (chqOpen)
+        chqRender();
+    std::string o;
+    if (ok) {
+        o = "{\"ok\":true,\"msg\":";
+        jsStr(o, done);
+    } else {
+        o = "{\"error\":";
+        jsStr(o, err[0] ? err : "Couldn't do that");
+    }
+    o += '}';
+    return o;
+}

@@ -14,7 +14,10 @@ namespace hxweb
 struct Query {
     // SITE: the site check; REMOTE: an action on a repeater / room server being managed (action, key, text: its
     // password or command); REMOTE_STATE: where that stands
-    enum Kind : uint8_t { NONE, STATE, LOG, SEND, JOIN, BACKUP, RESTORE, SITE, SITE_RUN, REMOTE, REMOTE_STATE, NODE_SET, ADVERT } kind = NONE;
+    // CHQ: the Team tab's picture; CHQ_DO: one of its actions (op, num and text, as hxparse::chqBody reads them)
+    enum Kind : uint8_t { NONE, STATE, LOG, SEND, JOIN, BACKUP, RESTORE, SITE, SITE_RUN, REMOTE, REMOTE_STATE, NODE_SET, ADVERT, CHQ, CHQ_DO } kind = NONE;
+    uint8_t op = 0; // CHQ_DO
+    int num = 0;    // CHQ_DO
     enum Action : uint8_t { A_NONE, A_LOGIN, A_STATUS, A_NEIGH, A_ACL, A_TELEM, A_CMD, A_CLOSE };
     uint8_t action = A_NONE; // REMOTE: what to do
     uint8_t key[6] = {}; // REMOTE: the node; SEND with dm: the room to post to

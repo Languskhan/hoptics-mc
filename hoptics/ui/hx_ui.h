@@ -96,6 +96,8 @@ class App : public Ui
     void webJson(std::string &out, uint32_t contactsHave, uint32_t packetsHave, uint32_t msgsHave, uint32_t histHave);
     void webSite(std::string &out);  // the site check's latest report, for the web page
     std::string webSiteRun(void);    // the web page asks for a site check
+    void webChq(std::string &out);   // Chasqui for the web page's Team tab (never the team code)
+    std::string webChqDo(uint8_t op, int num, const char *text); // one of its actions (hxparse::ChqOp)
     std::string webSend(uint8_t channel, const char *text); // a channel message from the web page: JSON answer
     std::string webJoin(const char *name);                  // join a #channel from the web page: JSON answer
     // the node's name, radio and path hash size from the web page (nullptr / -1: unchanged), all or nothing

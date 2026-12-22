@@ -341,6 +341,10 @@ void UITask::loop()
             app->webSite(body);
         else if (wq.kind == hxweb::Query::SITE_RUN)
             body = app->webSiteRun();
+        else if (wq.kind == hxweb::Query::CHQ)
+            app->webChq(body);
+        else if (wq.kind == hxweb::Query::CHQ_DO)
+            body = app->webChqDo(wq.op, wq.num, wq.text);
         else
             app->webJson(body, wq.contacts, wq.packets, wq.msgs, wq.hist);
         hxweb::answer(std::move(body));

@@ -135,4 +135,9 @@ bool settingsBody(const char *p, const char *end, Settings &out);
 // POST /api/advert: {"flood":true} (out to the whole mesh) or {"flood":false} (zero hop: only nodes in direct range).
 // False: not that shape, or flood given twice or not true/false
 bool advertBody(const char *p, const char *end, bool &flood);
+// POST /api/chq: {"op":"status","n":1}, {"op":"help","s":"note"} and the like: the Team tab's actions (Chasqui). op:
+// status, help, pos, quick, answer, mark, unmark, beacon, auto, repeat (CHQ_*); n a whole number 0-15; s text of up
+// to n bytes. False: not that shape, an unknown op, n out of range or not whole, s too long, a key given twice
+enum ChqOp : uint8_t { CHQ_NONE, CHQ_STATUS, CHQ_HELP, CHQ_POS, CHQ_QUICK, CHQ_ANSWER, CHQ_MARK, CHQ_UNMARK, CHQ_BEACON, CHQ_AUTO, CHQ_REPEAT };
+bool chqBody(const char *p, const char *end, uint8_t &op, int &num, char *text, size_t n);
 } // namespace hxparse

@@ -252,3 +252,9 @@ footer a{color:var(--amber);text-decoration:none}
 
 /* crisp text and canvas edges on high-DPI screens */
 body{text-rendering:optimizeLegibility}canvas{image-rendering:auto}
+
+/* Team (Chasqui) */
+.chqhead{font-size:28px;font-weight:700;margin:2px 0 4px}.chqans{margin-top:10px}.chqquick{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px}
+.chqlist{display:grid;gap:6px}.chqrow{display:grid;grid-template-columns:12px minmax(0,1fr) minmax(0,.8fr) minmax(0,.8fr) minmax(0,1fr) minmax(0,1.2fr) auto;gap:8px;align-items:center;padding:6px 8px;border-radius:8px;background:var(--card2,rgba(255,255,255,.04))}
+.chqrow i{width:10px;height:10px;border-radius:50%}.chqrow.help{outline:1px solid var(--red)}.btn.danger{background:var(--red);color:#fff;border-color:var(--red)}
+@media(max-width:700px){.chqrow{grid-template-columns:12px minmax(0,1fr) minmax(0,1fr)}.chqrow>*:nth-child(n+4){grid-column:2/4}}
