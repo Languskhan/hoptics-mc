@@ -28,6 +28,12 @@ CONTACTS = [
     (bytes([0x66] * 32), 2, "\u019D\U0001D49B\U0001D7DE\u1D0B \u00B7 \U0001FAB6", 2, 38750000, -121300000),  # "fancy text"
 ]
 PUB_KEY = bytes.fromhex("8b3387e9c5cdea6ac9e5edbaa115cd72")
+CHANNELS = {  # slot: name and key, as CMD_SET_CHANNEL leaves them
+    0: name32("Public") + PUB_KEY,
+    1: name32("#test") + hashlib.sha256(b"#test").digest()[:16],
+    2: name32("smf") + bytes(range(16)),
+    3: name32("#alerts") + hashlib.sha256(b"#alerts").digest()[:16],
+}
 inbox = [
     out(17, bytes([40, 0, 0, 0, 2, 0]) + struct.pack("<I", NOW - 60) + b"Trail Tracker: Summit reached, all good"),
     out(16, bytes([-20 & 0xff, 0, 0]) + bytes([0x33] * 6) + bytes([1, 0]) + struct.pack("<I", NOW - 30) + b"Hey Bluffs, testing the Zero?"),
@@ -95,16 +101,11 @@ def handle(c):
                 send(out(4, struct.pack("<I", NOW)))
             elif cmd == 31:
                 idx = f[1]
-                if idx == 0:
-                    send(out(18, bytes([0]) + name32("Public") + PUB_KEY))
-                elif idx == 1:
-                    send(out(18, bytes([1]) + name32("#test") + hashlib.sha256(b"#test").digest()[:16]))
-                elif idx == 2:
-                    send(out(18, bytes([2]) + name32("smf") + bytes(range(16))))
-                elif idx == 3:
-                    send(out(18, bytes([3]) + name32("#alerts") + hashlib.sha256(b"#alerts").digest()[:16]))
-                else:
-                    send(out(18, bytes([idx]) + bytes(48)))  # empty slot
+                send(out(18, bytes([idx]) + CHANNELS.get(idx, bytes(48))))  # not there: an empty slot
+            elif cmd == 32:
+                print("set channel", f[1], f[2:34].rstrip(b"\0").decode(errors="replace") or "(emptied)", flush=True)
+                CHANNELS[f[1]] = f[2:50].ljust(48, b"\0")
+                send(out(0))
             elif cmd == 10:
                 send(inbox.pop(0) if inbox else out(10))
             elif cmd == 56:
@@ -122,7 +123,7 @@ def handle(c):
             elif cmd == 3:
                 print("channel send:", f[2], f[7:].decode(errors="replace"), flush=True)
                 send(out(0))
-            elif cmd in (7, 8, 11, 12, 13, 32, 61):
+            elif cmd in (7, 8, 11, 12, 13, 61):
                 print("cmd", cmd, f.hex(), flush=True)
                 send(out(0))
             elif cmd == 30:

@@ -227,6 +227,18 @@ class App : public Ui
     void loadBlocked(void);
     lv_obj_t *blockList = nullptr; // Settings > Messages: who is blocked, each with Unblock
     void refreshBlocked(void);
+    // More > Messages > Channels: join a #channel or a private one, leave one (a second press confirms)
+    lv_obj_t *chanName = nullptr, *chanKeyIn = nullptr, *chanJoin = nullptr, *chanList = nullptr;
+    std::string chanSig; // what chanList shows, so it's only built again when the channels change
+    int chanArm = -1;    // the channel whose Leave was pressed once
+    void buildChannels(lv_obj_t *parent);
+    void refreshChannels(void);
+    void joinFromFields(void);
+    void leavePressed(int index);
+    void armLeave(int index);
+    int joined(const std::vector<uint8_t> &had, int slot); // after a join: a slot that was free starts with no old lines
+    std::vector<uint8_t> channelSlots(void) const;
+    void dropConv(uint8_t channel); // its lines go: the slot may be another channel's next
     void closeMsgMenu(void);
     void msgAction(int a);
     ConvKey chatKey;

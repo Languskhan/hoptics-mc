@@ -1612,6 +1612,16 @@ void App::refreshChats(void)
 {
     busy = "chats list";
     dirtyChats = false;
+    // the keys stay on the row they were on: a message arriving builds the list again
+    lv_obj_t *was = lv_group_get_focused(group), *keep = nullptr;
+    ConvKey wasKey;
+    bool wasRow = false, wasManage = false;
+    if (was && lv_obj_get_parent(was) == chatList) {
+        const intptr_t i = (intptr_t)lv_obj_get_user_data(was);
+        wasManage = i < 0;
+        if (i >= 0 && (size_t)i < rowConvs.size())
+            wasKey = rowConvs[(size_t)i], wasRow = true;
+    }
     lv_obj_clean(chatList);
     rowConvs.clear();
     // every channel, then direct chats that have messages (newest first)
@@ -1631,10 +1641,9 @@ void App::refreshChats(void)
     for (auto *c : dms)
         keys.push_back(c->key);
     if (keys.empty()) {
-        lv_obj_t *l = label(chatList, F14, C_MUTED, "No channels yet. Add them in the MeshCore app, or start a direct chat from Nodes.");
+        lv_obj_t *l = label(chatList, F14, C_MUTED, "No channels yet. Add one below or in the MeshCore app, or start a direct chat from Nodes.");
         wrap(l);
         lv_obj_set_style_pad_top(l, 30, 0);
-        return;
     }
     uint32_t now = m.now();
     for (auto &k : keys) {
@@ -1683,6 +1692,8 @@ void App::refreshChats(void)
         }
         rowConvs.push_back(k);
         lv_obj_set_user_data(r, (void *)(intptr_t)(rowConvs.size() - 1));
+        if (wasRow && k == wasKey)
+            keep = r;
         lv_obj_add_event_cb(
             r,
             [](lv_event_t *e) {
@@ -1693,8 +1704,19 @@ void App::refreshChats(void)
             LV_EVENT_CLICKED, nullptr);
         stop(r);
     }
+    lv_obj_t *mg = button(chatList, LV_SYMBOL_PLUS " Add or remove channels", C_CYAN, LV_PCT(100), 30);
+    lv_obj_set_user_data(mg, (void *)(intptr_t)-1); // not a chat's row
+    if (wasManage)
+        keep = mg;
+    lv_obj_add_event_cb(
+        mg,
+        [](lv_event_t *) {
+            self->selectTab(T_MORE);
+            self->openMore(M_MESSAGES); // the channels are its first card
+        },
+        LV_EVENT_CLICKED, nullptr);
     if (tab == T_CHATS && !topOverlay())
-        refocus();
+        refocus(keep);
 }
 
 void App::buildChatOverlay(void)
@@ -2243,7 +2265,8 @@ std::string App::webPost(const uint8_t key[6], const char *text)
 
 std::string App::webJoin(const char *name)
 {
-    const int i = m.joinHashChannel(name);
+    const std::vector<uint8_t> had = channelSlots();
+    const int i = joined(had, m.joinHashChannel(name));
     if (i < 0)
         return "{\"error\":\"Use a name like #test (letters, digits and dashes, lower case), or every channel slot is taken\"}";
     dirtyChats = true;
@@ -2708,6 +2731,190 @@ void App::refreshBlocked(void)
     }
 }
 
+// ---- the channels: join and leave them here, without the MeshCore app
+std::vector<uint8_t> App::channelSlots(void) const
+{
+    std::vector<uint8_t> v;
+    Channel ch;
+    for (size_t i = 0; i < m.channelCount(); i++)
+        if (m.channelAt(i, ch) && ch.name[0])
+            v.push_back(ch.index);
+    return v;
+}
+
+int App::joined(const std::vector<uint8_t> &had, int slot)
+{
+    if (slot >= 0 && slot < 256 && std::find(had.begin(), had.end(), (uint8_t)slot) == had.end())
+        dropConv((uint8_t)slot); // chats are kept by slot: whatever was here before isn't this channel's
+    return slot;
+}
+
+void App::dropConv(uint8_t channel)
+{
+    ConvKey k;
+    k.channel = channel;
+    for (auto it = convs.begin(); it != convs.end(); ++it)
+        if (it->key == k) {
+            convs.erase(it);
+            chatsChanged(true);
+            break;
+        }
+    if (haveLastIn && lastIn == k)
+        haveLastIn = false;
+    if (toastIsMsg && toastConv == k)
+        toastIsMsg = false;
+    dirtyChats = true;
+    refreshStatus(); // its unread count goes too
+}
+
+void App::buildChannels(lv_obj_t *parent)
+{
+    lv_obj_t *c = card(parent, "CHANNELS");
+    lv_obj_t *r = fieldRow(c, "Join a channel (small letters, digits, dashes)");
+    chanName = lv_textarea_create(r);
+    lv_textarea_set_one_line(chanName, true);
+    lv_textarea_set_max_length(chanName, 30);
+    lv_textarea_set_placeholder_text(chanName, "#test");
+    lv_obj_set_width(chanName, LV_PCT(100));
+    styleInput(chanName);
+    textHooks(chanName);
+    stop(chanName);
+    r = fieldRow(c, "Key, for a private channel only (32 characters, 0-9 and a-f)");
+    chanKeyIn = lv_textarea_create(r);
+    lv_textarea_set_one_line(chanKeyIn, true);
+    lv_textarea_set_max_length(chanKeyIn, 32);
+    lv_textarea_set_accepted_chars(chanKeyIn, "0123456789abcdefABCDEF");
+    lv_textarea_set_placeholder_text(chanKeyIn, "Leave empty for a #channel");
+    lv_obj_set_width(chanKeyIn, LV_PCT(100));
+    styleInput(chanKeyIn);
+    textHooks(chanKeyIn);
+    stop(chanKeyIn);
+    chanJoin = button(c, LV_SYMBOL_PLUS " Join", C_CYAN, LV_PCT(100), 30);
+    lv_obj_add_event_cb(chanJoin, [](lv_event_t *) { self->joinFromFields(); }, LV_EVENT_CLICKED, nullptr);
+    chanList = plain(c);
+    lv_obj_set_size(chanList, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(chanList, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(chanList, 4, 0);
+    chanSig.clear();
+    refreshChannels();
+}
+
+void App::refreshChannels(void)
+{
+    if (!chanList)
+        return;
+    std::string sig = "|"; // never empty: an empty one asks for a rebuild
+    Channel ch;
+    for (size_t i = 0; i < m.channelCount(); i++)
+        if (m.channelAt(i, ch) && ch.name[0])
+            sig += std::to_string(ch.index) + " " + convTitle([&] { ConvKey k; k.channel = ch.index; return k; }()) + "|";
+    if (sig == chanSig)
+        return;
+    chanSig = sig;
+    chanArm = -1;
+    lv_obj_t *f = lv_group_get_focused(group);
+    const bool here = f && lv_obj_get_parent(f) == chanList;
+    lv_obj_clean(chanList);
+    for (size_t i = 0; i < m.channelCount(); i++) {
+        if (!m.channelAt(i, ch) || !ch.name[0])
+            continue;
+        ConvKey k;
+        k.channel = ch.index;
+        const std::string t = convTitle(k);
+        const bool pub = ch.index == 0 && !strcmp(ch.name, "Public"); // its shortcut opens slot 0, and its name can't join it again
+        const bool team = chq && chqLevel && chq->on() && chq->channel() == (int)ch.index;
+        if (pub || team || !m.channelRemovable(ch.index)) {
+            lv_obj_t *l = label(chanList, F12, C_MUTED, (t + (team ? ": leave it from its own card below" : " (always on)")).c_str());
+            wrap(l);
+            continue;
+        }
+        lv_obj_t *bt = button(chanList, (LV_SYMBOL_TRASH " Leave " + t).c_str(), C_AMBER, LV_PCT(100), 30);
+        lv_obj_set_user_data(bt, (void *)(intptr_t)(ch.index + 1)); // 0: not a button
+        lv_obj_add_event_cb(
+            bt, [](lv_event_t *e) { self->leavePressed((int)(intptr_t)lv_obj_get_user_data((lv_obj_t *)lv_event_get_current_target(e)) - 1); },
+            LV_EVENT_CLICKED, nullptr);
+    }
+    if (tab == T_MORE && moreOpen == M_MESSAGES && !topOverlay())
+        refocus(here ? chanJoin : f);
+}
+
+// the pressed one asks to be pressed again; the others go back to their own words
+void App::armLeave(int index)
+{
+    chanArm = index;
+    for (uint32_t i = 0; i < lv_obj_get_child_count(chanList); i++) {
+        lv_obj_t *b = lv_obj_get_child(chanList, (int32_t)i);
+        const int at = (int)(intptr_t)lv_obj_get_user_data(b) - 1;
+        if (at < 0)
+            continue;
+        ConvKey k;
+        k.channel = (uint8_t)at;
+        setButtonText(b, at == index ? LV_SYMBOL_WARNING " Press again to leave" : (LV_SYMBOL_TRASH " Leave " + convTitle(k)).c_str());
+    }
+}
+
+void App::leavePressed(int index)
+{
+    if (index < 0 || index > 255)
+        return;
+    if (chanArm != index)
+        return armLeave(index);
+    ConvKey k;
+    k.channel = (uint8_t)index;
+    const std::string t = convTitle(k);
+    if (!m.removeChannel((uint8_t)index)) {
+        armLeave(-1);
+        return toast("Couldn't leave: the radio isn't answering, try again");
+    }
+    dropConv((uint8_t)index);
+    refreshChannels();
+    toast((LV_SYMBOL_TRASH " Left " + t).c_str());
+}
+
+void App::joinFromFields(void)
+{
+    std::string name = lv_textarea_get_text(chanName), hex = lv_textarea_get_text(chanKeyIn);
+    while (!name.empty() && name.front() == ' ')
+        name.erase(0, 1);
+    while (!name.empty() && name.back() == ' ')
+        name.pop_back();
+    if (name.empty())
+        return toast("Type the channel's name first");
+    const std::vector<uint8_t> had = channelSlots();
+    int slot = -1;
+    if (hex.empty()) {
+        slot = m.joinHashChannel(name.c_str());
+        if (slot < 0)
+            return toast("Couldn't join: use small letters, digits and dashes, or every slot is taken");
+    } else {
+        uint8_t key[16] = {};
+        bool ok = hex.size() == 32;
+        for (size_t i = 0; i < hex.size() && ok; i++) {
+            const char ch = hex[i];
+            const int v = ch >= '0' && ch <= '9' ? ch - '0' : ch >= 'a' && ch <= 'f' ? ch - 'a' + 10 : ch >= 'A' && ch <= 'F' ? ch - 'A' + 10 : -1;
+            ok = v >= 0;
+            if (ok)
+                key[i / 2] = (uint8_t)(key[i / 2] << 4 | v);
+        }
+        if (!ok)
+            return toast("The key is 32 characters, 0-9 and a-f");
+        slot = m.addPrivateChannel(name.c_str(), key);
+        if (slot < 0)
+            return toast(slot == -2   ? "A channel of that name with another key is already here"
+                         : slot == -3 ? "That key can't be used, or another channel here has it"
+                                      : "Couldn't join: every slot is taken, or the radio isn't answering");
+    }
+    const bool was = std::find(had.begin(), had.end(), (uint8_t)slot) != had.end();
+    joined(had, slot);
+    lv_textarea_set_text(chanName, "");
+    lv_textarea_set_text(chanKeyIn, ""); // a key doesn't stay in a text field
+    kbHide();
+    ConvKey k;
+    k.channel = (uint8_t)slot;
+    refreshChannels();
+    toast(((was ? "Already in " : LV_SYMBOL_OK " Joined ") + convTitle(k)).c_str());
+}
+
 // ================================================================= more (settings)
 void App::buildMore(lv_obj_t *p)
 {
@@ -3001,6 +3208,7 @@ void App::buildMore(lv_obj_t *p)
                "Resets the receiver's automatic gain now and then. The MeshCore FAQ suggests every 4 seconds for a radio that "
                "goes deaf near strong transmitters: try it before buying a filter.");
 
+    buildChannels(moreSec[M_MESSAGES]);
     lv_obj_t *cm = card(moreSec[M_MESSAGES], "MESSAGES AND CONTACTS");
     addSetting(cm, "multi_acks", LV_SYMBOL_OK " Send receipts twice", nullptr, nullptr, 0,
                "Direct messages show as delivered more reliably on a weak or busy mesh, for a little more airtime.");
@@ -3435,6 +3643,9 @@ void App::openMore(int s)
 {
     busy = "settings page";
     chqRefreshMore(); // a team joined or left from elsewhere
+    chanArm = -1;
+    chanSig.clear(); // built anew: a Leave pressed once and left alone is not waiting any more
+    refreshChannels();
     const int was = moreOpen;
     moreOpen = s >= 0 && s < M_COUNT ? s : -1;
     if (moreOpen < 0)
@@ -6373,6 +6584,8 @@ void App::loop(uint32_t ms)
             refreshWifi();
             if (moreOpen < 0)
                 refreshMoreHub(); // the summaries keep up (uptime, Wi-Fi joining)
+            if (moreOpen == M_MESSAGES)
+                refreshChannels(); // a channel joined or left from the app or the web page
         }
         if (tab == T_MAP && !topOverlay()) {
             refreshMapStrip();
