@@ -950,7 +950,7 @@ int main(int argc, char **argv)
             lv_obj_invalidate(lv_display_get_layer_top(disp));
         }
         readKeys(app, model);
-        // tests on a PC: keys from stdin (1-6 tabs, u d l r arrows, e enter, b back, a advert, p snapshot; the TV: T keys
+        // tests on a PC: keys from stdin (1-6 tabs, u d l r arrows, f z x c the letters, e enter, b back, a advert, p snapshot; the TV: T keys
         // to the TV and back, x tab, P its snapshot, @X,Y; points there, [ ] press and release, + - the wheel)
         if (fileFb)
             for (char c; read(0, &c, 1) == 1;) {
@@ -987,6 +987,7 @@ int main(int argc, char **argv)
                 else if (c == 'r') toApp(app, K_RIGHT);
                 else if (c == 'e') toApp(app, K_ENTER);
                 else if (c == 'b') toApp(app, K_BACK);
+                else if (strchr("fzxc", c)) toApp(app, (uint32_t)c); // on the map: pan
                 else if (c == 'a') toApp(app, K_ADVERT);
                 else if (c == 'q') toApp(app, K_QUICK);
                 else if (c == 'R') gTools->showQr();

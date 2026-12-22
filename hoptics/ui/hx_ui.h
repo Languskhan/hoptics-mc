@@ -448,6 +448,7 @@ class App : public Ui
     void mapFit(void);
     void mapCentre(void);
     void mapZoom(float factor);
+    void mapPan(int dx, int dy);
     void mapPacket(const Packet &pk);
     void mapDraw(lv_event_t *e);
     void mapTap(lv_point_t pt);
