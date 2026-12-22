@@ -1615,15 +1615,23 @@ void App::refreshChats(void)
     // the keys stay on the row they were on: a message arriving builds the list again
     lv_obj_t *was = lv_group_get_focused(group), *keep = nullptr;
     ConvKey wasKey;
-    bool wasRow = false, wasManage = false;
+    bool wasRow = false;
+    intptr_t wasBtn = 0; // one of the buttons below the list: -1, -2, -3
     if (was && lv_obj_get_parent(was) == chatList) {
         const intptr_t i = (intptr_t)lv_obj_get_user_data(was);
-        wasManage = i < 0;
+        wasBtn = i < 0 ? i : 0;
         if (i >= 0 && (size_t)i < rowConvs.size())
             wasKey = rowConvs[(size_t)i], wasRow = true;
     }
     lv_obj_clean(chatList);
     rowConvs.clear();
+    auto below = [&](intptr_t id, const char *text, lv_color_t c, lv_event_cb_t cb) {
+        lv_obj_t *b = button(chatList, text, c, LV_PCT(100), 30);
+        lv_obj_set_user_data(b, (void *)id); // not a chat's row
+        lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, nullptr);
+        if (wasBtn == id)
+            keep = b;
+    };
     // every channel, then direct chats that have messages (newest first)
     std::vector<ConvKey> keys;
     Channel ch;
@@ -1642,10 +1650,36 @@ void App::refreshChats(void)
         if (c.key.dm)
             dms.push_back(&c);
     std::sort(dms.begin(), dms.end(), [](const Conv *a, const Conv *b) { return a->last > b->last; });
+    if (dmDel && dms.empty())
+        dmDel = false; // the last one went
+    if (dmDel) {
+        wrap(label(chatList, F12, C_MUTED, "Deletes the chat from this radio only. The contact stays, and a new message opens it again."));
+        for (auto *c : dms) {
+            const bool armed = dmArmed && dmArm == c->key;
+            lv_obj_t *b = button(chatList, armed ? LV_SYMBOL_WARNING " Press again to delete" : (LV_SYMBOL_TRASH " Delete " + c->title).c_str(),
+                                 armed ? C_RED : C_AMBER, LV_PCT(100), 30);
+            rowConvs.push_back(c->key);
+            lv_obj_set_user_data(b, (void *)(intptr_t)(rowConvs.size() - 1));
+            if (wasRow && c->key == wasKey)
+                keep = b;
+            lv_obj_add_event_cb(
+                b,
+                [](lv_event_t *e) {
+                    const size_t i = (size_t)(intptr_t)lv_obj_get_user_data((lv_obj_t *)lv_event_get_current_target(e));
+                    if (i < rowConvs.size())
+                        self->dmDelPressed(rowConvs[i]);
+                },
+                LV_EVENT_CLICKED, nullptr);
+        }
+        below(-3, LV_SYMBOL_OK " Done", C_CYAN, [](lv_event_t *) { self->dmDelMode(false); });
+        if (tab == T_CHATS && !topOverlay())
+            refocus(keep);
+        return;
+    }
     for (auto *c : dms)
         keys.push_back(c->key);
     if (keys.empty()) {
-        lv_obj_t *l = label(chatList, F14, C_MUTED, "No channels yet. Add one below or in the MeshCore app, or start a direct chat from Nodes.");
+        lv_obj_t *l = label(chatList, F14, C_MUTED, "No channels yet. Add one or start a direct chat below.");
         wrap(l);
         lv_obj_set_style_pad_top(l, 30, 0);
     }
@@ -1714,17 +1748,13 @@ void App::refreshChats(void)
             LV_EVENT_CLICKED, nullptr);
         stop(r);
     }
-    lv_obj_t *mg = button(chatList, LV_SYMBOL_PLUS " Add or remove channels", C_CYAN, LV_PCT(100), 30);
-    lv_obj_set_user_data(mg, (void *)(intptr_t)-1); // not a chat's row
-    if (wasManage)
-        keep = mg;
-    lv_obj_add_event_cb(
-        mg,
-        [](lv_event_t *) {
-            self->selectTab(T_MORE);
-            self->openMore(M_MESSAGES); // the channels are its first card
-        },
-        LV_EVENT_CLICKED, nullptr);
+    below(-2, LV_SYMBOL_ENVELOPE " New direct chat", C_CYAN, [](lv_event_t *) { self->newDirect(); });
+    if (!dms.empty())
+        below(-3, LV_SYMBOL_TRASH " Delete direct chats", C_AMBER, [](lv_event_t *) { self->dmDelMode(true); });
+    below(-1, LV_SYMBOL_PLUS " Add or remove channels", C_CYAN, [](lv_event_t *) {
+        self->selectTab(T_MORE);
+        self->openMore(M_MESSAGES); // the channels are its first card
+    });
     if (tab == T_CHATS && !topOverlay())
         refocus(keep);
 }
@@ -2764,6 +2794,50 @@ void App::dropConv(uint8_t channel)
 {
     ConvKey k;
     k.channel = channel;
+    dropConv(k);
+}
+
+void App::newDirect(void)
+{
+    if (finding())
+        closeFind();
+    nodeFilter = 1; // Chat: people, not repeaters
+    nodeShown = 40;
+    dirtyContacts = true;
+    selectTab(T_NODES);
+    toast(LV_SYMBOL_ENVELOPE " Pick who to write to, then Message");
+}
+
+// the list is built again on the next tick, not here: this runs from one of its buttons
+void App::dmDelMode(bool on)
+{
+    dmDel = on;
+    dmArmed = false;
+    dirtyChats = true;
+}
+
+void App::dmDelPressed(const ConvKey &key)
+{
+    const ConvKey k = key; // the caller's lives in the list this changes
+    if (!k.dm)
+        return;
+    dirtyChats = true;
+    if (!dmArmed || !(dmArm == k)) {
+        dmArm = k;
+        dmArmed = true;
+        return;
+    }
+    dmArmed = false;
+    std::string t = convTitle(k);
+    for (const Conv &c : convs)
+        if (c.key == k && !c.title.empty())
+            t = c.title;
+    dropConv(k);
+    toast((LV_SYMBOL_TRASH " Deleted the chat with " + t).c_str());
+}
+
+void App::dropConv(const ConvKey &k)
+{
     for (auto it = convs.begin(); it != convs.end(); ++it)
         if (it->key == k) {
             convs.erase(it);
@@ -4422,6 +4496,8 @@ void App::selectTab(int t)
     busy = "tab";
     if (t < 0 || t >= T_COUNT)
         return;
+    if (dmDel)
+        dmDelMode(false); // left half way: the list is the usual one again
     lv_obj_add_flag(msgBox, LV_OBJ_FLAG_HIDDEN);
     if (chatOpen)
         closeChat();
@@ -5994,6 +6070,8 @@ void App::goBack(void)
         openMore(-1);
     else if (finding())
         closeFind();
+    else if (dmDel)
+        dmDelMode(false);
     else if (tab != T_HOME)
         selectTab(T_HOME);
 }
