@@ -257,6 +257,13 @@ class App : public Ui
     int joined(const std::vector<uint8_t> &had, int slot); // after a join: a slot that was free starts with no old lines
     std::vector<uint8_t> channelSlots(void) const;
     void dropConv(uint8_t channel); // its lines go: the slot may be another channel's next
+    void dropConv(const ConvKey &k);
+    // Chats > Delete direct chats: the list shows only those, each deleted by pressing it twice
+    bool dmDel = false, dmArmed = false;
+    ConvKey dmArm;
+    void dmDelMode(bool on);
+    void dmDelPressed(const ConvKey &k);
+    void newDirect(void); // to Nodes, showing people: pick one, then Message
     void closeMsgMenu(void);
     void msgAction(int a);
     ConvKey chatKey;

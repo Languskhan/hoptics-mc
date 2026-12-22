@@ -31,6 +31,7 @@ Keys (the Cardputer Zero's printed legends)
   ctrl + R             my contact QR (scan it with the MeshCore app to add this radio)
   ctrl + S             scan a MeshCore contact or channel QR with the camera (asks before adding)
   ctrl + F             field flasher
+  Direct chats: Chats > New direct chat, or Delete direct chats (press one twice; the contact stays)
   Channels: Chats > Add or remove channels (or More > Messages) joins a #channel or a private one, and leaves one
   ctrl + G             the Chasqui team page (see "Chasqui" below)
   ctrl + W             RTL-SDR waterfall

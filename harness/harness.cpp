@@ -597,6 +597,30 @@ struct HarnessAccess {
                 return c.lines.size();
         return 0;
     }
+    static lv_obj_t *chatRow(App &a, const char *has) // the button on the Chats page that says so, or null
+    {
+        for (uint32_t i = 0; i < lv_obj_get_child_count(a.chatList); i++) {
+            lv_obj_t *r = lv_obj_get_child(a.chatList, (int32_t)i), *l = lv_obj_get_child(r, 0);
+            if (l && lv_obj_check_type(l, &lv_label_class) && strstr(lv_label_get_text(l), has))
+                return r;
+        }
+        return nullptr;
+    }
+    static size_t dmCount(App &a)
+    {
+        size_t n = 0;
+        for (const auto &c : a.convs)
+            n += c.key.dm;
+        return n;
+    }
+    static bool hasDm(App &a, const uint8_t *key)
+    {
+        for (const auto &c : a.convs)
+            if (c.key.dm && !memcmp(c.key.key, key, 6))
+                return true;
+        return false;
+    }
+    static int nodeFilter(App &a) { return a.nodeFilter; }
     static lv_obj_t *chatsLast(App &a) { return lv_obj_get_child(a.chatList, -1); }
     static void focusChat(App &a, int i) { lv_group_focus_obj(lv_obj_get_child(a.chatList, i)); }
     static bool chatFocused(App &a, int i) { return lv_group_get_focused(a.group) == lv_obj_get_child(a.chatList, i); }
@@ -1137,6 +1161,62 @@ int main(int argc, char **argv)
     }
     app.key(hx::K_BACK);
     pump(100);
+    // direct chats: a new one starts from Nodes showing people; deleting takes two presses on the same one
+    {
+        using HA = hx::HarnessAccess;
+#define DMC(c) do { if (!(c)) { printf("FAIL direct chats: %s (toast: %s)\n", #c, HA::toastText(app).c_str()); return 1; } } while (0)
+        auto press = [&](const char *t) {
+            lv_obj_t *b = HA::chatRow(app, t);
+            if (b)
+                lv_obj_send_event(b, LV_EVENT_CLICKED, nullptr);
+            HA::refreshChats(app); // the next tick
+            return b != nullptr;
+        };
+        const size_t had = HA::dmCount(app);
+        uint8_t ka[6] = {0xD1, 1, 2, 3, 4, 5}, kb[6] = {0xD2, 1, 2, 3, 4, 5};
+        auto from = [&](const uint8_t *key, const char *text) {
+            hx::Message dm;
+            dm.conv.dm = true;
+            memcpy(dm.conv.key, key, 6);
+            snprintf(dm.from, sizeof(dm.from), "Tester");
+            dm.text = text;
+            app.onMessage(dm);
+        };
+        app.selectTab(hx::App::T_CHATS);
+        from(ka, "first"), from(kb, "second");
+        HA::refreshChats(app);
+        DMC(HA::dmCount(app) == had + 2);
+        DMC(press("Delete direct chats"));
+        DMC(HA::chatRow(app, "Delete d10102") && !HA::chatRow(app, "New direct chat"));
+        DMC(press("Delete d10102") && HA::dmCount(app) == had + 2); // asked first
+        shot("20f_chat_delete");
+        DMC(press("Delete d20102") && HA::dmCount(app) == had + 2 && HA::chatRow(app, "Delete d10102")); // another one: asked again
+        from(ka, "a message moves it to the top"); // the one being asked about stays the one that goes
+        HA::refreshChats(app);
+        DMC(press("Press again to delete") && HA::dmCount(app) == had + 1 && HA::hasDm(app, ka) && !HA::hasDm(app, kb));
+        app.key(hx::K_BACK); // Back leaves the deleting, not the page
+        HA::refreshChats(app);
+        DMC(HA::tab(app) == hx::App::T_CHATS && HA::chatRow(app, "New direct chat"));
+        DMC(press("Delete direct chats") && press("Delete d10102"));
+        app.selectTab(hx::App::T_HOME); // left half way: nothing is deleted, and it isn't still asking
+        app.selectTab(hx::App::T_CHATS);
+        HA::refreshChats(app);
+        DMC(HA::hasDm(app, ka) && HA::chatRow(app, "New direct chat"));
+        DMC(press("Delete direct chats") && press("Delete d10102") && press("Press again to delete") && !HA::hasDm(app, ka));
+        from(ka, "back again"); // a new message opens it again, with only that line
+        DMC(HA::hasDm(app, ka));
+        DMC(press("Delete direct chats") || press("Done"));
+        while (HA::dmCount(app) > 0 && press("Delete ")) // down to the last: the page is the usual one again
+            press("Press again to delete");
+        DMC(HA::dmCount(app) == 0 && HA::chatRow(app, "New direct chat") && !HA::chatRow(app, "Delete direct chats"));
+        DMC(press("New direct chat") && HA::tab(app) == hx::App::T_NODES && HA::nodeFilter(app) == 1);
+        pump(300);
+        shot("20g_new_direct");
+        app.selectTab(hx::App::T_CHATS);
+        HA::refreshChats(app);
+        shot("20h_chats_buttons");
+#undef DMC
+    }
     // channels: from Chats to the card, join, wrong names and keys, leave (pressed twice), and no old lines in a reused slot
     {
         using HA = hx::HarnessAccess;
