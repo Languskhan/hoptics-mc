@@ -40,6 +40,11 @@ as hostile input.
   1-140 bytes with no control characters, one at a time and at least 5 s apart. Channel keys are added in the
   browser and sent only with the message; the node doesn't store them.
 
+- **The Team tab (Chasqui) keeps the team code in the browser.** Like the hashtag channels, the code is stored by the
+  admin's browser only and sent with each line, through the same paced chat route (admin only, 1-140 bytes, no
+  control characters); the node never stores it, and viewers never get the tab or the key. Team lines are parsed
+  with the same grammar as the radios (checked against hoptics/ui/chq_fmt.h by m7/harness/chq_page_test.js), names
+  and notes are cut to length and escaped, positions are range-checked, and at most 64 runners and 64 markers are kept.
 - **Direct messages are off by default and kept apart from the repeater.** The chat identity has its own key (in
   NVS, never sent to the page, never the repeater's first key byte). It only decrypts packets addressed to it from
   contacts whose adverts it heard or the owner saved, answers with the companion firmware's ACK and path replies,

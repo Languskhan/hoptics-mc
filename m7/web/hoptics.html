@@ -438,6 +438,7 @@ background:rgba(30,42,54,.85);color:var(--text);cursor:pointer;opacity:0;transit
     <button class="lamp" data-l="msg" data-go="chat" style="--c:#3fd6e0" title="A channel message came in"><i></i>MSG</button>
     <button class="lamp admin-only" data-l="dm" data-go="chat" style="--c:#f778ba" title="A direct message came in"><i></i>DM</button>
     <button class="lamp" data-l="mq" data-go="mqtt" style="--c:#5b9dff" title="Uploaded to an MQTT server"><i></i>MQTT</button>
+    <button class="lamp admin-only" data-l="team" data-go="team" style="--c:#ff9f43" title="A teammate called for help, or asked for a medic"><i></i>TEAM</button>
     <button class="lamp" data-l="al" data-go="chat" style="--c:#ff5b5b" title="Someone mentioned this node, or an upload failed"><i></i>ALERT</button></div>
   <div class="onair" id="onair">MESH LIVE</div>
   <div class="ticker" id="ticker"><div id="tick"></div></div>
@@ -539,6 +540,35 @@ background:rgba(30,42,54,.85);color:var(--text);cursor:pointer;opacity:0;transit
     <div id="roomlog" class="scroll" style="height:360px;display:flex;flex-direction:column;gap:6px;padding:4px"></div>
     <div class="row" style="margin-top:8px"><input id="roomin" maxlength="140" placeholder="Post to the room as the room" style="flex:1"><button class="b p" id="roomsend">Post</button></div>
     <p class="dim" style="font-size:12px" id="roomnote">The last 32 posts in this room. Your posts go out under the room's own name to everyone logged in.</p></div>
+</section>
+<section id="t-team">
+  <div id="tmnone">
+    <div class="card glass"><h3>Run a Chasqui team from here</h3>
+      <p class="dim" style="margin-top:0">Chasqui is team messaging for MeshCore radios: one tap to share a status or a position, a call for help that the whole team sees, roll calls, quick reports and markers on a map. It runs on a private channel, so the rest of the mesh doesn't see it. Here this node becomes the team's <b>command post</b>: you see everyone on a map, answer calls for help, call the roll and set the team's buttons. It works with Hoptics-MC radios (0.3.5 and later), the P4 Console and Hoptics Scope; radios on older firmware show the new lines as plain chat.</p>
+      <div class="msg info"><b>The team code stays in this browser.</b><div class="why">Like the hashtag channels, the code is kept by this browser only and sent to the node with each line it sends, so the node never stores it. The page follows the team while it is open and catches up with what the node heard when you open it again (its last 1024 packets). Viewers never see the team.</div></div>
+    </div>
+    <div class="row" style="align-items:stretch">
+      <div class="card glass" style="flex:1 1 320px;margin:0"><h3>Create a team</h3><p class="dim" style="margin-top:0">You get a code to give each radio. As the creator, this page sets the team's status buttons and quick reports.</p>
+        <div class="row"><input id="tmcname" maxlength="31" placeholder="Team name, e.g. Ridge-7" style="flex:1"><button class="b p" id="tmcreate">Create</button></div><p class="dim" id="tmcnote"></p></div>
+      <div class="card glass" style="flex:1 1 320px;margin:0"><h3>Join a team</h3><p class="dim" style="margin-top:0">A team made on a radio, the P4 Console or another dashboard: type its name and the code from it (Chasqui, Show code).</p>
+        <div class="row"><input id="tmjname" maxlength="31" placeholder="Team name" style="flex:1 1 140px"><input id="tmjcode" maxlength="40" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XX" class="mono" style="flex:2 1 260px" autocomplete="off" spellcheck="false"><button class="b p" id="tmjoin">Join</button></div><p class="dim" id="tmjnote"></p></div>
+    </div>
+  </div>
+  <div id="tmon" hidden>
+    <div class="card glass"><div class="row" style="margin-bottom:6px"><h3 style="margin:0">Team <span id="tmname"></span></h3><span class="pill" id="tmrole"></span><span class="sp"></span>
+      <button class="b p" id="tmroll">Roll call</button><button class="b" id="tmagain">Ask again</button><button class="b" id="tmpos" title="Send this node's position to the team">Share position</button><button class="b" id="tmsetup">Team setup</button><button class="b" id="tmcode">Show code</button><button class="b" id="tmleave">Leave</button></div>
+      <p class="dim" style="margin:0;font-size:12.5px"><span id="tmq"></span> Every line here is sent as this node, on the team channel. New runners get "the command post hears you" from this page while it is open.</p></div>
+    <div id="tmhelp"></div>
+    <div class="row" style="align-items:stretch">
+      <div class="card glass" style="flex:1 1 460px;margin:0;min-width:0"><h3>Runners</h3><div class="scroll"><table><thead><tr><th>Name</th><th>Status</th><th>Role</th><th>Heard</th><th>Position</th><th>Signal</th><th>Roll</th></tr></thead><tbody id="tmrun"></tbody></table></div>
+        <p class="dim" style="font-size:12px" id="tmposts"></p><p class="dim" style="font-size:12px;margin:0">Roles are kept in this browser: the nearest Medic is shown with each call for help.</p></div>
+      <div class="card glass" style="flex:1 1 380px;margin:0;min-width:0"><h3>Map</h3><div id="tmmap" style="height:340px;border-radius:12px;background:#0b1016"></div>
+        <div class="row" style="margin:10px 0 6px"><select id="tmmkind"><option value="0">Rally</option><option value="1">Hazard</option><option value="2">Water</option><option value="3">Medic</option><option value="4">Checkpoint</option><option value="5">Note</option></select>
+          <input id="tmmlat" placeholder="Lat" style="width:96px" class="mono"><input id="tmmlon" placeholder="Lon" style="width:106px" class="mono"><input id="tmmlabel" maxlength="24" placeholder="Label" style="flex:1;min-width:90px"><button class="b" id="tmmark">Drop marker</button></div>
+        <div id="tmmine" style="font-size:13px"></div></div>
+    </div>
+    <div class="card glass" style="margin-top:12px"><h3>Ops log</h3><div id="tmlog" class="scroll" style="max-height:340px"></div></div>
+  </div>
 </section>
 <section id="t-insights">
   <div class="two">
@@ -1073,11 +1103,11 @@ $("bkfile").onchange=async e=>{const f=e.target.files[0];e.target.value="";if(!f
     m.textContent=bad.length?"Restored, except: "+bad.join(", ")+". Restart to use the new settings.":"Restored "+keys.length+" settings. Restart the node (button below) to use them."}catch(x){m.textContent="Restore stopped: "+x.message}};
 
 // ================================================================ tabs
-const TABS=[["overview","Overview"],["graphs","Graphs"],["map","Live map"],["nbrs","Neighbours"],["packets","Packets"],["chat","Chat"],["insights","Insights"],["mqtt","MQTT"],["advisor","Advisor"],["console","Console"],["system","System"]];
+const TABS=[["overview","Overview"],["graphs","Graphs"],["map","Live map"],["nbrs","Neighbours"],["packets","Packets"],["chat","Chat"],["team","Team"],["insights","Insights"],["mqtt","MQTT"],["advisor","Advisor"],["console","Console"],["system","System"]];
 let tab="overview";
 TABS.forEach(([id,label])=>{const b=document.createElement("button");b.textContent=label;b.onclick=()=>setTab(id);b.id="b-"+id;$("tabs").appendChild(b)});
 function setTab(id){if(!TABS.some(t=>t[0]===id)||(S.viewer&&!VIEW_TABS.includes(id)))id="overview";tab=id;TABS.forEach(([t])=>{$("t-"+t).classList.toggle("on",t===id);$("b-"+t).classList.toggle("on",t===id)});
-  if(id==="map"){initMap();if(mapReady)setTimeout(()=>{map.invalidateSize();renderMapNodes(!S.mapFit);S.mapFit=1},60)}if(id==="advisor")loadAdvisor();history.replaceState(null,"","#"+id);if(id==="chat")["msg","dm","al"].forEach(l=>latch(l,false));render()}
+  if(id==="map"){initMap();if(mapReady)setTimeout(()=>{map.invalidateSize();renderMapNodes(!S.mapFit);S.mapFit=1},60)}if(id==="advisor")loadAdvisor();history.replaceState(null,"","#"+id);if(id==="chat")["msg","dm","al"].forEach(l=>latch(l,false));if(id==="team"){latch("team",false);setTimeout(()=>{if(tmMap)tmMap.invalidateSize()},60)}render()}
 TYPES.forEach((t,i)=>{if(t){const o=document.createElement("option");o.value=i;o.textContent=t;$("pf").appendChild(o)}});
 
 // ================================================================ data
@@ -1265,7 +1295,7 @@ function openSample(r){
 // ================================================================ packet details (decoded like an analyzer)
 const PUBLIC_KEY="8b3387e9c5cdea6ac9e5edbaa115cd72";
 function chanList(){let l=[];try{l=JSON.parse(localStorage.getItem("hx.ch")||"[]")}catch(e){}return l}
-function chanKeys(){const out=[{n:"Public",k:unhex(PUBLIC_KEY)}];chanList().forEach(n=>out.push({n,k:SHA.sha256(new TextEncoder().encode(n)).subarray(0,16)}));
+function chanKeys(){const out=[{n:"Public",k:unhex(PUBLIC_KEY)}];chanList().forEach(n=>out.push({n,k:SHA.sha256(new TextEncoder().encode(n)).subarray(0,16)}));if(typeof TM!=="undefined"&&TM&&!S.viewer)out.push({n:tmChan(),k:tmKeyBytes()});
   return out.map(c=>{const secret=new Uint8Array(32);secret.set(c.k);return{name:c.n,key:c.k,secret,hash:SHA.sha256(c.k)[0]}})}
 function chanName(h){const c=chanKeys().find(x=>x.hash===h);return c?c.name:"channel "+pfx(h).toUpperCase()}
 function decode(b){
@@ -1522,13 +1552,294 @@ $("pcsv").onclick=()=>{const head="time,dir,type,route,hops,path,from,snr,rssi,l
   const body=pkRows().map(p=>[new Date((S.upAt+p[1])*1000).toISOString(),p[2]?"TX":"RX",TYPES[p[3]]||p[3],ROUTE[p[4]],p[5],p[11],p[7]?pfx(p[7]):"",p[2]?"":p[8]/4,p[2]?"":p[9],p[6],p[10]].join(",")).join("\n");
   const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([head+body],{type:"text/csv"}));a.download="hoptics-m7-packets.csv";a.click()};
 
+// ---- chq pure begin: Chasqui lines, the same grammar as hoptics/ui/chq_fmt.h (m7/harness/chq_page_test.js checks them against it)
+const CHQ={ST:["OK","MOVE","RALLY","HELP","OUT","S1","S2","S3"],LST:[0,1,2,4,5,6,7],MK:["RALLY","HAZ","WATER","MED","CP","NOTE"],RP:["SPOT","WELFARE","NEED"],KW:["ACK","ENRT","HEARD"],
+  QDEF:[["HERE","I'm here"],["CP","At checkpoint"],["WATER","Need water"],["MED","Need medic"],["HAZ","Hazard here"],["CLEAR","All clear"],["LATE","Running late"],["RTB","Heading back"]],
+  B32:"0123456789ABCDEFGHJKMNPQRSTVWXYZ",
+  T:{POS:1,STAT:2,HELP:3,ROLL:4,ANS:5,MARK:6,UNMARK:7,REPORT:8,LABELS:9,QUICK:10,QLIST:11,KNOW:12}};
+const chqBytes=s=>new TextEncoder().encode(s).length;
+// printable text: control characters become spaces; cut to n-1 bytes of UTF-8 on a character boundary
+function chqClean(s,n){let o="",i=0;for(const ch of String(s==null?"":s)){const cp=ch.codePointAt(0),len=cp<0x80?1:cp<0x800?2:cp<0x10000?3:4;
+    if(cp>=0xD800&&cp<=0xDFFF)continue;if(len>n-1-i)break;o+=len===1&&(cp<0x20||cp===0x7F)?" ":ch;i+=len}return o}
+// "38.67851,-121.22580" -> [lat,lon]; no exponents or spaces, at most 5 decimals, real coordinates, not 0,0
+function chqLL(s){const c=s.indexOf(",");if(c<=0||c===s.length-1||s.length>24||!/^[0-9.,-]*$/.test(s))return null;
+  for(const part of [s.slice(0,c),s.slice(c+1)]){let p=0,d=0,f=-1;if(part[0]==="-")p=1;
+    for(;p<part.length;p++){const ch=part[p];if(ch==="."){if(f>=0)return null;f=0}else if(ch==="-"||ch===",")return null;else if(f>=0)f++;else d++}
+    if(d<1||d>3||f===0||f>5)return null}
+  const la=parseFloat(s.slice(0,c)),lo=parseFloat(s.slice(c+1));
+  return isFinite(la)&&isFinite(lo)&&la>=-90&&la<=90&&lo>=-180&&lo<=180&&(Math.abs(la)>1e-6||Math.abs(lo)>1e-6)?[la,lo]:null}
+const chqIdOk=s=>/^[0-9a-z]{3}$/.test(s);
+const chqKeyOk=s=>/^[0-9A-Z]{1,8}$/.test(s);
+const chqQtextOk=s=>s.length>=1&&s.length<=18&&s[0]!==" "&&s[s.length-1]!==" "&&/^[\x20-\x7e]*$/.test(s)&&!/[|=]/.test(s);
+const chqLabelOk=s=>s.length<=10&&/^[\x20-\x7e]*$/.test(s)&&!s.includes("|")&&(!s||(s[0]!==" "&&s[s.length-1]!==" "));
+function chqNamed(names,name){if(!names)return true;return!!name&&names.split(",").includes(name)}
+function chqStName(lbl,st){if(st<0||st>=8)return"?";const i=CHQ.LST.indexOf(st);return i>=0&&lbl&&lbl[i]?lbl[i]:CHQ.ST[st]}
+// a channel message body (without "Name: ") -> the parsed line, or null (ordinary chat)
+function chqParse(text){
+  if(typeof text!=="string"||text[0]!=="^"||!text[1]||text[2]!==" "||chqBytes(text)>150)return null;
+  const b=text.slice(3),op=text[1],m={type:0,st:0,kind:0,has_pos:false,lat:0,lon:0,seq:0,id:"",note:"",labels:null,key:"",names:"",quick:[],qfirst:0,qtotal:0};
+  if(op==="L"){const f=b.split("|");if(f.length!==7)return null;
+    for(const x of f){if(x.length>10||!/^[\x20-\x7e]*$/.test(x)||(x&&(x[0]===" "||x[x.length-1]===" ")))return null}
+    m.labels=f;m.type=CHQ.T.LABELS;return m}
+  if(op==="U"){if(!/^[1-8]\/[1-8] /.test(b))return null;const a=+b[0],t=+b[2];let q=b.slice(4);if(a>t||!q)return null;
+    for(let i=0;;i++){const end=q.indexOf("|"),eq=q.indexOf("="),len=end<0?q.length:end;
+      if(eq<0||eq>=len||i>=8||a+i>t)return null;const k=q.slice(0,eq),tx=q.slice(eq+1,len);
+      if(k.length<1||k.length>8||tx.length<1||tx.length>18||!chqKeyOk(k)||!chqQtextOk(tx))return null;
+      m.quick.push([k,tx]);if(end<0)break;q=q.slice(end+1)}
+    m.qfirst=a;m.qtotal=t;m.type=CHQ.T.QLIST;return m}
+  const want={P:2,S:1,H:1,R:1,A:3,M:3,T:1,Q:2,K:1}[op];if(!want)return null;
+  const w=[];let p=b;
+  while(w.length<want&&p!==null&&p!==""){if(p[0]===" ")return null;const sp=p.indexOf(" ");if(sp<0){w.push(p);p=null}else{w.push(p.slice(0,sp));p=p.slice(sp+1)}}
+  const rest=p!==null&&p!==""?p:null,nw=w.length,word=(s,tab)=>tab.indexOf(s),num=s=>/^[0-9]{1,3}$/.test(s)?+s:0;
+  let st,k,ll;
+  switch(op){
+  case"P":if(nw!==2||rest||!(ll=chqLL(w[0]))||(st=word(w[1],CHQ.ST))<0)return null;m.type=CHQ.T.POS;m.has_pos=true;[m.lat,m.lon]=ll;m.st=st;return m;
+  case"S":if(nw!==1||(st=word(w[0],CHQ.ST))<0)return null;m.type=CHQ.T.STAT;m.st=st;if(rest)m.note=chqClean(rest,48);return m;
+  case"H":if(nw!==1)return null;if(w[0]!=="-"){if(!(ll=chqLL(w[0])))return null;m.has_pos=true;[m.lat,m.lon]=ll}
+    m.type=CHQ.T.HELP;m.st=3;if(rest)m.note=chqClean(rest,48);return m;
+  case"R":{if(nw!==1)return null;const s=num(w[0]);if(s<1||s>999)return null;
+    if(rest){m.names=chqClean(rest,112);if(!m.names||m.names[0]===","||m.names.includes(",,"))return null}
+    m.type=CHQ.T.ROLL;m.seq=s;return m}
+  case"Q":if(nw!==2||!chqKeyOk(w[0]))return null;if(w[1]!=="-"){if(!(ll=chqLL(w[1])))return null;m.has_pos=true;[m.lat,m.lon]=ll}
+    m.key=w[0];if(rest)m.note=chqClean(rest,19);m.type=CHQ.T.QUICK;return m;
+  case"K":if(nw!==1||!rest||(k=word(w[0],CHQ.KW))<0)return null;m.names=chqClean(rest,32);if(!m.names)return null;m.type=CHQ.T.KNOW;m.kind=k;return m;
+  case"A":{if(nw<2)return null;const s=num(w[0]);if(s<1||s>999||(st=word(w[1],CHQ.ST))<0)return null;
+    if(nw===3){if(rest||!(ll=chqLL(w[2])))return null;m.has_pos=true;[m.lat,m.lon]=ll}m.type=CHQ.T.ANS;m.seq=s;m.st=st;return m}
+  case"M":if(nw<2||!chqIdOk(w[0]))return null;m.id=w[0];
+    if(w[1]==="DEL"){if(nw!==2||rest)return null;m.type=CHQ.T.UNMARK;return m}
+    if(nw!==3||(k=word(w[1],CHQ.MK))<0||!(ll=chqLL(w[2])))return null;m.type=CHQ.T.MARK;m.kind=k;m.has_pos=true;[m.lat,m.lon]=ll;if(rest)m.note=chqClean(rest,25);return m;
+  case"T":if(nw!==1||!rest||(k=word(w[0],CHQ.RP))<0)return null;m.type=CHQ.T.REPORT;m.kind=k;m.note=chqClean(rest,80);return m}
+  return null}
+// building, as chq_fmt.h does
+const chqF5=x=>x.toFixed(5),chqLLs=(la,lo)=>chqF5(la)+","+chqF5(lo);
+const chqMakePos=(la,lo,st)=>"^P "+chqLLs(la,lo)+" "+CHQ.ST[st];
+function chqMakeStat(st,note){const c=chqClean(note,48);return"^S "+CHQ.ST[st]+(c?" "+c:"")}
+const chqMakeLabels=l=>"^L "+l.join("|");
+const chqMakeRoll=seq=>"^R "+seq;
+function chqMakeReroll(seq,names){let o="^R "+seq+" ",k=chqBytes(o),d=0;
+  for(const n of names){const c=chqClean(n,32);if(!c||c.includes(","))continue;const cl=chqBytes(c);if(k+cl+1>130)break;o+=(d?",":"")+c;k+=cl+(d?1:0);d++}
+  return{line:d?o:o.slice(0,-1),done:d}}
+function chqMakeKnow(kw,name){return"^K "+CHQ.KW[kw]+" "+chqClean(name,32)}
+// the quick-report list as ^U lines, each under 140 characters
+function chqMakeQlist(q){const out=[],total=q.length;if(total<1||total>8)return out;let first=0;
+  while(first<total){let len=8,i=first;while(i<total&&len+q[i][0].length+q[i][1].length+2<=140){len+=q[i][0].length+q[i][1].length+2;i++}
+    if(i===first)break;let o="^U "+(first+1)+"/"+total+" ",k=o.length;
+    for(let j=first;j<total;j++){const add=q[j][0].length+q[j][1].length+2;if(j>first&&k+add>140)break;o+=(j>first?"|":"")+q[j][0]+"="+q[j][1];k+=add-(j>first?0:1)}
+    out.push(o);first=i}
+  return out}
+function chqMakeMark(id,kind,la,lo,label){const c=chqClean(label,25);return"^M "+id+" "+CHQ.MK[kind]+" "+chqLLs(la,lo)+(c?" "+c:"")}
+const chqMakeUnmark=id=>"^M "+id+" DEL";
+// team code: the 16-byte channel key as 26 Crockford base32 characters, "XXXX-XXXX-...-XX"
+function chqCodeMake(key){let o="",bits=0,acc=0,k=0;
+  for(const b of key){acc=((acc<<8)|b)&0xffff;bits+=8;while(bits>=5){bits-=5;if(k&&k%4===0)o+="-";o+=CHQ.B32[(acc>>bits)&31];k++}}
+  if(bits){if(k%4===0)o+="-";o+=CHQ.B32[(acc<<(5-bits))&31]}return o}
+function chqCodeParse(s){const v=[];for(let c of String(s)){if(c==="-"||c===" ")continue;c=c.toUpperCase();if(c==="O")c="0";else if(c==="I"||c==="L")c="1";
+    const q=CHQ.B32.indexOf(c);if(q<0||v.length>=26)return null;v.push(q)}
+  if(v.length!==26)return null;const key=new Uint8Array(16);let acc=0,bits=0,o=0;
+  for(const x of v){acc=((acc<<5)|x)&0xffff;bits+=5;if(bits>=8){bits-=8;key[o++]=(acc>>bits)&255}}
+  return o===16&&(acc&((1<<bits)-1))===0?key:null}
+// ---- chq pure end
+// ================================================================ Chasqui command post (the Team tab, admin only)
+// The team's private channel, in the same lines as the handhelds and the P4 Console. The team code (the channel key)
+// is kept in this browser only, like the hashtag channels: the node never stores it and gets it only with each
+// message it sends, as the Chat tab does. The page follows the team while it is open, and catches up from the node's
+// last 1024 packets when it opens again. Everything from the air is escaped before it reaches the page.
+const TM_KEY="hx.chq",TM_ROLES=["Runner","Lead","Medic","Sweep","Driver"],TM_STC=["#46e08a","#5b9dff","#a78bfa","#ff6b6b","#9aa7b4","#3fd6e0","#f4b740","#f778ba"];
+let TM=null;   // the team, saved in this browser (see tmLoad)
+const tmRun={q:[],last:0,tab:Math.random().toString(36).slice(2),err:""};   // lines waiting to go out, 6 s apart
+function tmLoad(){let t=null;try{t=JSON.parse(localStorage.getItem(TM_KEY)||"null")}catch(e){}
+  if(!t||typeof t!=="object"||typeof t.name!=="string"||!/^[0-9a-f]{32}$/.test(t.key||""))return null;
+  const arr=(x,n)=>Array.isArray(x)?x.slice(-n):[];
+  t.name=chqClean(t.name,32);t.own=!!t.own;
+  t.lbl=Array.isArray(t.lbl)&&t.lbl.length===7&&t.lbl.every(x=>typeof x==="string"&&chqLabelOk(x))?t.lbl:["","","","","","",""];
+  t.q=Array.isArray(t.q)&&t.q.length>=1&&t.q.length<=8&&t.q.every(x=>Array.isArray(x)&&chqKeyOk(String(x[0]))&&chqQtextOk(String(x[1])))?t.q:null;
+  t.roles=t.roles&&typeof t.roles==="object"?t.roles:{};t.greet=arr(t.greet,64).filter(x=>typeof x==="string");
+  t.roll=t.roll&&t.roll.seq>=1&&t.roll.seq<=999?{seq:t.roll.seq|0,t:+t.roll.t||0}:{seq:0,t:0};
+  t.run=t.run&&typeof t.run==="object"?t.run:{};t.marks=arr(t.marks,64);t.log=arr(t.log,200);t.seen=arr(t.seen,600);t.lastCfg=+t.lastCfg||0;t.qp=null;
+  return t}
+let tmSaveT=0;function tmSave(now){if(!TM)return;clearTimeout(tmSaveT);const go=()=>{try{const o=Object.assign({},TM);delete o.qp;localStorage.setItem(TM_KEY,JSON.stringify(o))}catch(e){}};if(now)go();else tmSaveT=setTimeout(go,800)}
+TM=tmLoad();
+const tmKeyBytes=()=>TM?unhex(TM.key):null,tmChan=()=>TM?"Team "+TM.name:"";
+const tmNow=()=>Math.floor(Date.now()/1000);
+const tmQuicks=()=>TM&&TM.q?TM.q:CHQ.QDEF;
+const tmLblNamed=()=>!!TM&&TM.lbl.some(x=>x);
+function tmLog(who,cls,text,t){if(!TM)return;TM.log.push([t||tmNow(),String(who).slice(0,32),cls,String(text).slice(0,200)]);if(TM.log.length>200)TM.log.splice(0,TM.log.length-200)}
+function tmRunner(name,make){if(!name||name.length>32)return null;let r=Object.prototype.hasOwnProperty.call(TM.run,name)?TM.run[name]:null;
+  if(!r&&make){const names=Object.keys(TM.run);if(names.length>=64){names.sort((a,b)=>TM.run[a].seen-TM.run[b].seen);delete TM.run[names[0]]}
+    r=TM.run[name]={st:0,help:false,acked:false,by:"",note:"",lat:null,lon:null,tpos:0,seen:0,hops:0,snr:null,ans:0,post:false}}
+  return r}
+function tmMarkPut(owner,id,kind,lat,lon,label,mine){TM.marks=TM.marks.filter(m=>!(m.owner===owner&&m.id===id));TM.marks.push({owner,id,kind,lat,lon,label,t:tmNow(),mine:!!mine});if(TM.marks.length>64)TM.marks.shift()}
+// a message on the team channel (from pollChat). live: it arrived while the page was open, not from the catch-up
+function tmFeed(m,g,live){
+  if(!TM||S.viewer||m.ch!==tmChan())return;
+  const dk=m.t+"|"+m.from+"|"+m.text;if(TM.seen.includes(dk))return;TM.seen.push(dk);if(TM.seen.length>600)TM.seen.shift();
+  const me=S.self?S.self.name:"";if(g[2]||!m.from||m.from===me){tmSave();return}           // this node's own lines
+  const now=tmNow(),t=m.t&&Math.abs(m.t-now)<2*86400?m.t:now,who=chqClean(m.from,32),p=chqParse(m.text);
+  if(!p){tmLog(who,"chat",chqClean(m.text,141),t);tmSave();return}
+  const r=tmRunner(who,true);if(!r)return;const wasHelp=r.help,T=CHQ.T;
+  r.seen=Math.max(r.seen,t);r.hops=g[4]|0;r.snr=g[3]/4;
+  if(p.has_pos&&p.type!==T.MARK){r.lat=p.lat;r.lon=p.lon;r.tpos=t}
+  const ll=p.has_pos?chqLLs(p.lat,p.lon):"",stn=st=>chqStName(TM.lbl,st);
+  switch(p.type){
+  case T.POS:r.st=p.st;r.help=p.st===3;tmLog(who,"pos",`Position ${ll}, ${stn(p.st)}`,t);break;
+  case T.STAT:r.st=p.st;r.help=p.st===3;r.note=p.note;tmLog(who,"stat",`Status ${stn(p.st)}${p.note?": "+p.note:""}`,t);break;
+  case T.HELP:if(!wasHelp){r.acked=false;r.by=""}r.st=3;r.help=true;r.note=p.note;
+    tmLog(who,"help",`NEEDS HELP${ll?" at "+ll:" (no position)"}${p.note?": "+p.note:""}`,t);
+    if(live&&!wasHelp){latch("team");tick("HELP",who+" needs help"+(p.note?": "+p.note:""),"#ff5b5b");tmBeep()}break;
+  case T.ROLL:r.post=true;if(p.seq!==TM.roll.seq)TM.roll={seq:p.seq,t};tmLog(who,"roll",p.names?`Roll call #${p.seq} again (${p.names})`:`Roll call #${p.seq}`,t);break;
+  case T.ANS:r.st=p.st;r.help=p.st===3;r.ans=p.seq;tmLog(who,"ans",`Answered roll call #${p.seq}: ${stn(p.st)}`,t);break;
+  case T.MARK:tmMarkPut(who,p.id,p.kind,p.lat,p.lon,p.note,false);tmLog(who,"mark",`Marker ${CHQ.MK[p.kind]} ${ll}${p.note?" "+p.note:""}`,t);break;
+  case T.UNMARK:TM.marks=TM.marks.filter(x=>!(x.owner===who&&x.id===p.id));tmLog(who,"mark","Removed a marker",t);break;
+  case T.REPORT:tmLog(who,"report",`${CHQ.RP[p.kind]} report: ${p.note}`,t);break;
+  case T.QUICK:{const tx=p.note||p.key;r.note=tx;
+    if(p.has_pos){const A="0123456789abcdefghijklmnopqrstuvwxyz";let hs=2166136261;for(const c of p.key)hs=Math.imul(hs^c.charCodeAt(0),16777619)>>>0;
+      const kind={WATER:2,MED:3,HAZ:1,CP:4,RALLY:0}[p.key];tmMarkPut(who,"q"+A[hs%36]+A[Math.floor(hs/36)%36],kind==null?5:kind,p.lat,p.lon,tx,false)}
+    tmLog(who,p.key==="MED"?"help":"quick",`${tx}${ll?" at "+ll:""}`,t);if(live&&p.key==="MED"){latch("team");tick("MEDIC",who+": "+tx,"#ff5b5b");tmBeep()}break}
+  case T.KNOW:if(p.kind===1){const v=tmRunner(p.names,false);if(v)v.by=who;tmLog(who,"help",`On the way to ${p.names}`,t)}
+    else if(p.kind===0)tmLog(who,"help",`Has ${p.names}'s call for help`,t);break;
+  case T.LABELS:if(TM.own){tmLog(who,"team","Sent status button names: ignored (this command post sets them)",t);break}
+    if(p.labels.join("|")!==TM.lbl.join("|")){TM.lbl=p.labels;tmLog(who,"team","Status button names from the command post",t)}break;
+  case T.QLIST:{if(TM.own){if(p.qfirst===1)tmLog(who,"team","Sent quick reports: ignored (this command post sets them)",t);break}
+    if(p.qfirst===1)TM.qp={total:p.qtotal,q:[]};const qp=TM.qp;if(!qp||qp.total!==p.qtotal)break;
+    p.quick.forEach((x,i)=>{qp.q[p.qfirst-1+i]=x});let full=true;for(let i=0;i<qp.total;i++)if(!qp.q[i])full=false;
+    if(full){const nq=qp.q.slice(0,qp.total);TM.qp=null;if(JSON.stringify(nq)!==JSON.stringify(TM.q)){TM.q=nq;tmLog(who,"team","Quick reports from the command post",t)}}break}}
+  if(!r.help){r.acked=false;r.by=""}
+  if(!r.post&&(p.type<=T.REPORT||p.type===T.QUICK)){if(live)tmGreet(who);else if(!TM.greet.includes(who)){TM.greet.push(who);if(TM.greet.length>64)TM.greet.shift()}}
+  tmSave()}
+// a runner heard for the first time: "the command post hears you", and the team's settings they may have missed
+// (10 minutes apart at most). Only one open page sends these (the others see its lines on the air).
+function tmLeader(){try{const now=Date.now(),l=JSON.parse(localStorage.getItem("hx.chq.tab")||"null");
+    if(!l||l.id===tmRun.tab||now-l.t>15000){localStorage.setItem("hx.chq.tab",JSON.stringify({id:tmRun.tab,t:now}));return true}return false}catch(e){return true}}
+function tmGreet(who){if(TM.greet.includes(who))return;TM.greet.push(who);if(TM.greet.length>64)TM.greet.shift();if(!tmLeader())return;
+  tmSend(chqMakeKnow(2,who),true);if(TM.own&&(tmLblNamed()||TM.q)&&tmNow()-TM.lastCfg>=600)tmSendCfg()}
+function tmSendCfg(){if(tmLblNamed())tmSend(chqMakeLabels(TM.lbl),true);if(TM.q)chqMakeQlist(TM.q).forEach(l=>tmSend(l,true));TM.lastCfg=tmNow()}
+function tmSend(line,auto){if(!TM||S.viewer||chqBytes(line)>140)return false;if(tmRun.q.length>=12)tmRun.q.shift();tmRun.q.push({line,auto,key:TM.key});tmPump();return true}
+let tmBusy=false;
+async function tmPump(){if(tmBusy||!tmRun.q.length||!TM)return;const wait=6000-(Date.now()-tmRun.last);if(wait>0){setTimeout(tmPump,wait+50);return}
+  const it=tmRun.q[0];if(it.key!==TM.key){tmRun.q.shift();tmPump();return}
+  tmBusy=true;try{const e=await hxPost("/api/hx/chat",{key:it.key,text:it.line});tmRun.last=Date.now();
+    if(!e){tmRun.q.shift();tmRun.err="";if(!it.auto)tmLog("You","me",chqDescribe(it.line))}
+    else if(e==="sign in again"){tmRun.err="Sign in again to send.";tmRun.q.length=0}
+    else{tmRun.err="The node said: "+e+". Trying again.";it.tries=(it.tries||0)+1;if(it.tries>=5){tmRun.q.shift();tmRun.err="Not sent: "+e}}}
+  catch(e){tmRun.err="The node didn't answer. Trying again.";tmRun.last=Date.now()}
+  finally{tmBusy=false;tmSave();if(tab==="team")safe(renderTeam);if(tmRun.q.length)setTimeout(tmPump,6050)}}
+function chqDescribe(l){const p=chqParse(l);if(!p)return l;const T=CHQ.T,ll=p.has_pos?chqLLs(p.lat,p.lon):"";
+  return p.type===T.ROLL?(p.names?`Roll call #${p.seq} again (${p.names})`:`Roll call #${p.seq}`):p.type===T.KNOW?(p.kind===0?`Told ${p.names} you have their call`:`Told ${p.names} the command post hears them`)
+    :p.type===T.LABELS?"Sent the status button names":p.type===T.QLIST?`Sent quick reports ${p.qfirst}-${p.qfirst+p.quick.length-1} of ${p.qtotal}`:p.type===T.MARK?`Marker ${CHQ.MK[p.kind]} ${ll}${p.note?" "+p.note:""}`
+    :p.type===T.UNMARK?"Removed a marker":p.type===T.POS?`Shared this node's position ${ll}`:l}
+let tmAudio=null;function tmBeep(){try{tmAudio=tmAudio||new (window.AudioContext||window.webkitAudioContext)();const o=tmAudio.createOscillator(),g=tmAudio.createGain(),t=tmAudio.currentTime;
+  o.type="square";o.frequency.value=880;g.gain.setValueAtTime(0.0001,t);[0,.3,.6].forEach(d=>{g.gain.exponentialRampToValueAtTime(.12,t+d+.02);g.gain.exponentialRampToValueAtTime(.0001,t+d+.2)});
+  o.connect(g).connect(tmAudio.destination);o.start(t);o.stop(t+.85)}catch(e){}}
+function tmKm(a,b){const R=6371,r=x=>x*Math.PI/180,dl=r(b.lat-a.lat),dn=r(b.lon-a.lon),h=Math.sin(dl/2)**2+Math.cos(r(a.lat))*Math.cos(r(b.lat))*Math.sin(dn/2)**2;return 2*R*Math.asin(Math.min(1,Math.sqrt(h)))}
+const tmDist=k=>k<1?Math.round(k*1000)+" m":k.toFixed(k<10?1:0)+" km";
+function tmNearest(name,medic){const v=TM.run[name];if(!v||v.lat==null)return null;let best=null;const cut=tmNow()-7200;
+  for(const[n,r]of Object.entries(TM.run)){if(n===name||r.post||r.help||r.st===4||r.lat==null||r.tpos<cut)continue;if(medic&&TM.roles[n]!==2)continue;
+    const k=tmKm(v,r);if(!best||k<best.k)best={n,k}}return best}
+// ---- the tab
+let tmMap=null,tmLayer=null,tmFit=0,tmMoved=false;   // tmFit: how many points the view was last fitted to; tmMoved: the user moved the map
+function tmInitMap(){if(tmMap||!window.L)return;tmMap=L.map("tmmap",{zoomControl:true});let pick="dark";try{pick=localStorage.getItem("hx.map")||"dark"}catch(e){}
+  const m=MAPS.find(x=>x.id===pick)||MAPS[0];L.tileLayer(m.url,Object.assign({maxZoom:19},m.o)).addTo(tmMap);tmLayer=L.layerGroup().addTo(tmMap);
+  tmMap.setView(S.self&&(S.self.lat||S.self.lon)?[S.self.lat,S.self.lon]:[0,0],S.self&&(S.self.lat||S.self.lon)?12:2);
+  tmMap.on("dragstart",()=>{tmMoved=true});tmMap.getContainer().addEventListener("wheel",()=>{tmMoved=true},{passive:true});
+  tmMap.on("click",e=>{const p=e.latlng.wrap();$("tmmlat").value=p.lat.toFixed(5);$("tmmlon").value=p.lng.toFixed(5)})}
+const tmTip=t=>{const d=document.createElement("div");d.textContent=t;return d};
+function tmDrawMap(){if(!tmMap)return;tmLayer.clearLayers();const pts=[];
+  if(S.self&&(S.self.lat||S.self.lon)){L.circleMarker([S.self.lat,S.self.lon],{radius:7,color:"#eef3f8",weight:2,fillColor:"#25b6c4",fillOpacity:1}).bindTooltip(tmTip("This node (command post)")).addTo(tmLayer);pts.push([S.self.lat,S.self.lon])}
+  for(const m of TM.marks){L.circleMarker([m.lat,m.lon],{radius:5,color:"#f4b740",weight:2,fillColor:"#1b2430",fillOpacity:1}).bindTooltip(tmTip(CHQ.MK[m.kind]+(m.label?": "+m.label:"")+" · "+m.owner)).addTo(tmLayer);pts.push([m.lat,m.lon])}
+  for(const[n,r]of Object.entries(TM.run)){if(r.lat==null)continue;const c=r.help?"#ff5b5b":TM_STC[r.st]||"#9aa7b4",old=tmNow()-r.tpos>900;
+    L.circleMarker([r.lat,r.lon],{radius:r.help?10:8,color:r.help?"#ffd0d0":"#0b1016",weight:2,fillColor:c,fillOpacity:old?.45:1}).bindTooltip(tmTip(n+" · "+chqStName(TM.lbl,r.st)+" · "+ago(tmNow()-r.tpos)+" ago")).addTo(tmLayer);pts.push([r.lat,r.lon])}
+  if(!tmMoved&&pts.length&&pts.length!==tmFit){tmFit=pts.length;if(pts.length===1)tmMap.setView(pts[0],14);else tmMap.fitBounds(pts,{padding:[30,30],maxZoom:15})}}
+function renderTeam(){
+  $("tmnone").hidden=!!TM;$("tmon").hidden=!TM;if(!TM)return;
+  const now=tmNow(),runners=Object.entries(TM.run).filter(([,r])=>!r.post),posts=Object.entries(TM.run).filter(([,r])=>r.post);
+  $("tmname").textContent=TM.name;$("tmrole").textContent=TM.own?"You created this team: you set its buttons":"Joined: the creator sets its buttons";
+  const notAns=TM.roll.seq?runners.filter(([,r])=>r.ans!==TM.roll.seq).length:0;
+  $("tmagain").disabled=!TM.roll.seq||!notAns;$("tmagain").textContent=notAns?`Ask again (${notAns})`:"Ask again";$("tmsetup").hidden=!TM.own;
+  $("tmroll").textContent=TM.roll.seq?`Roll call (last #${TM.roll.seq}: ${runners.length-notAns}/${runners.length})`:"Roll call";
+  $("tmq").textContent=tmRun.q.length?`${tmRun.q.length} line${tmRun.q.length===1?"":"s"} waiting to go out (one every 6 s). `+tmRun.err:tmRun.err;
+  // calls for help
+  const help=runners.filter(([,r])=>r.help);let hh="";
+  for(const[n,r]of help){const near=tmNearest(n,false),med=tmNearest(n,true);
+    hh+=`<div class="msg bad"><div class="row" style="margin:0"><b style="display:inline">${esc(n)} needs help</b><span class="sp"></span>${r.acked?'<span class="pill">You answered</span>':`<button class="b p" data-ans="${esc(n)}">Answer</button>`}</div>
+      <div class="why">${r.note?esc(r.note)+" · ":""}${r.lat!=null?`at ${esc(chqLLs(r.lat,r.lon))}, ${ago(now-r.tpos)} ago`:"no position sent"}${r.by?` · <b style="display:inline">${esc(r.by)}</b> is on the way`:""}
+      ${near?` · nearest teammate ${esc(near.n)}, ${tmDist(near.k)}`:""}${med?` · nearest medic ${esc(med.n)}, ${tmDist(med.k)}`:""}</div></div>`}
+  const hb=$("tmhelp");if(hb.dataset.sig!==hh){hb.dataset.sig=hh;hb.innerHTML=hh}
+  // runners
+  const rows=runners.sort((a,b)=>(b[1].help-a[1].help)||(b[1].seen-a[1].seen)).map(([n,r])=>{const role=TM.roles[n]|0,old=now-r.seen>900;
+    return`<tr${old?' style="opacity:.6"':""}><td><b>${esc(n)}</b>${r.note&&!r.help?`<div class="dim" style="font-size:12px">${esc(r.note)}</div>`:""}</td>
+      <td><span class="pill" style="background:${r.help?"rgba(255,91,91,.3)":"rgba(255,255,255,.1)"};color:${TM_STC[r.st]||"#fff"}">${esc(chqStName(TM.lbl,r.st))}</span></td>
+      <td><select data-role="${esc(n)}">${TM_ROLES.map((x,i)=>`<option value="${i}"${i===role?" selected":""}>${x}</option>`).join("")}</select></td>
+      <td>${ago(now-r.seen)}</td><td>${r.lat!=null?`<span class="mono" style="font-size:12px">${esc(chqLLs(r.lat,r.lon))}</span> <span class="dim">${ago(now-r.tpos)}</span>`:'<span class="dim">-</span>'}</td>
+      <td>${r.hops?r.hops+" hop"+(r.hops===1?"":"s"):"direct"}${r.snr!=null&&isFinite(r.snr)?", "+r.snr.toFixed(1)+" dB":""}</td><td>${TM.roll.seq?(r.ans===TM.roll.seq?"✓":"—"):""}</td></tr>`}).join("");
+  const sig=rows+"|"+posts.map(x=>x[0]).join(",");const tb=$("tmrun");
+  if(tb.dataset.sig!==sig&&!(document.activeElement&&document.activeElement.dataset&&document.activeElement.dataset.role)){tb.dataset.sig=sig;
+    tb.innerHTML=rows||'<tr><td colspan="7" class="dim">No one heard on the team yet. Runners show up here when their radio sends anything on the team (a status, a position, a quick report).</td></tr>';
+    $("tmposts").textContent=posts.length?"Other command posts on this team: "+posts.map(x=>x[0]).join(", "):""}
+  // markers you can remove (yours)
+  const mine=TM.marks.filter(m=>m.mine),mh=mine.map(m=>`<span class="pill" style="margin:2px">${esc(CHQ.MK[m.kind])}${m.label?" "+esc(m.label):""} <a href="#" data-unmark="${esc(m.id)}" title="Remove this marker">✕</a></span>`).join("");
+  if($("tmmine").dataset.sig!==mh){$("tmmine").dataset.sig=mh;$("tmmine").innerHTML=mh||'<span class="dim">None yet. Click the map to fill in the place.</span>'}
+  // log, newest first
+  const lg=TM.log.slice().reverse().map(([t,who,cls,text])=>`<div style="padding:3px 0;border-bottom:1px solid var(--faint)"><span class="dim mono" style="font-size:12px">${new Date(t*1000).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})}</span> <b${cls==="help"?' style="color:var(--red)"':cls==="me"?' style="color:var(--cyan)"':""}>${esc(who)}</b> <span${cls==="chat"?' class="dim"':""}>${esc(text)}</span></div>`).join("");
+  if($("tmlog").dataset.sig!==lg){$("tmlog").dataset.sig=lg;$("tmlog").innerHTML=lg||'<p class="dim">Nothing yet.</p>'}
+  if(tab==="team"){tmInitMap();tmDrawMap()}}
+// ---- buttons
+function tmStart(name,key,own){TM={name,key:hex(key),own,lbl:["","","","","","",""],q:null,roles:{},greet:[],roll:{seq:0,t:0},run:{},marks:[],log:[],seen:[],lastCfg:0,qp:null};
+  tmLog("You","team",own?"Created the team":"Joined the team");tmSave(true);tmFit=0;tmMoved=false;renderTeam();tmCatchUp()}
+// what the node still holds of the team's lines (its last 1024 packets), read once after joining
+async function tmCatchUp(){const k=TM&&TM.key;let since=0;
+  try{for(let n=0;n<20&&TM&&TM.key===k;n++){const j=await api("/api/hx?k=grp&since="+since);
+      for(const g of j.g){const d=decode(unhex(g[5]));if(d.msg)tmFeed(d.msg,g,false)}
+      if(j.next<=since||j.next>=j.seq)break;since=j.next}}catch(e){}
+  safe(renderTeam)}
+$("tmcreate").onclick=()=>{const n=chqClean($("tmcname").value.trim(),32);if(!n){$("tmcnote").textContent="Give the team a name first.";return}
+  const k=crypto.getRandomValues(new Uint8Array(16));tmStart(n,k,true);tmShowCode()};
+$("tmjoin").onclick=()=>{const n=chqClean($("tmjname").value.trim(),32),k=chqCodeParse($("tmjcode").value.trim());
+  if(!n){$("tmjnote").textContent="Type the team's name.";return}if(!k){$("tmjnote").textContent="That code isn't right: it is 26 letters and digits, like ABCD-EFGH-....";return}
+  $("tmjcode").value="";tmStart(n,k,false)};
+function tmShowCode(){if(!TM)return;const c=chqCodeMake(unhex(TM.key));
+  ask(`<h3 style="margin-top:0">Team code for ${esc(TM.name)}</h3><p class="dim">On each radio: Chasqui, Join a team, then this code. Anyone with it can read and send on the team, so share it only with the team.</p><p class="mono" style="font-size:20px;letter-spacing:1px;user-select:all">${esc(c)}</p>`,[["Done","p"]])}
+$("tmcode").onclick=tmShowCode;
+$("tmleave").onclick=async()=>{if(await ask(`<h3 style="margin-top:0">Leave ${esc(TM.name)}?</h3><p class="dim">This browser forgets the team code, the runners and the log. The radios keep working as a team.</p>`,[["Cancel"],["Leave","p"]])!==1)return;
+  try{localStorage.removeItem(TM_KEY)}catch(e){}TM=null;tmRun.q.length=0;if(tmMap){tmMap.remove();tmMap=null}renderTeam()};
+$("tmroll").onclick=()=>{if(!TM)return;if(TM.roll.mine&&Date.now()-TM.roll.mine<60000){$("tmq").textContent="A roll call went out less than a minute ago.";return}
+  const seq=TM.roll.seq%999+1;TM.roll={seq,t:tmNow(),mine:Date.now()};tmSend(chqMakeRoll(seq));if(TM.own&&tmLblNamed())tmSend(chqMakeLabels(TM.lbl),true);tmSave();renderTeam()};
+$("tmagain").onclick=()=>{if(!TM||!TM.roll.seq)return;if(tmRun.again&&Date.now()-tmRun.again<30000){$("tmq").textContent="Asked again less than 30 s ago.";return}
+  const names=Object.entries(TM.run).filter(([,r])=>!r.post&&r.ans!==TM.roll.seq).map(x=>x[0]),r=chqMakeReroll(TM.roll.seq,names);
+  if(!r.done){$("tmq").textContent="Everyone has answered (or their names can't go in a re-ping).";return}tmRun.again=Date.now();tmSend(r.line);renderTeam()};
+$("tmhelp").onclick=e=>{const b=e.target.closest("[data-ans]");if(!b||!TM)return;const r=TM.run[b.dataset.ans];if(!r)return;r.acked=true;tmSend(chqMakeKnow(0,b.dataset.ans));tmSave();renderTeam()};
+$("tmrun").onchange=e=>{const s=e.target.closest("[data-role]");if(!s||!TM)return;const v=+s.value;if(v)TM.roles[s.dataset.role]=v;else delete TM.roles[s.dataset.role];tmSave();s.blur();renderTeam()};
+$("tmpos").onclick=()=>{if(!TM||!S.self||!(S.self.lat||S.self.lon)){$("tmq").textContent="This node has no position set (System tab, or the node's settings page).";return}
+  if(tmRun.pos&&Date.now()-tmRun.pos<60000){$("tmq").textContent="Shared a moment ago.";return}tmRun.pos=Date.now();tmSend(chqMakePos(S.self.lat,S.self.lon,0))};
+$("tmmark").onclick=()=>{if(!TM)return;const ll=chqLL(($("tmmlat").value.trim()+","+$("tmmlon").value.trim()).replace(/\s/g,""));
+  if(!ll){$("tmq").textContent="Type the place as two numbers with up to 5 decimals, or click the map.";return}
+  const used=new Set(TM.marks.filter(m=>m.mine).map(m=>m.id));if(used.size>=16){$("tmq").textContent="Remove one of your markers first (16 at most).";return}
+  const A="0123456789abcdefghijklmnopqrstuvwxyz";let id;do{const r=crypto.getRandomValues(new Uint8Array(2));id="c"+A[r[0]%36]+A[r[1]%36]}while(used.has(id));
+  const kind=+$("tmmkind").value,label=chqClean($("tmmlabel").value.trim(),25);tmMarkPut(S.self?S.self.name:"You",id,kind,ll[0],ll[1],label,true);tmSend(chqMakeMark(id,kind,ll[0],ll[1],label));$("tmmlabel").value="";tmSave();renderTeam()};
+$("tmmine").onclick=e=>{const a=e.target.closest("[data-unmark]");if(!a||!TM)return;e.preventDefault();const id=a.dataset.unmark;TM.marks=TM.marks.filter(m=>!(m.mine&&m.id===id));tmSend(chqMakeUnmark(id));tmSave();renderTeam()};
+$("tmsetup").onclick=async()=>{if(!TM||!TM.own)return;const q=tmQuicks();
+  const slots=CHQ.LST.map((st,i)=>`<label style="display:flex;gap:8px;align-items:center;margin:4px 0"><span class="mono" style="width:56px">${CHQ.ST[st]}</span><input data-lbl="${i}" maxlength="10" value="${esc(TM.lbl[i])}" placeholder="${i>=4?"(hidden)":CHQ.ST[st]}" style="flex:1"></label>`).join("");
+  const qs=Array.from({length:8},(_,i)=>`<div style="display:flex;gap:6px;margin:4px 0"><input data-qk="${i}" maxlength="8" value="${esc(q[i]?q[i][0]:"")}" placeholder="KEY" style="width:90px"><input data-qt="${i}" maxlength="18" value="${esc(q[i]?q[i][1]:"")}" placeholder="Words on the button" style="flex:1"></div>`).join("");
+  const r=await ask(`<h3 style="margin-top:0">Team setup</h3><p class="dim">Both go to every radio on the team now, again after each roll call (the names), and to new runners (10 minutes apart at most). Radios on older firmware ignore them.</p>
+    <h3 style="font-size:14px">Status buttons</h3><p class="dim" style="font-size:12px;margin:0">Up to 10 characters. Empty: the standard word shows. S1-S3 are extra buttons, hidden while empty.</p>${slots}
+    <h3 style="font-size:14px;margin-top:14px">Quick reports</h3><p class="dim" style="font-size:12px;margin:0">KEY: 1-8 capital letters or digits (WATER, MED, HAZ, CP and RALLY drop a matching pin). Words: up to 18 characters, no | or =. Leave a row empty to drop it.</p>${qs}<p id="tmsnote" class="dim"></p>`,[["Cancel"],["Use the standard ones"],["Send to the team","p"]]);
+  if(r<1)return;
+  if(r===1){TM.lbl=["","","","","","",""];TM.q=null;tmSend(chqMakeLabels(TM.lbl));chqMakeQlist(CHQ.QDEF).forEach(l=>tmSend(l));TM.lastCfg=tmNow();
+    tmLog("You","team","Back to the standard buttons and quick reports");tmSave();renderTeam();return}
+  const lbl=CHQ.LST.map((_,i)=>document.querySelector(`[data-lbl="${i}"]`).value.trim()),nq=[];
+  for(let i=0;i<8;i++){const k=document.querySelector(`[data-qk="${i}"]`).value.trim().toUpperCase(),t=document.querySelector(`[data-qt="${i}"]`).value.trim();if(!k&&!t)continue;
+    if(!chqKeyOk(k)||!chqQtextOk(t)||nq.some(x=>x[0]===k)){modal(`<h3 style="margin-top:0">Not sent</h3><p>Quick report ${i+1} isn't right: the key is 1-8 capital letters or digits, used once, and the words 1-18 characters with no | or =.</p>`);return}nq.push([k,t])}
+  const badL=lbl.findIndex(x=>!chqLabelOk(x));if(badL>=0){modal(`<h3 style="margin-top:0">Not sent</h3><p>The name for ${CHQ.ST[CHQ.LST[badL]]} isn't right: up to 10 characters, plain letters and signs, no |.</p>`);return}
+  if(!nq.length){modal(`<h3 style="margin-top:0">Not sent</h3><p>Keep at least one quick report.</p>`);return}
+  TM.lbl=lbl;TM.q=JSON.stringify(nq)===JSON.stringify(CHQ.QDEF)?null:nq;
+  tmSend(chqMakeLabels(TM.lbl));chqMakeQlist(nq).forEach(l=>tmSend(l));TM.lastCfg=tmNow();tmLog("You","team","Sent the team setup");tmSave();renderTeam()};
+setInterval(()=>{if(TM&&tmRun.q.length)tmPump();if(TM)tmLeader()},5000);
 // ================================================================ chat (channels this page has keys for)
 S.chat=new Map();S.gseq=0;const CHATSKY=makeMesh($("chatsky"),{me:[.5,.62]});
 async function pollChat(){try{for(let n=0;n<6;n++){const j=await api("/api/hx?k=grp&since="+S.gseq);if(j.seq<S.gseq){S.gseq=0;continue}
     const up=Date.now()/1000-j.now;
     for(const g of j.g){const d=decode(unhex(g[5]));if(!d.msg)continue;const key=d.msg.ch+"|"+d.msg.t+"|"+d.msg.from+"|"+d.msg.text;
       const m=S.chat.get(key);if(m){if(!g[2]){m.copies++;m.snr=m.snr==null?g[3]/4:Math.max(m.snr,g[3]/4);m.far=Math.max(m.far||0,g[4])}}
-      else{if(S.gseq&&!g[2])safe(()=>chatEvent(d.msg,g[4]));S.chat.set(key,{ch:d.msg.ch,t:d.msg.t||Math.floor(up+g[1]),from:d.msg.from,text:d.msg.text,tx:!!g[2],snr:g[2]?null:g[3]/4,hops:g[4],far:g[2]?0:g[4],copies:g[2]?0:1})}}
+      else{if(S.gseq&&!g[2])safe(()=>chatEvent(d.msg,g[4]));safe(()=>tmFeed(d.msg,g,!!S.gseq&&j.now-g[1]<180));S.chat.set(key,{ch:d.msg.ch,t:d.msg.t||Math.floor(up+g[1]),from:d.msg.from,text:d.msg.text,tx:!!g[2],snr:g[2]?null:g[3]/4,hops:g[4],far:g[2]?0:g[4],copies:g[2]?0:1})}}
     S.gseq=j.next;if(j.next>=j.seq)break}
   if(S.chat.size>800){const k=[...S.chat.keys()].slice(0,S.chat.size-800);k.forEach(x=>S.chat.delete(x))}}catch(e){}}
 function renderChat(){const sel=$("chsel"),names=chanKeys().map(c=>c.name);
@@ -2019,7 +2330,7 @@ function drawPt(){const bin=+$("ptbin").value||300,cnt=new Map();let lo=Infinity
   chart($("g-pt"),series,{min:0,dp:0})}
 // ================================================================ loop
 function safe(f){try{f()}catch(e){console.error("Hoptics:",e)}}
-function render(){safe(renderOverview);if(tab==="system"){safe(renderRegSrc);readPhm();readSched();renderHa()}if(tab==="graphs")safe(drawGraphs);if(tab==="nbrs"){safe(renderNbrs);safe(renderAdm)}if(tab==="packets")safe(renderPk);if(tab==="chat"){safe(renderChat);safe(renderDm);safe(renderRoom)}if(tab==="insights")safe(renderInsights);if(tab==="mqtt"){safe(renderMqtt);safe(renderFeed)};if(tab==="system"){safe(renderSystem);if(!S.roleDrawn){safe(renderRole);renderAlerts();renderStats();rgRead();readFwd();readHl();readTls();S.roleDrawn=1}}
+function render(){safe(renderOverview);if(tab==="system"){safe(renderRegSrc);readPhm();readSched();renderHa()}if(tab==="graphs")safe(drawGraphs);if(tab==="nbrs"){safe(renderNbrs);safe(renderAdm)}if(tab==="packets")safe(renderPk);if(tab==="chat"){safe(renderChat);safe(renderDm);safe(renderRoom)}if(tab==="team")safe(renderTeam);if(tab==="insights")safe(renderInsights);if(tab==="mqtt"){safe(renderMqtt);safe(renderFeed)};if(tab==="system"){safe(renderSystem);if(!S.roleDrawn){safe(renderRole);renderAlerts();renderStats();rgRead();readFwd();readHl();readTls();S.roleDrawn=1}}
   if(tab==="mqtt"&&!S.viewer){safe(mqFill);if(!S.lkRead){S.lkRead=1;readLink()}}if(tab==="graphs")safe(drawPt)}
 let started=false;
 async function start(){if(started)return;started=true;
