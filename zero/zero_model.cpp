@@ -31,6 +31,7 @@ enum : uint8_t {
     CMD_SET_ADVERT_NAME = 8, CMD_SYNC_NEXT_MESSAGE = 10, CMD_SET_RADIO_PARAMS = 11, CMD_SET_RADIO_TX_POWER = 12,
     CMD_RESET_PATH = 13, CMD_SET_ADVERT_LATLON = 14, CMD_DEVICE_QUERY = 22, CMD_GET_CONTACT_BY_KEY = 30, CMD_GET_CHANNEL = 31, CMD_SET_CHANNEL = 32,
     CMD_SET_OTHER_PARAMS = 38, CMD_GET_STATS = 56, CMD_SET_AUTOADD_CONFIG = 58, CMD_GET_AUTOADD_CONFIG = 59,
+    CMD_ADD_UPDATE_CONTACT = 9, CMD_REMOVE_CONTACT = 15, CMD_IMPORT_CONTACT = 18, RESP_CONTACT_MSG_RECV = 7, RESP_CHANNEL_MSG_RECV = 8,
     CMD_SET_PATH_HASH_MODE = 61, CMD_SEND_LOGIN = 26, CMD_SEND_STATUS_REQ = 27, CMD_SEND_BINARY_REQ = 50,
     RESP_OK = 0, RESP_ERR = 1, RESP_CONTACTS_START = 2, RESP_CONTACT = 3, RESP_END_OF_CONTACTS = 4, RESP_SELF_INFO = 5,
     RESP_SENT = 6, RESP_NO_MORE_MESSAGES = 10, RESP_DEVICE_INFO = 13, RESP_CONTACT_MSG_RECV_V3 = 16,
@@ -292,10 +293,18 @@ void ZeroModel::pump(uint32_t ms)
             queue(K_CHANNEL, frame({CMD_GET_CHANNEL, (uint8_t)flightId}), flightId);
         inFlight = false;
     }
+    while (!inFlight && !q.empty() && q.front().kind == K_APP && q.front().frame[0] == CMD_SYNC_NEXT_MESSAGE) {
+        q.pop_front(); // in turn, so the app's answers stay in the order it asked
+        appFetch();
+    }
     if (inFlight || q.empty())
         return;
     Cmd c = std::move(q.front());
     q.pop_front();
+    if (c.kind == K_APP && c.frame[0] == CMD_DEVICE_QUERY && c.frame.size() > 1) {
+        appVer = c.frame[1];
+        c.frame[1] = std::max(appVer, APP_VER); // the radio keeps one version for everyone: never below the screens'
+    }
     // the radio's private key and a factory reset are never reachable over the network: do those on USB.
     // Refused in turn, so the app's answers stay in the order it asked
     if (c.kind == K_APP && (c.frame[0] == 23 || c.frame[0] == 24 || c.frame[0] == 51)) {
@@ -310,7 +319,7 @@ void ZeroModel::pump(uint32_t ms)
     }
     inFlight = true;
     if (c.kind == K_APP)
-        appCmd = c.frame[0];
+        appFrame = c.frame;
     flightKind = c.kind;
     flightId = c.id;
     if (c.kind == K_RADIO)
@@ -496,8 +505,9 @@ void ZeroModel::onFrame(size_t link, const uint8_t *p, size_t n)
     Reader r(p, n);
     const uint8_t code = r.u8();
 
-    if (link == 0 && code >= 0x80)
-        appSend(p, n); // the phone app gets every push, as if it were talking to the radio itself
+    if (link == 0 && code >= 0x80 && code != PUSH_MSG_WAITING)
+        appSend(p, n); // the phone app gets every push, as if it were talking to the radio itself (a message is
+                       // announced once the Zero has it: appKeep)
     if (code == PUSH_LOG_RX_DATA) { // every packet the radio heard: the Live tab
         const int8_t snr4 = r.s8();
         const int8_t rssi = r.s8();
@@ -540,8 +550,7 @@ void ZeroModel::onFrame(size_t link, const uint8_t *p, size_t n)
 
     switch (code) {
     case PUSH_MSG_WAITING:
-        if (appFd < 0) // with a phone app on the relay, it fetches them (and the screens see each one go by)
-            queue(K_SYNC, frame({CMD_SYNC_NEXT_MESSAGE}));
+        queue(K_SYNC, frame({CMD_SYNC_NEXT_MESSAGE}));
         return;
     case PUSH_SEND_CONFIRMED: {
         const uint32_t ack = r.u32();
@@ -604,12 +613,9 @@ void ZeroModel::onFrame(size_t link, const uint8_t *p, size_t n)
         return; // an answer to someone else's command (a phone app on the same companion)
     if (flightKind == K_APP) { // the phone app's command: its answers go back to it
         appSend(p, n);
-        if (code == RESP_CONTACT_MSG_RECV_V3 || code == RESP_CHANNEL_MSG_RECV_V3) {
-            Reader m(p, n);
-            m.u8();
-            onMessageFrame(m, code); // the screens show it too
-        }
-        if (appCmd == CMD_GET_CONTACTS && (code == RESP_CONTACTS_START || code == RESP_CONTACT))
+        if (code == RESP_OK)
+            appChanged();
+        if (appFrame[0] == CMD_GET_CONTACTS && (code == RESP_CONTACTS_START || code == RESP_CONTACT))
             return; // more follow
         done();
         return;
@@ -696,9 +702,13 @@ void ZeroModel::onFrame(size_t link, const uint8_t *p, size_t n)
         if (!r.ok || idx >= 40)
             break;
         ChannelSlot &s = channels[idx];
+        const ChannelSlot was = s;
         safeText(s.name, sizeof(s.name), name, 32);
         memcpy(s.secret, secret, 16);
         s.set = s.name[0] != 0;
+        const bool gone = was.set && (!s.set || memcmp(was.secret, s.secret, 16)); // left or replaced in the phone app
+        if (ui && (gone || was.set != s.set || strcmp(was.name, s.name)))
+            ui->onChannelChanged(idx, gone);
         cver++;
         if (ui)
             ui->onContactsChanged();
@@ -706,6 +716,7 @@ void ZeroModel::onFrame(size_t link, const uint8_t *p, size_t n)
     }
     case RESP_CONTACT_MSG_RECV_V3:
     case RESP_CHANNEL_MSG_RECV_V3:
+        appKeep(p, n);
         onMessageFrame(r, code);
         queue(K_SYNC, frame({CMD_SYNC_NEXT_MESSAGE})); // there may be more
         break;
@@ -773,8 +784,12 @@ void ZeroModel::onFrame(size_t link, const uint8_t *p, size_t n)
     case RESP_OK:
         if (flightKind == K_RADIO) // the id is the repeat byte that frame carried
             clientRepeat = flightId != 0;
-        if ((flightKind == K_SETCHAN || flightKind == K_DELCHAN) && flightId < 40)
+        if ((flightKind == K_SETCHAN || flightKind == K_DELCHAN) && flightId < 40) {
             queue(K_CHANNEL, frame({CMD_GET_CHANNEL, (uint8_t)flightId}), flightId);
+            if (appFd >= 0 && ui) // MeshCore has no way to tell an app that the channels changed
+                ui->toast(flightKind == K_SETCHAN ? "Joined. The phone app shows it after it reconnects."
+                                                  : "Left. The phone app shows it until it reconnects.");
+        }
         break;
     case RESP_ERR:
         if ((flightKind == K_DM || flightKind == K_CHAN) && ui)
@@ -997,6 +1012,85 @@ void ZeroModel::appSend(const uint8_t *p, size_t n)
     appOut.insert(appOut.end(), f.begin(), f.end());
 }
 
+void ZeroModel::again(Kind k, std::vector<uint8_t> f, uint32_t id)
+{
+    for (const Cmd &c : q)
+        if (c.kind == k && c.id == id && c.frame == f)
+            return;
+    queue(k, std::move(f), id);
+}
+
+void ZeroModel::appKeep(const uint8_t *p, size_t n)
+{
+    // a repeater's answer to a command typed on the Zero is of no use to an app that comes along later
+    const bool cli = p[0] == RESP_CONTACT_MSG_RECV_V3 && n > 11 && p[11] == TXT_CLI;
+    if (appListen < 0 || (cli && appFd < 0))
+        return;
+    if (appBox.size() >= 256) // as many as MeshCore's own radios keep: the oldest goes
+        appBox.pop_front();
+    appBox.emplace_back(p, p + n);
+    const uint8_t waiting = PUSH_MSG_WAITING;
+    appSend(&waiting, 1);
+}
+
+void ZeroModel::appFetch()
+{
+    if (appFd < 0)
+        return; // it left with the question still waiting: the messages stay for the next one
+    if (appBox.empty()) {
+        const uint8_t none = RESP_NO_MORE_MESSAGES;
+        return appSend(&none, 1);
+    }
+    std::vector<uint8_t> f = std::move(appBox.front());
+    appBox.pop_front();
+    if (appVer < 3 && f.size() > 4) { // the older frames: no SNR and no two spare bytes, and codes of their own
+        f.erase(f.begin() + 1, f.begin() + 4);
+        f[0] = f[0] == RESP_CONTACT_MSG_RECV_V3 ? RESP_CONTACT_MSG_RECV : RESP_CHANNEL_MSG_RECV;
+    }
+    appSend(f.data(), f.size());
+}
+
+// the radio said OK to the app: whatever that changed is read back, so the screens show it too
+void ZeroModel::appChanged()
+{
+    const std::vector<uint8_t> &f = appFrame;
+    switch (f[0]) {
+    case CMD_SET_CHANNEL:
+        if (f.size() > 1 && f[1] < 40)
+            again(K_CHANNEL, frame({CMD_GET_CHANNEL, f[1]}), f[1]);
+        break;
+    case CMD_SET_ADVERT_NAME:
+    case CMD_SET_RADIO_PARAMS:
+    case CMD_SET_RADIO_TX_POWER:
+    case CMD_SET_ADVERT_LATLON:
+    case CMD_SET_OTHER_PARAMS:
+        again(K_START, frame({CMD_APP_START, APP_VER, 0, 0, 0, 0, 0, 0}));
+        if (f[0] == CMD_SET_RADIO_PARAMS) // whether it repeats is in the device's answer
+            again(K_DEVQ, frame({CMD_DEVICE_QUERY, APP_VER}));
+        break;
+    case CMD_SET_PATH_HASH_MODE:
+        again(K_DEVQ, frame({CMD_DEVICE_QUERY, APP_VER}));
+        break;
+    case CMD_SET_AUTOADD_CONFIG:
+        again(K_AUTOADD, frame({CMD_GET_AUTOADD_CONFIG}));
+        break;
+    case CMD_ADD_UPDATE_CONTACT:
+    case CMD_RESET_PATH:
+        if (f.size() >= 33) {
+            std::vector<uint8_t> g = frame({CMD_GET_CONTACT_BY_KEY});
+            g.insert(g.end(), f.begin() + 1, f.begin() + 33);
+            again(K_CONTACT, g);
+        }
+        break;
+    case CMD_REMOVE_CONTACT:
+    case CMD_IMPORT_CONTACT:
+        again(K_CONTACTS, frame({CMD_GET_CONTACTS}));
+        break;
+    default:
+        break;
+    }
+}
+
 void ZeroModel::appPoll()
 {
     if (appListen < 0)
@@ -1011,6 +1105,7 @@ void ZeroModel::appPoll()
         } else {
             appClose(); // one app at a time, like the radio itself: the newest wins
             appFd = c;
+            appVer = APP_VER;
             int one = 1;
             setsockopt(c, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
             if (ui)
@@ -1031,7 +1126,7 @@ void ZeroModel::appPoll()
         if (n < 0)
             break;
         appFramer.feed(b, (size_t)n, [&](const uint8_t *f, size_t len) {
-            if (appIn.size() < 32)
+            if (appIn.size() < 256) // apps ask for all 40 channels in one go
                 appIn.emplace_back(f, f + len);
         });
     }
@@ -1040,7 +1135,7 @@ void ZeroModel::appPoll()
     while (at < q.size() && q[at].kind == K_APP)
         at++;
     for (auto &f : appIn)
-        if (q.size() < 200)
+        if (q.size() < 456) // on top of the screens' own 200
             q.insert(q.begin() + (long)at++, Cmd{f, K_APP, 0});
     appIn.clear();
     while (appFd >= 0 && !appOut.empty()) {

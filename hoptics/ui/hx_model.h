@@ -386,6 +386,8 @@ class Ui
     virtual void onDelivered(uint32_t id, bool ok) = 0;
     virtual void onPacket(const Packet &p) = 0;
     virtual void onContactsChanged() = 0;
+    // a channel slot was read and differs from before; gone: what was in it left, or another took its place
+    virtual void onChannelChanged(uint8_t slot, bool gone) { (void)slot, (void)gone; }
     virtual void toast(const char *text) = 0;
     virtual void onHeard(uint32_t id, uint8_t observers) { (void)id, (void)observers; } // a channel message you sent, on the live feed
     // a channel message you sent, heard again on the radio as repeaters passed it on: copies heard so far, and the

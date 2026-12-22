@@ -1633,6 +1633,10 @@ void App::refreshChats(void)
             k.channel = ch.index;
             keys.push_back(k);
         }
+    // a channel the radio hasn't told us of, with something unread: shown, or its badge could never be cleared
+    for (auto &c : convs)
+        if (!c.key.dm && c.unread && std::find(keys.begin(), keys.end(), c.key) == keys.end())
+            keys.push_back(c.key);
     std::vector<const Conv *> dms;
     for (auto &c : convs)
         if (c.key.dm)
@@ -1649,8 +1653,14 @@ void App::refreshChats(void)
     for (auto &k : keys) {
         const Conv *cv = nullptr;
         for (auto &c : convs)
-            if (c.key == k)
+            if (c.key == k) {
+                if (!k.dm) { // a message can come before its channel's name has been read
+                    const std::string live = convTitle(k);
+                    if (live != "#channel" || c.title.empty())
+                        c.title = live;
+                }
                 cv = &c;
+            }
         lv_obj_t *r = plain(chatList);
         lv_obj_set_size(r, LV_PCT(100), 42);
         lv_obj_set_style_bg_color(r, C_CARD, 0);

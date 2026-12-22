@@ -110,6 +110,7 @@ jobs:
           bash zero/radio/test/run_unit.sh
           python3 zero/radio/test/sim_e2e.py zero/radio/build-asan/hoptics-radio-sim
           bash zero/radio/test/zero_e2e.sh /tmp/zero_e2e
+          RADIO=zero/radio/build-asan/hoptics-radio-sim python3 zero/radio/test/app_sync_e2e.py
 
       - uses: actions/upload-artifact@v4
         with:

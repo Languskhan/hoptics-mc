@@ -12,7 +12,7 @@
 #include <string>
 #include <vector>
 
-#define HZ_VERSION "0.15.5-beta" // the one place the version is set (build.sh reads it for the Download page)
+#define HZ_VERSION "0.15.6-beta" // the one place the version is set (build.sh reads it for the Download page)
 
 namespace hz
 {
@@ -284,7 +284,15 @@ class ZeroModel : public hx::Model
     Framer appFramer{'<'};
     std::vector<uint8_t> appOut;
     std::vector<std::vector<uint8_t>> appIn; // commands from the app, waiting for the queue
-    uint8_t appCmd = 0;                      // the app command in flight
+    std::vector<uint8_t> appFrame;           // the app command in flight
+    uint8_t appVer = 3;                      // the app's protocol version: before 3, messages come without their SNR
+    // messages for the app. The Zero fetches every message itself and keeps a copy here until the app asks, so one
+    // that was away gets what it missed, and one that has gone quiet never holds up the Zero's own
+    std::deque<std::vector<uint8_t>> appBox;
+    void appKeep(const uint8_t *p, size_t n);
+    void appFetch();   // the app's "next message", answered from appBox
+    void appChanged(); // the app changed something on the radio: read it back
+    void again(Kind k, std::vector<uint8_t> f, uint32_t id = 0); // queued, unless the same is waiting already
 };
 
 } // namespace hz
