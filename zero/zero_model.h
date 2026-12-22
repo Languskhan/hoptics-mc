@@ -12,7 +12,7 @@
 #include <string>
 #include <vector>
 
-#define HZ_VERSION "0.15.5-beta" // the one place the version is set (build.sh reads it for the Download page)
+#define HZ_VERSION "0.15.6-beta" // the one place the version is set (build.sh reads it for the Download page)
 
 namespace hz
 {
@@ -83,6 +83,12 @@ class ZeroModel : public hx::Model
     int joinHashChannel(const char *name) override;
     int addPrivateChannel(const char *name, const uint8_t key[16]) override;
     bool removeChannel(uint8_t index) override;
+    bool channelPrint(uint8_t index, uint8_t out[4]) const override;
+    bool channelTeamCode(uint8_t index, char out[34]) const override;
+    int chasquiLevel() const override { return 2; }   // Chasqui: markers, teammates on the map
+    bool chasquiPost() const override { return true; } // and the Zero can be the team's command post
+    bool fixedPosition(int32_t &lat, int32_t &lon) const override { return selfPosition(lat, lon); }
+    void teamLog(const char *who, const char *text) override;
     bool channelRemovable(uint8_t index) const override { return index < 40; } // not the Meshtastic chat
     void randomBytes(uint8_t *out, size_t n) override; // getrandom(): the kernel's generator
     // remote admin of a repeater or room server, through the companion (CMD_SEND_LOGIN / _STATUS_REQ / _BINARY_REQ)

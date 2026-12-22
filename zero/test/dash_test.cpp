@@ -150,7 +150,7 @@ int main() {
                 d.mouseMove((int)(r2() % 200000) - 100000, (int)(r2() % 200000) - 100000);
             if (!d.keysOn())
                 d.setKeys(true);
-            if (d.pageShown() < 0 || d.pageShown() > 5) // Deck, Nodes, Node, Messages, Insights, Packets
+            if (d.pageShown() < 0 || d.pageShown() > 6) // Deck, Nodes, Node, Messages, Insights, Packets, Team
                 fails++;
             pktPages += d.pageShown() == 5;
             nodes += d.pageShown() == 2;

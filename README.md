@@ -85,7 +85,8 @@ build by channel (Stable, Beta, Testing) and checks each file before it installs
   (asked first), answer a roll call, and see your teammates with their status, distance and direction. A teammate's
   NEED HELP wakes the radio with an alarm. An optional position beacon (off by default) sends every 5, 10 or 15 minutes,
   twice as far apart when the mesh is busy. The T-Deck Plus also shows markers, can drop its own, and puts teammates
-  and markers on the map. Nothing is sent unless you tap something (or switch the beacon on). How-to:
+  and markers on the map. Nothing is sent unless you tap something (or switch the beacon on). The Cardputer Zero has
+  it too, map first, on its own screen and on the TV, and can be the team's **command post**. How-to:
   [docs/CHASQUI.md](docs/CHASQUI.md).
 - **Settings** (the More tab): quick switches for Wi-Fi, Bluetooth, GPS and sound (tap to flip, hold for
   their page), then six categories, each showing what it's set to: **Radio** (presets or a custom radio, asked

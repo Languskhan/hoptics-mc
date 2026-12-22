@@ -1,13 +1,17 @@
-// Hoptics Chasqui, the runner's side: a team picture over the mesh only (no internet). The Hoptics P4 Console is the
-// command post; runners on Hoptics-MC handhelds share their status and position, answer roll calls and call for help.
+// Hoptics Chasqui: a team picture over the mesh only (no internet). A command post (the Hoptics P4 Console, Hoptics
+// Scope, or Hoptics Zero with its command post mode on) leads the team; runners on Hoptics-MC handhelds share their
+// status and position, answer roll calls and call for help. This is the runner's side everywhere, and the command
+// post's on a host that is postCapable(): the same rules and gaps as the console's chasqui.cpp.
 // Messages are chq_fmt.h (kept identical to the console's copy), one line each on a private MeshCore channel whose
-// 128-bit key is the team code. Nothing is sent unless the user taps something, or switched the position beacon on.
+// 128-bit key is the team code. Nothing is sent unless the user taps something, or switched the position beacon on
+// (a command post also greets each new runner by itself, as the console does).
 // No LVGL here: the screens (hx_ui_chasqui.inc) and the host tests (harness/chasqui) both drive it. Main loop only.
 // MIT licence, see LICENSE.
 #pragma once
 #include "chq_fmt.h"
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <string>
 
 namespace hx
@@ -35,6 +39,11 @@ class ChasquiHost
     virtual bool save(const std::string &data) = 0;
     virtual bool load(std::string &data) = 0;
     virtual void random(uint8_t *out, size_t n) = 0;               // the hardware RNG
+    // ---- a command post (Hoptics Zero). A device that can't be one leaves these as they are and pays nothing for it
+    virtual bool postCapable() { return false; }
+    virtual bool savePost(const std::string &data) { (void)data; return false; } // its own file: roles, markers, who was greeted
+    virtual bool loadPost(std::string &data) { (void)data; return false; }
+    virtual void dayLog(const char *who, const char *text) { (void)who, (void)text; } // the ops log's day file
 };
 
 class Chasqui
@@ -42,6 +51,10 @@ class Chasqui
   public:
     static constexpr int kRunners = 24, kMarks = 32;
     static constexpr uint32_t kGapMs = 3000, kPosGapMs = 20000, kAlarmGapMs = 60000;
+    // the command post's gaps, the console's: a roll call a minute, asking again 30 s, its own lines 10 s apart, the
+    // team's settings for newcomers 10 minutes apart, and at most 10 messages a minute, 1 s apart
+    static constexpr uint32_t kRollGapMs = 60000, kAgainGapMs = 30000, kAutoGapMs = 10000, kCfgGapMs = 600000;
+    static constexpr int kPerMinute = 10, kLog = 96, kQueue = 32;
     struct Runner {
         char name[32];
         uint8_t st;                // ST_*
@@ -52,6 +65,18 @@ class Chasqui
         uint16_t ansSeq;           // the last roll call it answered (0 none)
         uint32_t alarmMs;          // when its NEED HELP last sounded the alarm (0 never)
         char note[CHQ_NOTE];
+        bool post;                 // sent a roll call: a command post, not a runner who owes an answer
+        bool acked;                // this command post answered their call for help
+        bool going;                // you told them you're on the way
+        char by[24];               // a teammate on the way to them ("" none)
+        uint8_t role;              // RL_* (a command post's own label, never sent)
+    };
+    enum { RL_NONE = 0, RL_LEAD, RL_MEDIC, RL_SWEEP, RL_DRIVER, RL_N };
+    enum { LG_POS = 0, LG_STAT, LG_HELP, LG_ROLL, LG_ANS, LG_MARK, LG_REPORT, LG_TEAM };
+    struct Log {
+        uint32_t ms;
+        uint8_t kind;              // LG_*
+        char who[24], text[80];
     };
     struct Mark {
         char owner[32], id[4], label[25];
@@ -113,7 +138,30 @@ class Chasqui
     // ---- the team's quick reports (^U from the command post, or chq_fmt.h's defaults)
     int quickCount(void) const { return nq; }
     const chq_quick_t &quickAt(int i) const { return quick_[i < 0 || i >= nq ? 0 : i]; }
+    bool onMyWay(const char *name, char *err, size_t n); // ^K ENRT: you're going to a teammate who called for help
     uint8_t myStatus(void) const { return mySt; }
+
+    // ---- the command post (only where the host is postCapable(); elsewhere these refuse)
+    bool postCapable(void) const { return p != nullptr; }
+    bool post(void) const { return p && p->on && on(); }  // this radio is one of the team's command posts
+    bool owns(void) const { return post() && p->own; }    // it created the team: it names the buttons and the reports
+    bool create(const char *name, char *err, size_t n);   // a new team: a random key, this radio its command post
+    void setPost(bool on);                                // a team that was joined: act as a command post, or a runner
+    bool rollCall(char *err, size_t n);                   // one a minute
+    bool askAgain(char *err, size_t n);                   // the same roll call, by name, for those who haven't answered
+    uint16_t rollSeq(void) const { return p ? p->seq : 0; } // the team's latest roll call, whoever sent it (0 none)
+    int rollTotal(void) const;                            // runners asked (command posts aren't)
+    int rollMissing(void) const;                          // of those, not answered yet
+    bool answered(const Runner &u) const { return p && p->seq && u.ansSeq == p->seq; }
+    bool answerHelp(const char *name, char *err, size_t n); // ^K ACK: you have their call for help
+    void setRole(const char *name, uint8_t role);
+    static const char *roleName(uint8_t role);
+    const char *label(int slot) const { return slot >= 0 && slot < CHQ_LABELS ? labels_[slot] : ""; }
+    bool setLabels(const char in[CHQ_LABELS][CHQ_LABEL + 1], char *err, size_t n);
+    bool setQuicks(const chq_quick_t *in, int count, char *err, size_t n);
+    int logCount(void) const { return p ? p->ln : 0; }
+    const Log &logAt(int i) const { return p->log[(p->lh - 1 - i + 2 * kLog) % kLog]; } // newest first; i < logCount()
+    int queued(void) const { return p ? p->qn : 0; }      // lines waiting to go out by themselves
     // the status buttons' names: the command post's (^L, kept with the team) or the tokens. S1-S3 are only offered
     // once the command post has named them
     const char *stName(int st) const { return chq_st_name(labels_, st); }
@@ -169,6 +217,37 @@ class Chasqui
     double posLa = 0, posLo = 0; // where the last position went from (the smart beacon)
     bool posHave = false;
     uint32_t smartAt = 0;
+    // the command post's part, there only when the host can be one
+    struct Post {
+        bool on = false, own = false, dirty = false;
+        uint16_t seq = 0;
+        uint32_t rollAt = 0, againAt = 0, cfgAt = 0, autoAt = 0, saveAt = 0;
+        bool rolled = false, again = false, cfg = false, autoSent = false, lastAuto = false;
+        struct Role {
+            char name[32];
+            uint8_t role;
+        } roles[kRunners] = {};
+        int nroles = 0;
+        char greet[kRunners][32] = {};
+        int ngreet = 0;
+        char q[kQueue][150] = {};
+        int qh = 0, qn = 0;
+        Log log[kLog] = {};
+        int lh = 0, ln = 0;
+        uint32_t hist[kPerMinute] = {}; // when the last messages went out
+        int hh = 0, hn = 0;
+    };
+    std::unique_ptr<Post> p;
+    bool begin(const char *name, const uint8_t key[16], bool own, char *err, size_t n);
+    void logAdd(uint8_t kind, const char *who, const char *fmt, ...) __attribute__((format(printf, 4, 5)));
+    void push(const char *line);
+    void sendCfg(void);
+    void greetNew(const char *who);
+    bool named(void) const;       // the team has names of its own for the status buttons
+    bool quickCustom(void) const; // ... and quick reports
+    void savePost(void);
+    void loadPost(void);
+    void postTick(uint32_t now);
     void ackAdd(const char *t);
     void defaults(void);
     uint8_t busyPct = 0;

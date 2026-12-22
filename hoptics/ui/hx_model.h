@@ -325,6 +325,11 @@ class Model
     // Chasqui, the team page (hx_chasqui.h): 0 none, 1 compact (status, position, roll call, HELP, teammates),
     // 2 full (also markers, and teammates on the map)
     virtual int chasquiLevel() const { return 0; }
+    // the node can be a team's command post, as the P4 Console is (Hoptics Zero)
+    virtual bool chasquiPost() const { return false; }
+    // where the node was set to be, when it has no GPS fix: a command post that doesn't move
+    virtual bool fixedPosition(int32_t &lat, int32_t &lon) const { (void)lat, (void)lon; return false; }
+    virtual void teamLog(const char *who, const char *text) { (void)who, (void)text; } // a command post's day file
     // what the node adds to the page's data: hardware, load, the live feed's server, and the 24-hour history (only when
     // it has a newer sample than the page's, whose end time is 'histHave')
     virtual void webExtras(std::string &out, uint32_t histHave) const { (void)out, (void)histHave; }

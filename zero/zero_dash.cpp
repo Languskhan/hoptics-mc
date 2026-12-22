@@ -351,6 +351,7 @@ void Dashboard::build(bool split)
     buildMsgs();
     buildInsights();
     buildPackets();
+    buildTeam();
     lv_screen_load(scr);
     if (old)
         lv_obj_delete(old);
@@ -954,6 +955,8 @@ void Dashboard::tick(uint32_t ms)
         ptMovedAt = 0;
         lv_obj_add_flag(cursor, LV_OBJ_FLAG_HIDDEN);
     }
+    if (scr)
+        teamTick(ms);
     if (!scr || (int32_t)(ms - renderAt) < 1000)
         return;
     renderAt = ms;

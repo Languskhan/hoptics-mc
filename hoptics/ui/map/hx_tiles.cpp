@@ -294,6 +294,12 @@ TileMap &TileMap::get(void)
     return *inst;
 }
 
+TileMap &TileMap::second(void)
+{
+    static TileMap *inst = new TileMap();
+    return *inst;
+}
+
 void TileMap::setAllocator(void *(*alloc)(size_t), void (*release)(void *))
 {
     longAlloc = alloc;
@@ -1336,6 +1342,12 @@ bool packTile(uint8_t, uint32_t, uint32_t, Blob &) { return false; }
 
 void TileMap::flushIndex(bool) { indexDirty = false; }
 
+namespace
+{
+std::mutex hostFiles; // the saved tiles, shared by two views (TileMap::second()): one reads or writes at a time
+std::mutex hostNet;   // and one download at a time, over both
+} // namespace
+
 void TileMap::loadIndex(void)
 {
     if (indexLoaded)
@@ -1377,12 +1389,11 @@ void TileMap::loadIndex(void)
 
 bool TileMap::readSaved(uint8_t z, uint32_t x, uint32_t y, Blob &out, uint32_t &fetched, uint32_t &maxAge, char *etag)
 {
+    std::lock_guard<std::mutex> lk(hostFiles);
     auto it = std::find_if(saved.begin(), saved.end(), [&](const Saved &s) { return s.z == z && s.x == x && s.y == y; });
-    if (it == saved.end())
-        return false;
     char path[256];
     tilePath(path, sizeof(path), z, x, y);
-    FILE *f = fopen(path, "rb");
+    FILE *f = fopen(path, "rb"); // not in this view's list: the other view may have saved it since
     if (!f)
         return false;
     fseek(f, 0, SEEK_END);
@@ -1400,6 +1411,11 @@ bool TileMap::readSaved(uint8_t z, uint32_t x, uint32_t y, Blob &out, uint32_t &
     maxAge = h.maxAge;
     h.etag[sizeof(h.etag) - 1] = 0;
     strcpy(etag, h.etag);
+    if (it == saved.end() && saved.size() < kMaxSaved) {
+        const uint32_t bytes = (h.pngLen + (uint32_t)sizeof(SavedHeader) + kBlock - 1) / kBlock * kBlock;
+        saved.push_back({z, x, y, bytes});
+        savedBytes += bytes;
+    }
     return true;
 }
 
@@ -1423,6 +1439,7 @@ bool TileMap::save(uint8_t z, uint32_t x, uint32_t y, const uint8_t *pngData, si
     h.pngLen = (uint32_t)pngLen;
     if (etag && strlen(etag) < sizeof(h.etag))
         strcpy(h.etag, etag);
+    std::lock_guard<std::mutex> files(hostFiles);
     char path[256];
     tilePath(path, sizeof(path), z, x, y);
     FILE *f = fopen(path, "wb");
@@ -1444,6 +1461,7 @@ bool TileMap::save(uint8_t z, uint32_t x, uint32_t y, const uint8_t *pngData, si
 
 void TileMap::touchSaved(uint8_t z, uint32_t x, uint32_t y, uint32_t maxAge, const char *etag)
 {
+    std::lock_guard<std::mutex> files(hostFiles);
     char path[256];
     tilePath(path, sizeof(path), z, x, y);
     FILE *f = fopen(path, "r+b");
@@ -1721,7 +1739,12 @@ int TileMap::fetch(uint8_t z, uint32_t x, uint32_t y, const char *etag, Blob &ou
     snprintf(path, sizeof(path), "%s/%u/%u/%u.png", hostSource.c_str(), (unsigned)z, (unsigned)x, (unsigned)y);
     FILE *f = fopen(path, "rb");
     if (!f)
-        return hostAgent.empty() ? 404 : curlFetch(z, x, y, etag, out, newEtag, maxAge);
+    {
+        if (hostAgent.empty())
+            return 404;
+        std::lock_guard<std::mutex> one(hostNet);
+        return curlFetch(z, x, y, etag, out, newEtag, maxAge);
+    }
     char tag[48];
     snprintf(tag, sizeof(tag), "\"%u-%u-%u\"", (unsigned)z, (unsigned)x, (unsigned)y);
     maxAge = 7 * 24 * 3600;

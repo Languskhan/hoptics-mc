@@ -1,6 +1,7 @@
 // Hoptics Zero: the screens' model, backed by a MeshCore companion over a link. One command is in flight at a
 // time (the companion answers in order), so each answer belongs to the command that is waiting. MIT licence.
 #include "zero_model.h"
+#include "chq_fmt.h"
 #include <algorithm>
 #include <climits>
 #include <cctype>
@@ -1711,6 +1712,53 @@ bool ZeroModel::removeChannel(uint8_t index)
     channels[index] = ChannelSlot();
     cver++;
     return true;
+}
+
+// a channel's fingerprint: the start of SHA-256 of its key as the handhelds hash it (32 bytes, the last 16 zero)
+bool ZeroModel::channelPrint(uint8_t index, uint8_t out[4]) const
+{
+    if (index >= 40 || !channels[index].set || !channels[index].name[0])
+        return false;
+    uint8_t k[32] = {}, h[32];
+    memcpy(k, channels[index].secret, 16);
+    sha256(k, sizeof(k), h);
+    memcpy(out, h, 4);
+    explicit_bzero(k, sizeof(k));
+    explicit_bzero(h, sizeof(h));
+    return true;
+}
+
+// a private channel's key as a team code, for the Zero's own screen only
+bool ZeroModel::channelTeamCode(uint8_t index, char out[34]) const
+{
+    out[0] = 0;
+    if (index >= 40 || !channels[index].set || !channels[index].name[0])
+        return false;
+    chq_code_make(channels[index].secret, out);
+    return true;
+}
+
+// a command post's ops log: DATA/chasqui_log/YYYYMMDD.log, UTC, tab-separated, as the console writes to its card. 4 MB a
+// day at most, so a noisy team can't fill the card; nothing with --no-log
+void ZeroModel::teamLog(const char *who, const char *text)
+{
+    if (!logOn)
+        return;
+    const time_t t = time(nullptr);
+    tm g;
+    gmtime_r(&t, &g);
+    char name[24], line[160];
+    strftime(name, sizeof(name), "/%Y%m%d.log", &g);
+    const std::string d = path("chasqui_log");
+    mkdir(d.c_str(), 0700);
+    int fd = ::open((d + name).c_str(), O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC | O_NOFOLLOW, 0600);
+    if (fd < 0)
+        return;
+    struct stat sb;
+    const int n = snprintf(line, sizeof(line), "%02d:%02d:%02dZ\t%s\t%s\n", g.tm_hour, g.tm_min, g.tm_sec, who, text);
+    if (n > 0 && (size_t)n < sizeof(line) && fstat(fd, &sb) == 0 && sb.st_size < (4 << 20))
+        (void)!::write(fd, line, (size_t)n);
+    ::close(fd);
 }
 
 int ZeroModel::channelByName(const char *name) const
