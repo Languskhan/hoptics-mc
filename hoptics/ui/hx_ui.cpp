@@ -4919,6 +4919,19 @@ void App::mapZoom(float factor)
     lv_obj_invalidate(mapObj);
 }
 
+// a key's step across the map, a quarter of its shorter side: +1 is right / down, and the view stays on the world
+void App::mapPan(int dx, int dy)
+{
+    if (!mapObj || !mapFitted)
+        return; // no positions yet: there is no view to move
+    const double step = std::max<int32_t>(16, std::min(lv_obj_get_width(mapObj), lv_obj_get_height(mapObj)) / 4);
+    const double world = 256.0 * (double)(1u << mapZ);
+    mapCX = std::max(0.0, std::min(world, mapCX + dx * step));
+    mapCY = std::max(0.0, std::min(world, mapCY + dy * step));
+    mapScaleChanged();
+    lv_obj_invalidate(mapObj);
+}
+
 // a heard (or sent) packet: learn its links, and send a flight along its route
 void App::mapPacket(const Packet &pk)
 {
@@ -6164,6 +6177,15 @@ void App::key(uint32_t k)
             return;
         }
         setRail(false); // anything else: off the menu, and the key does what it does on the page
+    }
+    if (tab == T_MAP && !topOverlay()) { // the keys with the Zero's arrows on them (F up, X down, Z left, C right) move the map without fn
+        switch (k) {
+        case 'f': case 'F': return mapPan(0, -1);
+        case 'x': case 'X': return mapPan(0, 1);
+        case 'z': case 'Z': return mapPan(-1, 0);
+        case 'c': case 'C': return mapPan(1, 0);
+        default: break;
+        }
     }
     lv_obj_t *f = lv_group_get_focused(group);
     if (!keysUsed) {

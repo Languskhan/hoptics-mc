@@ -20,6 +20,7 @@ Install:  on the Zero itself (its terminal, or ssh pi@<the Zero's IP address>), 
 Keys (the Cardputer Zero's printed legends)
   fn + F / X / Z / C   up, down, left, right       OK (Enter)   select / send
   ESC                  back                         TAB          next item
+  F / X / Z / C        on the Map, without fn: move the map up, down, left, right (hold to keep moving)
   fn + 1..6 (F1-F6)    Home, Map, Live, Nodes, Chats, More
   fn + K (Home)        back to Home                 fn + L / M   page up / down
   fn + U / I           brightness down / up         any key      wakes the screen

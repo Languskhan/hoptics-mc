@@ -491,6 +491,10 @@ struct HarnessAccess {
     static lv_obj_t *siteBtn(App &a) { return a.siteBtn; }
     static lv_obj_t *siteOut(App &a) { return a.siteOut; }
     static int tab(App &a) { return a.tab; }
+    static double mapX(App &a) { return a.mapCX; }
+    static double mapY(App &a) { return a.mapCY; }
+    static int mapZ(App &a) { return a.mapZ; }
+    static void mapTo(App &a, double x, double y) { a.mapCX = x, a.mapCY = y, a.mapScaleChanged(); }
     static int sec(App &a) { return a.moreOpen; }
     static void askApply(App &a) { a.askApply(); }
     static bool asking(App &a) { return a.askBox && !lv_obj_has_flag(a.askBox, LV_OBJ_FLAG_HIDDEN); }
@@ -1364,6 +1368,42 @@ int main(int argc, char **argv)
     shot("18b_map_flight");
     pump(560);
     shot("18c_map_landing");
+    { // F X Z C (the Zero's arrow legends) move the map without fn: up, down, left, right, and it stays on the world
+        using HA = hx::HarnessAccess;
+#define PAN(c) do { if (!(c)) { printf("FAIL map pan: %s\n", #c); return 1; } } while (0)
+        const double x = HA::mapX(app), y = HA::mapY(app);
+        app.key('f');
+        PAN(HA::mapY(app) < y && HA::mapX(app) == x);
+        app.key('x');
+        PAN(HA::mapY(app) == y);
+        app.key('z');
+        PAN(HA::mapX(app) < x && HA::mapY(app) == y);
+        app.key('C'); // caps lock on
+        PAN(HA::mapX(app) == x && HA::tab(app) == hx::App::T_MAP);
+        for (int i = 0; i < 3; i++)
+            app.key('c');
+        pump(200);
+        for (int i = 0; i < 400 && !hoptics::TileMap::get().idle(); i++)
+            pump(10);
+        pump(50);
+        shot("18f_map_panned");
+        for (int i = 0; i < 3; i++)
+            app.key('z');
+        PAN(fabs(HA::mapX(app) - x) < 1e-6);
+        const double world = 256.0 * (1u << HA::mapZ(app));
+        for (int i = 0; i < 200000 && HA::mapX(app) > 0; i++)
+            app.key('z');
+        PAN(HA::mapX(app) == 0); // the edge of the world
+        for (int i = 0; i < 200000 && HA::mapY(app) < world; i++)
+            app.key('x');
+        PAN(HA::mapY(app) == world);
+        HA::mapTo(app, x, y);
+        app.selectTab(hx::App::T_HOME); // only on the map
+        app.key('f');
+        PAN(HA::mapY(app) == y);
+        app.selectTab(hx::App::T_MAP);
+#undef PAN
+    }
     // the arrows move freely on the map too: the zoom buttons are reached like any control, OK presses one
     app.key(hx::K_DOWN); // the first key only shows where the focus is: the + button
     app.key(hx::K_ENTER);
