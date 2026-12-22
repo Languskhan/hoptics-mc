@@ -42,6 +42,12 @@ class App : public Ui
     void onDelivered(uint32_t id, bool ok) override;
     void onPacket(const Packet &p) override;
     void onContactsChanged() override { dirtyContacts = true; }
+    void onChannelChanged(uint8_t slot, bool gone) override
+    {
+        if (gone)
+            dropConv(slot); // chats are kept by slot: these were the old channel's
+        dirtyChats = true;
+    }
     void toast(const char *text) override;
     void onHeard(uint32_t id, uint8_t observers) override;
     void onRepeated(uint32_t id, uint8_t repeats, uint8_t farHops) override;
