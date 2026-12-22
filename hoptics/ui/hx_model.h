@@ -315,6 +315,7 @@ class Model
     // and key: its slot. The key is only kept in the radio's channel table
     virtual int addPrivateChannel(const char *name, const uint8_t key[16]) { (void)name, (void)key; return -1; }
     virtual bool removeChannel(uint8_t index) { (void)index; return false; } // the slot is emptied, as the apps do
+    virtual bool channelRemovable(uint8_t index) const { (void)index; return true; } // false: not one of the radio's own slots
     // the first 4 bytes of SHA-256 of a channel's key: tells one channel from another of the same name
     virtual bool channelPrint(uint8_t index, uint8_t out[4]) const { (void)index, (void)out; return false; }
     // a private channel's 128-bit key as a Chasqui team code ("XXXX-...-XX"), to show on this screen only (never

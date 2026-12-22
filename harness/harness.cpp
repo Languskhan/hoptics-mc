@@ -213,6 +213,20 @@ class Fake : public hx::Model
         memcpy(teamKey, k, 16);
         return c.index;
     }
+    int joinHashChannel(const char *n) override
+    {
+        hx::Channel c;
+        c.index = (uint8_t)channels.size();
+        snprintf(c.name, sizeof(c.name), "%s%s", n[0] == '#' ? "" : "#", n);
+        for (const char *p = c.name + 1; *p; p++)
+            if (!(isdigit((unsigned char)*p) || islower((unsigned char)*p) || *p == '-'))
+                return -1;
+        for (auto &o : channels)
+            if (!strcmp(o.name, c.name))
+                return o.index;
+        channels.push_back(c);
+        return c.index;
+    }
     bool removeChannel(uint8_t i) override { if (i >= channels.size()) return false; channels.erase(channels.begin() + i); return true; }
     bool channelTeamCode(uint8_t, char out[34]) const override { chq_code_make(teamKey, out); return true; }
     bool channelPrint(uint8_t i, uint8_t out[4]) const override { if (i >= channels.size()) return false; memcpy(out, teamKey, 4); return true; }
@@ -553,6 +567,36 @@ struct HarnessAccess {
         a.selectTab(App::T_CHATS);
         a.openChat(k);
     }
+    // channels: the card in More > Messages
+    static void chanJoin(App &a, const char *name, const char *key)
+    {
+        lv_textarea_set_text(a.chanName, name);
+        lv_textarea_set_text(a.chanKeyIn, key);
+        lv_obj_send_event(a.chanJoin, LV_EVENT_CLICKED, nullptr);
+    }
+    static std::string chanKeyField(App &a) { return lv_textarea_get_text(a.chanKeyIn); }
+    static std::string toastText(App &a) { return lv_label_get_text(a.toastLbl); }
+    static lv_obj_t *chanRow(App &a, const char *has) // the row that says so, or null
+    {
+        for (uint32_t i = 0; i < lv_obj_get_child_count(a.chanList); i++) {
+            lv_obj_t *r = lv_obj_get_child(a.chanList, (int32_t)i);
+            lv_obj_t *l = lv_obj_check_type(r, &lv_label_class) ? r : lv_obj_get_child(r, 0);
+            if (l && strstr(lv_label_get_text(l), has))
+                return r;
+        }
+        return nullptr;
+    }
+    static size_t convLines(App &a, uint8_t ch)
+    {
+        for (const auto &c : a.convs)
+            if (!c.key.dm && c.key.channel == ch)
+                return c.lines.size();
+        return 0;
+    }
+    static lv_obj_t *chatsLast(App &a) { return lv_obj_get_child(a.chatList, -1); }
+    static void focusChat(App &a, int i) { lv_group_focus_obj(lv_obj_get_child(a.chatList, i)); }
+    static bool chatFocused(App &a, int i) { return lv_group_get_focused(a.group) == lv_obj_get_child(a.chatList, i); }
+    static void chanShow(App &a) { lv_obj_scroll_to_view_recursive(a.chanList, LV_ANIM_OFF); }
     // Chasqui
     static Chasqui &chq(App &a) { return *a.chq; }
     static void chqOpen(App &a) { a.openChq(); }
@@ -1089,6 +1133,58 @@ int main(int argc, char **argv)
     }
     app.key(hx::K_BACK);
     pump(100);
+    // channels: from Chats to the card, join, wrong names and keys, leave (pressed twice), and no old lines in a reused slot
+    {
+        using HA = hx::HarnessAccess;
+#define CHAN(c) do { if (!(c)) { printf("FAIL channels: %s (toast: %s)\n", #c, HA::toastText(app).c_str()); return 1; } } while (0)
+        app.selectTab(hx::App::T_CHATS);
+        // a message arriving builds the list again: the keys stay on the row they were on
+        for (int at : {1, -1}) {
+            HA::focusChat(app, at);
+            hx::Message nm;
+            nm.conv.channel = 0;
+            snprintf(nm.from, sizeof(nm.from), "Someone");
+            nm.text = "keep the row";
+            app.onMessage(nm);
+            HA::refreshChats(app);
+            CHAN(HA::chatFocused(app, at));
+        }
+        lv_obj_send_event(HA::chatsLast(app), LV_EVENT_CLICKED, nullptr);
+        pump(4500);
+        CHAN(HA::tab(app) == hx::App::T_MORE && HA::sec(app) == hx::App::M_MESSAGES);
+        shot("20d_channels");
+        const size_t n = model.channels.size();
+        HA::chanJoin(app, "", "");
+        HA::chanJoin(app, "Bad Name", "");
+        HA::chanJoin(app, "camp", "12ab"); // a key cut short
+        CHAN(model.channels.size() == n);
+        HA::chanJoin(app, "campsite", "");
+        CHAN(model.channels.size() == n + 1 && HA::chanRow(app, "Leave #campsite"));
+        const uint8_t slot = model.channels.back().index;
+        hx::Message mm;
+        mm.conv.channel = slot;
+        snprintf(mm.from, sizeof(mm.from), "Someone");
+        mm.text = "for the old channel";
+        app.onMessage(mm);
+        CHAN(HA::convLines(app, slot) == 1);
+        CHAN(!lv_obj_has_flag(HA::chanRow(app, "Public"), LV_OBJ_FLAG_CLICKABLE)); // Public stays
+        lv_obj_send_event(HA::chanRow(app, "Leave #campsite"), LV_EVENT_CLICKED, nullptr);
+        CHAN(model.channels.size() == n + 1 && HA::chanRow(app, "Press again to leave")); // asked first
+        HA::chanShow(app);
+        pump(4500);
+        shot("20e_channel_leave");
+        lv_obj_send_event(HA::chanRow(app, "Press again to leave"), LV_EVENT_CLICKED, nullptr);
+        CHAN(model.channels.size() == n && !HA::chanRow(app, "campsite") && HA::convLines(app, slot) == 0);
+        app.onMessage(mm); // a late one for the empty slot
+        HA::chanJoin(app, "camp", "00112233445566778899AABBccddeeff");
+        CHAN(model.channels.size() == n + 1 && model.channels.back().index == slot && HA::convLines(app, slot) == 0);
+        CHAN(HA::chanKeyField(app).empty() && model.teamKey[10] == 0xAA && model.teamKey[15] == 0xFF);
+        lv_obj_send_event(HA::chanRow(app, "Leave #camp"), LV_EVENT_CLICKED, nullptr);
+        lv_obj_send_event(HA::chanRow(app, "Press again to leave"), LV_EVENT_CLICKED, nullptr);
+        CHAN(model.channels.size() == n);
+        pump(4500);
+#undef CHAN
+    }
     // managing a repeater: its node page, Manage, log in, then each page
     {
         using HA = hx::HarnessAccess;

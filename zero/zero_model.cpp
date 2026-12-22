@@ -288,6 +288,8 @@ void ZeroModel::pump(uint32_t ms)
         // no answer (a phone app may own the companion, or it dropped the command): give up on this one
         if ((flightKind == K_DM || flightKind == K_CHAN) && ui)
             ui->onDelivered(flightId, false);
+        if (flightKind == K_DELCHAN) // hidden already: ask whether the radio still has it
+            queue(K_CHANNEL, frame({CMD_GET_CHANNEL, (uint8_t)flightId}), flightId);
         inFlight = false;
     }
     if (inFlight || q.empty())
@@ -771,7 +773,7 @@ void ZeroModel::onFrame(size_t link, const uint8_t *p, size_t n)
     case RESP_OK:
         if (flightKind == K_RADIO) // the id is the repeat byte that frame carried
             clientRepeat = flightId != 0;
-        if (flightKind == K_SETCHAN && flightId < 40)
+        if ((flightKind == K_SETCHAN || flightKind == K_DELCHAN) && flightId < 40)
             queue(K_CHANNEL, frame({CMD_GET_CHANNEL, (uint8_t)flightId}), flightId);
         break;
     case RESP_ERR:
@@ -779,7 +781,12 @@ void ZeroModel::onFrame(size_t link, const uint8_t *p, size_t n)
             ui->onDelivered(flightId, false);
         else if (flightKind == K_CHANNEL && flightId < 40)
             channels[flightId] = ChannelSlot(); // no such slot
-        else if (flightKind == K_SETCHAN) {
+        else if (flightKind == K_DELCHAN) {
+            if (flightId < 40) // still there: read it back so it shows again
+                queue(K_CHANNEL, frame({CMD_GET_CHANNEL, (uint8_t)flightId}), flightId);
+            if (ui)
+                ui->toast("The radio didn't remove that channel");
+        } else if (flightKind == K_SETCHAN) {
             if (flightId < 40) {
                 channels[flightId] = ChannelSlot(); // shown at once when asked: not there after all
                 cver++;
@@ -1668,6 +1675,42 @@ int ZeroModel::addChannelKey(const char *name, const uint8_t secret[16])
     c.set = true;
     cver++;
     return freeSlot;
+}
+
+// a private channel typed in by hand, with the same answers as the handhelds' (hx_model.h)
+int ZeroModel::addPrivateChannel(const char *name, const uint8_t key[16])
+{
+    if (!radioUp() || !name || !name[0] || strlen(name) > 31)
+        return -1;
+    // never a key anyone can read: all zeros (an empty slot's), or Public's published one
+    static const uint8_t PUBLIC_KEY[16] = {0x8b, 0x33, 0x87, 0xe9, 0xc5, 0xcd, 0xea, 0x6a, 0xc9, 0xe5, 0xed, 0xba, 0xa1, 0x15, 0xcd, 0x72};
+    uint8_t any = 0;
+    for (int b = 0; b < 16; b++)
+        any |= key[b];
+    if (!any || !memcmp(key, PUBLIC_KEY, 16))
+        return -3;
+    for (int i = 0; i < 40; i++) {
+        if (!channels[i].set)
+            continue;
+        const bool sameKey = !memcmp(channels[i].secret, key, 16), sameName = !strcmp(channels[i].name, name);
+        if (sameKey || sameName)
+            return sameKey && sameName ? i : sameKey ? -3 : -2;
+    }
+    return addChannelKey(name, key);
+}
+
+// the slot is emptied as the apps do it: no name, a key of zeros. Gone from the screens at once; the read-back
+// confirms it, or brings it back if the radio refused
+bool ZeroModel::removeChannel(uint8_t index)
+{
+    if (!radioUp() || index >= 40 || !channels[index].set || q.size() > 200)
+        return false;
+    std::vector<uint8_t> f = frame({CMD_SET_CHANNEL, index});
+    f.insert(f.end(), 32 + 16, 0);
+    queue(K_DELCHAN, f, index);
+    channels[index] = ChannelSlot();
+    cver++;
+    return true;
 }
 
 int ZeroModel::channelByName(const char *name) const

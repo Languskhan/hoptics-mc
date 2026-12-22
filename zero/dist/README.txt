@@ -30,6 +30,7 @@ Keys (the Cardputer Zero's printed legends)
   ctrl + R             my contact QR (scan it with the MeshCore app to add this radio)
   ctrl + S             scan a MeshCore contact or channel QR with the camera (asks before adding)
   ctrl + F             field flasher
+  Channels: Chats > Add or remove channels (or More > Messages) joins a #channel or a private one, and leaves one
   ctrl + W             RTL-SDR waterfall
   ctrl + D             the TV: Hoptics or the Pi desktop (see "The TV and the Pi desktop" below)
   ctrl + T             the Zero's keys drive the TV dashboard, or come back (see "Using the TV" below)

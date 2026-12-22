@@ -12,7 +12,7 @@
 #include <string>
 #include <vector>
 
-#define HZ_VERSION "0.15.3-beta" // the one place the version is set (build.sh reads it for the Download page)
+#define HZ_VERSION "0.15.4-beta" // the one place the version is set (build.sh reads it for the Download page)
 
 namespace hz
 {
@@ -81,6 +81,9 @@ class ZeroModel : public hx::Model
     bool setSetting(const char *key, int32_t value) override;
     bool contactKeyHex(const uint8_t key[6], char out[65]) const override;
     int joinHashChannel(const char *name) override;
+    int addPrivateChannel(const char *name, const uint8_t key[16]) override;
+    bool removeChannel(uint8_t index) override;
+    bool channelRemovable(uint8_t index) const override { return index < 40; } // not the Meshtastic chat
     void randomBytes(uint8_t *out, size_t n) override; // getrandom(): the kernel's generator
     // remote admin of a repeater or room server, through the companion (CMD_SEND_LOGIN / _STATUS_REQ / _BINARY_REQ)
     uint32_t remoteLogin(const uint8_t key[6], const char *password) override;
@@ -163,11 +166,11 @@ class ZeroModel : public hx::Model
         uint8_t secret[16] = {};
         bool set = false;
     };
-    enum Kind : uint8_t { K_DEVQ, K_START, K_CONTACTS, K_CONTACT, K_CHANNEL, K_SYNC, K_STATS, K_DM, K_CHAN, K_OK, K_SETCHAN, K_APP, K_AUTOADD, K_REMOTE, K_RADIO };
+    enum Kind : uint8_t { K_DEVQ, K_START, K_CONTACTS, K_CONTACT, K_CHANNEL, K_SYNC, K_STATS, K_DM, K_CHAN, K_OK, K_SETCHAN, K_APP, K_AUTOADD, K_REMOTE, K_RADIO, K_DELCHAN };
     struct Cmd {
         std::vector<uint8_t> frame;
         Kind kind;
-        uint32_t id = 0; // K_DM / K_CHAN: the screen's id; K_CHANNEL / K_SETCHAN: the slot
+        uint32_t id = 0; // K_DM / K_CHAN: the screen's id; K_CHANNEL / K_SETCHAN / K_DELCHAN: the slot
     };
     struct PendingAck {
         uint32_t ack, id, deadline;
