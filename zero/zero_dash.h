@@ -5,7 +5,7 @@
 // Pages: Deck (that layout, every tile, row and chart clickable), Nodes (every node heard, sorted and filtered), a
 // Node page (24 h of signal, how it reaches you, details, actions) for MeshCore and Meshtastic nodes alike, Messages,
 // Insights (six charts in two views), and Packets (the last 24 hours' packets behind whatever chart part was clicked,
-// each one opened down to its bytes).
+// each one opened down to its bytes), and Team (a Chasqui team on a map to drag, zoom and click, its list and log).
 // Controls: a USB or Bluetooth mouse (a pointer), and keys: ctrl+T hands the keyboards (the Zero's own included) to
 // the TV and back. Arrows move a highlight to the nearest control that way, OK clicks, ESC goes back, TAB steps.
 // MIT licence, see LICENSE.
@@ -13,6 +13,7 @@
 #include "hx_model.h"
 #include "zero_wf.h"
 #include "zero_insights.h"
+#include "zero_teammap.h"
 #include "lvgl.h"
 #include <array>
 #include <deque>
@@ -80,6 +81,11 @@ class Dashboard
     std::function<std::vector<ChatItem>(size_t max)> chats; // newest first
     // a chat's newest lines, oldest first; read: shown on the TV, so its unread count clears. False: no such chat
     std::function<bool(const hx::ConvKey &k, size_t max, bool read, std::vector<ChatLine> &out)> chatLines;
+    // the Chasqui team (set by main before begin()): its engine, shared with the Zero's own screen, and its trails
+    hx::App *app = nullptr;
+    TeamTrails *trails = nullptr;
+    void openTeamForTest() { show(P_TEAM); }
+    std::string teamTextForTest() const; // what the Team page says, line by line
     void openMessages(int pr = -1); // the Messages page: the newest chat with unread messages (of MC / MT), else the newest
     // for tests: the page shown and the control with the highlight
     int pageShown() const { return page; }
@@ -261,7 +267,7 @@ class Dashboard
     uint32_t sum24(const std::array<uint32_t, 24> &a, uint32_t hour) const;
 
     // ---- pages and controls (zero_dash_pages.cpp) ----
-    enum Page { P_DECK = 0, P_NODES, P_NODE, P_MSGS, P_INSIGHTS, P_PKTS, P_COUNT };
+    enum Page { P_DECK = 0, P_NODES, P_NODE, P_MSGS, P_INSIGHTS, P_PKTS, P_TEAM, P_COUNT };
     void buildHeader();
     void deckControls(); // the Deck's tiles, rows and charts made clickable, and its chart buttons
     void buildNodes();
@@ -289,7 +295,7 @@ class Dashboard
     std::vector<std::unique_ptr<std::function<void()>>> actions, oldActions;
     lv_obj_t *focused = nullptr;
     bool keys = false;
-    lv_obj_t *keysChip = nullptr, *tabs[4] = {};
+    lv_obj_t *keysChip = nullptr, *tabs[5] = {};
     // the pointer
     lv_indev_t *ptr = nullptr;
     lv_obj_t *cursor = nullptr;
@@ -338,6 +344,36 @@ class Dashboard
     std::array<lv_obj_t *, kMsgLines> mLine{};
     lv_obj_t *mTitle = nullptr, *mSub = nullptr, *mEmpty = nullptr, *mReply = nullptr;
     std::string mSig; // what the page last showed: drawn again only when it changes
+    // the Team page (zero_dash_team.cpp)
+    static constexpr int kTeamRows = 7, kTeamLog = 8;
+    enum TeamPick { TP_NONE, TP_STATUS, TP_REPORT, TP_MARK, TP_PLACE, TP_HELP };
+    void buildTeam();
+    void renderTeam(bool force);
+    void teamTick(uint32_t ms);
+    bool teamKey(Key k);        // true: the map has the keys, and took this one
+    void teamOpenPick(int what);
+    void teamPicked(int i);
+    void teamMapClick();
+    void teamNext(int dir);
+    void teamSelect(const std::string &name, bool centre);
+    void teamPlace(double la, double lo);
+    void teamDid(bool ok, const std::string &okText, const char *err);
+    std::unique_ptr<TeamMap> tMap;
+    lv_obj_t *tEmpty = nullptr, *tBody = nullptr, *tTitle = nullptr, *tNote = nullptr, *tMore = nullptr;
+    struct TeamRow {
+        lv_obj_t *row = nullptr, *dot = nullptr, *name = nullptr, *st = nullptr, *sub = nullptr;
+    };
+    std::array<TeamRow, kTeamRows> tRows{};
+    std::vector<std::string> tNames; // the teammate each row shows
+    std::array<lv_obj_t *, kTeamLog> tLog{}, tLogAt{};
+    lv_obj_t *tAlarm = nullptr, *tAlarmT = nullptr, *tAlarmS = nullptr, *tAlarmB[4] = {};
+    lv_obj_t *tCard = nullptr, *tCardT = nullptr, *tCardS = nullptr, *tCardB[4] = {};
+    lv_obj_t *tPick = nullptr, *tPickT = nullptr, *tPickB[9] = {}, *tRoll = nullptr, *tAgain = nullptr, *tHelp = nullptr;
+    int tPickWhat = TP_NONE, tKind = 0, tFirst = 0, tMoved = 0;
+    bool tMapKeys = false;      // OK on the map: the arrows move it until ESC
+    std::string tAlarmFor;      // the call for help on the banner
+    uint32_t tAlarmGone = 0;    // the call it was closed at (Chasqui::helpCount())
+    uint32_t tVer = 0, tAt = 0, tNoteAt = 0;
     // Insights: three charts, their data built again at most every 5 s while the page shows (set() skips unchanged)
     void buildInsights();
     void renderInsights(bool force);

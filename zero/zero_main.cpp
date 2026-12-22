@@ -30,6 +30,7 @@
 #include "zero_fb.h"
 #include "zero_model.h"
 #include "zero_text.h"
+#include "zero_team.h"
 #include "zero_tools.h"
 
 #include <algorithm>
@@ -375,6 +376,7 @@ char symChar(int code, bool symOn)
 }
 
 int gBright = 200;
+hz::TeamPage *gTeam = nullptr; // the Chasqui team page, over the screens
 hz::Tools *gTools = nullptr; // the Zero's own tools (QR, scan, flasher): they take the keys while one is open
 
 // a key for the screens, unless one of the tools has it
@@ -382,8 +384,8 @@ void toApp(hx::App &app, uint32_t k)
 {
     if (gTools && gTools->open())
         gTools->key(k);
-    else
-        app.key(k);
+    else if (!(gTeam && gTeam->isOpen() && app.ready() && !app.asking() && gTeam->key(k)))
+        app.key(k); // a question on the screen, the lock and a dark screen come before the team page
 }
 
 // one key press (or auto-repeat) -> the screens
@@ -469,6 +471,14 @@ void onKey(hx::App &app, hz::ZeroModel &model, int code, bool zeroKbd = false)
             return toApp(app, gShift ? K_ADVERT_FLOOD : K_ADVERT);
         if (code == KEY_P)
             return toApp(app, K_QUICK);
+        if (code == KEY_G && gTeam && (!gTools || !gTools->open())) { // the Chasqui team
+            app.stayAwake();
+            if (gTeam->isOpen())
+                return gTeam->close();
+            if (app.team() && app.team()->on())
+                return gTeam->open();
+            return app.toast("Not on a team: More > Messages > CHASQUI TEAM");
+        }
         if (gTools && !gTools->open()) {
             if (code == KEY_R)
                 return gTools->showQr();
@@ -529,11 +539,15 @@ void readKeys(hx::App &app, hz::ZeroModel &model)
         ssize_t n = read(gKbds[i].fd, ev, sizeof(ev));
         if (n < 0 && errno != EAGAIN && errno != EINTR) { // unplugged (a USB or Bluetooth keyboard)
             close(gKbds[i].fd);
+            if (gTeam)
+                gTeam->helpUp(); // its H can't be let go any more: ask, never send
             gKbds.erase(gKbds.begin() + (long)i);
             continue;
         }
         for (ssize_t j = 0; n > 0 && j < n / (ssize_t)sizeof(input_event); j++) {
             const input_event &e = ev[j];
+            if (e.type == EV_SYN && e.code == SYN_DROPPED && gTeam)
+                gTeam->helpUp(); // the kernel lost events, perhaps the H key coming up: ask, never send
             if (gKbds[i].mouse && gDash) {
                 // a move comes as X and Y events closed by a report: added up and moved once per report, so a
                 // diagonal moves as one step (and is sped up as one)
@@ -595,6 +609,20 @@ void readKeys(hx::App &app, hz::ZeroModel &model)
             case KEY_LEFTMETA:
             case KEY_RIGHTMETA: continue;
             default: break;
+            }
+            // the team page's H: how long it is held matters (NEED HELP at once after 1.5 s), so its press and its
+            // release are told apart here
+            if (e.code == KEY_H && gTeam && gTeam->isOpen()) {
+                if (e.value == 0) {
+                    gTeam->helpUp();
+                    continue;
+                }
+                if (gTeam->wantsHelpKey() && !gCtrl && !gAlt && !gSym && !gSymOnce && !gSymLock && app.ready() && !app.asking() &&
+                    !(gTools && gTools->open()) && !(gDash && gDash->keysOn())) {
+                    if (e.value == 1)
+                        app.stayAwake(), gTeam->helpDown(monoMs());
+                    continue;
+                }
             }
             if (e.value == 1 || e.value == 2) // press and auto-repeat
                 onKey(app, model, e.code, gKbds[i].zero);
@@ -841,6 +869,12 @@ int main(int argc, char **argv)
     static hz::Tools tools(model, dataDir, fwDir, alertsCfg);
     gTools = &tools;
 
+    // the Chasqui team page, and what the TV's shares with it
+    static hz::TeamTrails trails;
+    static hz::TeamPage team(model, app, trails);
+    gTeam = &team;
+    app.onTeamPage = [] { gTeam->open(); };
+
     // the TV: its own dashboard (a second LVGL display), or the same screens mirrored
     gMirror = hdmiMirror;
     static hz::Dashboard dash(model);
@@ -892,6 +926,8 @@ int main(int argc, char **argv)
         dash.keysChanged = [](bool on) {
             gApp->toast(on ? "Keys on the TV: arrows, OK, ESC. ctrl+T gives them back." : "Keys back on the Zero.");
         };
+        dash.app = &app;
+        dash.trails = &trails;
         dash.begin(tv, dataDir);
         gDash = &dash;
         dashOn = true;
@@ -961,6 +997,15 @@ int main(int argc, char **argv)
                                : c == 'e' ? K::K_OK : c == 'b' ? K::K_BACK : K::K_TAB);
                     continue;
                 }
+                static bool typed = false; // after '~': the next one as typed, not as a test key ('{', '}': H down, up)
+                if (typed || c == '~') {
+                    if (typed && c == '{') gTeam->helpDown(monoMs());
+                    else if (typed && c == '}') gTeam->helpUp();
+                    else if (typed) toApp(app, (uint32_t)(unsigned char)c);
+                    typed = !typed;
+                    continue;
+                }
+                if (c == 'G') { gTeam->isOpen() ? gTeam->close() : gTeam->open(); continue; }
                 if (c == 'T' && gDash) { gDash->setKeys(!gDash->keysOn()); continue; }
                 if (c == '[' && gDash) { gDash->mouseButton(true); continue; }
                 if (c == ']' && gDash) { gDash->mouseButton(false); continue; }
@@ -1036,6 +1081,9 @@ int main(int argc, char **argv)
                 dash.setSdr(sdr.running(), sdr.center, sdr.rate);
         }
         app.loop(ms);
+        if (app.team() && app.team()->on())
+            trails.note(*app.team());
+        team.tick(monoMs());
         if (dashOn)
             dash.tick(ms);
         // once, after the TV settled: a TV whose EDID can't show the framebuffer gets a cropped dashboard. Tell how

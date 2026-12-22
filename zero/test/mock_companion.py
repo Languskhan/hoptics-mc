@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """A stand-in MeshCore companion (like Hoptics Radio on 127.0.0.1:5000) for testing Hoptics Zero on a PC.
-   mock_companion.py [port] [--hostile]   --hostile also sends junk and malformed frames between the good ones."""
+   mock_companion.py [port] [--hostile] [--team]   --hostile also sends junk and malformed frames between the good ones."""
 import socket, struct, sys, time, threading, os, random, hashlib
 
 PORT = int(sys.argv[1]) if len(sys.argv) > 1 and sys.argv[1].isdigit() else 5055
 HOSTILE = "--hostile" in sys.argv
+TEAM = "--team" in sys.argv  # a made-up Chasqui team, "Ridge-7", on channel 4: it reports in, answers roll calls
 
 def out(code, body=b""):
     p = bytes([code]) + body
@@ -34,6 +35,17 @@ CHANNELS = {  # slot: name and key, as CMD_SET_CHANNEL leaves them
     2: name32("smf") + bytes(range(16)),
     3: name32("#alerts") + hashlib.sha256(b"#alerts").digest()[:16],
 }
+TEAM_KEY = bytes((0xC3 ^ (i * 41)) & 255 for i in range(16))
+if TEAM:
+    CHANNELS[4] = name32("Ridge-7") + TEAM_KEY
+def team(who, text, hops=1):  # a Chasqui line from a teammate
+    return out(17, bytes([24, 0, 0, 4, hops, 0]) + struct.pack("<I", int(time.time())) + f"{who}: {text}".encode())
+TEAM_LINES = [("Ridge Console", "^S OK command post up"), ("Mara", "^P 38.69000,-121.19500 MOVE"), ("Mara", "^P 38.69700,-121.18800 MOVE"),
+    ("Mara", "^P 38.70120,-121.18050 MOVE"), ("Ana", "^P 38.68300,-121.17400 MOVE"), ("Ana", "^P 38.68920,-121.16240 MOVE"),
+    ("Kai", "^P 38.66350,-121.18810 RALLY"), ("Ridge Console", "^P 38.67100,-121.16600 OK"),
+    ("Ridge Console", "^M a1z WATER 38.68400,-121.17900 Spring by the oak"), ("Ridge Console", "^M c7k HAZ 38.69900,-121.19500 Washout"),
+    ("Ridge Console", "^M r2p RALLY 38.67600,-121.17200 Lower lot"), ("Tomas", "^P 38.67810,-121.20530 OK"), ("Ridge Console", "^R 41"),
+    ("Tomas", "^H 38.67810,-121.20530 twisted ankle")]
 inbox = [
     out(17, bytes([40, 0, 0, 0, 2, 0]) + struct.pack("<I", NOW - 60) + b"Trail Tracker: Summit reached, all good"),
     out(16, bytes([-20 & 0xff, 0, 0]) + bytes([0x33] * 6) + bytes([1, 0]) + struct.pack("<I", NOW - 30) + b"Hey Bluffs, testing the Zero?"),
@@ -68,7 +80,10 @@ def handle(c):
                     send(out(0x88, bytes([0, 0, 0x11, 0xFF])))                    # bad path length
                     send(out(3, bytes(10)))                                       # short contact
                     send(out(17, bytes([0, 0, 0, 99, 0xFF, 0]) + b"\x01\x02\xff\xfe" + os.urandom(150)))
-                if i % 5 == 0:
+                if TEAM and i == 3:
+                    inbox.extend(team(w, t, 1 + k % 3) for k, (w, t) in enumerate(TEAM_LINES))
+                    send(out(0x83))
+                if i % 5 == 0 and not TEAM:
                     inbox.append(out(17, bytes([12, 0, 0, 0, 3, 0]) + struct.pack("<I", int(time.time())) + f"Dennis Mobile: ping {i}".encode()))
                     send(out(0x83))
             except OSError:
@@ -121,7 +136,12 @@ def handle(c):
                     send(out(0x82, struct.pack("<II", a, 1500)))
                 threading.Thread(target=confirm, daemon=True).start()
             elif cmd == 3:
-                print("channel send:", f[2], f[7:].decode(errors="replace"), flush=True)
+                said = f[7:].decode(errors="replace")
+                print("channel send:", f[2], said, flush=True)
+                if TEAM and f[2] == 4 and said.startswith("^R ") and len(said.split()) == 2:
+                    inbox.append(team("Ana", f"^A {said.split()[1]} MOVE 38.68920,-121.16240", 2))
+                    inbox.append(team("Mara", f"^A {said.split()[1]} MOVE", 2))
+                    send(out(0x83))
                 send(out(0))
             elif cmd in (7, 8, 11, 12, 13, 61):
                 print("cmd", cmd, f.hex(), flush=True)

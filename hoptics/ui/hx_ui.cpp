@@ -2346,7 +2346,8 @@ void App::onMessage(const Message &raw)
     hxtext::cleanInto(raw.from, sizeof(raw.from), msg.from, sizeof(msg.from), false);
     const std::string cleanText = hxtext::clean(raw.text, 1024, true);
     msg.text = raw.text ? cleanText.c_str() : nullptr;
-    if (isBlocked(msg.conv, msg.from))
+    // a Chasqui team's channel is never filtered, as on the P4 Console: a teammate's NEED HELP must always arrive
+    if (!(!msg.conv.dm && isTeamChannel(msg.conv.channel)) && isBlocked(msg.conv, msg.from))
         return; // blocked: no line, no sound, no notice
     Conv &c = conv(msg.conv);
     c.title = convTitle(msg.conv);

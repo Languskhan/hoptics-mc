@@ -14,7 +14,8 @@ struct App::ChqHost : ChasquiHost {
     bool myPos(double &la, double &lo) override
     {
         int32_t x, y;
-        if (!a.m.gpsFix(x, y))
+        // a command post needn't move: without a fix it is where the node was set to be, as on the console
+        if (!a.m.gpsFix(x, y) && !(a.chq && a.chq->post() && a.m.fixedPosition(x, y)))
             return false;
         la = x / 1e6, lo = y / 1e6;
         return true;
@@ -43,7 +44,19 @@ struct App::ChqHost : ChasquiHost {
     bool save(const std::string &d) override { return a.m.saveData("chasqui", d); }
     bool load(std::string &d) override { return a.m.loadData("chasqui", d); }
     void random(uint8_t *o, size_t n) override { a.m.randomBytes(o, n); }
+    bool postCapable() override { return a.m.chasquiPost(); }
+    bool savePost(const std::string &d) override { return a.m.saveData("chasqui_post", d); }
+    bool loadPost(std::string &d) override { return a.m.loadData("chasqui_post", d); }
+    void dayLog(const char *w, const char *t) override { a.m.teamLog(w, t); }
 };
+
+bool App::teamPos(double &la, double &lo) { return chqHost && chqHost->myPos(la, lo); }
+void App::teamAskHelp(void) { chqAskBox(CA_HELP); }
+std::string App::dist(double km) { return distText(km); }
+bool App::asking(void) const
+{
+    return (chqBox && !lv_obj_has_flag(chqBox, LV_OBJ_FLAG_HIDDEN)) || (askBox && !lv_obj_has_flag(askBox, LV_OBJ_FLAG_HIDDEN));
+}
 
 namespace
 {
@@ -85,13 +98,14 @@ void chqAge(uint32_t then, char *o, size_t n)
 // "1.2 km NE" from this radio's fix, or "" without one
 void chqWhere(Model &m, double la, double lo, char *o, size_t n)
 {
-    int32_t x, y;
+    double x, y;
+    (void)m;
     o[0] = 0;
-    if (!m.gpsFix(x, y))
+    if (!self->teamPos(x, y))
         return;
     double km;
     int deg;
-    Chasqui::distBearing(x / 1e6, y / 1e6, la, lo, km, deg);
+    Chasqui::distBearing(x, y, la, lo, km, deg);
     snprintf(o, n, "%s %s", distText(km).c_str(), chqCompass(deg));
 }
 // the status buttons, in the order the command post names them (^L): HELP has its own button
@@ -120,10 +134,10 @@ void chqWipe(void *p, size_t n) // writes the compiler can't drop
     while (n--)
         *v++ = 0;
 }
-bool chqFix(Model &m)
+bool chqFix(Model &) // a position goes with what is sent
 {
-    int32_t a, b;
-    return m.gpsFix(a, b);
+    double a, b;
+    return self->teamPos(a, b);
 }
 } // namespace
 
@@ -191,6 +205,23 @@ void App::chqMoreCard(lv_obj_t *parent)
                 self->openChq();
         },
         LV_EVENT_CLICKED, nullptr);
+    if (chq->postCapable()) { // or start one: this radio is then its command post, as the P4 Console is
+        lv_obj_t *cr = button(chqOut, LV_SYMBOL_PLUS " Create a new team", C_VIOLET, LV_PCT(100), 30);
+        lv_obj_add_event_cb(
+            cr,
+            [](lv_event_t *) {
+                char err[96];
+                const bool ok = self->chq->create(lv_textarea_get_text(self->chqName), err, sizeof(err));
+                if (ok) {
+                    self->chqHelpSeen = self->chqHelpSounded = self->chq->helpCount();
+                    self->kbHide();
+                }
+                self->chqSay(ok, LV_SYMBOL_OK " Team made. Code, on this page, is what the others type.", err);
+                self->chqRefreshMore();
+            },
+            LV_EVENT_CLICKED, nullptr);
+        wrap(label(chqOut, F10, C_DIM, "Create: type a team name above, no code. This radio becomes the command post and makes the code."));
+    }
     // in a team
     chqIn = plain(c);
     lv_obj_set_size(chqIn, LV_PCT(100), LV_SIZE_CONTENT);
@@ -200,6 +231,16 @@ void App::chqMoreCard(lv_obj_t *parent)
     lv_obj_set_width(chqTeamLbl, LV_PCT(100));
     lv_obj_t *o = button(chqIn, LV_SYMBOL_RIGHT " Open the team page", C_CYAN, LV_PCT(100), 30);
     lv_obj_add_event_cb(o, [](lv_event_t *) { self->openChq(); }, LV_EVENT_CLICKED, nullptr);
+    if (chq->postCapable()) {
+        toggle(chqIn, "Command post", &chqPostSw);
+        lv_obj_add_event_cb(
+            chqPostSw,
+            [](lv_event_t *) {
+                self->chq->setPost(lv_obj_has_state(self->chqPostSw, LV_STATE_CHECKED));
+                self->toast(self->chq->post() ? "This radio is a command post: it calls the roll and greets new runners" : "This radio is a runner");
+            },
+            LV_EVENT_VALUE_CHANGED, nullptr);
+    }
     r = fieldRow(chqIn, "Position beacon (off unless you choose)");
     chqBeacon = dropdown(r, "Off\nSmart: when you move\nEvery 5 minutes\nEvery 10 minutes\nEvery 15 minutes");
     lv_obj_set_width(chqBeacon, LV_PCT(100));
@@ -255,8 +296,14 @@ void App::chqMoreCard(lv_obj_t *parent)
             char code[34];
             if (!self->chq->code(code))
                 return self->toast("The team's channel isn't on this radio");
-            char b[96];
-            snprintf(b, sizeof(b), "%s\nAnyone with it can read and send as the team.", code);
+            char b[176];
+            int k = snprintf(b, sizeof(b), "%s\nAnyone with it can read and send as the team.", code);
+            uint8_t key[16];
+            if (self->chq->post() && chq_code_parse(code, key)) { // the command post helps phones join too
+                k += snprintf(b + k, sizeof(b) - (size_t)k, "\nIn a MeshCore app, the key: ");
+                chq_hex(key, 16, b + k);
+                chqWipe(key, sizeof(key));
+            }
             lv_label_set_text(l, b);
             chqWipe(code, sizeof(code));
             chqWipe(b, sizeof(b));
@@ -287,6 +334,8 @@ void App::chqRefreshMore(void)
         lv_dropdown_set_selected(chqBeacon, bm == Chasqui::kSmart ? 1 : bm == 5 ? 2 : bm == 10 ? 3 : bm == 15 ? 4 : 0);
         lv_obj_set_state(chqAutoSw, LV_STATE_CHECKED, chq->autoAnswer());
         lv_obj_set_state(chqRepSw, LV_STATE_CHECKED, chq->repeatHelp());
+        if (chqPostSw)
+            lv_obj_set_state(chqPostSw, LV_STATE_CHECKED, chq->post());
     }
 }
 
@@ -533,6 +582,8 @@ void App::openChq(void)
         openMore(M_MESSAGES);
         return toast("Join a team first");
     }
+    if (onTeamPage)
+        return onTeamPage();
     lv_obj_add_flag(msgBox, LV_OBJ_FLAG_HIDDEN);
     if (chatOpen) // the keys follow what is on top: nothing left open under the team page
         closeChat();
@@ -574,7 +625,7 @@ void App::chqRender(void)
     setText(chqHead, my == ST_HELP ? "NEEDS HELP" : chq->stName(my));
     setColor(chqHead, chqColor(my));
     int32_t la, lo;
-    const bool fix = m.gpsFix(la, lo);
+    const bool fix = m.gpsFix(la, lo) || chqFix(m);
     snprintf(b, sizeof(b), "%s%s%s", chq->channel() < 0 ? LV_SYMBOL_WARNING " The team's channel is missing: leave and join again. " : "",
              fix ? "GPS fix: your position goes with HELP, reports and roll-call answers." : "No GPS fix: HELP goes without a position.",
              chq->beacon() ? (chq->busy() ? "  Beacon on (mesh busy: slower)." : "  Beacon on.") : "");

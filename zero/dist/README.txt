@@ -32,6 +32,7 @@ Keys (the Cardputer Zero's printed legends)
   ctrl + S             scan a MeshCore contact or channel QR with the camera (asks before adding)
   ctrl + F             field flasher
   Channels: Chats > Add or remove channels (or More > Messages) joins a #channel or a private one, and leaves one
+  ctrl + G             the Chasqui team page (see "Chasqui" below)
   ctrl + W             RTL-SDR waterfall
   ctrl + D             the TV: Hoptics or the Pi desktop (see "The TV and the Pi desktop" below)
   ctrl + T             the Zero's keys drive the TV dashboard, or come back (see "Using the TV" below)
@@ -120,8 +121,17 @@ behind it, from the last 24 hours, newest first:
   sender's page, or the packets from the same node, through the same last repeater, or of the same kind.
   The list stays put while you read it: "N new" at the top brings it up to date. Page up/down or the wheel scroll it.
 
-Using the TV: the dashboard has four pages, Deck (the overview), Nodes (every node heard in 24 hours), Messages
-and Insights, each node has its own page, and every chart opens its packets (Packets, above). Plug a USB mouse into the Zero (or use a Bluetooth one already paired) and click anything: a
+Chasqui (your team on the mesh, no internet): More > Messages > CHASQUI TEAM creates a team (the Zero is then its
+command post, as the P4 Console is) or joins one with its name and code. ctrl+G opens the team page, map first:
+  Tab next teammate   Enter what to do for them (on my way, answer, role)   arrows or F X Z C, + -, A for all: the map
+  S status   R quick report   P share position   M marker at the cross   L teammates   K markers   G log
+  H NEED HELP: a tap asks first, held for 1.5 seconds it goes at once
+  O the command post (ops): call the roll, ask again those who haven't answered, status names, quick reports
+The TV has it as the Team tab: drag the map, wheel to zoom, click a teammate; the list, the log and every action are
+beside it. A call for help shows over the map until someone deals with it. All of it: docs/CHASQUI.md on GitHub.
+
+Using the TV: the dashboard has five pages, Deck (the overview), Nodes (every node heard in 24 hours), Messages,
+Insights and Team, each node has its own page, and every chart opens its packets (Packets, above). Plug a USB mouse into the Zero (or use a Bluetooth one already paired) and click anything: a
 tile opens the Nodes page filtered or sorted to match, a name opens that node, a point on a chart shows its time
 and counts. The wheel scrolls the Nodes list, the right button goes back. A cursor shows while the mouse is in use and hides after 30 seconds at rest.
 Keyboards: ctrl+T on the Zero hands its keys to the TV (the header says "Keys on the TV"); ctrl+T again, or ESC

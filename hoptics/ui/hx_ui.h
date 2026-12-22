@@ -52,6 +52,18 @@ class App : public Ui
     void onRemoteAccessList(const uint8_t key[6], const RemoteClient *c, int count) override;
     void onRemoteReply(const uint8_t key[6], const char *text) override;
 
+    // the Chasqui team, for a device with its own team page (Hoptics Zero, and its TV). Null: this device has none
+    Chasqui *team(void) { return chqLevel ? chq : nullptr; }
+    void (*onTeamPage)(void) = nullptr; // opens that page in place of the shared one
+    bool teamPos(double &lat, double &lon); // where this radio is, as the team is told
+    void teamAskHelp(void); // "Send NEED HELP?", in the shared box
+    void teamSay(bool ok, const char *okText, const char *err) { chqSay(ok, okText, err); }
+    static std::string dist(double km);     // in the units chosen on the More page
+    bool asking(void) const;                // a question is on the screen: the keys are its
+    bool ready(void) const { return awake && !lockObj; } // on and unlocked
+    void stayAwake(void) { wake(); }                     // a key was used on that page
+    lv_obj_t *root(void) { return scr; }
+
     enum Tab { T_HOME, T_MAP, T_LIVE, T_NODES, T_CHATS, T_MORE, T_COUNT };
     void selectTab(int t);
     // from another screen (the Zero's TV): a node's page, or a direct chat, opened here
@@ -275,7 +287,7 @@ class App : public Ui
     lv_obj_t *chqList = nullptr, *chqMarks = nullptr, *chqMarkList = nullptr;
     lv_obj_t *chqHome = nullptr, *chqHomeTxt = nullptr;
     lv_obj_t *chqOut = nullptr, *chqIn = nullptr, *chqName = nullptr, *chqCode = nullptr, *chqTeamLbl = nullptr, *chqCodeLbl = nullptr,
-             *chqBeacon = nullptr;
+             *chqBeacon = nullptr, *chqPostSw = nullptr; // chqPostSw: only on a node that can be a command post
     lv_obj_t *chqBox = nullptr, *chqBoxTitle = nullptr, *chqBoxText = nullptr, *chqBoxYes = nullptr, *chqBoxNo = nullptr,
              *chqBoxKind = nullptr, *chqBoxLabel = nullptr;
     // v2: quick reports, who answered your call for help, the two choices kept with the team

@@ -397,7 +397,7 @@ void Dashboard::setKeys(bool on)
 
 void Dashboard::key(Key k)
 {
-    if (!scr)
+    if (!scr || (page == P_TEAM && teamKey(k)))
         return;
     const bool onChart = focused && (focused == ui.mcRate || focused == ui.mtRate || focused == ndChart);
     const int which = focused == ui.mcRate ? 0 : focused == ui.mtRate ? 1 : 2;
@@ -526,6 +526,14 @@ void Dashboard::mouseWheel(int clicks)
         pkRows();
         return;
     }
+    if (page == P_TEAM && clicks && tMap && tMap->obj()) { // over the map: zoom there; over the list: scroll it
+        lv_area_t a;
+        lv_obj_get_coords(tMap->obj(), &a);
+        if (ptX >= a.x1 && ptX <= a.x2 && ptY >= a.y1 && ptY <= a.y2)
+            return tMap->zoom(clicks > 0 ? 1 : -1, ptX - a.x1, ptY - a.y1);
+        tFirst = std::max(0, tFirst - clicks);
+        return renderTeam(true);
+    }
     if (page != P_NODES || !clicks)
         return;
     nFirst = std::max(0, std::min(std::max(0, nTotal - kRows), nFirst - clicks * 3));
@@ -557,6 +565,7 @@ void Dashboard::show(int p, bool remember)
     setOn(tabs[1], p == P_NODES || p == P_NODE);
     setOn(tabs[2], p == P_MSGS);
     setOn(tabs[3], p == P_INSIGHTS || p == P_PKTS);
+    setOn(tabs[4], p == P_TEAM);
     // the highlight: the page's first control (the Node page: its first action), or none
     if (focused && std::find(focusable[P_COUNT].begin(), focusable[P_COUNT].end(), focused) == focusable[P_COUNT].end())
         focus(nullptr);
@@ -584,6 +593,8 @@ void Dashboard::show(int p, bool remember)
         renderInsights(true);
     } else if (p == P_PKTS) {
         renderPackets();
+    } else if (p == P_TEAM) {
+        renderTeam(true);
     }
     // the Nodes page starts on its first node, not on the advert buttons
     if (keys && p == P_NODES && nTotal > nFirst && nRows[0].row)
@@ -645,6 +656,7 @@ void Dashboard::buildHeader()
     tabs[1] = button(row, "Nodes", TEXT, -1, [this] { show(P_NODES); });
     tabs[2] = button(row, LV_SYMBOL_ENVELOPE "  Messages", TEXT, -1, [this] { openMessages(); });
     tabs[3] = button(row, "Insights", TEXT, -1, [this] { show(P_INSIGHTS); });
+    tabs[4] = button(row, "Team", TEXT, -1, [this] { show(P_TEAM); });
     keysChip = button(row, keys ? LV_SYMBOL_KEYBOARD "  Keys on the TV   ctrl+T" : LV_SYMBOL_KEYBOARD "  Keys on the Zero   ctrl+T",
                       MUTED, -1, [this] { setKeys(!keys); });
     setOn(keysChip, keys);

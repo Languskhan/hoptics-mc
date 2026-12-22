@@ -1,6 +1,8 @@
-// Hoptics Chasqui, the runner's side (hx_chasqui.h). MIT licence, see LICENSE.
+// Hoptics Chasqui, the runner's side and the command post's (hx_chasqui.h). MIT licence, see LICENSE.
 #include "hx_chasqui.h"
+#include <algorithm>
 #include <cmath>
+#include <cstdarg>
 #include <cstdio>
 #include <cstring>
 
@@ -80,6 +82,8 @@ bool Chasqui::nameOk(const char *t)
 
 void Chasqui::begin(void)
 {
+    if (!p && h.postCapable())
+        p.reset(new Post);
     defaults();
     std::string d;
     if (!h.load(d) || d.size() > 512)
@@ -142,6 +146,7 @@ void Chasqui::begin(void)
         mySt = ST_OK;
     chan = find();
     lastFind = beaconAt = h.ms();
+    loadPost();
     ver++;
 }
 
@@ -188,8 +193,39 @@ bool Chasqui::join(const char *name, const char *code, char *err, size_t n)
     uint8_t key[16];
     if (!code || !chq_code_parse(code, key))
         return say(err, n, "That isn't a team code (26 characters, like 7QK2-...)"), false;
-    int c = h.addChannel(s, key);
+    const bool ok = begin(s, key, false, err, n);
     wipe(key, sizeof(key));
+    return ok;
+}
+
+bool Chasqui::create(const char *name, char *err, size_t n)
+{
+    if (!p)
+        return say(err, n, "This radio can't be a command post"), false;
+    if (on())
+        return say(err, n, "Leave the current team first"), false;
+    char typed[32];
+    copy(typed, name, sizeof(typed));
+    char *s = typed;
+    while (*s == ' ')
+        s++;
+    for (size_t l = strlen(s); l && s[l - 1] == ' ';)
+        s[--l] = 0;
+    if (!nameOk(s))
+        return say(err, n, "Team name: 1 to 23 letters, numbers or spaces, not starting with #"), false;
+    // a channel of that name may be there already (even with the same key, were the dice that odd): never taken over
+    if (h.findChannel(s, 0) >= 0)
+        return say(err, n, "A channel with that name is already on this radio"), false;
+    uint8_t key[16];
+    h.random(key, sizeof(key));
+    const bool ok = begin(s, key, true, err, n);
+    wipe(key, sizeof(key));
+    return ok;
+}
+
+bool Chasqui::begin(const char *s, const uint8_t key[16], bool own, char *err, size_t n)
+{
+    int c = h.addChannel(s, key);
     if (c == -2)
         return say(err, n, "A channel with that name is already on this radio"), false;
     if (c == -3)
@@ -209,7 +245,13 @@ bool Chasqui::join(const char *name, const char *code, char *err, size_t n)
     helpFrom[0] = 0;
     sent = posSent = false;
     defaults();
+    if (p) {
+        *p = Post{};
+        p->on = p->own = own;
+        savePost();
+    }
     save();
+    logAdd(LG_TEAM, "You", own ? "Team \"%s\" set up on this radio" : "Joined team \"%s\"", team_);
     ver++;
     return true;
 }
@@ -232,6 +274,9 @@ void Chasqui::leave(void)
     memset(labels_, 0, sizeof(labels_));
     helpFrom[0] = 0;
     defaults();
+    if (p)
+        *p = Post{};
+    savePost();
     save();
     ver++;
 }
@@ -264,6 +309,9 @@ Chasqui::Runner *Chasqui::runnerFor(const char *name, bool help)
     r[k] = Runner{};
     copy(r[k].name, name, sizeof(r[k].name));
     r[k].hops = -1;
+    for (int i = 0; p && i < p->nroles; i++)
+        if (!strcmp(p->roles[i].name, r[k].name))
+            r[k].role = p->roles[i].role;
     return &r[k];
 }
 
@@ -311,6 +359,8 @@ void Chasqui::markPut(const char *owner, const char *id, int kind, double la, do
     m.lat = la, m.lon = lo;
     m.ms = h.ms();
     m.mine = mine;
+    if (p)
+        p->dirty = true;
 }
 
 void Chasqui::markDel(const char *owner, const char *id)
@@ -319,6 +369,8 @@ void Chasqui::markDel(const char *owner, const char *id)
         if (!strcmp(mk[i].owner, owner) && !strcmp(mk[i].id, id)) {
             memmove(&mk[i], &mk[i + 1], sizeof(Mark) * (size_t)(nm - i - 1));
             nm--;
+            if (p)
+                p->dirty = true;
             return;
         }
 }
@@ -372,8 +424,12 @@ bool Chasqui::onMessage(int channel, const char *from, const char *text, int8_t 
     if (!u)
         return true;
     const uint32_t now = h.ms();
+    const bool wasHelp = u->help;
     u->seenMs = now;
     u->hops = hops;
+    char ll[32] = "";
+    if (m.has_pos)
+        chq_ll(ll, sizeof(ll), m.lat, m.lon);
     if (m.has_pos && m.type != CQ_MARK) {
         u->hasPos = true;
         u->lat = m.lat, u->lon = m.lon;
@@ -382,12 +438,16 @@ bool Chasqui::onMessage(int channel, const char *from, const char *text, int8_t 
     switch (m.type) {
     case CQ_POS:
         u->st = m.st, u->help = m.st == ST_HELP;
+        logAdd(LG_POS, who, "Position %s, %s", ll, stName(m.st));
         break;
     case CQ_STAT:
         u->st = m.st, u->help = m.st == ST_HELP;
         copy(u->note, m.note, sizeof(u->note));
+        logAdd(LG_STAT, who, "Status %s%s%s", stName(m.st), m.note[0] ? ": " : "", m.note);
         break;
     case CQ_HELP:
+        if (!wasHelp) // a new call; a repeat of one that was answered stays answered
+            u->acked = u->going = false, u->by[0] = 0;
         // the alarm: a new call for help, or the same caller again a minute or more later (a flood of the same
         // call can't keep waking and sounding the radio)
         if (!u->help || !u->alarmMs || after(now, u->alarmMs, kAlarmGapMs)) {
@@ -397,11 +457,20 @@ bool Chasqui::onMessage(int channel, const char *from, const char *text, int8_t 
         }
         u->st = ST_HELP, u->help = true;
         copy(u->note, m.note, sizeof(u->note));
+        logAdd(LG_HELP, who, "NEEDS HELP%s%s%s%s", ll[0] ? " at " : " (no position)", ll, m.note[0] ? ": " : "", m.note);
         break;
     case CQ_ROLL: {
         // a new roll call waits for this runner's answer; one heard again doesn't ask again, and one already
         // answered (even before another command post's) stays answered. v2: the same roll call again, by name, asks
         // the runners named (who haven't answered) once more, and nobody else
+        u->post = true; // another command post: its roll call is the one answers count for now, and ours go on from it
+        if (p) {
+            if (m.seq != p->seq)
+                p->seq = m.seq, p->dirty = true;
+            logAdd(LG_ROLL, who, m.names[0] ? "Roll call #%u again (%s)" : "Roll call #%u%s", m.seq, m.names);
+        }
+        if (post())
+            break; // command posts don't answer each other's
         char me[32];
         chq_clean(h.myName(), me, sizeof(me));
         if (m.names[0] && !chq_named(m.names, me))
@@ -427,20 +496,28 @@ bool Chasqui::onMessage(int channel, const char *from, const char *text, int8_t 
     }
     case CQ_ANS:
         u->st = m.st, u->help = m.st == ST_HELP, u->ansSeq = m.seq;
+        logAdd(LG_ANS, who, "Answered roll call #%u: %s", m.seq, stName(m.st));
         break;
     case CQ_MARK:
         markPut(who, m.id, m.kind, m.lat, m.lon, m.note, false);
+        logAdd(LG_MARK, who, "Marker %s %s%s%s", CHQ_MK[m.kind], ll, m.note[0] ? " " : "", m.note);
         break;
     case CQ_UNMARK:
         markDel(who, m.id);
+        logAdd(LG_MARK, who, "Removed a marker");
         break;
     case CQ_LABELS:
+        if (owns()) { // only the team's creator sets these two, as on the console and in Scope
+            logAdd(LG_TEAM, who, "Sent status button names: ignored (this radio sets them)");
+            break;
+        }
         if (!memcmp(labels_, m.labels, sizeof(labels_)))
             break; // the same names again (after each roll call): no flash write
         memcpy(labels_, m.labels, sizeof(labels_));
         if (mySt >= ST_S1 && !stOffered(mySt)) // a button the command post took away: back to OK, nothing sent
             mySt = ST_OK;
         save();
+        logAdd(LG_TEAM, who, "Status button names from the command post");
         break;
     case CQ_QUICK: // a quick report: under the sender's name, and a pin on the map when it came with a position
         copy(u->note, m.note[0] ? m.note : m.key, sizeof(u->note));
@@ -449,13 +526,14 @@ bool Chasqui::onMessage(int channel, const char *from, const char *text, int8_t 
             quickId(m.key, id);
             markPut(who, id, quickKind(m.key), m.lat, m.lon, m.note[0] ? m.note : m.key, false);
         }
+        logAdd(LG_REPORT, who, "%s%s%s", m.note[0] ? m.note : m.key, ll[0] ? " at " : "", ll);
         break;
     case CQ_KNOW: {
         char me[32];
         chq_clean(h.myName(), me, sizeof(me));
         if (!strcmp(m.names, me)) {
             if (m.kind == KW_HEARD)
-                heardN++;
+                heardN += !post(); // from another command post: nothing to say to one
             else if (helpOn) { // your call for help has an answer: the repeats stop, and the screen says who
                 char t[48];
                 snprintf(t, sizeof(t), m.kind == KW_ACK ? "%s has your call" : "%s is on the way", who);
@@ -463,11 +541,20 @@ bool Chasqui::onMessage(int channel, const char *from, const char *text, int8_t 
             }
         } else if (m.kind == KW_ENRT)
             for (int i = 0; i < nr; i++)
-                if (!strcmp(r[i].name, m.names))
+                if (!strcmp(r[i].name, m.names)) {
                     snprintf(r[i].note, sizeof(r[i].note), "%s is on the way", who);
+                    copy(r[i].by, who, sizeof(r[i].by));
+                }
+        if (m.kind != KW_HEARD)
+            logAdd(LG_HELP, who, m.kind == KW_ACK ? "Has the call for help from %s" : "On the way to %s", m.names);
         break;
     }
     case CQ_QLIST: { // the team's quick reports, in parts: taken once every part of the list is in
+        if (owns()) {
+            if (m.qfirst == 1)
+                logAdd(LG_TEAM, who, "Sent quick reports: ignored (this radio sets them)");
+            break;
+        }
         if (m.qfirst == 1)
             qPendTotal = m.qtotal, qPendMask = 0;
         if (m.qtotal != qPendTotal || !qPendTotal)
@@ -486,11 +573,19 @@ bool Chasqui::onMessage(int channel, const char *from, const char *text, int8_t 
         memcpy(quick_, qPend, sizeof(chq_quick_t) * qPendTotal);
         nq = qPendTotal;
         save();
+        logAdd(LG_TEAM, who, "Quick reports from the command post");
         break;
     }
-    default: // a report: the chat shows it
+    case CQ_REPORT:
+        logAdd(LG_REPORT, who, "%s report: %s", CHQ_RP[m.kind], m.note);
+        break;
+    default:
         break;
     }
+    if (!u->help)
+        u->acked = u->going = false, u->by[0] = 0;
+    if (post() && !u->post && (m.type <= CQ_REPORT || m.type == CQ_QUICK))
+        greetNew(who);
     sortRunners();
     ver++;
     return true;
@@ -505,9 +600,20 @@ bool Chasqui::canSend(char *err, size_t n)
     if (chan < 0)
         return say(err, n, "The team's channel isn't on this radio: leave the team and join again"), false;
     const uint32_t now = h.ms();
-    if (sent && !after(now, lastSend, kGapMs)) {
+    uint32_t wait = 0;
+    // the 3 s between Chasqui messages. A command post's tap needn't wait behind a line it sent by itself: NEED HELP
+    // above all goes first
+    if (sent && !(p && p->lastAuto) && !after(now, lastSend, kGapMs))
+        wait = kGapMs - (now - lastSend);
+    if (post()) { // the console's chat limits: 1 s apart, 10 a minute
+        if (sent && !after(now, lastSend, 1000))
+            wait = std::max(wait, 1000 - (now - lastSend));
+        if (p->hn == kPerMinute && !after(now, p->hist[p->hh], 60000))
+            wait = std::max(wait, 60000 - (now - p->hist[p->hh]));
+    }
+    if (wait) {
         char b[48];
-        snprintf(b, sizeof(b), "Wait %u s", (unsigned)((kGapMs - (now - lastSend) + 999) / 1000));
+        snprintf(b, sizeof(b), "Wait %u s", (unsigned)((wait + 999) / 1000));
         return say(err, n, b), false;
     }
     return true;
@@ -524,6 +630,12 @@ bool Chasqui::out(const char *wire, char *err, size_t n)
         return say(err, n, "Radio busy: try again"), false;
     lastSend = h.ms();
     sent = true;
+    if (p) {
+        p->lastAuto = false;
+        p->hist[p->hh] = lastSend; // the oldest of the ten gives way
+        p->hh = (p->hh + 1) % kPerMinute;
+        p->hn = std::min(p->hn + 1, kPerMinute);
+    }
     ver++;
     return true;
 }
@@ -541,6 +653,7 @@ bool Chasqui::setStatus(int st, char *err, size_t n)
     mySt = (uint8_t)st;
     helpOn = false, nAck = 0; // OK again (or any status): the call for help is over
     save();
+    logAdd(LG_STAT, "You", "Status %s", stName(st));
     return true;
 }
 
@@ -561,6 +674,7 @@ bool Chasqui::sharePos(char *err, size_t n)
     lastPos = beaconAt = now;
     posSent = true;
     posLa = la, posLo = lo, posHave = true;
+    logAdd(LG_POS, "You", "Shared position");
     return true;
 }
 
@@ -578,6 +692,7 @@ bool Chasqui::help(const char *note, char *err, size_t n)
     chq_clean(note ? note : "", helpLine, sizeof(helpLine)); // the note goes again with each repeat
     helpOn = true, helpAt = h.ms(), helpTries = 1, nAck = 0;
     save();
+    logAdd(LG_HELP, "You", "Sent NEED HELP");
     return true;
 }
 
@@ -604,6 +719,7 @@ bool Chasqui::quick(int i, char *err, size_t n)
         lastPos = beaconAt = h.ms(), posSent = true; // it carried your position
         posLa = m.lat, posLo = m.lon, posHave = true;
     }
+    logAdd(LG_REPORT, "You", "%s", quick_[i].text);
     return true;
 }
 
@@ -626,6 +742,7 @@ bool Chasqui::answerRoll(char *err, size_t n)
     answered_[answeredAt].seq = roll_.seq;
     copy(answered_[answeredAt].from, roll_.from, sizeof(answered_[answeredAt].from));
     answeredAt = (answeredAt + 1) % 4;
+    logAdd(LG_ANS, "You", "Answered roll call #%u: %s", roll_.seq, stName(mySt));
     return true;
 }
 
@@ -658,6 +775,7 @@ bool Chasqui::mark(int kind, double la, double lo, const char *label, char *err,
     char me[32];
     chq_clean(h.myName(), me, sizeof(me));
     markPut(me, id, kind, m.lat, m.lon, m.note, true);
+    logAdd(LG_MARK, "You", "Marker %s%s%s", CHQ_MK[kind], m.note[0] ? " " : "", m.note);
     return true;
 }
 
@@ -678,6 +796,7 @@ bool Chasqui::unmark(const char *id, char *err, size_t n)
     char owner[32];
     copy(owner, mk[k].owner, sizeof(owner));
     markDel(owner, id);
+    logAdd(LG_MARK, "You", "Removed a marker");
     return true;
 }
 
@@ -711,6 +830,8 @@ void Chasqui::tick(void)
         busyPct = (uint8_t)(span ? (used >= span ? 100 : (uint64_t)used * 100 / span) : 0);
         busyAt = now, busyAir = air;
     }
+    if (p)
+        postTick(now);
     if (!on() || chan < 0)
         return;
     char e[8];
@@ -759,6 +880,399 @@ void Chasqui::tick(void)
         return;
     beaconAt = now; // no fix (or too soon): the next try is a whole gap later, never a burst
     sharePos(e, sizeof(e));
+}
+
+// ------------------------------------------------------------------ on the way, and the command post
+bool Chasqui::onMyWay(const char *name, char *err, size_t n)
+{
+    Runner *u = nullptr;
+    for (int i = 0; i < nr; i++)
+        if (name && !strcmp(r[i].name, name))
+            u = &r[i];
+    if (!u || !u->help)
+        return say(err, n, "They aren't calling for help"), false;
+    if (u->going)
+        return say(err, n, "They know you're on the way"), false;
+    if (!canSend(err, n))
+        return false;
+    char b[64];
+    chq_make_know(b, sizeof(b), KW_ENRT, u->name);
+    if (!out(b, err, n))
+        return false;
+    u->going = true;
+    logAdd(LG_HELP, "You", "On the way to %s", u->name);
+    return true;
+}
+
+void Chasqui::logAdd(uint8_t kind, const char *who, const char *fmt, ...)
+{
+    if (!p)
+        return;
+    Log &e = p->log[p->lh];
+    p->lh = (p->lh + 1) % kLog;
+    p->ln = std::min(p->ln + 1, kLog);
+    e.ms = h.ms(), e.kind = kind;
+    chq_clean(who, e.who, sizeof(e.who));
+    char t[256];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(t, sizeof(t), fmt, ap);
+    va_end(ap);
+    chq_clean(t, e.text, sizeof(e.text)); // cut on a whole character
+    if (post())
+        h.dayLog(e.who, e.text);
+}
+
+const char *Chasqui::roleName(uint8_t role)
+{
+    static const char *N[RL_N] = {"", "Lead", "Medic", "Sweep", "Driver"};
+    return role < RL_N ? N[role] : "";
+}
+
+bool Chasqui::named(void) const
+{
+    for (const auto &l : labels_)
+        if (l[0])
+            return true;
+    return false;
+}
+
+bool Chasqui::quickCustom(void) const { return nq != CHQ_QUICKS || memcmp(quick_, CHQ_QDEF, sizeof(quick_)); }
+
+void Chasqui::setPost(bool want)
+{
+    if (!p || !on() || p->on == want)
+        return;
+    p->on = want;
+    p->qn = p->qh = 0; // what was waiting to go by itself doesn't
+    p->lastAuto = false;
+    if (want)
+        roll_.open = false;
+    logAdd(LG_TEAM, "You", want ? "This radio is a command post" : "This radio is a runner");
+    savePost();
+    ver++;
+}
+
+int Chasqui::rollTotal(void) const
+{
+    int n = 0;
+    for (int i = 0; i < nr; i++)
+        n += !r[i].post;
+    return n;
+}
+
+int Chasqui::rollMissing(void) const
+{
+    int n = 0;
+    for (int i = 0; p && p->seq && i < nr; i++)
+        n += !r[i].post && r[i].ansSeq != p->seq;
+    return n;
+}
+
+bool Chasqui::rollCall(char *err, size_t n)
+{
+    if (!post())
+        return say(err, n, "Only a command post calls the roll"), false;
+    const uint32_t now = h.ms();
+    if (p->rolled && !after(now, p->rollAt, kRollGapMs))
+        return say(err, n, "One roll call a minute"), false;
+    if (!canSend(err, n))
+        return false;
+    const uint16_t seq = (uint16_t)(p->seq % 999 + 1);
+    char b[24];
+    chq_make_roll(b, sizeof(b), seq);
+    if (!out(b, err, n))
+        return false;
+    p->seq = seq, p->rolled = true, p->rollAt = now, p->again = false, p->dirty = true;
+    if (owns() && named()) { // the names follow, for runners who missed them
+        char l[120];
+        chq_make_labels(l, sizeof(l), labels_);
+        push(l);
+    }
+    logAdd(LG_ROLL, "You", "Roll call #%u", seq);
+    return true;
+}
+
+bool Chasqui::askAgain(char *err, size_t n)
+{
+    if (!post())
+        return say(err, n, "Only a command post calls the roll"), false;
+    if (!p->seq)
+        return say(err, n, "Call the roll first"), false;
+    const uint32_t now = h.ms();
+    if (p->again && !after(now, p->againAt, kAgainGapMs))
+        return say(err, n, "Asked again a moment ago"), false;
+    const char *names[kRunners];
+    int c = 0, done = 0;
+    for (int i = 0; i < nr; i++)
+        if (!r[i].post && r[i].ansSeq != p->seq)
+            names[c++] = r[i].name;
+    if (!c)
+        return say(err, n, "Everyone has answered"), false;
+    if (!canSend(err, n))
+        return false;
+    char b[150];
+    chq_make_reroll(b, sizeof(b), p->seq, names, c, &done);
+    if (!done)
+        return say(err, n, "Their names can't be asked by name: call a new roll"), false;
+    if (!out(b, err, n))
+        return false;
+    p->again = true, p->againAt = now;
+    logAdd(LG_ROLL, "You", "Roll call #%u again for %d not answered", p->seq, done);
+    return true;
+}
+
+bool Chasqui::answerHelp(const char *name, char *err, size_t n)
+{
+    if (!post())
+        return say(err, n, "Only a command post answers for the team"), false;
+    Runner *u = nullptr;
+    for (int i = 0; i < nr; i++)
+        if (name && !strcmp(r[i].name, name))
+            u = &r[i];
+    if (!u || !u->help)
+        return say(err, n, "They aren't calling for help"), false;
+    if (!canSend(err, n))
+        return false;
+    char b[64];
+    chq_make_know(b, sizeof(b), KW_ACK, u->name);
+    if (!out(b, err, n))
+        return false;
+    u->acked = true;
+    logAdd(LG_HELP, "You", "Answered the call for help from %s", u->name);
+    return true;
+}
+
+void Chasqui::setRole(const char *name, uint8_t role)
+{
+    if (!p || !on() || !name || !name[0] || role >= RL_N)
+        return;
+    int k = -1;
+    for (int i = 0; i < p->nroles; i++)
+        if (!strcmp(p->roles[i].name, name))
+            k = i;
+    if (k >= 0 && role == RL_NONE) {
+        memmove(&p->roles[k], &p->roles[k + 1], sizeof(p->roles[0]) * (size_t)(p->nroles - k - 1));
+        p->nroles--;
+    } else if (role != RL_NONE) {
+        if (k < 0) {
+            if (p->nroles == kRunners) { // full: the oldest goes
+                memmove(&p->roles[0], &p->roles[1], sizeof(p->roles[0]) * (size_t)(kRunners - 1));
+                p->nroles--;
+            }
+            k = p->nroles++;
+        }
+        copy(p->roles[k].name, name, sizeof(p->roles[k].name));
+        p->roles[k].role = role;
+    }
+    for (int i = 0; i < nr; i++)
+        if (!strcmp(r[i].name, name))
+            r[i].role = role;
+    p->dirty = true;
+    ver++;
+}
+
+bool Chasqui::setLabels(const char in[CHQ_LABELS][CHQ_LABEL + 1], char *err, size_t n)
+{
+    if (!owns())
+        return say(err, n, "The command post that created the team sets these"), false;
+    char nl[CHQ_LABELS][CHQ_LABEL + 1] = {}, b[120];
+    for (int i = 0; i < CHQ_LABELS; i++) { // spaces either side go; the rest must be ^L's
+        const char *s = in[i];
+        while (*s == ' ')
+            s++;
+        copy(nl[i], s, sizeof(nl[i]));
+        for (size_t l = strlen(nl[i]); l && nl[i][l - 1] == ' ';)
+            nl[i][--l] = 0;
+    }
+    chq_make_labels(b, sizeof(b), nl);
+    chq_msg_t m;
+    if (!chq_parse(b, &m) || m.type != CQ_LABELS)
+        return say(err, n, "Names: up to 10 letters, numbers or spaces, no |"), false;
+    memcpy(labels_, m.labels, sizeof(labels_));
+    if (mySt >= ST_S1 && !stOffered(mySt))
+        mySt = ST_OK;
+    save();
+    push(b);
+    logAdd(LG_TEAM, "You", "Status names sent to the team");
+    ver++;
+    return true;
+}
+
+bool Chasqui::setQuicks(const chq_quick_t *in, int count, char *err, size_t n)
+{
+    if (!owns())
+        return say(err, n, "The command post that created the team sets these"), false;
+    if (!in || count < 1 || count > CHQ_QUICKS)
+        return say(err, n, "One to eight quick reports"), false;
+    for (int i = 0; i < count; i++) {
+        if (!chq_key_ok(in[i].key))
+            return say(err, n, "Each report's word: 1 to 8 capital letters or numbers"), false;
+        if (!chq_qtext_ok(in[i].text))
+            return say(err, n, "Each report's text: 1 to 18 letters, no | or ="), false;
+        for (int j = 0; j < i; j++)
+            if (!strcmp(in[i].key, in[j].key))
+                return say(err, n, "Two reports have the same word"), false;
+    }
+    chq_quick_t q[CHQ_QUICKS] = {};
+    memcpy(q, in, sizeof(chq_quick_t) * (size_t)count);
+    memcpy(quick_, q, sizeof(quick_));
+    nq = count;
+    save();
+    char b[150];
+    for (int part = 0; part < 4 && chq_make_qlist(b, sizeof(b), quick_, nq, part); part++)
+        push(b);
+    logAdd(LG_TEAM, "You", "Quick reports sent to the team");
+    ver++;
+    return true;
+}
+
+void Chasqui::push(const char *line)
+{
+    if (p->qn == kQueue) // full: the oldest goes
+        p->qh = (p->qh + 1) % kQueue, p->qn--;
+    copy(p->q[(p->qh + p->qn) % kQueue], line, sizeof(p->q[0]));
+    p->qn++;
+}
+
+void Chasqui::sendCfg(void)
+{
+    char b[150];
+    if (named()) {
+        chq_make_labels(b, sizeof(b), labels_);
+        push(b);
+    }
+    if (quickCustom())
+        for (int part = 0; part < 4 && chq_make_qlist(b, sizeof(b), quick_, nq, part); part++)
+            push(b);
+    p->cfg = true, p->cfgAt = h.ms();
+}
+
+// a runner heard for the first time on this team: "the command post hears you", and the team's settings, which they
+// may have missed
+void Chasqui::greetNew(const char *who)
+{
+    for (int i = 0; i < p->ngreet; i++)
+        if (!strcmp(p->greet[i], who))
+            return;
+    if (p->ngreet == kRunners) {
+        memmove(p->greet[0], p->greet[1], sizeof(p->greet[0]) * (size_t)(kRunners - 1));
+        p->ngreet--;
+    }
+    copy(p->greet[p->ngreet++], who, sizeof(p->greet[0]));
+    char b[64];
+    chq_make_know(b, sizeof(b), KW_HEARD, who);
+    push(b);
+    if (owns() && (named() || quickCustom()) && (!p->cfg || after(h.ms(), p->cfgAt, kCfgGapMs)))
+        sendCfg();
+    p->dirty = true;
+}
+
+void Chasqui::postTick(uint32_t now)
+{
+    if (p->dirty && after(now, p->saveAt, 5000)) // a busy team never means a write per message
+        savePost();
+    if (!post() || !p->qn || chan < 0)
+        return;
+    if ((sent && !after(now, lastSend, kGapMs)) || (p->autoSent && !after(now, p->autoAt, kAutoGapMs)))
+        return;
+    char e[8];
+    if (!canSend(e, sizeof(e)))
+        return;
+    char line[150];
+    copy(line, p->q[p->qh], sizeof(line));
+    chq_msg_t m;
+    const bool good = chq_parse(line, &m); // one that doesn't read back (a name of odd bytes) never holds up the rest
+    if (good && !out(line, e, sizeof(e)))
+        return; // the radio is busy: again on a later tick
+    p->qh = (p->qh + 1) % kQueue, p->qn--;
+    if (good)
+        p->autoSent = p->lastAuto = true, p->autoAt = now;
+}
+
+// "p1 <fingerprint> <on><own> <roll call>" and then a line each: R role name, G name (greeted), M a marker. Only for
+// the team it was written for; anything malformed is left out
+void Chasqui::savePost(void)
+{
+    if (!p)
+        return;
+    p->dirty = false, p->saveAt = h.ms();
+    if (!on()) {
+        h.savePost("");
+        return;
+    }
+    char b[160];
+    snprintf(b, sizeof(b), "p1\t%02x%02x%02x%02x\t%d%d\t%u\n", print_[0], print_[1], print_[2], print_[3], p->on, p->own, p->seq);
+    std::string o = b;
+    for (int i = 0; i < p->nroles; i++) {
+        snprintf(b, sizeof(b), "R\t%u\t%s\n", p->roles[i].role, p->roles[i].name);
+        o += b;
+    }
+    for (int i = 0; i < p->ngreet; i++)
+        o += std::string("G\t") + p->greet[i] + "\n";
+    for (int i = 0; i < nm; i++) {
+        snprintf(b, sizeof(b), "M\t%u\t%d\t%s\t%.5f,%.5f\t%s\t%s\n", mk[i].kind, mk[i].mine, mk[i].id, mk[i].lat, mk[i].lon,
+                 mk[i].owner, mk[i].label);
+        o += b;
+    }
+    h.savePost(o);
+}
+
+void Chasqui::loadPost(void)
+{
+    std::string d;
+    if (!p || !h.loadPost(d) || d.size() > 16384)
+        return;
+    char fp[12];
+    snprintf(fp, sizeof(fp), "%02x%02x%02x%02x", print_[0], print_[1], print_[2], print_[3]);
+    bool head = false;
+    for (size_t at = 0; at < d.size();) {
+        size_t end = d.find('\n', at);
+        if (end == std::string::npos)
+            break; // a line cut short is left out
+        std::string l = d.substr(at, end - at);
+        at = end + 1;
+        if (l.size() > 158 || l.find('\0') != std::string::npos)
+            continue;
+        std::string f[7];
+        int k = 0;
+        for (size_t a = 0; k < 7; k++) {
+            const size_t t = k < 6 ? l.find('\t', a) : std::string::npos;
+            f[k] = l.substr(a, t == std::string::npos ? std::string::npos : t - a);
+            if (t == std::string::npos) {
+                k++;
+                break;
+            }
+            a = t + 1;
+        }
+        auto digit = [](const std::string &s, int max) { return s.size() == 1 && s[0] >= '0' && s[0] <= '0' + max ? s[0] - '0' : -1; };
+        if (!head) { // the first line says whose file it is
+            if (k != 4 || f[0] != "p1" || f[1] != fp || f[2].size() != 2 || f[3].empty() || f[3].size() > 3 ||
+                f[3].find_first_not_of("0123456789") != std::string::npos)
+                return;
+            p->on = f[2][0] == '1', p->own = f[2][1] == '1';
+            p->seq = (uint16_t)atoi(f[3].c_str());
+            head = true;
+        } else if (f[0] == "R" && k == 3) {
+            const int role = digit(f[1], RL_N - 1);
+            if (role > 0 && !f[2].empty() && p->nroles < kRunners) {
+                chq_clean(f[2].c_str(), p->roles[p->nroles].name, sizeof(p->roles[0].name));
+                p->roles[p->nroles++].role = (uint8_t)role;
+            }
+        } else if (f[0] == "G" && k == 2) {
+            if (!f[1].empty() && p->ngreet < kRunners)
+                chq_clean(f[1].c_str(), p->greet[p->ngreet++], sizeof(p->greet[0]));
+        } else if (f[0] == "M" && k == 7) {
+            const int kind = digit(f[1], MK_N - 1), mine = digit(f[2], 1);
+            double la, lo;
+            char owner[32], lab[25];
+            chq_clean(f[5].c_str(), owner, sizeof(owner));
+            chq_clean(f[6].c_str(), lab, sizeof(lab));
+            if (kind >= 0 && mine >= 0 && chq_id_ok(f[3].c_str()) && chq_parse_ll(f[4].c_str(), &la, &lo) && owner[0] && nm < kMarks)
+                markPut(owner, f[3].c_str(), kind, la, lo, lab, mine == 1);
+        }
+    }
+    p->dirty = false;
 }
 
 void Chasqui::distBearing(double la1, double lo1, double la2, double lo2, double &km, int &deg)
