@@ -17,6 +17,18 @@ Install:  on the Zero itself (its terminal, or ssh pi@<the Zero's IP address>), 
           then on the Zero:  tar xzf hoptics-zero.tar.gz && cd hoptics-zero && sudo ./install.sh
           (Ground0 or the stock launcher: see "The home screen".)
 
+As a package (.deb): put hoptics-zero.deb on the Zero, then in its folder
+            sudo apt install ./hoptics-zero.deb
+          (the ./ matters). apt adds the QR scan's and field flasher's tools too; with no internet, add
+          --no-install-recommends. It takes over from an earlier install and keeps your settings, data and the
+          radio's identity. The same ctrl+U updates it. What differs from the installer described here:
+            which has the screen at boot       sudo hoptics-boot launcher     (or hoptics)
+            another companion's identity       sudo hoptics-import <its data folder>    (before the radio has its own)
+            the TV's mode                      sudo hoptics-tv-mode 1080p
+            remove it                          sudo apt remove hoptics-zero   (your data and identity are kept)
+          Its programs are in /usr/bin and /usr/lib/hoptics-zero. One or the other: the installer won't run over
+          the package.
+
 Keys (the Cardputer Zero's printed legends)
   fn + F / X / Z / C   up, down, left, right       OK (Enter)   select / send
   ESC                  back                         TAB          next item

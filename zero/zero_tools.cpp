@@ -335,7 +335,7 @@ void Tools::drawUpdate()
                       msg = statusField(updStatus, "msg");
     updLatest = st == "available" ? latest : "";
     std::string t = "This Zero runs " HZ_VERSION ".\n\n";
-    if (access("/usr/local/lib/hoptics-zero/hoptics-update.sh", X_OK) != 0)
+    if (access((libDir() + "/hoptics-update.sh").c_str(), X_OK) != 0)
         t += "Updates from here need the updater: run the installer once more\n(sudo ./install.sh from the newest download).";
     else if (st == "checking")
         t += "Checking for a newer Hoptics Zero...";
@@ -365,7 +365,6 @@ void Tools::showUpdate()
 // ---- the TV: a root helper (hoptics-tv) starts or stops the Pi desktop and restarts us; we only ask, in one word ----
 namespace
 {
-const char *const kTvHelper = "/usr/local/lib/hoptics-zero/hoptics-tv.sh";
 const char *const kTvOwner = "/run/hoptics-tv/owner"; // written by the helper (root), read here
 } // namespace
 
@@ -381,7 +380,7 @@ bool Tools::askTv(const char *word)
 
 void Tools::showTv()
 {
-    if (access(kTvHelper, X_OK) != 0)
+    if (access((libDir() + "/hoptics-tv.sh").c_str(), X_OK) != 0)
         return note("TV", "The TV switch needs the newest installer: run sudo ./install.sh from the newest download "
                           "once more.");
     if (access("/usr/sbin/lightdm", X_OK) != 0)
