@@ -48,6 +48,9 @@ with the Hoptics dashboard at `http://<node-ip>/hoptics`.
 - Mesh link (MQTT tab, off by default): joins two meshes through a server both owners run, signed frames, rate
   limits, three warnings and a typed confirmation before it turns on
 - Neighbours filter and ping; packet types over time on the Graphs tab
+- Team tab (admin only): the node as a Chasqui command post for a team of Hoptics-MC radios, the P4 Console and
+  Hoptics Scope. Create or join a team, see runners on a map, answer calls for help, call the roll and ask again,
+  drop markers, set the team's buttons and quick reports. The team code stays in your browser (see docs/CHASQUI.md)
 
 ## How it is built
 
