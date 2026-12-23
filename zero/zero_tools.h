@@ -11,6 +11,7 @@
 // Everything that comes in (QR text, helper output, file names) is treated as hostile. MIT licence.
 #pragma once
 #include "lvgl.h"
+#include "zero_paths.h"
 #include "zero_wf.h"
 #include <cstdint>
 #include <string>
@@ -29,7 +30,7 @@ struct AlertsConfig {
     bool fixedPos = false;
     int quakeKm = 150;
     bool test = false; // the first run posts one test alert (to check the setup), then runs as usual
-    std::string helper = "/usr/local/lib/hoptics-zero/alerts.py";
+    std::string helper = libDir() + "/alerts.py";
 };
 
 class Tools

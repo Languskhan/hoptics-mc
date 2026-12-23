@@ -47,6 +47,30 @@ if ! newer "$NEW" "$CUR"; then say state=current "current=$CUR" "latest=$NEW"; e
 if [ "$word" = check ]; then say state=available "current=$CUR" "latest=$NEW"; exit 0; fi
 
 say state=installing "current=$CUR" "latest=$NEW"
+# installed as a package (the .deb): the update is the new package, put in by apt, so apt's own record stays true
+if [ "$LIB" = /usr/lib/hoptics-zero ]; then
+  get SHA256SUMS-deb.txt 4096 20 || fail "couldn't download the checksums"
+  get hoptics-zero.deb 67108864 600 || fail "couldn't download the update"
+  WANT=$(awk '$2 == "hoptics-zero.deb" || $2 == "*hoptics-zero.deb" { print $1; exit }' "$T/SHA256SUMS-deb.txt")
+  GOT=$(sha256sum "$T/hoptics-zero.deb" | cut -d' ' -f1)
+  printf '%s' "$WANT" | grep -Eq '^[0-9a-f]{64}$' && [ "$WANT" = "$GOT" ] || fail "the download's checksum doesn't match: not installed"
+  # it must be this package, for this Zero, in the version that was announced
+  PKG=$(dpkg-deb --showformat='${Package} ${Architecture} ${Version}' -W "$T/hoptics-zero.deb" 2>/dev/null) || fail "the package can't be read"
+  [ "$PKG" = "hoptics-zero $(dpkg --print-architecture) $(printf '%s' "$NEW" | sed 's/-/~/')" ] || fail "the package isn't Hoptics Zero $NEW: not installed"
+  # the running programs, to go back to by hand if the new one misbehaves
+  install -d -m 0755 "$OUT/previous"
+  cp -f /usr/bin/hoptics-zero /usr/bin/hoptics-radio "$LIB/version" "$OUT/previous/" || true
+  # it waits for another apt to finish, never removes anything, and asks nothing
+  if ! DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends --no-remove -o DPkg::Lock::Timeout=120 \
+    "$T/hoptics-zero.deb" < /dev/null > "$T/log" 2>&1; then
+    cat "$T/log" >&2
+    fail "apt couldn't install it (journalctl -u hoptics-update shows why)"
+  fi
+  cat "$T/log"
+  CUR=$NEW
+  say state=done "current=$NEW" "latest=$NEW"
+  exit 0
+fi
 get SHA256SUMS.txt 4096 20 || fail "couldn't download the checksums"
 get hoptics-zero.tar.gz 67108864 600 || fail "couldn't download the update"
 WANT=$(awk '$2 == "hoptics-zero.tar.gz" || $2 == "*hoptics-zero.tar.gz" { print $1; exit }' "$T/SHA256SUMS.txt")

@@ -1,5 +1,6 @@
 // Hoptics Zero: the RTL-SDR waterfall (see hx_sdr.h). MIT licence, see LICENSE.
 #include "hx_sdr.h"
+#include "zero_paths.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -16,7 +17,7 @@ namespace hz
 namespace
 {
 constexpr int kLinesPerSec = 10, kFftsPerLine = 16;
-const char *const kBundled = "/usr/local/lib/hoptics-zero/rtl_sdr";
+const std::string kBundled = libDir() + "/rtl_sdr";
 
 std::string readSmall(const std::string &path)
 {
@@ -177,7 +178,7 @@ bool Sdr::start(double centerMHz, int sampleRate, double gainDb)
     snprintf(s, sizeof(s), "%d", sampleRate);
     snprintf(g, sizeof(g), "%.1f", gainDb);
     // Hoptics' own rtl_sdr (the RTL-SDR Blog drivers, built in: V3, V4, V4 Lite and the rest), else the system's
-    const char *argv[] = {kBundled, "-f", f, "-s", s, "-g", g, "-", nullptr};
+    const char *argv[] = {kBundled.c_str(), "-f", f, "-s", s, "-g", g, "-", nullptr};
     int out[2], er[2];
     if (pipe2(out, O_CLOEXEC | O_NONBLOCK) != 0)
         return false;
@@ -194,7 +195,7 @@ bool Sdr::start(double centerMHz, int sampleRate, double gainDb)
     posix_spawn_file_actions_adddup2(&fa, er[1], 2);
     char *envp[] = {const_cast<char *>("PATH=/usr/local/bin:/usr/bin:/bin"), nullptr};
     pid_t p;
-    int rc = posix_spawn(&p, kBundled, &fa, nullptr, const_cast<char *const *>(argv), envp);
+    int rc = posix_spawn(&p, kBundled.c_str(), &fa, nullptr, const_cast<char *const *>(argv), envp);
     if (rc != 0) {
         argv[0] = "rtl_sdr";
         rc = posix_spawnp(&p, argv[0], &fa, nullptr, const_cast<char *const *>(argv), envp);

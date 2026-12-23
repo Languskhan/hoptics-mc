@@ -24,6 +24,12 @@ while [ $# -gt 0 ]; do
     *) echo "unknown option: $1 (sudo ./install.sh [--import-from DIR] [--boot hoptics|launcher] [--tv-mode 1080p|720p|auto])"; exit 2 ;;
   esac
 done
+# the .deb and this script don't mix: units here would hide the package's own
+if [ -e /usr/lib/hoptics-zero/hoptics-update.sh ]; then
+  echo "Hoptics Zero is installed here as a package: update it with ctrl+U in Hoptics, or sudo apt install ./hoptics-zero.deb"
+  echo "(to use this installer instead: sudo apt remove hoptics-zero, then run it again; your settings and identity stay)"
+  exit 1
+fi
 [ "$(uname -m)" = aarch64 ] || { echo "this build is for the Cardputer Zero (aarch64), not $(uname -m)"; exit 1; }
 install -d -m 0755 /etc/hoptics-zero
 # the Zero's own user (the one the home screen runs as, pi on a stock Zero): who ran sudo, else the one found the first
