@@ -461,9 +461,20 @@ bool settingsBody(const char *p, const char *end, Settings &out)
             }
             seenFeed = true;
             out.feed = *v.p == 't' ? 1 : 0;
+        } else if (is(k, "feedServer")) {
+            // an empty string is a real value here (text() may refuse it), so it is told apart first
+            if (out.hasServer || v.kind != 's' || (v.n && !text(v, out.server, sizeof(out.server)))) {
+                bad = true;
+                return;
+            }
+            out.hasServer = true;
+            for (const char *c = out.server; *c; c++)
+                bad |= (unsigned char)*c <= 0x20 || (unsigned char)*c >= 0x7f || *c == '"' || *c == '\\';
         }
     });
-    if (!parsed || bad || (!out.hasName && !out.hasRadio && out.hash < 0 && out.feed < 0)) {
+    if (out.hasServer && (out.hasName || out.hasRadio || out.hash >= 0))
+        bad = true;
+    if (!parsed || bad || (!out.hasName && !out.hasRadio && !out.hasServer && out.hash < 0 && out.feed < 0)) {
         out = Settings();
         return false;
     }

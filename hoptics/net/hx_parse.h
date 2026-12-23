@@ -121,9 +121,12 @@ bool sendBody(const char *p, const char *end, int &channel, bool &room, uint8_t 
 // optional but at least one there. name: 1-31 bytes of UTF-8, not only spaces. radio: all five fields, freq 150-2500
 // MHz, bw one of LoRa's bandwidths, sf 5-12, cr 5-8, tx -9 to 30 dBm (the board's own limit is checked when it is
 // applied). hash: the path hash size, 0-2 (1, 2 or 3 bytes). feed: true or false, the node's own connection to the live
-// feed. A field given twice, or of the wrong kind: false
+// feed. feedServer: the CoreScope server's address, up to 95 plain characters with no spaces, quotes or backslashes, ""
+// to remove it (its shape is checked when it is applied); on its own or with feed only, so a refused address can't
+// leave half a change behind. A field given twice, or of the wrong kind: false
 struct Settings {
-    bool hasName = false, hasRadio = false;
+    bool hasName = false, hasRadio = false, hasServer = false;
+    char server[96] = "";
     char name[32] = "";
     float freq = 0, bw = 0;
     uint8_t sf = 0, cr = 0;

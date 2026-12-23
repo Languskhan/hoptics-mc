@@ -334,7 +334,7 @@ class Model
     // it has a newer sample than the page's, whose end time is 'histHave')
     virtual void webExtras(std::string &out, uint32_t histHave) const { (void)out, (void)histHave; }
     virtual void setFeed(bool on) { (void)on; }
-    virtual bool setFeedServer(const char *url) { (void)url; return false; } // false: not an address it can use
+    virtual bool setFeedServer(const char *url) { (void)url; return false; } // "" removes it; false: not an address it can use
     virtual int wifiScanResults(WifiNet *out, int max)
     {
         (void)out, (void)max;
