@@ -2315,10 +2315,18 @@ std::string App::webJoin(const char *name)
     return b;
 }
 
-std::string App::webSettings(const char *name, const Radio *radio, int hash, int feed)
+std::string App::webSettings(const char *name, const Radio *radio, int hash, int feed, const char *feedServer)
 {
-    if (feed >= 0 && !m.feedSupported())
+    if ((feed >= 0 || feedServer) && !m.feedSupported())
         return "{\"error\":\"This node has no internet feed\"}";
+    if (feedServer) { // never together with a name, radio or hash (hxparse::settingsBody)
+        if (!m.setFeedServer(feedServer))
+            return "{\"error\":\"That address can't be used\"}";
+        if (feedUrl)
+            lv_textarea_set_text(feedUrl, m.feed().server);
+    }
+    if (feed == 1 && !m.feed().server[0])
+        return "{\"error\":\"Set a CoreScope server first\"}";
     int32_t was = -1;
     if (hash >= 0 && !m.getSetting("hash_mode", was))
         return "{\"error\":\"This radio has no path hash setting\"}";
@@ -3473,6 +3481,11 @@ void App::buildMore(lv_obj_t *p)
                     if (self->loadingSettings)
                         return;
                     const bool on = lv_obj_has_state(self->feedSw, LV_STATE_CHECKED);
+                    if (on && !self->m.feed().server[0]) {
+                        self->toast("Enter your region's CoreScope server first");
+                        self->refreshWifi(); // puts the switch back
+                        return;
+                    }
                     self->m.setFeed(on);
                     if (on && self->m.wifi().state == WifiStatus::OFF)
                         self->toast(LV_SYMBOL_WIFI " It needs Wi-Fi: turn that on too");
@@ -3493,7 +3506,8 @@ void App::buildMore(lv_obj_t *p)
             lv_obj_t *fs = button(cf, LV_SYMBOL_OK " Use this server", C_CYAN, LV_PCT(100), 30);
             lv_obj_add_event_cb(fs, [](lv_event_t *) { self->feedServerFromField(); }, LV_EVENT_CLICKED, nullptr);
             wrap(label(cf, F10, C_DIM,
-                       "What the region's observers hear, from the server's live map. Your radio decodes it with its own "
+                       "Enter your region's CoreScope address (Sacramento Valley: scope.sacmesh.org). It shows what the "
+                       "region's observers hear, from the server's live map. Your radio decodes it with its own "
                        "channel keys, so you see your channels even when you can't hear the mesh (marked " LV_SYMBOL_WIFI
                        " via internet), the map draws their routes, and your channel messages show how many observers heard "
                        "them. Receive only: sending still goes out over the radio."));
@@ -4175,7 +4189,7 @@ void App::feedServerFromField(void)
     std::string u = lv_textarea_get_text(feedUrl);
     if (!m.setFeedServer(u.c_str()))
         return toast("That address doesn't look right (example: scope.sacmesh.org)");
-    toast(LV_SYMBOL_OK " Live feed server saved");
+    toast(u.empty() ? LV_SYMBOL_OK " Live feed server removed" : LV_SYMBOL_OK " Live feed server saved");
     refreshWifi();
 }
 
@@ -4268,7 +4282,7 @@ void App::refreshWifi(void)
             c = C_RED;
             break;
         default:
-            snprintf(b, sizeof(b), "Off");
+            snprintf(b, sizeof(b), "%s", f.server[0] ? "Off" : "Off: no server set");
             break;
         }
         setText(feedStatus, b);

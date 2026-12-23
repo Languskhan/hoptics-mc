@@ -101,7 +101,8 @@ class UITask : public AbstractUITask, public hx::Model
     bool feedSupported() const override { return true; }
     hx::FeedStatus feed() const override;
     void setFeed(bool on) override;
-    bool setFeedServer(const char *url) override;
+    bool setFeedServer(const char *url) override; // "" removes it and turns the feed off
+    void feedServer(char *url, size_t n) const;   // the saved server, "" when none is set
     bool webSupported() const override { return true; }
     hx::WebStatus web() const override;
     void setWeb(bool on) override;

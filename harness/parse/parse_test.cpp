@@ -394,6 +394,16 @@ int main()
         OK(sb("{\"hash\":1,\"feed\":true}") && st.hash == 1 && st.feed == 1);
         OK(!sb("{\"feed\":1}") && !sb("{\"feed\":\"true\"}") && !sb("{\"feed\":null}") && !sb("{\"feed\":true,\"feed\":false}"));
         OK(!sb("{\"feed\":true,\"hash\":9}") && st.feed < 0); // all or nothing
+        // the feed's server: alone or with feed, "" removes it, only plain characters
+        OK(sb("{\"feedServer\":\"scope.sacmesh.org\"}") && st.hasServer && !strcmp(st.server, "scope.sacmesh.org") && st.feed < 0);
+        OK(sb("{\"feedServer\":\"wss://scope.example.net:8443/ws\",\"feed\":true}") && st.hasServer && st.feed == 1);
+        OK(sb("{\"feedServer\":\"\"}") && st.hasServer && !st.server[0]);
+        OK(sb((std::string("{\"feedServer\":\"") + std::string(95, 'a') + "\"}").c_str()) && strlen(st.server) == 95);
+        OK(!sb((std::string("{\"feedServer\":\"") + std::string(96, 'a') + "\"}").c_str()) && !st.hasServer && !st.server[0]);
+        OK(!sb("{\"feedServer\":1}") && !sb("{\"feedServer\":null}") && !sb("{\"feedServer\":\"a\",\"feedServer\":\"b\"}"));
+        OK(!sb("{\"feedServer\":\"\",\"feedServer\":\"b\"}") && !sb("{\"feedServer\":\"a b\"}") && !sb("{\"feedServer\":\"a\\\"b\"}"));
+        OK(!sb("{\"feedServer\":\"a\\u000ab\"}") && !sb("{\"feedServer\":\"a\\\\b\"}") && !sb("{\"feedServer\":\"caf\xc3\xa9.org\"}"));
+        OK(!sb("{\"feedServer\":\"a.org\",\"name\":\"x\"}") && !sb("{\"hash\":1,\"feedServer\":\"a.org\"}") && !st.hasServer && st.hash < 0);
         OK(sb("{\"hash\":2,\"other\":[1,{\"x\":2}]}") && st.hash == 2); // unknown top-level fields are left alone
         OK(sb("{\"radio\":{\"freq\":869.618,\"bw\":62.50,\"sf\":8,\"cr\":8,\"tx\":-9}}") && st.tx == -9);
         OK(sb("{\"radio\":{\"freq\":2400,\"bw\":812.5,\"sf\":8,\"cr\":5,\"tx\":10}}") == false);       // not a bandwidth we take

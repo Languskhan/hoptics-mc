@@ -57,7 +57,12 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
                 __builtin_trap();
             if (st.hasRadio && (!(st.freq >= 150 && st.freq <= 2500) || st.sf < 5 || st.sf > 12 || st.cr < 5 || st.cr > 8 || st.tx < -9 || st.tx > 30))
                 __builtin_trap();
-            if (st.hash > 2 || (!st.hasName && !st.hasRadio && st.hash < 0))
+            if (strnlen(st.server, sizeof(st.server)) >= sizeof(st.server) || (st.hasServer && (st.hasName || st.hasRadio || st.hash >= 0)))
+                __builtin_trap();
+            for (const char *c = st.server; *c; c++) // it goes into the page's policy header and JSON: plain characters only
+                if ((unsigned char)*c <= 0x20 || (unsigned char)*c >= 0x7f || *c == '"' || *c == '\\')
+                    __builtin_trap();
+            if (st.hash > 2 || (!st.hasName && !st.hasRadio && !st.hasServer && st.hash < 0 && st.feed < 0))
                 __builtin_trap();
         }
         hxparse::sendBody(p, end, ch, room, key, small, sizeof(small), tooLong);

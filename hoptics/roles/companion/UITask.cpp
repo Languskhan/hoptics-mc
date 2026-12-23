@@ -152,8 +152,12 @@ void UITask::begin(DisplayDriver *display, SensorManager *s, NodePrefs *p, Multi
 #endif
     if (nvsOpen && nvs.getInt("wifi_on", 0) && nvs.isKey("wifi_ssid"))
         wifiStart(); // it was on: join the saved network again
-    if (nvsOpen && nvs.getInt("feed_on", 0))
+    if (nvsOpen && nvs.getInt("feed_on", 0)) {
+        // on with no server saved: only builds up to 0.3.x, whose default was SacMesh's, leave it so. Keep it running
+        if (!nvs.isKey("feed_url"))
+            nvs.putString("feed_url", "scope.sacmesh.org");
         feedStart();
+    }
     {
         uint8_t k[32];
         pubKey(k);
@@ -330,7 +334,8 @@ void UITask::loop()
         else if (wq.kind == hxweb::Query::NODE_SET) {
             hx::Radio r;
             r.freq = wq.freq, r.bw = wq.bw, r.sf = wq.sf, r.cr = wq.cr, r.txPower = wq.tx;
-            body = app->webSettings(wq.hasName ? wq.text : nullptr, wq.hasRadio ? &r : nullptr, wq.hash, wq.feed);
+            body = app->webSettings(wq.hasName ? wq.text : nullptr, wq.hasRadio ? &r : nullptr, wq.hash, wq.feed,
+                                     wq.hasServer ? wq.text : nullptr);
         }
         else if (wq.kind == hxweb::Query::REMOTE) {
             body = app->webRemote(wq.action, wq.key, wq.text);
@@ -1697,17 +1702,13 @@ void UITask::gpsTick(void)
 // Packets the region's observers hear, from a CoreScope server's WebSocket (hx_feed.cpp runs the connection). Each one
 // is decoded here as if the radio had heard it, but only for the screens: nothing is passed on to the mesh or the
 // phone app. Channel messages are decrypted with this radio's own channel keys. Off unless turned on ("feed_on");
-// the server is "feed_url".
-namespace
-{
-const char *kFeedDefault = "scope.sacmesh.org"; // SacMesh's CoreScope
-}
-
+// the server is "feed_url", which has no default: nothing is contacted until the owner picks their region's server.
 void UITask::feedStart(void)
 {
     char url[96] = "";
-    if (!nvsOpen || !nvs.isKey("feed_url") || nvs.getString("feed_url", url, sizeof(url)) == 0)
-        strcpy(url, kFeedDefault);
+    feedServer(url, sizeof(url));
+    if (!url[0])
+        return;
     hxweb::setFeed(url);
     char ua[48];
     snprintf(ua, sizeof(ua), "HopticsMC/%s (%s)", HOPTICS_VERSION, hxhal::boardName());
@@ -1715,9 +1716,19 @@ void UITask::feedStart(void)
     feedOn = true;
 }
 
+void UITask::feedServer(char *url, size_t n) const
+{
+    if (!nvsOpen || !nvs.isKey("feed_url") || nvs.getString("feed_url", url, n) == 0)
+        url[0] = 0;
+}
+
 void UITask::setFeed(bool on)
 {
     openNvs();
+    char url[96] = "";
+    feedServer(url, sizeof(url));
+    if (on && !url[0])
+        return; // no server picked yet: stays off
     if (nvsOpen)
         nvs.putInt("feed_on", on ? 1 : 0);
     if (on)
@@ -1733,12 +1744,20 @@ bool UITask::setFeedServer(const char *url)
     bool tls;
     char host[64], path[64];
     uint16_t port;
-    if (!url || strlen(url) >= 96 || !hxfeed::splitUrl(url, tls, host, sizeof(host), port, path, sizeof(path)))
+    if (!url || strlen(url) >= 96 || (url[0] && !hxfeed::splitUrl(url, tls, host, sizeof(host), port, path, sizeof(path))))
         return false;
     openNvs();
     if (!nvsOpen)
         return false;
-    nvs.putString("feed_url", url);
+    if (!url[0]) { // cleared: the feed goes off first, so a power cut in between never leaves it on without a server
+        setFeed(false);
+        if (nvs.isKey("feed_url"))
+            nvs.remove("feed_url");
+        hxweb::setFeed("");
+        return true;
+    }
+    if (nvs.putString("feed_url", url) == 0)
+        return false;
     hxweb::setFeed(url); // the page's own WebSocket may go there now (and nowhere else)
     if (feedOn)
         feedStart(); // reconnect to the new one
@@ -1748,8 +1767,7 @@ bool UITask::setFeedServer(const char *url)
 hx::FeedStatus UITask::feed() const
 {
     hx::FeedStatus f;
-    if (!nvsOpen || !nvs.isKey("feed_url") || nvs.getString("feed_url", f.server, sizeof(f.server)) == 0)
-        strcpy(f.server, kFeedDefault);
+    feedServer(f.server, sizeof(f.server));
     static const hx::FeedStatus::State map[] = {hx::FeedStatus::OFF, hx::FeedStatus::NO_WIFI, hx::FeedStatus::CONNECTING,
                                                 hx::FeedStatus::LIVE, hx::FeedStatus::FAILED};
     f.state = map[(int)hxfeed::state()];
@@ -2355,7 +2373,7 @@ void UITask::webTick(void)
     hxweb::tick();
     const bool up = wifiOn && WiFi.status() == WL_CONNECTED;
     if (webOn && up && !hxweb::running()) {
-        hxweb::setFeed(feed().server); // the feed's server, for the page's policy (the default when none is set)
+        hxweb::setFeed(feed().server); // the feed's server, for the page's policy (none when it isn't set)
 #if defined(HOPTICS_HTTPS)
         hxweb::start(80, webHost);
 #else

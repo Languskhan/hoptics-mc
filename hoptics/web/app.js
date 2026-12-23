@@ -1532,6 +1532,21 @@ V.device = {
       toast(a && a.ok ? (on ? "The node's own feed is on: it connects once its Wi-Fi is up" : "The node's own feed is off") : "Couldn't change it: " + ((a && a.error) || "try again"));
     };
     sw.append(this.feedBtn, this.nodeFeedBtn, logBtn, dc); net.append(sw);
+    // which CoreScope server: none until the owner sets it. Outside this.net, which is redrawn while someone types
+    const sr = el("div"); sr.style.cssText = "display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:12px";
+    this.srv = el("input", "search"); this.srv.maxLength = 95; this.srv.placeholder = "Your region's CoreScope address"; this.srv.setAttribute("aria-label", "CoreScope server"); this.srv.autocapitalize = "off"; this.srv.spellcheck = false; this.srv.style.flex = "1 1 220px";
+    this.srv.oninput = () => { this.srvDirty = true; };
+    const smf = el("button", "btn sm", "Use SacMesh (Sacramento Valley)"); smf.onclick = () => { this.srv.value = "scope.sacmesh.org"; this.srvDirty = true; };
+    const ss = el("button", "btn sm primary", "Save server"); ss.onclick = async () => {
+      const u = this.srv.value.trim();
+      if (/[^\x21-\x7e]|["\\]/.test(u)) { toast("That address can't be used"); return; }
+      if (DEMO) { toast("Not in the demo"); return; }
+      ss.disabled = true; const a = await API.settings({ feedServer: u }); ss.disabled = false;
+      if (!a.ok) { toast("Not saved: " + a.error); return; }
+      // the page may only talk to the server named in the policy it was loaded with, so it loads again
+      this.srvDirty = false; toast(u ? "Server saved" : "Server removed"); setTimeout(() => location.reload(), 900);
+    };
+    sr.append(this.srv, smf, ss); net.append(sr);
     const fw = card("Firmware update", "c6", el("span", "dim", "over Wi-Fi, on trial"));
     this.fwInfo = fw.appendChild(el("div", "kvlist"));
     const note = el("p", "muted", "Choose the file ending in .update.bin for this board. The node checks it, then asks on its own screen before installing, so someone has to be at the node to tap Install (on a bare Heltec board: to click its button twice). It then restarts into the update and keeps it after a healthy minute; if it doesn't start properly, the node goes back to the build it has now by itself.");
@@ -1708,12 +1723,14 @@ V.device = {
     this.load.set([{ name: "Screen", color: "--violet", data: xy(h.lvgl, (v) => v) }]);
     this.net.replaceChildren();
     const box = el("div", "kvlist");
-    for (const [k, v] of [["Server", (d.feed && d.feed.url) || "-"], ["In this browser", !Feed.want() ? "off" : S.feedState === "refused" ? "refused: the server doesn't accept browsers from other sites (turn it on on the node itself below)" : S.feedState], ["Packets this visit", String(S.feedCount)], ["On the node itself", d.feed && d.feed.device ? (d.feed.error ? "on, not connected: " + d.feed.error : "on") : "off (saves the node's processor)"]]) box.append(el("span", "", k), el("span", "", v));
+    for (const [k, v] of [["Server", (d.feed && d.feed.url) || "none set: enter your region's below"], ["In this browser", !Feed.want() || !(d.feed && d.feed.url) ? "off" : S.feedState === "refused" ? "refused: the server doesn't accept browsers from other sites (turn it on on the node itself below)" : S.feedState], ["Packets this visit", String(S.feedCount)], ["On the node itself", d.feed && d.feed.device ? (d.feed.error ? "on, not connected: " + d.feed.error : "on") : "off (saves the node's processor)"]]) box.append(el("span", "", k), el("span", "", v));
     this.net.append(el("p", "muted", "The page connects your browser to the CoreScope server itself, so the internet feed costs the node nothing. Channel messages are decoded here with the channels the node shares with this page."), box);
     this.net.firstChild.style.cssText = "margin:0 0 10px;font-size:12.5px";
     this.feedBtn.textContent = Feed.want() ? "Turn the internet feed off here" : "Turn the internet feed on here";
     this.nodeFeedBtn.textContent = d.feed && d.feed.device ? "Turn it off on the node" : "Turn it on on the node";
     this.net.append(this.feedBtn.parentNode);
+    this.feedBtn.disabled = this.nodeFeedBtn.disabled = !(d.feed && d.feed.url);
+    if (!this.srvDirty && document.activeElement !== this.srv) this.srv.value = (d.feed && d.feed.url) || "";
     this.fwHow(n.slot === "Launcher");
     kv(this.fwInfo, [["Running", (n.fw || "-") + (n.built ? ", built " + n.built : "")], ["App slot", n.slot],
       ["State", n.trial === undefined ? "" : n.trial ? "on trial: kept after a healthy minute" : "kept"]]);
@@ -2101,7 +2118,7 @@ const Poll = {
       takeSnapshot(d);
       S.polledAt = Date.now(); // (the Firmware update card waits for data fetched after its upload)
       if (first) showApp();
-      if (d.feed && d.feed.url) Feed.start(d.feed.url);
+      Feed.start(d.feed && d.feed.url); // no server set: stops
       UI.render();
     } catch (e) {
       this.fails++; // a missed answer now and then is normal on Wi-Fi: only a run of them shows (in the header chips)
