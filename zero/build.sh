@@ -31,7 +31,8 @@ if [ ! -f "$B/libpngdec.a" ]; then
   ar rcs "$B/libpngdec.a" "$B"/obj/png_*.o
 fi
 if [ ! -f "$B/libed25519.a" ]; then # checks an advert's signature (Reach)
-  for f in verify ge fe sc sha512; do $CC -c $OPT -w "$D/meshcore-linux/lib/ed25519/$f.c" -o "$B/obj/ed_$f.o"; done
+  EDX=""; [ "$ARCH" = asan ] && EDX="-fno-sanitize=shift" # it shifts negative numbers on purpose
+  for f in verify ge fe sc sha512; do $CC -c $OPT $EDX -w "$D/meshcore-linux/lib/ed25519/$f.c" -o "$B/obj/ed_$f.o"; done
   ar rcs "$B/libed25519.a" "$B"/obj/ed_*.o
 fi
 for f in "$R"/hoptics/ui/fonts/*.c "$Z"/fonts/*.c; do o="$B/obj/font_$(basename "$f" .c).o"; [ "$o" -nt "$f" ] || $CC -c $OPT $DEFS $INC "$f" -o "$o"; done
@@ -61,6 +62,8 @@ if [ "$ARCH" = arm64 ]; then
   cp "$BD/meshcore-linux/license.txt" "$L/MeshCore.txt"; cp "$BD/meshcore-linux/lib/ed25519/license.txt" "$L/ed25519.txt"
   cp "$BD/RadioLib/license.txt" "$L/RadioLib.txt"; cp "$BD/CayenneLPP/LICENSE.md" "$L/CayenneLPP.txt"
   cp "$BD/base64_arduino/LICENSE" "$L/base64_arduino.txt"; sed -n '1,22p' "$BD/arduinolibs/libraries/Crypto/Crypto.h" > "$L/Crypto.txt"
+  # and of hoptics-zero itself
+  cp "$BD/lvgl/LICENCE.txt" "$L/LVGL.txt"; cp "$BD/PNGdec/LICENSE" "$L/PNGdec.txt"; cp "$R"/hoptics/ui/fonts/*.txt "$L/"
   # the waterfall's rtl_sdr and rtl_test (RTL-SDR Blog drivers, GPL-2.0, with libusb, LGPL-2.1), with their source
   ARCH=arm64 bash "$Z/sdr/build.sh"
   install -m 0755 "$Z/sdr/build-arm64/rtl_sdr" "$O/rtl_sdr"; install -m 0755 "$Z/sdr/build-arm64/rtl_test" "$O/rtl_test"

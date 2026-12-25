@@ -402,6 +402,8 @@ void Dashboard::setKeys(bool on)
 {
     if (on == keys)
         return;
+    if (!on)
+        insLeave(); // out of a chart the arrows were in
     keys = on;
     setOn(keysChip, on);
     if (on) {

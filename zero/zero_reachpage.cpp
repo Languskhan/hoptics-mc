@@ -204,11 +204,10 @@ void ReachPage::draw()
     case LOG: {
         put(top, "Reach: where your packets go", TEXT);
         for (const Reach::Sent &s : reach.log()) {
-            const Trip t = reach.trip(s);
-            const int n = (int)(t.hops.size() + t.watchers.size());
+            const int hops = reach.counted(s).nHops, n = hops + s.nWatch;
             std::string what = s.kind == Reach::ADVERT ? "Advert" : (s.what.empty() ? "?" : s.what) + ": " + s.text;
-            add(what, (n ? count((int)t.hops.size(), "rptr") : !s.flood ? "set route" : "-") + "  " + ago(model.now(), s.t),
-                n ? (t.hops.size() >= 3 ? GREEN : TEXT) : MUTED, (int)s.no);
+            add(what, (n ? count(hops, "rptr") : !s.flood ? "set route" : "-") + "  " + ago(model.now(), s.t),
+                n ? (hops >= 3 ? GREEN : TEXT) : MUTED, (int)s.no);
         }
         menu("Sent since Hoptics started, the last 60", CYAN, "Send a message or an advert and it shows here, with every repeater heard passing it on. T tests this radio now.");
         foot("", TEXT, "", "#22D3EE Enter# trip  #22D3EE T#est  #22D3EE W#ho hears me  Tra#22D3EE c#e  Ser#22D3EE v#er");

@@ -805,7 +805,7 @@ void Dashboard::dropQuiet(uint32_t now)
     };
     sweep(nodes);
     sweep(hopRaw);
-    for (auto it = lastHops.begin(); it != lastHops.end();)
+    for (auto it = lastHops.begin(); lastHops.size() >= kHops && it != lastHops.end();) // counts since the start: only to make room
         it = it->second.last + 86400 <= now ? lastHops.erase(it) : std::next(it);
 }
 

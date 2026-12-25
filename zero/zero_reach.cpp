@@ -453,6 +453,7 @@ Reach::Sent &Reach::add(Kind k, uint32_t id)
     while (sent.size() > kKeep) // (a packet being tested or looked up just loses its place: every use checks)
         sent.pop_back();
     ver++;
+    lastNo = s.no;
     return sent.front();
 }
 Reach::Sent *Reach::find(uint32_t no)
@@ -473,8 +474,19 @@ const Reach::Sent *Reach::byChatId(uint32_t id) const
     return nullptr;
 }
 
+void Reach::onRefused()
+{
+    if (!lastNo || sent.empty() || sent.front().no != lastNo)
+        return;
+    const bool test = tst.self && tst.no == lastNo && tst.state != Test::DONE;
+    sent.pop_front();
+    lastNo = 0, ver++;
+    if (test)
+        tst.note = "The radio refused the advert.", testDone();
+}
 void Reach::onSent(const std::vector<uint8_t> &f, uint32_t id)
 {
+    lastNo = 0;
     if (f.empty())
         return;
     if (f[0] == 3 && f.size() > 7) { // a channel message: [3, type, channel, time 4, text]
@@ -574,7 +586,7 @@ void Reach::onHeard(const uint8_t *raw, size_t len, int snr4)
     if (!s)
         return;
     if (s->copies < 65535)
-        s->copies++;
+        s->copies++, s->nHops = -1;
     s->far = std::max(s->far, p.pathLen);
     auto same = std::find_if(s->echoes.begin(), s->echoes.end(), [&](const Report &e) { return e.path == r.path; });
     if (same != s->echoes.end())
@@ -599,6 +611,8 @@ bool Reach::setServer(const std::string &h)
         return false;
     host = h;
     endJob();
+    if (tst.state != Test::IDLE && tst.state != Test::DONE)
+        tst.base = false, tst.note = h.empty() ? "" : "The server was changed during the test, so it can't tell the new advert from older ones.";
     if (tst.state == Test::READY)
         tst.haveBefore = true; // that question went with the job: the test goes on without its answer
     linksAt = 0, linkAns = ReachAnswer();
@@ -643,7 +657,15 @@ Places Reach::look(const PacketInfo *info, const std::string &code) const
     return p ? *p : own;
 }
 
-Trip Reach::trip(const Sent &s) const
+const Reach::Sent &Reach::counted(const Sent &s) const
+{
+    if (s.nHops < 0) {
+        const Trip t = trip(s, false);
+        s.nHops = (int)t.hops.size(), s.nWatch = (int)t.watchers.size();
+    }
+    return s;
+}
+Trip Reach::trip(const Sent &s, bool places) const
 {
     std::vector<Report> r = s.echoes;
     r.insert(r.end(), s.info.reports.begin(), s.info.reports.end());
@@ -659,6 +681,8 @@ Trip Reach::trip(const Sent &s) const
             from = Spot::of(c.lat / 1e6, c.lon / 1e6);
     } else // this radio may be one of the server's observers: it doesn't count as having heard itself
         r.erase(std::remove_if(r.begin(), r.end(), [me = upper(selfKey().substr(0, 12))](const Report &x) { return x.who == me; }), r.end());
+    if (!places)
+        return follow(r, Look(), from);
     return follow(r, [&](const std::string &c) { return look(s.asked ? &s.info : nullptr, c); }, from);
 }
 
@@ -733,7 +757,7 @@ void Reach::finished(const std::string &out, bool ok)
         if (!s)
             return;
         if (a.gotPacket) {
-            s->info = std::move(a.packet), s->asked = true, s->error.clear();
+            s->nHops = -1, s->info = std::move(a.packet), s->asked = true, s->error.clear();
             if (testSent() == s && tst.state == Test::LISTEN && !s->info.reports.empty())
                 tst.state = Test::HEARD, tst.until = std::min(tst.until, nowMs + kAfterMs);
         } else
@@ -741,7 +765,7 @@ void Reach::finished(const std::string &out, bool ok)
     } else if (k == Job::LINKS) {
         linkAns = std::move(a), linksAt = nowMs | 1;
     } else if (k == Job::BEFORE) {
-        tst.before = a.adverts, tst.haveBefore = true;
+        tst.before = a.adverts, tst.haveBefore = true, tst.base = a.error.empty();
         tst.note = a.error;
     } else if (k == Job::ADVERTS) {
         tst.note = a.error;
@@ -832,14 +856,14 @@ void Reach::testPoll(uint32_t ms)
     tstPollAt = ms + 7000;
     if (s->known)
         run(Job::PACKET, {"packet", idHex(s->hash)}, s->no);
-    else
+    else if (tst.base) // without the list from before, an old advert would pass for the new one
         run(Job::ADVERTS, {"adverts", tst.key}, s->no);
 }
 void Reach::testDone()
 {
     tst.state = Test::DONE;
     ver++;
-    if (const Sent *s = testSent()) {
+    if (const Sent *s = testSent(); s && verdict(9).tested) {
         const Trip t = trip(*s);
         Past p;
         p.name = tst.name, p.t = model.now(), p.direct = t.direct(), p.repeats = (int)t.hops.size(), p.watchers = (int)t.watchers.size(), p.km = t.farKm;

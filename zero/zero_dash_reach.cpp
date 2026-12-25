@@ -476,7 +476,7 @@ void Dashboard::reachTick(uint32_t ms)
     // and none of ours while a test is asking its own
     if (s && s->known && !testing && !reach->asking() && !reach->server().empty()) {
         const bool young = model.now() >= s->t && model.now() - s->t < 120;
-        const bool first = rAskNo != s->no && !s->asked && s->error.empty();
+        const bool first = !s->asked && s->error.empty();
         if (first || (young && t - rAskAt > 15000)) {
             rAskNo = s->no, rAskAt = t;
             reach->ask(s->no, true);

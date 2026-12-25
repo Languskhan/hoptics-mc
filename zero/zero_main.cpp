@@ -924,6 +924,7 @@ int main(int argc, char **argv)
             gScreens->toast("Reach only has the last 60 MeshCore messages sent since Hoptics started");
     };
     model.sentTap = [](const std::vector<uint8_t> &f, uint32_t id) { reach.onSent(f, id); };
+    model.refusedTap = [] { reach.onRefused(); };
     model.traceTap = [](uint32_t tag, uint8_t flags, const uint8_t *path, size_t len, const int8_t *snrs, size_t n) {
         reach.onTrace(tag, flags, path, len, snrs, n);
     };

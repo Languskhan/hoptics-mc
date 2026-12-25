@@ -338,7 +338,8 @@ void ZeroModel::pump(uint32_t ms)
             ui->onNotSent(c.id);
         return;
     }
-    if (sentTap && !c.frame.empty() && (c.frame[0] == CMD_SEND_TXT_MSG || c.frame[0] == CMD_SEND_CHANNEL_TXT_MSG || c.frame[0] == CMD_SEND_SELF_ADVERT))
+    flightTapped = !c.frame.empty() && (c.frame[0] == CMD_SEND_TXT_MSG || c.frame[0] == CMD_SEND_CHANNEL_TXT_MSG || c.frame[0] == CMD_SEND_SELF_ADVERT);
+    if (sentTap && flightTapped)
         sentTap(c.frame, c.kind == K_DM || c.kind == K_CHAN ? c.id : 0);
     inFlight = true;
     if (c.kind == K_APP)
@@ -649,6 +650,8 @@ void ZeroModel::onFrame(size_t link, const uint8_t *p, size_t n)
     // answers: they belong to the command in flight
     if (!inFlight)
         return; // an answer to someone else's command (a phone app on the same companion)
+    if (code == RESP_ERR && flightTapped && refusedTap)
+        refusedTap();
     if (flightKind == K_APP) { // the phone app's command: its answers go back to it
         appSend(p, n);
         if (code == RESP_OK)

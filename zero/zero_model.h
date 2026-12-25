@@ -31,6 +31,7 @@ class ZeroModel : public hx::Model
     // a command that went out to the radio (a message, an advert), whoever asked for it (the screens or the phone app);
     // id: the chat line's, 0 from the app. And a trace that came back: its route's hop codes and the SNR at each step
     std::function<void(const std::vector<uint8_t> &frame, uint32_t id)> sentTap;
+    std::function<void()> refusedTap; // the radio refused what sentTap was last told of
     std::function<void(uint32_t tag, uint8_t flags, const uint8_t *path, size_t pathLen, const int8_t *snrs, size_t n)> traceTap;
     // the phone-app relay: serve the companion protocol on this port so the MeshCore app and the screens share the
     // radio. lan: accept private-network addresses (else this Zero only). false: the port couldn't be opened
@@ -257,7 +258,7 @@ class ZeroModel : public hx::Model
     mutable std::map<std::string, bool> everUp; // each radio link: up at some point since start
     hx::Stats st;
     std::deque<Cmd> q;
-    bool inFlight = false;
+    bool flightTapped = false, inFlight = false;
     Kind flightKind = K_OK;
     uint32_t flightId = 0, flightAt = 0, nowMs = 0;
     uint32_t nextId = 1, statsAt = 0, noiseAt = 0;

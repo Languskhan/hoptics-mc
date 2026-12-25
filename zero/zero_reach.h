@@ -135,6 +135,7 @@ class Reach
         PacketInfo info;
         bool asked = false; // info holds a server's answer
         std::string error;  // why it doesn't
+        mutable int nHops = -1, nWatch = 0; // counted(): how many repeaters and observers, -1 not worked out yet
         int firstHops() const; // different repeaters heard passing it on straight from this radio
     };
     struct Test {
@@ -146,7 +147,8 @@ class Reach
         uint32_t until = 0;  // ms
         std::string note;
         std::vector<std::string> before; // adverts the server already had
-        bool haveBefore = false, asked = false; // asked: this radio's advert is on its way out
+        bool haveBefore = false, base = false, // base: the server said which adverts it had, so a new one can be told
+             asked = false; // asked: this radio's advert is on its way out
         Sent other;          // another node's advert, followed as if it were a Sent
     };
     struct Leg {
@@ -171,6 +173,7 @@ class Reach
     explicit Reach(ZeroModel &m);
     ~Reach();
     // from the model: a command that went to the radio, a packet heard, a trace that came back
+    void onRefused(); // the radio didn't take what onSent was just told of
     void onSent(const std::vector<uint8_t> &frame, uint32_t id);
     void onHeard(const uint8_t *raw, size_t len, int snr4);
     void onTrace(uint32_t tag, uint8_t flags, const uint8_t *path, size_t pathLen, const int8_t *snrs, size_t n);
@@ -203,7 +206,8 @@ class Reach
     const Trace &trace() const { return trc; }
     int traceBytes() const; // the bytes a trace names each repeater with
 
-    Trip trip(const Sent &s) const;
+    Trip trip(const Sent &s, bool places = true) const; // places false: only who, not where
+    const Sent &counted(const Sent &s) const;            // with nHops and nWatch set: cheap, for a whole list
     Spot here() const; // this radio's place: its GPS, else what its adverts carry
     Places look(const PacketInfo *info, const std::string &code) const;
     void poll(uint32_t ms);
@@ -238,6 +242,7 @@ class Reach
     Test tst;
     uint32_t tstPollAt = 0, lastTraceAt = 0;
     bool traced = false;
+    uint32_t lastNo = 0; // what onSent added last, 0 nothing
     Trace trc;
     std::vector<Past> pasts;
 };

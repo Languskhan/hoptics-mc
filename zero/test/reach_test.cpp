@@ -147,6 +147,7 @@ int main()
     ZeroModel m("/tmp/hz-reach-test");
     Reach r(m);
     m.sentTap = [&](const std::vector<uint8_t> &f, uint32_t id) { r.onSent(f, id); };
+    m.refusedTap = [&] { r.onRefused(); };
     m.traceTap = [&](uint32_t tag, uint8_t fl, const uint8_t *p, size_t l, const int8_t *s, size_t k) { r.onTrace(tag, fl, p, l, s, k); };
     m.addLink("cap", "tcp:127.0.0.1:" + std::to_string(ntohs(ad.sin_port)));
     uint32_t ms = 1000;
@@ -278,6 +279,43 @@ int main()
         say({0}), run(100);
     CHECK(r.test().state == Reach::Test::LISTEN);
     r.stopTest();
+    { // a server that can't say what it had before: an old advert never passes for the new one, and no figures are kept
+        const size_t had = r.past().size();
+        script(r.helper.c_str(), "import os\n"
+                                 "f = '/tmp/hz-reach-test/n'; k = int(open(f).read()) if os.path.exists(f) else 0; open(f, 'w').write(str(k + 1))\n"
+                                 "if sys.argv[2] == 'adverts' and k == 0: print('E\\tThe server is busy.'); sys.exit(1)\n"
+                                 "if sys.argv[2] == 'adverts': print('A\\t0123456789abcdef')\n"
+                                 "else: print('P\\t4\\t1'); print('R\\tA0A0A0A0A0A0\\tObs\\tSMF\\t38.5\\t-121.4\\t5.2\\tAA11')\n");
+        unlink("/tmp/hz-reach-test/n");
+        CHECK(r.setServer("scope.example.org") && r.startTest(hex, "Roof"));
+        for (int i = 0; i < 300 && r.test().state != Reach::Test::DONE; i++)
+            run(500), usleep(10000);
+        CHECK(r.test().state == Reach::Test::DONE && !r.verdict(9).tested && r.past().size() == had);
+        // and one that can: only what it hadn't before counts
+        script(r.helper.c_str(), "import os\n"
+                                 "f = '/tmp/hz-reach-test/n'; k = int(open(f).read()) if os.path.exists(f) else 0; open(f, 'w').write(str(k + 1))\n"
+                                 "if sys.argv[2] == 'adverts': print('A\\t0123456789abcdef' + ('\\nA\\tfedcba9876543210' if k > 1 else ''))\n"
+                                 "else: print('P\\t4\\t1'); print('R\\tA0A0A0A0A0A0\\tObs\\tSMF\\t38.5\\t-121.4\\t5.2\\tAA11'); assert sys.argv[3] == 'fedcba9876543210'\n");
+        unlink("/tmp/hz-reach-test/n");
+        CHECK(r.startTest(hex, "Roof"));
+        for (int i = 0; i < 300 && r.test().state != Reach::Test::DONE; i++)
+            run(500), usleep(10000);
+        CHECK(r.verdict(9).tested && r.testSent() && idHex(r.testSent()->hash) == "fedcba9876543210" && r.past().size() == had + 1);
+        r.setServer(""), r.stopTest();
+    }
+    { // refused by the radio: it isn't in the list, and a test of this radio says it wasn't sent
+        const size_t n0 = r.log().size();
+        r.onSent(frameSent(77, 0, "too much"), 900);
+        CHECK(r.log().size() == std::min<size_t>(60, n0 + 1) && r.byChatId(900) && r.counted(r.log()[0]).nHops == 0);
+        r.onRefused(), r.onRefused(), r.onRefused(); // once is enough
+        CHECK(!r.byChatId(900) && r.log().size() >= n0 - 1);
+        CHECK(r.startTest());
+        for (int i = 0; i < 60 && r.test().state == Reach::Test::READY; i++)
+            say({0}), run(100);
+        CHECK(r.test().state == Reach::Test::LISTEN);
+        say({1, 3}), run(200);
+        CHECK(r.test().state == Reach::Test::DONE && !r.verdict(9).tested && r.verdict(9).title == "The advert wasn't sent");
+    }
     close(c), close(ls);
     printf(fails ? "%d reach checks failed\n" : "reach: ok\n", fails);
     return fails != 0;
