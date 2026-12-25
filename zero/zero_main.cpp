@@ -921,7 +921,7 @@ int main(int argc, char **argv)
     app.onReach = [](uint32_t id) {
         gTeam->close();
         if (!gReach->openChat(id))
-            gScreens->toast("Reach follows what was sent since Hoptics started");
+            gScreens->toast("Reach only has the last 60 MeshCore messages sent since Hoptics started");
     };
     model.sentTap = [](const std::vector<uint8_t> &f, uint32_t id) { reach.onSent(f, id); };
     model.traceTap = [](uint32_t tag, uint8_t flags, const uint8_t *path, size_t len, const int8_t *snrs, size_t n) {
@@ -997,7 +997,7 @@ int main(int argc, char **argv)
             dash.onPacket(p, via, kind, raw, rawLen);
         if (gTools && strncmp(p.from, "MT ", 3) != 0)
             gTools->sdrMark();
-        if (!p.viaNet && strncmp(p.from, "MT ", 3) != 0)
+        if (!p.viaNet) // (a Meshtastic packet has no raw bytes)
             reach.onHeard(raw, rawLen, p.snr4);
     };
     // the RTL-SDR waterfall: started when a stick is plugged in, stopped when it goes, retuned with the radio

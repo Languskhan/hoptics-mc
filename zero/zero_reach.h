@@ -8,6 +8,7 @@
 #include <deque>
 #include <functional>
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -102,6 +103,7 @@ struct ReachAnswer {
     };
     std::vector<Link> links;
     int days = 0;
+    std::set<std::string> codes; // different ones in the routes so far
     void line(const std::string &l);
     void text(const std::string &all);
 };
@@ -154,6 +156,7 @@ class Reach
     struct Trace {
         enum State { IDLE, WAIT, DONE, LOST } state = IDLE;
         std::vector<std::string> codes; // the route out, hop codes
+        std::vector<uint8_t> path;      // as it was sent, out and back
         std::vector<Leg> legs;
         uint32_t tag = 0, until = 0, at = 0;
     };
@@ -187,7 +190,7 @@ class Reach
     const ReachAnswer &links() const { return linkAns; }
     bool linksReady() const { return linksAt != 0; }
 
-    bool startTest(const std::string &key64 = "", const std::string &name = ""); // "": this radio
+    bool startTest(std::string key64 = "", std::string name = ""); // "": this radio
     void stopTest();
     const Test &test() const { return tst; }
     const Sent *testSent() const;
@@ -232,6 +235,7 @@ class Reach
     uint32_t linksAt = 0;
     Test tst;
     uint32_t tstPollAt = 0, lastTraceAt = 0;
+    bool traced = false;
     Trace trc;
     std::vector<Past> pasts;
 };

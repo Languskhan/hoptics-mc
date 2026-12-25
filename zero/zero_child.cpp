@@ -12,8 +12,9 @@ namespace hz
 bool childStart(const std::vector<std::string> &argv, int &pid, int &fd)
 {
     int p[2];
-    if (argv.empty() || pipe2(p, O_CLOEXEC | O_NONBLOCK) != 0)
+    if (argv.empty() || pipe2(p, O_CLOEXEC) != 0)
         return false;
+    fcntl(p[0], F_SETFL, O_NONBLOCK); // our end only: a program that finds its own output "full" drops the rest of it
     std::vector<char *> a;
     for (auto &s : argv)
         a.push_back(const_cast<char *>(s.c_str()));

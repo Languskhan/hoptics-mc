@@ -254,7 +254,7 @@ void ZeroModel::onState(size_t link, bool up)
             ui->onDelivered(flightId, false);
         for (const Cmd &c : q)
             if (c.kind == K_DM || c.kind == K_CHAN)
-                ui->onDelivered(c.id, false);
+                ui->onNotSent(c.id);
     }
     q.clear();
     inFlight = false;
@@ -335,7 +335,7 @@ void ZeroModel::pump(uint32_t ms)
     }
     if (!links[0]->send(c.frame.data(), c.frame.size())) {
         if ((c.kind == K_DM || c.kind == K_CHAN) && ui)
-            ui->onDelivered(c.id, false);
+            ui->onNotSent(c.id);
         return;
     }
     if (sentTap && !c.frame.empty() && (c.frame[0] == CMD_SEND_TXT_MSG || c.frame[0] == CMD_SEND_CHANNEL_TXT_MSG || c.frame[0] == CMD_SEND_SELF_ADVERT))
@@ -831,7 +831,7 @@ void ZeroModel::onFrame(size_t link, const uint8_t *p, size_t n)
         break;
     case RESP_ERR:
         if ((flightKind == K_DM || flightKind == K_CHAN) && ui)
-            ui->onDelivered(flightId, false);
+            ui->onNotSent(flightId);
         else if (flightKind == K_CHANNEL && flightId < 40)
             channels[flightId] = ChannelSlot(); // no such slot
         else if (flightKind == K_DELCHAN) {
@@ -1802,7 +1802,7 @@ bool ZeroModel::addContact(const uint8_t key[6])
     return f && !f->saved && addContactKey(f->pub, f->c.name, (uint8_t)f->c.type);
 }
 
-// passwords kept for repeaters and rooms, when the owner says so: one file only this user can read, a line for each:
+// passwords kept for repeaters and rooms while "Keep it on this radio" is on: one file only this user can read (not encrypted), a line for each:
 // the key's first 6 bytes and the password, both in hex
 bool ZeroModel::savedPassword(const uint8_t key[6], char *out, size_t n) const
 {

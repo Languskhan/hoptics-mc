@@ -401,6 +401,7 @@ class Ui
     virtual ~Ui() {}
     virtual void onMessage(const Message &m) = 0;
     virtual void onDelivered(uint32_t id, bool ok) = 0;
+    virtual void onNotSent(uint32_t id) { onDelivered(id, false); } // it never went out
     virtual void onPacket(const Packet &p) = 0;
     virtual void onContactsChanged() = 0;
     // a channel slot was read and differs from before; gone: what was in it left, or another took its place

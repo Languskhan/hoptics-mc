@@ -62,7 +62,7 @@ void TeamPage::open()
 
 void TeamPage::close()
 {
-    helpAt = 0;
+    helpAt = 0, helpHeld = false; // H may be let go after the page is gone
     if (root)
         lv_obj_delete(root); // its delete event clears root
     items.clear();

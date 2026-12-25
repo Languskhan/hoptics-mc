@@ -210,7 +210,7 @@ void ReachPage::draw()
             add(what, (n ? count((int)t.hops.size(), "rptr") : !s.flood ? "set route" : "-") + "  " + ago(model.now(), s.t),
                 n ? (t.hops.size() >= 3 ? GREEN : TEXT) : MUTED, (int)s.no);
         }
-        menu("Sent since Hoptics started", CYAN, "Send a message or an advert and it shows here, with every repeater heard passing it on. T tests this radio now.");
+        menu("Sent since Hoptics started, the last 60", CYAN, "Send a message or an advert and it shows here, with every repeater heard passing it on. T tests this radio now.");
         foot("", TEXT, "", "#22D3EE Enter# trip  #22D3EE T#est  #22D3EE W#ho hears me  Tra#22D3EE c#e  Ser#22D3EE v#er");
         break;
     }
@@ -257,8 +257,8 @@ void ReachPage::draw()
         for (size_t i = 0; i < model.contactCount(); i++) {
             if (!model.contactAt(i, c) || !isMc(c))
                 continue;
-            std::array<uint8_t, 32> k;
-            memcpy(k.data(), c.key, 32);
+            std::array<uint8_t, 6> k;
+            memcpy(k.data(), c.key, 6);
             keys.push_back(k);
             add(c.name, c.type == hx::NodeType::Repeater ? "repeater" : c.type == hx::NodeType::Room ? "room" : "", TEXT, (int)keys.size() - 1);
         }
@@ -291,8 +291,8 @@ void ReachPage::draw()
         for (size_t i = 0; i < model.contactCount(); i++) {
             if (!model.contactAt(i, c) || !isMc(c) || c.type != hx::NodeType::Repeater)
                 continue;
-            std::array<uint8_t, 32> k;
-            memcpy(k.data(), c.key, 32);
+            std::array<uint8_t, 6> k;
+            memcpy(k.data(), c.key, 6);
             keys.push_back(k);
             const std::string code = hexKey(c.key, (size_t)n, true);
             const auto it = std::find(route.begin(), route.end(), code);
@@ -370,10 +370,13 @@ void ReachPage::drawTest()
         foot(std::to_string(left) + " s left", MUTED, "", "#22D3EE M#ap  Esc: stop");
         return;
     }
+    if (!s || (!s->known && !t.note.empty())) { // it never went, or the server couldn't be asked which one it was
+        const int y = wrap(5, F14, AMBER, s ? "No result" : "The advert wasn't sent");
+        wrap(y, F12, TEXT, t.note.empty() ? "The radio didn't take it. Is it connected?" : t.note);
+        return foot("Tested " + t.name, MUTED, "", "#22D3EE Enter# again  #22D3EE O#ther radio");
+    }
     const Verdict v = judge(tr, model.radio().sf, !reach.server().empty());
     int y = wrap(5, F14, v.tone == Verdict::GOOD ? GREEN : v.tone == Verdict::WARN ? AMBER : RED, v.title);
-    if (!t.note.empty() && !s)
-        y = wrap(y, F12, AMBER, t.note);
     std::string g = "Direct: " + std::to_string(tr.direct()) + "   Repeaters: " + std::to_string(tr.hops.size()) + (tr.watchers.empty() ? "" : "   Observers: " + std::to_string(tr.watchers.size())) +
                     (tr.farKm >= 0 ? "   " + hx::App::dist(tr.farKm) : "");
     y = wrap(y, F12, TEXT, g);
@@ -458,7 +461,8 @@ void ReachPage::pick(int id)
     case WHO:
         if (id >= 0 && id < (int)keys.size()) {
             hx::Contact c;
-            if (model.findContact(keys[(size_t)id].data(), c) && reach.startTest(hexKey(keys[(size_t)id].data(), 32, false), c.name))
+            char hex[65] = "";
+            if (model.findContact(keys[(size_t)id].data(), c) && model.contactKeyHex(keys[(size_t)id].data(), hex) && reach.startTest(hex, c.name))
                 go(TEST);
             else
                 app.toast("The radio isn't connected");
@@ -648,6 +652,8 @@ void ReachPage::tick(uint32_t ms)
             reach.ask(no, true);
     }
     const bool counting = mode == TEST && reach.test().state != Reach::Test::IDLE && reach.test().state != Reach::Test::DONE;
+    if (mode == LINKS && !reach.linksReady() && !reach.asking())
+        reach.askLinks(); // something else was being asked when the page opened
     const uint32_t since = t - drawnAt;
     if (since < 500 || mode == HOST || (reach.version() == drawnVer && since < (counting ? 1000u : 15000u)))
         return;

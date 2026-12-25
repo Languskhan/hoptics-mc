@@ -38,8 +38,11 @@ if REACH:
         (0x9B, 0x7E, 2, "Water Tower 3", 2, 38812000, -121301000), (0xD3, 0x15, 2, "Lookout", 2, 38905000, -121062000),
         (0x60, 0xAA, 2, "South Fork", 3, 38560000, -121010000), (0xE8, 0x31, 2, "Levee Road", 2, 38571000, -121478000),
         (0x33, 0x33, 1, "Hilltop Base", 1, 38580000, -121440000), (0x72, 0x9D, 2, "New roof rptr", 1, 38701000, -121260000))]
+if REACH:
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    KEY = Ed25519PrivateKey.from_private_bytes(bytes(range(32)))
 ROUTES = [["1AC4"], ["4F02"], ["1AC4", "9B7E"], ["4F02", "E831"], ["1AC4", "D315"], ["1AC4", "D315", "60AA"]]
-SELF, NAME = bytes([0xAB] * 32), b"BLUFFS CARDPUTER ZERO PI"
+SELF, NAME = KEY.public_key().public_bytes_raw() if REACH else bytes([0xAB] * 32), b"BLUFFS CARDPUTER ZERO PI"
 
 def group_payload(key, ts, text):  # MeshCore's own way: AES-128-ECB, zero padded, a 2-byte HMAC over it, the channel's hash
     plain = ts + b"\0" + NAME + b": " + text
@@ -132,7 +135,7 @@ def handle(c):
                 send(out(13, bytes([9, 50, 8]) + bytes(4) + b"20-Nov-2026\0" + name32("RaspberryPiMC")[:32] + bytes(8)
                          + b"v1.12.0-rpi".ljust(20, b"\0") + bytes([0, 1]) + (bytes([1]) if REACH else b"")))
             elif cmd == 1:
-                send(out(5, bytes([1, 22, 22]) + bytes([0xAB] * 32) + struct.pack("<ii", 38680000, -121210000) + bytes([0, 0, 0, 0])
+                send(out(5, bytes([1, 22, 22]) + SELF + struct.pack("<ii", 38680000, -121210000) + bytes([0, 0, 0, 0])
                          + struct.pack("<II", 909875, 62500) + bytes([9, 5]) + b"BLUFFS CARDPUTER ZERO PI"))
             elif cmd == 4:
                 send(out(2, struct.pack("<I", len(CONTACTS))))
@@ -176,7 +179,8 @@ def handle(c):
                     threading.Thread(target=pass_on, daemon=True).start()
             elif cmd == 7 and REACH:
                 send(out(0))
-                for x in echoes(4, SELF + struct.pack("<I", int(time.time())) + bytes(64) + bytes([0x81]) + NAME):
+                head, tail = SELF + struct.pack("<I", int(time.time())), bytes([0x81]) + NAME
+                for x in echoes(4, head + KEY.sign(head + tail) + tail):
                     send(x)
             elif cmd == 36 and REACH:  # a trace: every hop's SNR, and the last one home
                 sz = 1 << (f[9] & 3)

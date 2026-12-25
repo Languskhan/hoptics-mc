@@ -11,6 +11,10 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+extern "C" {
+void ed25519_create_keypair(unsigned char *pub, unsigned char *priv, const unsigned char *seed);
+void ed25519_sign(unsigned char *sig, const unsigned char *msg, size_t len, const unsigned char *pub, const unsigned char *priv);
+}
 using namespace hz;
 static int fails = 0;
 #define CHECK(c)                                                                                                       \
@@ -39,6 +43,26 @@ static void script(const char *path, const std::string &body) // a stand-in for 
     fputs(("import sys, time\n" + body).c_str(), f);
     fclose(f);
 }
+
+struct Node { // somebody with a key
+    uint8_t pub[32], priv[64];
+    explicit Node(uint8_t n)
+    {
+        uint8_t seed[32];
+        memset(seed, n, 32), ed25519_create_keypair(pub, priv, seed);
+    }
+    std::vector<uint8_t> advert(uint32_t ts, const std::string &name) const
+    {
+        std::vector<uint8_t> m(pub, pub + 32);
+        for (int i = 0; i < 4; i++)
+            m.push_back((uint8_t)(ts >> 8 * i));
+        m.push_back(0x81), m.insert(m.end(), name.begin(), name.end());
+        uint8_t sig[64];
+        ed25519_sign(sig, m.data(), m.size(), pub, priv);
+        m.insert(m.begin() + 36, sig, sig + 64);
+        return m;
+    }
+};
 
 int main()
 {
@@ -85,6 +109,19 @@ int main()
         a.text("P\t5\t1\nR\tA0A0A0A0A0A0\tObs\tSMF\t38.5\t-121.4\t5.2\tAA11,BB22\nH\tAA11\t1\t1\tOak\t38.6\t-121.3\tAA1100000000\nL\tOak\tAA11\t38\t-121\t9\t3\t1\nA\t0123456789abcdef\nD\t3\n");
         CHECK(a.gotPacket && a.packet.reports.size() == 1 && a.packet.reports[0].path.size() == 2 && a.packet.places.count("AA11") && a.adverts.size() == 1 && a.days == 3);
         ReachAnswer b;
+        std::string many;
+        for (int i = 0; i < 300; i++) {
+            many += "R\tA0A0A0A0A0A0\tObs\t\t\t\t\t";
+            for (int k = 0; k < 60; k++) {
+                char c[8];
+                snprintf(c, sizeof(c), k ? ",%04X" : "%04X", (i * 60 + k) & 0xFFFF);
+                many += c;
+            }
+            many += "\n";
+        }
+        ReachAnswer lots;
+        lots.text(many);
+        CHECK(!lots.packet.reports.empty() && lots.codes.size() <= 200 && follow(lots.packet.reports, Look(), Spot()).hops.size() <= 200);
         b.text("R\tshort\tx\t\t\t\t\t\nR\tA0A0A0A0A0A0\tObs\t\tnan\tinf\t1e99\tAA11,../..\nH\tZZ\t1\t1\tx\t1\t1\t\nA\txyz\nP\t99\t1\nD\t-4\n" + std::string(5000, 'R'));
         CHECK(!b.gotPacket && b.packet.reports.empty() && b.packet.places.empty() && b.adverts.empty() && !b.days);
         srand(11);
@@ -126,7 +163,14 @@ int main()
     };
     std::vector<uint8_t> ch(50, 0);
     ch[0] = 18, memcpy(&ch[2], "Public", 6), memcpy(&ch[34], PUB, 16);
-    say(ch), run(200);
+    const Node self(1), roof(2);
+    std::vector<uint8_t> si = {5, 1, 22, 22};
+    si.insert(si.end(), self.pub, self.pub + 32), si.resize(si.size() + 22, 0);
+    si.insert(si.end(), {'Z', 'e', 'r', 'o'});
+    say(ch), run(200), say(si), run(200);
+    uint8_t mine[32];
+    m.pubKey(mine);
+    CHECK(!memcmp(mine, self.pub, 32));
     r.onSent(frameSent(1767225600, 0, "hello mesh"), 77);
     CHECK(r.log().size() == 1 && r.log()[0].known && r.byChatId(77) && !r.byChatId(78) && !r.byChatId(0));
     PacketId id;
@@ -135,13 +179,14 @@ int main()
     CHECK(r.log().size() == 1);
     // an advert of ours, passed on twice by one way and once by another; one of somebody else's; broken ones
     r.onSent({7, 1}, 0);
-    std::vector<uint8_t> me(32), other(32, 9), pay;
-    m.pubKey(me.data());
-    pay = me, pay.resize(110, 1);
+    std::vector<uint8_t> pay = self.advert(1, "Zero"), other = roof.advert(1, "Roof"), fake = self.advert(2, "Zero");
     auto heard = [&](const std::vector<uint8_t> &p) { r.onHeard(p.data(), p.size(), 20); };
+    fake[101] ^= 1, heard(flood(4, {0xAA, 0x11}, 2, fake)); // somebody else saying they are us
+    fake.resize(60), heard(flood(4, {0xAA, 0x11}, 2, fake));
+    CHECK(!r.log()[0].known && !r.log()[0].copies);
     heard(flood(4, {0xAA, 0x11}, 2, pay)), heard(flood(4, {0xAA, 0x11}, 2, pay)), heard(flood(4, {0xBB, 0x22, 0xAA, 0x11}, 2, pay));
     heard(flood(4, {}, 1, pay)); // our own transmission in a second radio: nobody passed it on
-    other.resize(110, 1), heard(flood(4, {1}, 1, other));
+    heard(flood(4, {1}, 1, other));
     CHECK(r.log()[0].kind == Reach::ADVERT && r.log()[0].known && r.log()[0].copies == 3 && r.log()[0].echoes.size() == 2 && r.log()[0].firstHops() == 2);
     srand(3);
     for (int i = 0; i < 20000; i++) {
@@ -159,6 +204,9 @@ int main()
     const uint8_t tp[3] = {0xAA, 0xBB, 0xAA};
     const int8_t ts[4] = {20, -8, 4, 12};
     r.onTrace(r.trace().tag + 1, 0, tp, 3, ts, 4), r.onTrace(r.trace().tag, 0, tp, 2, ts, 3), r.onTrace(r.trace().tag, 0, tp, 3, ts, 3);
+    CHECK(r.trace().state == Reach::Trace::WAIT);
+    const uint8_t odd[3] = {0xAA, 0xCC, 0xAA};
+    r.onTrace(r.trace().tag, 0, odd, 3, ts, 4); // not the way it was sent
     CHECK(r.trace().state == Reach::Trace::WAIT);
     r.onTrace(r.trace().tag, 0, tp, 3, ts, 4);
     CHECK(r.trace().state == Reach::Trace::DONE && r.trace().legs.size() == 4 && r.trace().legs[1].snr == -2 && r.trace().legs[3].to.empty());
@@ -178,6 +226,12 @@ int main()
     for (int i = 0; i < 200 && r.asking(); i++)
         run(100), usleep(20000);
     CHECK(r.byNo(no)->error == "The server is busy." && r.byNo(no)->asked); // what was known stays
+    script(r.helper.c_str(), "time.sleep(0.1)\nfor i in range(9000): print('A\\t0123456789abcdef')\nprint('D\\t3')\n"); // more than a pipe holds, read late: all of it
+    r.askLinks();
+    usleep(600000);
+    for (int i = 0; i < 400 && r.asking(); i++)
+        run(200), usleep(10000);
+    CHECK(r.links().days == 3 && r.links().adverts.size() == 50);
     script(r.helper.c_str(), "while True: sys.stdout.write('R\\t' * 5000)\n"); // without end: cut off
     r.askLinks();
     for (int i = 0; i < 400 && r.asking(); i++)
@@ -197,14 +251,32 @@ int main()
     for (int i = 0; i < 60 && r.test().state == Reach::Test::READY; i++) // the radio answers what was asked before it
         say({0}), run(100);
     CHECK(r.test().state == Reach::Test::LISTEN && r.testSent());
-    pay[40] = 7, heard(flood(4, {0xAA, 0x11}, 2, pay));
+    heard(flood(4, {0xAA, 0x11}, 2, self.advert(5, "Zero")));
     run(100);
     CHECK(r.test().state == Reach::Test::HEARD);
     run(50000);
     CHECK(r.test().state == Reach::Test::DONE && r.past().size() == 1 && r.past()[0].repeats == 1);
-    CHECK(!r.startTest("zz") && r.startTest(std::string(64, 'c'), "Roof"));
+    char hex[65];
+    for (int i = 0; i < 32; i++)
+        snprintf(hex + 2 * i, 3, "%02x", roof.pub[i]);
+    CHECK(!r.startTest("zz") && r.startTest(hex, "Roof"));
+    run(1000);
+    pay = roof.advert(9, "Roof"), pay[40] ^= 1, heard(flood(4, {1}, 1, pay));
+    CHECK(r.test().state == Reach::Test::LISTEN);
+    heard(flood(4, {1}, 1, roof.advert(9, "Roof")));
+    CHECK(r.test().state == Reach::Test::HEARD);
     run(130000);
     CHECK(r.test().state == Reach::Test::DONE);
+    const size_t sentBefore = r.log().size();
+    CHECK(r.startTest(r.test().key, r.test().name) && !r.test().self && r.test().name == "Roof"); // again: the same radio
+    run(5000);
+    CHECK(r.log().size() == sentBefore);
+    script(r.helper.c_str(), "time.sleep(60)\n");
+    CHECK(r.setServer("scope.example.org") && r.startTest() && r.setServer("")); // the server changed under a test: it goes on
+    for (int i = 0; i < 60 && r.test().state == Reach::Test::READY; i++)
+        say({0}), run(100);
+    CHECK(r.test().state == Reach::Test::LISTEN);
+    r.stopTest();
     close(c), close(ls);
     printf(fails ? "%d reach checks failed\n" : "reach: ok\n", fails);
     return fails != 0;

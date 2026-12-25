@@ -47,7 +47,7 @@ class ReachPage
     int W = 320, H = 170, mapH = 104, listH = 104;
     Mode mode = LOG;
     std::vector<page::Item> items;
-    std::vector<std::array<uint8_t, 32>> keys; // the contacts behind a list
+    std::vector<std::array<uint8_t, 6>> keys; // the contacts behind a list
     std::vector<std::string> route;            // the trace being put together, hop codes
     std::vector<std::string> routeNames;
     std::string input;

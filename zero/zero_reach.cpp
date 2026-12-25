@@ -12,6 +12,8 @@
 #include <cstring>
 #include <sys/wait.h>
 
+extern "C" int ed25519_verify(const unsigned char *sig, const unsigned char *msg, size_t len, const unsigned char *key); // MeshCore's own
+
 namespace hz
 {
 const ReachServer kReachServers[] = { // public servers run by local mesh groups; none is ever set for anyone
@@ -366,6 +368,11 @@ void ReachAnswer::line(const std::string &l)
                     return; // not a route: the whole report goes
                 r.path.push_back(upper(c));
             }
+        std::set<std::string> all = codes;
+        all.insert(r.path.begin(), r.path.end());
+        if (all.size() > kPlaces)
+            return; // more repeaters than any packet meets: drawing them would hold up the screens
+        codes.swap(all);
         packet.reports.push_back(r);
         break;
     }
@@ -500,6 +507,25 @@ void Reach::onSent(const std::vector<uint8_t> &f, uint32_t id)
     }
 }
 
+// an advert says who it's from in the clear, so anybody can write a name there: only its signature proves it
+static bool signedAdvert(const uint8_t *pay, size_t n) // [key 32, time 4, signature 64, the rest]; signed: all but the signature
+{
+    if (n < 100 || n > 255)
+        return false;
+    uint8_t msg[255];
+    memcpy(msg, pay, 36);
+    memcpy(msg + 36, pay + 100, n - 100);
+    return ed25519_verify(pay + 36, msg, n - 64, pay) == 1;
+}
+static std::string idKey(const uint8_t k[32])
+{
+    std::string s;
+    char b[3];
+    for (int i = 0; i < 32; i++)
+        snprintf(b, sizeof(b), "%02x", k[i]), s += b;
+    return s;
+}
+
 void Reach::onHeard(const uint8_t *raw, size_t len, int snr4)
 {
     hx::Packet p;
@@ -517,17 +543,18 @@ void Reach::onHeard(const uint8_t *raw, size_t len, int snr4)
     uint8_t me[32];
     model.pubKey(me);
     Sent *s = nullptr;
-    for (Sent &x : sent) {
-        if (nowMs - x.sentMs > kEchoMs)
-            break; // newest first
-        if (x.known) {
-            if (x.hash == h)
-                s = &x;
-        } else if ((x.kind == ADVERT && type == 4 && plen >= 32 && !memcmp(pay, me, 32)) ||
-                   (x.kind == DIRECT && type == 2 && plen >= 2 && pay[0] == x.dst && pay[1] == me[0]))
-            s = &x, x.hash = h, x.known = true; // ours by who it's from; from here on by its hash
-        if (s)
+    // its hash says which one it is; else ours by who it's from, and from then on by its hash
+    for (Sent &x : sent)
+        if (nowMs - x.sentMs <= kEchoMs && x.known && x.hash == h) {
+            s = &x;
             break;
+        }
+    for (Sent &x : sent) {
+        if (s || nowMs - x.sentMs > kEchoMs)
+            break; // newest first
+        if (!x.known && ((x.kind == ADVERT && type == 4 && plen >= 32 && !memcmp(pay, me, 32) && signedAdvert(pay, plen)) ||
+                         (x.kind == DIRECT && type == 2 && plen >= 2 && pay[0] == x.dst && pay[1] == me[0])))
+            s = &x, x.hash = h, x.known = true;
     }
     if (!p.pathLen && s && s != &tst.other)
         return; // our own transmission, picked up by a second radio here: nobody passed it on
@@ -537,7 +564,7 @@ void Reach::onHeard(const uint8_t *raw, size_t len, int snr4)
         r.path.push_back(hexUp(raw + at - (size_t)(p.pathLen - i) * p.hashSize, p.hashSize));
     // another node's test: its advert, heard here
     if (!s && !tst.self && (tst.state == Test::LISTEN || tst.state == Test::HEARD) && type == 4 && plen >= 32 &&
-        (tst.other.known ? tst.other.hash == h : idHex(PacketId{pay[0], pay[1], pay[2], pay[3], pay[4], pay[5], pay[6], pay[7]}) == tst.key.substr(0, 16))) {
+        (tst.other.known ? tst.other.hash == h : idKey(pay) == tst.key && signedAdvert(pay, plen))) {
         s = &tst.other;
         s->hash = h, s->known = true;
         r.who = "THISZERO", r.name = "This Zero";
@@ -572,6 +599,8 @@ bool Reach::setServer(const std::string &h)
         return false;
     host = h;
     endJob();
+    if (tst.state == Test::READY)
+        tst.haveBefore = true; // that question went with the job: the test goes on without its answer
     linksAt = 0, linkAns = ReachAnswer();
     for (Sent &s : sent)
         s.asked = false, s.info = PacketInfo(), s.error.clear();
@@ -672,11 +701,15 @@ void Reach::ask(uint32_t no, bool again)
     if (job.kind == Job::LINKS || job.kind == Job::PACKET) // the page moved on: the older question goes
         endJob();
     s->error.clear();
+    if (job.kind != Job::NONE)
+        return; // a test's question is out: the page asks again
     if (!run(Job::PACKET, {"packet", idHex(s->hash)}, no))
         s->error = "Reach's helper couldn't start (python3 is needed).";
 }
 void Reach::askLinks()
 {
+    if (job.kind == Job::PACKET) // the page moved on
+        endJob();
     if (host.empty() || job.kind != Job::NONE)
         return;
     linkAns = ReachAnswer();
@@ -748,7 +781,7 @@ void Reach::poll(uint32_t ms)
 // ---- testing a node: does anybody hear it? ----
 const Reach::Sent *Reach::testSent() const { return tst.self ? byNo(tst.no) : tst.other.no ? &tst.other : nullptr; }
 
-bool Reach::startTest(const std::string &key, const std::string &name)
+bool Reach::startTest(std::string key, std::string name) // copies: a test repeated passes its own, which is reset here
 {
     if (!model.radioUp() || (!key.empty() && key.size() != 64))
         return false;
@@ -865,7 +898,7 @@ bool Reach::startTrace(const std::vector<std::string> &codes, std::string &err)
         return err = "Pick one to six repeaters", false;
     if (trc.state == Trace::WAIT)
         return err = "A trace is still on its way", false;
-    if (lastTraceAt && (int32_t)(nowMs - lastTraceAt) < (int32_t)kTraceGapMs)
+    if (traced && nowMs - lastTraceAt < kTraceGapMs)
         return err = "Wait a few seconds between traces", false;
     std::vector<uint8_t> path;
     auto put = [&](const std::string &c) {
@@ -884,10 +917,10 @@ bool Reach::startTrace(const std::vector<std::string> &codes, std::string &err)
     model.randomBytes((uint8_t *)&t.tag, 4);
     if (!model.sendTrace(t.tag, (uint8_t)(n - 1), path))
         return err = "The radio isn't connected", false;
-    t.codes = codes, t.state = Trace::WAIT, t.at = nowMs;
+    t.codes = codes, t.path = path, t.state = Trace::WAIT, t.at = nowMs;
     t.until = nowMs + 8000 + 3000 * (uint32_t)(codes.size() * 2);
     trc = t;
-    lastTraceAt = nowMs | 1;
+    lastTraceAt = nowMs, traced = true;
     ver++;
     return true;
 }
@@ -895,8 +928,8 @@ void Reach::onTrace(uint32_t tag, uint8_t flags, const uint8_t *path, size_t pat
 {
     const size_t sz = (size_t)1 << (flags & 3);
     if ((trc.state != Trace::WAIT && trc.state != Trace::LOST) || tag != trc.tag || sz > 2 || !pathLen || pathLen % sz || n != pathLen / sz + 1 ||
-        pathLen / sz != trc.codes.size() * 2 - 1)
-        return;
+        pathLen != trc.path.size() || memcmp(path, trc.path.data(), pathLen))
+        return; // only the route that was asked for, as it was asked
     trc.legs.clear();
     std::string was; // "" this radio
     for (size_t i = 0; i < n; i++) {

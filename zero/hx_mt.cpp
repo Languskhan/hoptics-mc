@@ -338,7 +338,9 @@ void MtLink::close()
         fprintf(stderr, "[zero] %s: link closed (%s)\n", name_.c_str(), strerror(errno));
     if (fd >= 0)
         ::close(fd);
-    fd = -1;
+    if (cfd >= 0)
+        ::close(cfd);
+    fd = cfd = -1;
     in.clear();
     out.clear();
     if (was && ev.state)

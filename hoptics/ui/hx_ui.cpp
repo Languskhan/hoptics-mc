@@ -1899,12 +1899,12 @@ void App::openMsgMenu(uint32_t seq, bool showPath)
                 t += b;
             } else
                 t += l->state == 2 ? "\nDelivered: their radio confirmed it"
-                     : l->state == 3 && (!chatKey.dm || (!l->id && l->sentMs)) ? "\nNot sent: the radio didn't take it"
+                     : l->state == 3 && !l->id && l->sentMs ? "\nNot sent: the radio didn't take it"
                      : l->state == 3 ? "\nNo reply: their radio didn't confirm it (it may still have arrived)"
                                      : l->state == 1 ? "\nWaiting for their radio to confirm it"
                                                      : "\nSent";
         } else {
-            t += "\nSent to the channel (channels don't confirm delivery)";
+            t += l->state == 3 ? "\nNot sent: the radio didn't take it" : "\nSent to the channel (channels don't confirm delivery)";
             if (l->reps) {
                 snprintf(b, sizeof(b), "\nHeard %u repeat%s on the radio, the farthest %u hop%s out", l->reps, l->reps == 1 ? "" : "s", l->far,
                          l->far == 1 ? "" : "s");
@@ -2545,6 +2545,18 @@ void App::onRepeated(uint32_t id, uint8_t repeats, uint8_t farHops)
             }
 }
 
+void App::onNotSent(uint32_t id)
+{
+    onDelivered(id, false);
+    for (auto &c : convs)
+        for (auto &l : c.lines)
+            if (l.mine && id && l.id == id) {
+                l.id = 0; // "not sent", rather than "no reply"
+                if (chatOpen && c.key == chatKey)
+                    updateLine(l);
+                return;
+            }
+}
 void App::onDelivered(uint32_t id, bool ok)
 {
     if (!id)
@@ -3395,7 +3407,8 @@ void App::buildMore(lv_obj_t *p)
     addSetting(cp, "tel_env", "Sensor readings", "Nobody\nFavourites only\nAnyone", TEL, 3);
 
     lv_obj_t *cb = card(moreSec[M_CONNECT], "PHONE APP");
-    if (char ad[8]; m.appAddress(ad, sizeof(ad))) {
+    char ad[8];
+    if (m.appAddress(ad, sizeof(ad))) {
         appInfo = label(cb, F14, C_TEXT, "");
         wrap(appInfo);
         stop(cb);

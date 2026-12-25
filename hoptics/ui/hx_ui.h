@@ -49,6 +49,7 @@ class App : public Ui
         dirtyChats = true;
     }
     void toast(const char *text) override;
+    void onNotSent(uint32_t id) override;
     void onHeard(uint32_t id, uint8_t observers) override;
     void onRepeated(uint32_t id, uint8_t repeats, uint8_t farHops) override;
     void onRemoteLogin(const uint8_t key[6], bool ok, uint8_t perms) override;

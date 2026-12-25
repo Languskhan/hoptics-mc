@@ -250,7 +250,9 @@ void CompanionLink::close()
         fprintf(stderr, "[zero] %s: link closed (%s)\n", name_.c_str(), strerror(errno));
     if (fd >= 0)
         ::close(fd);
-    fd = -1;
+    if (cfd >= 0)
+        ::close(cfd);
+    fd = cfd = -1;
     framer.reset();
     out.clear();
     if (was && ev.state)
