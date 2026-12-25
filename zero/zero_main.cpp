@@ -385,11 +385,30 @@ hz::Tools *gTools = nullptr; // the Zero's own tools (QR, scan, flasher): they t
 // a key for the screens, unless one of the tools has it
 void toApp(hx::App &app, uint32_t k)
 {
-    if (gTools && gTools->open())
+    if (gTools && gTools->open()) { // an OK that was meant to wake or unlock the screen never answers a question on it
+        if (!app.ready())
+            return app.key(k);
+        app.stayAwake();
         gTools->key(k);
+    }
     else if (const bool ok = app.ready() && !app.asking(); // a question on the screen, the lock and a dark screen come first
              !(ok && gReach && gReach->isOpen() && gReach->key(k)) && !(ok && gTeam && gTeam->isOpen() && gTeam->key(k)))
         app.key(k);
+}
+
+void openTeam(hx::App &app)
+{
+    app.stayAwake();
+    if (!app.team() || !app.team()->on())
+        return app.toast("Not on a team: More > Messages > CHASQUI TEAM");
+    gReach->close();
+    gTeam->open();
+}
+void openReach(hx::App &app)
+{
+    app.stayAwake();
+    gTeam->close();
+    gReach->open();
 }
 
 // one key press (or auto-repeat) -> the screens
@@ -475,23 +494,10 @@ void onKey(hx::App &app, hz::ZeroModel &model, int code, bool zeroKbd = false)
             return toApp(app, gShift ? K_ADVERT_FLOOD : K_ADVERT);
         if (code == KEY_P)
             return toApp(app, K_QUICK);
-        if (code == KEY_G && gTeam && (!gTools || !gTools->open())) { // the Chasqui team
-            app.stayAwake();
-            if (gTeam->isOpen())
-                return gTeam->close();
-            if (app.team() && app.team()->on()) {
-                gReach->close();
-                return gTeam->open();
-            }
-            return app.toast("Not on a team: More > Messages > CHASQUI TEAM");
-        }
-        if (code == KEY_E && gReach && (!gTools || !gTools->open())) { // Reach: where your packets go
-            app.stayAwake();
-            if (gReach->isOpen())
-                return gReach->close();
-            gTeam->close();
-            return gReach->open();
-        }
+        if (code == KEY_G && gTeam && (!gTools || !gTools->open())) // the Chasqui team
+            return gTeam->isOpen() ? gTeam->close() : openTeam(app);
+        if (code == KEY_E && gReach && (!gTools || !gTools->open())) // Reach: where your packets go
+            return gReach->isOpen() ? gReach->close() : openReach(app);
         if (gTools && !gTools->open()) {
             if (code == KEY_R)
                 return gTools->showQr();
@@ -534,6 +540,8 @@ void onKey(hx::App &app, hz::ZeroModel &model, int code, bool zeroKbd = false)
         return;
     default: break;
     }
+    if (gCtrl || gAlt)
+        return; // a shortcut that isn't one types nothing
     for (const KeyMap &k : kPrint)
         if (k.code == code) {
             char c = gShift ? k.hi : k.lo;
@@ -882,6 +890,18 @@ int main(int argc, char **argv)
 
     hx::App app(model);
     model.setUi(&app);
+    static hx::App *gScreens = &app;
+    static const hx::App::Tool kTools[] = {
+        {LV_SYMBOL_SHUFFLE " Reach: who hears you", "ctrl+E", [] { openReach(*gScreens); }},
+        {LV_SYMBOL_WARNING " Chasqui team", "ctrl+G", [] { openTeam(*gScreens); }},
+        {LV_SYMBOL_IMAGE " My contact QR", "ctrl+R", [] { gTools->showQr(); }},
+        {LV_SYMBOL_EYE_OPEN " Scan a QR", "ctrl+S", [] { gTools->startScan(); }},
+        {LV_SYMBOL_CHARGE " Waterfall (RTL-SDR)", "ctrl+W", [] { gTools->showWaterfall(); }},
+        {LV_SYMBOL_USB " Flash a board", "ctrl+F", [] { gTools->startFlasher(); }},
+        {LV_SYMBOL_VIDEO " TV or Pi desktop", "ctrl+D", [] { gTools->showTv(); }},
+        {LV_SYMBOL_DOWNLOAD " Update Hoptics", "ctrl+U", [] { gTools->showUpdate(); }},
+    };
+    app.tools = kTools, app.nTools = (int)(sizeof(kTools) / sizeof(kTools[0]));
     app.begin();
     static hz::Tools tools(model, dataDir, fwDir, alertsCfg);
     gTools = &tools;
@@ -898,7 +918,6 @@ int main(int argc, char **argv)
     gReach = &reachPage;
     if (const char *h = fileFb ? getenv("HZ_TEST_REACH") : nullptr) // tests on a PC: a stand-in for the server
         reach.helper = h;
-    static hx::App *gScreens = &app;
     app.onReach = [](uint32_t id) {
         gTeam->close();
         if (!gReach->openChat(id))
@@ -1016,7 +1035,9 @@ int main(int argc, char **argv)
         for (auto &k : gKbds)
             pf.push_back({k.fd, POLLIN, 0});
         const uint32_t wait = lv_timer_handler();
-        ::poll(pf.data(), pf.size(), (int)std::min<uint32_t>(wait, 15));
+        // dark, with no TV and nothing opened: nothing to draw, so it wakes for data and keys, and ten times a second
+        const bool idle = !app.ready() && !gDashOn && !tools.open() && !team.isOpen() && !fileFb && !sdr.running();
+        ::poll(pf.data(), pf.size(), idle ? 100 : (int)std::min<uint32_t>(wait, 15));
         const uint32_t ms = monoMs();
         if (repaintNext < sizeof(kRepaint) / sizeof(kRepaint[0]) && ms - startedAt >= kRepaint[repaintNext]) {
             ++repaintNext;
@@ -1122,6 +1143,9 @@ int main(int argc, char **argv)
                 dash.setSdr(sdr.running(), sdr.center, sdr.rate);
         }
         app.loop(ms);
+        app.setKeyNote(gSymLock ? "SYM LOCK" : gSym || gSymOnce ? "SYM" : gCaps ? "CAPS" : "");
+        if (tools.busy())
+            app.stayAwake(); // flashing, or the waterfall being watched
         if (app.team() && app.team()->on())
             trails.note(*app.team());
         team.tick(monoMs());

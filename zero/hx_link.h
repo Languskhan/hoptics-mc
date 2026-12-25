@@ -112,10 +112,10 @@ class CompanionLink
     bool open();
     void close();
     std::string name_, target_;
-    int fd = -1;
+    int fd = -1, cfd = -1; // cfd: a TCP connection on its way
     bool serial = false;
     int openErr = 0; // errno of the "can't open" already logged, 0 = none since the link was last up
-    uint32_t retryAt = 0;
+    uint32_t retryAt = 0, cUntil = 0;
     Framer framer;
     std::vector<uint8_t> out;
     Events ev;

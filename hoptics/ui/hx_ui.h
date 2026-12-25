@@ -61,6 +61,13 @@ class App : public Ui
     // the Chasqui team, for a device with its own team page (Hoptics Zero, and its TV). Null: this device has none
     Chasqui *team(void) { return chqLevel ? chq : nullptr; }
     void (*onTeamPage)(void) = nullptr; // opens that page in place of the shared one
+    struct Tool { // something the device itself offers, listed under More with the keys that open it
+        const char *name, *keys;
+        void (*open)(void);
+    };
+    const Tool *tools = nullptr; // set before begin()
+    int nTools = 0;
+    void setKeyNote(const char *t); // what the next key will be ("SYM", "CAPS"), in the status bar; "" nothing special
     void (*onReach)(uint32_t id) = nullptr; // opens a page that shows where a message you sent went (Hoptics Zero)
     bool teamPos(double &lat, double &lon); // where this radio is, as the team is told
     void teamAskHelp(void); // "Send NEED HELP?", in the shared box
@@ -331,6 +338,8 @@ class App : public Ui
     // keys on the menu (the rail in landscape, the tabs in portrait) instead of the page
     bool railFocus = false;
     // map: nodes at their positions, packets animated along their route, links learned from the paths
+    lv_obj_t *stDot = nullptr, *appInfo = nullptr, *statFrom = nullptr;
+    char keyNote[16] = "";
     lv_obj_t *mapObj = nullptr, *mapStrip = nullptr, *mapEmpty = nullptr;
     lv_timer_t *mapTimer = nullptr;
     // Web Mercator, as the street map's tiles are: world pixels at zoom level mapZ (256 << mapZ across)

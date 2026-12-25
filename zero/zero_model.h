@@ -12,7 +12,7 @@
 #include <string>
 #include <vector>
 
-#define HZ_VERSION "0.15.8-beta" // the one place the version is set (build.sh reads it for the Download page)
+#define HZ_VERSION "0.16.0-beta" // the one place the version is set (build.sh reads it for the Download page)
 
 namespace hz
 {
@@ -21,6 +21,7 @@ class ZeroModel : public hx::Model
 {
   public:
     explicit ZeroModel(std::string dataDir);
+    ~ZeroModel() override;
     void addLink(const std::string &name, const std::string &target); // the first one added drives the screens
     void setGps(const std::string &dev) { gps.reset(new Gps(dev)); }
     void setPacketLog(bool on) { logOn = on; }
@@ -37,7 +38,7 @@ class ZeroModel : public hx::Model
     void setUi(hx::Ui *u) { ui = u; }
     void poll(uint32_t ms);
     void pollFds(std::vector<int> &out) const;
-    bool radioUp() const { return !links.empty() && links[0]->up(); }
+    bool radioUp() const override { return !links.empty() && links[0]->up(); }
     static constexpr uint8_t kMtChan = 40; // the Meshtastic primary channel in the chat list: past MeshCore's 40 slots (0-39)
     static bool isMeshtastic(const hx::ConvKey &k) // a Meshtastic chat: a DM with an "MT" contact, or kMtChan
     {
@@ -112,6 +113,15 @@ class ZeroModel : public hx::Model
     bool hasKeyboard() const override { return true; }
 
     // the Zero's tools (zero_tools)
+    bool bluetoothSupported() const override { return false; }
+    bool appAddress(char *out, size_t n) const override;
+    bool tilesSupported() const override { return true; }
+    bool hasLog() const override { return false; }
+    bool siteTests() const override { return false; }
+    bool contactSaved(const uint8_t key[6]) const override;
+    bool addContact(const uint8_t key[6]) override;
+    bool savedPassword(const uint8_t key[6], char *out, size_t n) const override;
+    void savePassword(const uint8_t key[6], const char *password) override;
     bool addContactKey(const uint8_t pub[32], const char *name, uint8_t type); // a MeshCore contact from a QR code
     int addChannelKey(const char *name, const uint8_t secret[16]);              // a channel from a QR code: its slot, -1
     bool sendTrace(uint32_t tag, uint8_t flags, const std::vector<uint8_t> &path); // one packet along exactly this route
@@ -173,6 +183,7 @@ class ZeroModel : public hx::Model
     struct Full {
         hx::Contact c;
         uint8_t pub[32] = {};
+        bool saved = true; // in the radio's own list (false: only heard)
     };
     struct ChannelSlot {
         char name[32] = {};
@@ -220,7 +231,7 @@ class ZeroModel : public hx::Model
     void queue(Kind k, std::vector<uint8_t> f, uint32_t id = 0);
     void pump(uint32_t ms);
     void done(); // the command in flight got its answer
-    void parseContact(Reader &r);
+    void parseContact(Reader &r, bool saved = true);
     Full *byPrefix(const uint8_t key[6]);
     const Full *byPrefix(const uint8_t key[6]) const;
     Full *repeaterByHash(const uint8_t *h, size_t n); // the one repeater whose key starts with h (none if 0 or 2+)
@@ -294,6 +305,7 @@ class ZeroModel : public hx::Model
     size_t logBytes = 0;
     int appListen = -1, appFd = -1;
     bool appLan = false;
+    int appPort = 0;
     Framer appFramer{'<'};
     std::vector<uint8_t> appOut;
     std::vector<std::vector<uint8_t>> appIn; // commands from the app, waiting for the queue

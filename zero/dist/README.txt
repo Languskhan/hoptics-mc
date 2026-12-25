@@ -23,7 +23,9 @@ As a package (.deb): put hoptics-zero.deb on the Zero, then in its folder
           --no-install-recommends. It takes over from an earlier install and keeps your settings, data and the
           radio's identity. The same ctrl+U updates it. What differs from the installer described here:
             which has the screen at boot       sudo hoptics-boot launcher     (or hoptics)
-            another companion's identity       sudo hoptics-import <its data folder>    (before the radio has its own)
+            another companion's identity       sudo hoptics-import <its data folder>
+              (only before the radio has its own. To replace one it has: sudo systemctl stop hoptics-zero hoptics-radio,
+              then sudo mv /var/lib/hoptics-radio /var/lib/hoptics-radio.old, then import)
             the TV's mode                      sudo hoptics-tv-mode 1080p
             remove it                          sudo apt remove hoptics-zero   (your data and identity are kept)
           Its programs are in /usr/bin and /usr/lib/hoptics-zero. One or the other: the installer won't run over
@@ -32,7 +34,8 @@ As a package (.deb): put hoptics-zero.deb on the Zero, then in its folder
 Keys (the Cardputer Zero's printed legends)
   fn + F / X / Z / C   up, down, left, right       OK (Enter)   select / send
   ESC                  back                         TAB          next item
-  F / X / Z / C        on the Map, without fn: move the map up, down, left, right (hold to keep moving)
+  F / X / Z / C        on any map, without fn: move it up, down, left, right (hold to keep moving)
+  I / U                on any map: zoom in / out (sym and + / - too)
   fn + 1..6 (F1-F6)    Home, Map, Live, Nodes, Chats, More
   fn + K (Home)        back to Home                 fn + L / M   page up / down
   fn + U / I           brightness down / up         any key      wakes the screen
@@ -45,6 +48,7 @@ Keys (the Cardputer Zero's printed legends)
   ctrl + F             field flasher
   Direct chats: Chats > New direct chat, or Delete direct chats (press one twice; the contact stays)
   Channels: Chats > Add or remove channels (or More > Messages) joins a #channel or a private one, and leaves one
+  ctrl + E             Reach: who hears you, and where your packets go (see "Reach" below)
   ctrl + G             the Chasqui team page (see "Chasqui" below)
   ctrl + W             RTL-SDR waterfall
   ctrl + D             the TV: Hoptics or the Pi desktop (see "The TV and the Pi desktop" below)
@@ -52,6 +56,16 @@ Keys (the Cardputer Zero's printed legends)
   ctrl + Q             close Hoptics and go to the home screen (the radio keeps running)
   ctrl + L             refresh the screens: the TV's mode set again and everything drawn again
                        (a TV that changed size makes Hoptics restart to fit it)
+
+All of these are listed in More > Tools too: pick one with OK.
+
+Reach (ctrl+E, or a message you sent: OK on it, then Where it went)
+What this radio sent, and every repeater heard passing it on, on a map you can move, zoom and play back (P). Tab goes from
+stop to stop, L lists them. From the first page: T sends one flood advert and tells how well this radio gets out (O tests
+another one, such as a new repeater), C traces a route you pick and shows how strongly each hop was heard, W who hears you,
+V a CoreScope server. With only this radio, Reach shows the repeaters it can hear itself. A server's observers show much
+more, but none is used until you pick one: it then sees this Zero's internet address and what is looked up. "maybe" (a hollow
+dot on the map) means more than one repeater uses that code. Reach forgets its list when Hoptics closes.
 
 Two radios at once: plug a MeshCore companion board into USB, then add to /etc/hoptics-zero/hoptics-zero.env:
   HOPTICS_ARGS=--radio cap=tcp:127.0.0.1:5000 --radio usb0=serial:/dev/ttyACM0

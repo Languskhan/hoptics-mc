@@ -13,6 +13,8 @@
 #include <dirent.h>
 #include <arpa/inet.h>
 #include <fcntl.h>
+#include <ifaddrs.h>
+#include <net/if.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <sys/socket.h>
@@ -228,6 +230,12 @@ void ZeroModel::pollFds(std::vector<int> &out) const
         out.push_back(appFd);
 }
 
+ZeroModel::~ZeroModel() // the links first: closing one tells this object, whose queue must still be there
+{
+    ui = nullptr;
+    links.clear(), mtLinks.clear();
+}
+
 void ZeroModel::onState(size_t link, bool up)
 {
     if (link != 0) {
@@ -240,6 +248,13 @@ void ZeroModel::onState(size_t link, bool up)
         if (ui)
             ui->toast(up ? "Second radio connected" : "Second radio lost");
         return;
+    }
+    if (!up && ui) { // what was still waiting to go never went
+        if (inFlight && (flightKind == K_DM || flightKind == K_CHAN))
+            ui->onDelivered(flightId, false);
+        for (const Cmd &c : q)
+            if (c.kind == K_DM || c.kind == K_CHAN)
+                ui->onDelivered(c.id, false);
     }
     q.clear();
     inFlight = false;
@@ -262,6 +277,11 @@ void ZeroModel::requestAll()
     const char *n = "Hoptics Zero";
     s.insert(s.end(), n, n + strlen(n));
     queue(K_START, s);
+    if (now() && links[0]->target().rfind("serial:", 0) == 0) { // most USB boards forget the time without power, and the mesh
+        std::vector<uint8_t> t = frame({6});                     // ignores adverts older than the last. It only moves forward
+        put32(t, now());
+        queue(K_OK, t);
+    }
     queue(K_AUTOADD, frame({CMD_GET_AUTOADD_CONFIG})); // an older radio answers ERR: its auto-add rows stay hidden
     queue(K_CONTACTS, frame({CMD_GET_CONTACTS}));
     for (uint8_t i = 0; i < maxChannels && i < 40; i++)
@@ -406,9 +426,10 @@ const ZeroModel::Full *ZeroModel::byPrefix(const uint8_t key[6]) const
     return const_cast<ZeroModel *>(this)->byPrefix(key);
 }
 
-void ZeroModel::parseContact(Reader &r)
+void ZeroModel::parseContact(Reader &r, bool saved)
 {
     Full f;
+    f.saved = saved;
     r.bytes(f.pub, 32);
     const uint8_t type = r.u8(), flags = r.u8(), opl = r.u8();
     r.skip(64);
@@ -570,7 +591,7 @@ void ZeroModel::onFrame(size_t link, const uint8_t *p, size_t n)
     }
     case PUSH_NEW_ADVERT:
         if (!(inFlight && flightKind == K_CONTACTS)) {
-            parseContact(r);
+            parseContact(r, false); // the radio tells of it, but left it out of its list
         }
         return;
     case PUSH_ADVERT:
@@ -998,6 +1019,7 @@ bool ZeroModel::listenApp(int port, bool lan)
     }
     appListen = fd;
     appLan = lan;
+    appPort = port;
     return true;
 }
 
@@ -1234,8 +1256,14 @@ uint32_t ZeroModel::sendText(const hx::ConvKey &to, const char *text)
         ts = (uint32_t)time(nullptr);
     std::vector<uint8_t> f;
     if (to.dm) {
-        if (!byPrefix(to.key))
+        const Full *who = byPrefix(to.key);
+        if (!who)
             return 0;
+        if (!who->saved) { // the radio only sends to its own list
+            if (ui)
+                ui->toast("Not in your contacts yet: open it in Nodes, then Add contact");
+            return 0;
+        }
         f = frame({CMD_SEND_TXT_MSG, 0 /*plain*/, 0 /*attempt*/});
         put32(f, ts);
         f.insert(f.end(), to.key, to.key + 6);
@@ -1761,6 +1789,95 @@ int ZeroModel::joinHashChannel(const char *name)
     s.set = true;
     cver++;
     return freeSlot;
+}
+
+bool ZeroModel::contactSaved(const uint8_t key[6]) const
+{
+    const Full *f = byPrefix(key);
+    return !f || f->saved; // (a Meshtastic node isn't in this list at all)
+}
+bool ZeroModel::addContact(const uint8_t key[6])
+{
+    const Full *f = byPrefix(key);
+    return f && !f->saved && addContactKey(f->pub, f->c.name, (uint8_t)f->c.type);
+}
+
+// passwords kept for repeaters and rooms, when the owner says so: one file only this user can read, a line for each:
+// the key's first 6 bytes and the password, both in hex
+bool ZeroModel::savedPassword(const uint8_t key[6], char *out, size_t n) const
+{
+    std::string s, k;
+    char h[3];
+    for (int i = 0; i < 6; i++)
+        snprintf(h, sizeof(h), "%02x", key[i]), k += h;
+    if (!out || !n || !loadData("remote_pw", s) || s.size() > 16384)
+        return false;
+    out[0] = 0;
+    for (size_t at = 0; at < s.size();) {
+        const size_t e = std::min(s.find('\n', at), s.size());
+        const std::string l = s.substr(at, e - at);
+        at = e + 1;
+        if (l.size() < 15 || l.size() > 13 + 2 * 32 || l.compare(0, 12, k) || l[12] != '\t' || (l.size() - 13) % 2)
+            continue;
+        std::string pw;
+        for (size_t i = 13; i < l.size(); i += 2) {
+            const auto v = [](char c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1; };
+            const int a = v(l[i]), b = v(l[i + 1]);
+            if (a < 0 || b < 0 || !(a * 16 + b))
+                return false;
+            pw += (char)(a * 16 + b);
+        }
+        if (pw.size() >= n)
+            return false;
+        memcpy(out, pw.c_str(), pw.size() + 1);
+        return true;
+    }
+    return false;
+}
+void ZeroModel::savePassword(const uint8_t key[6], const char *password)
+{
+    std::string s, k, keep;
+    char h[3];
+    for (int i = 0; i < 6; i++)
+        snprintf(h, sizeof(h), "%02x", key[i]), k += h;
+    if (!loadData("remote_pw", s) || s.size() > 16384)
+        s.clear();
+    const size_t len = password ? strnlen(password, 33) : 0;
+    if (len && len <= 32) {
+        keep = k + '\t';
+        for (size_t i = 0; i < len; i++)
+            snprintf(h, sizeof(h), "%02x", (uint8_t)password[i]), keep += h;
+        keep += '\n';
+    }
+    int n = 1;
+    for (size_t at = 0; at < s.size() && n < 100; n++) { // the newest first, 100 at most
+        const size_t e = std::min(s.find('\n', at), s.size());
+        if (e - at > 13 && s.compare(at, 12, k))
+            keep += s.substr(at, e - at) + '\n';
+        at = e + 1;
+    }
+    saveData("remote_pw", keep);
+}
+
+bool ZeroModel::appAddress(char *out, size_t n) const
+{
+    if (!out || !n)
+        return false;
+    out[0] = 0;
+    if (appListen < 0 || !appLan)
+        return true;
+    ifaddrs *a = nullptr;
+    if (getifaddrs(&a) != 0)
+        return true;
+    for (const ifaddrs *i = a; i && !out[0]; i = i->ifa_next) {
+        if (!i->ifa_addr || i->ifa_addr->sa_family != AF_INET || (i->ifa_flags & (IFF_UP | IFF_LOOPBACK)) != IFF_UP)
+            continue;
+        const uint32_t ip = ntohl(((const sockaddr_in *)i->ifa_addr)->sin_addr.s_addr);
+        if (privateAddr(ip))
+            snprintf(out, n, "%u.%u.%u.%u  port %d", (unsigned)(ip >> 24), (unsigned)(ip >> 16 & 255), (unsigned)(ip >> 8 & 255), (unsigned)(ip & 255), appPort);
+    }
+    freeifaddrs(a);
+    return true;
 }
 
 bool ZeroModel::addContactKey(const uint8_t pub[32], const char *name, uint8_t type)

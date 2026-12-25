@@ -546,11 +546,28 @@ void TeamPage::pick(int id)
 
 void TeamPage::tick(uint32_t ms)
 {
+    hx::Chasqui *c = app.team();
+    if (!c || !c->on()) {
+        helpUntil = 0;
+        return close();
+    }
+    // held means sent: a gap between messages only delays it, by a second or so, whether or not this page stays open
+    if (helpUntil && (int32_t)(ms - helpNext) >= 0) {
+        char err[96] = "";
+        helpNext = ms + 500;
+        const bool late = (int32_t)(ms - helpUntil) >= 0; // too old to send: a call for help is about now
+        if (!late && c->help("", err, sizeof(err))) {
+            helpUntil = 0;
+            say(true, LV_SYMBOL_WARNING " NEED HELP sent. Set OK when you're safe.", err);
+            draw();
+        } else if (late) {
+            helpUntil = 0;
+            say(false, "", "NEED HELP could not be sent. Hold H to try again.");
+        } else
+            say(true, std::string(LV_SYMBOL_WARNING " NEED HELP goes in a moment. ") + err, err);
+    }
     if (!root)
         return;
-    hx::Chasqui *c = app.team();
-    if (!c || !c->on())
-        return close();
     if (helpAt) {
         // signed: the stamp (made odd, as 0 means "not held") can be a millisecond ahead of the clock, which must read
         // as "just pressed", never as held for weeks
@@ -566,20 +583,6 @@ void TeamPage::tick(uint32_t ms)
                 helpUntil = 1;
             go(MAP);
         }
-    }
-    // held means sent: a gap between messages only delays it, by a second or so
-    if (helpUntil && (int32_t)(ms - helpNext) >= 0) {
-        char err[96] = "";
-        helpNext = ms + 500;
-        if (c->help("", err, sizeof(err))) {
-            helpUntil = 0;
-            say(true, LV_SYMBOL_WARNING " NEED HELP sent. Set OK when you're safe.", err);
-            draw();
-        } else if ((int32_t)(ms - helpUntil) >= 0) {
-            helpUntil = 0;
-            say(false, "", err);
-        } else
-            say(true, std::string(LV_SYMBOL_WARNING " NEED HELP goes in a moment. ") + err, err);
     }
     if (!app.ready())
         return;

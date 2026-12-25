@@ -1,5 +1,6 @@
 // Hoptics Zero: radio link plumbing (framing, packet decoding, TCP / serial transport). MIT licence, see LICENSE.
 #include "hx_link.h"
+#include "hx_tcp.h"
 #include <cerrno>
 #include <cstdio>
 #include <cstdlib>
@@ -292,42 +293,32 @@ bool CompanionLink::open()
     const size_t colon = t.rfind(':');
     const std::string host = colon == std::string::npos ? t : t.substr(0, colon);
     const std::string port = colon == std::string::npos ? "5000" : t.substr(colon + 1);
-    addrinfo hints{}, *res = nullptr;
-    hints.ai_family = AF_UNSPEC;
-    hints.ai_socktype = SOCK_STREAM;
-    hints.ai_flags = AI_NUMERICHOST | AI_NUMERICSERV; // an IP address and port number only: no DNS (static build)
-    if (getaddrinfo(host.c_str(), port.c_str(), &hints, &res) != 0 || !res)
-        return false;
-    int f = -1;
-    for (addrinfo *a = res; a && f < 0; a = a->ai_next) {
-        f = socket(a->ai_family, a->ai_socktype | SOCK_CLOEXEC, a->ai_protocol);
-        if (f < 0)
-            continue;
-        timeval tv{2, 0}; // a blocking connect, but never for long
-        setsockopt(f, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
-        if (connect(f, a->ai_addr, a->ai_addrlen) != 0) {
-            ::close(f);
-            f = -1;
-        }
-    }
-    freeaddrinfo(res);
-    if (f < 0)
-        return false;
-    int one = 1;
-    setsockopt(f, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
-    fcntl(f, F_SETFL, fcntl(f, F_GETFL, 0) | O_NONBLOCK);
-    fd = f;
-    return true;
+    cfd = tcpStart(host, port); // poll() finishes it
+    return false;
 }
 
 void CompanionLink::poll(uint32_t ms)
 {
     if (fd < 0) {
-        if ((int32_t)(ms - retryAt) < 0)
-            return;
-        retryAt = ms + 3000;
-        if (!open())
-            return;
+        if (cfd >= 0) { // a connection on its way
+            const int r = tcpReady(cfd);
+            if (r == 0 && (int32_t)(ms - cUntil) < 0)
+                return;
+            if (r > 0)
+                fd = cfd;
+            else
+                ::close(cfd);
+            cfd = -1;
+            retryAt = ms + 3000;
+            if (r <= 0)
+                return;
+        } else {
+            if ((int32_t)(ms - retryAt) < 0)
+                return;
+            retryAt = ms + 3000, cUntil = ms + kTcpWaitMs;
+            if (!open())
+                return;
+        }
         openErr = 0;
         fprintf(stderr, "[zero] %s: connected to %s\n", name_.c_str(), target_.c_str());
         if (ev.state)
@@ -343,7 +334,7 @@ void CompanionLink::poll(uint32_t ms)
             });
             continue;
         }
-        if (n == 0 && !serial) { // the companion closed the connection
+        if (n == 0) { // the companion closed the connection, or the USB radio was unplugged (a quiet port says EAGAIN)
             close();
             return;
         }

@@ -146,7 +146,7 @@ void Tools::showWaterfall()
         note("Waterfall", sdr && !sdr->status.empty()
                               ? sdr->status.c_str()
                               : "Plug an RTL-SDR into USB (through a hub with the Meshtastic radio). It starts by itself "
-                                "within a few seconds.\n\nNeeds: sudo apt install rtl-sdr");
+                                "within a few seconds.");
         return;
     }
     char t[48];
