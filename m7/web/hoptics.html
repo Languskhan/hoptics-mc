@@ -1047,7 +1047,7 @@ let schedRead=false;async function readSched(){if(schedRead)return;schedRead=tru
   if(!j.local){const u=new Date();u.setUTCHours(j.hour,0,0,0);u.setUTCDate(u.getUTCDate()+((j.day-u.getUTCDay()+7)%7));day=u.getDay();hour=u.getHours();
     if(!S.viewer&&!(await saveSched(day,hour)||{error:1}).error)j.local=true}   // saved by an older version in UTC: keep the same local time, now with the plan
   else if(!S.viewer&&j.until&&j.until<Date.now()/1000+60*86400)await saveSched(day,hour);   // plan running out: renew it (in this browser's zone)
-  $("sday").value=String(day);$("shour").value=String(hour);$("smsg").textContent="Restarts every "+$("sday").selectedOptions[0].text+" at "+$("shour").selectedOptions[0].text+(j.local?", local time in this browser's zone (daylight saving included). Save it from a browser in the node's own time zone.":" (UTC, as saved by an older version: press Save to switch to local time).")}catch(e){schedRead=false}}
+  $("sday").value=String(day);$("shour").value=String(hour);$("smsg").textContent="Restarts every "+$("sday").selectedOptions[0].text+" at "+$("shour").selectedOptions[0].text+(j.local?", local time in this browser's zone (daylight saving included)."+(S.viewer?"":" Save it from a browser in the node's own time zone."):" (UTC"+(S.viewer?")":", as saved by an older version: press Save to switch to local time)")+".")}catch(e){schedRead=false}}
 $("ssave").onclick=async()=>{const day=+$("sday").value,hour=+$("shour").value;const e=await saveSched(day,hour);if(!e)return;
   $("smsg").textContent=!e.error?(day<0?"Off.":"Saved: every "+$("sday").selectedOptions[0].text+" at "+$("shour").selectedOptions[0].text+", your local time."):"Not saved: "+e.error};
 // viewer password (admin)
@@ -1122,7 +1122,10 @@ function nodeByPrefix(h,mode){h=String(h||"").toLowerCase();if(!h)return undefin
   r=r||undefined;nbpCache.set(ck,r);return r}
 // a packet that started at this node (sent with no hops yet: repeats of others' floods carry hops), or a copy of one
 // heard back; the sender is then this node's key that matches the packet's source byte
-function ownPacket(p){return p[2]&&p[5]===0||!!(S.txh&&S.txh.has(p[10]))}
+// sent and started here: a flood leaving with no hops (a repeat carries this node's hop), or any packet whose
+// source byte is one of this node's keys (a relayed direct packet also leaves with 0 hops, so hops alone won't do)
+function sentHere(p){return !!p[2]&&(p[4]<=1&&p[5]===0||!!p[7]&&p[3]!==5&&p[3]!==6&&selfKeys().some(k=>k.id.startsWith(pfx(p[7]))))}
+function ownPacket(p){return sentHere(p)||!!(S.txh&&S.txh.has(p[10]))}
 const pfx=b=>b.toString(16).padStart(2,"0");
 async function pollStats(){try{const j=await api("/api/stats");if(j.uptime_s!==undefined){const ok=(j.slots||[]).reduce((a,x)=>a+(x.ok||0),0),er=(j.slots||[]).reduce((a,x)=>a+(x.err||0),0);
     if(S.stats){if(ok>S.mqOk)flash("mq");if(er>S.mqErr){flash("al");tick("MQTT","An upload to an MQTT server failed","#ff5b5b")}}S.mqOk=ok;S.mqErr=er;S.stats=j;S.okAt=Date.now()}}catch(e){}}
@@ -1156,7 +1159,7 @@ async function pollHist(){try{const H=S.hist,last=H.length?H[H.length-1][0]:0;
   let all=[],from=0;for(let n=0;n<40;n++){const j=await api("/api/hx?k=history&from="+from);all.push(...j.s);from+=j.s.length;if(!j.s.length||from>=j.count)break}S.hist=all;S.rows=deltas(all)}catch(e){}}
 async function pollPk(){if(S.paused)return;
   try{for(let n=0;n<8;n++){const j=await api("/api/hx?k=packets&since="+S.seq);if(j.seq<S.seq){S.pk=[];S.seq=0;continue}
-    {const est=Date.now()/1000-j.now;S.upAt=!S.upAt||Math.abs(est-S.upAt)>30?est:Math.min(S.upAt,est)}S.txh=S.txh||new Set();for(const q of j.p)if(q[2]&&q[10]&&q[5]===0){S.txh.add(q[10]);if(S.txh.size>500)S.txh.delete(S.txh.values().next().value)}S.pk.push(...j.p);if(S.seq&&j.p.length)safe(()=>onPackets(j.p));S.seq=j.p.length?j.p[j.p.length-1][0]:j.seq;
+    {const est=Date.now()/1000-j.now;S.upAt=!S.upAt||Math.abs(est-S.upAt)>30?est:Math.min(S.upAt,est)}S.txh=S.txh||new Set();for(const q of j.p)if(q[10]&&sentHere(q)){S.txh.add(q[10]);if(S.txh.size>500)S.txh.delete(S.txh.values().next().value)}S.pk.push(...j.p);if(S.seq&&j.p.length)safe(()=>onPackets(j.p));S.seq=j.p.length?j.p[j.p.length-1][0]:j.seq;
     if(S.pk.length>3000)S.pk.splice(0,S.pk.length-3000);if(j.p.length&&mapReady&&n===0)addMapLines(j.p);if(S.seq>=j.seq)break}}catch(e){}}
 
 // ================================================================ numbers per 5-minute interval, and health
@@ -1810,7 +1813,7 @@ function renderSystem(){const st=S.stats,sf=S.self;if(!st||!sf)return;
 // a name with doubled or trailing spaces looks the same here but goes to the mesh and MQTT as typed
 $("sysinfo").addEventListener("click",async e=>{const b=e.target.closest("[data-fixname]");if(!b||!S.self||S.nameFix)return;const tidy=String(S.self.name||"").replace(/\s+/g," ").trim();
   if(!tidy||tidy.length>31)return;S.nameFix="Saving...";renderSystem();
-  try{const r=await cli(["set name "+tidy]);if(/^ok/i.test(val(r[0]))){S.self.name=tidy;S.nameFix="Saved. The next advert carries it."}else S.nameFix="Not saved: "+val(r[0]).slice(0,40)}catch(err){S.nameFix="Not saved"}
+  try{const r=await cli(["set name "+tidy]);if(/^ok/i.test(val(r[0]))){S.self.name=tidy;S.gen++;S.nameFix="Saved. The next advert carries it."}else S.nameFix="Not saved: "+val(r[0]).slice(0,40)}catch(err){S.nameFix="Not saved"}
   renderSystem();setTimeout(()=>{S.nameFix=null;renderSystem()},8000)});
 $("upgo").onclick=()=>{const f=$("upfile").files[0];if(!f){$("upmsg").textContent="Choose a file first.";return}
   if(!/\.bin$/i.test(f.name)||f.size<500000||f.size>BRD().maxBin){$("upmsg").textContent="That doesn't look like a firmware .update.bin file.";return}
