@@ -1865,7 +1865,7 @@ bool ZeroModel::appAddress(char *out, size_t n) const
         return false;
     out[0] = 0;
     if (appListen < 0 || !appLan)
-        return true;
+        return snprintf(out, n, "off"), true;
     ifaddrs *a = nullptr;
     if (getifaddrs(&a) != 0)
         return true;

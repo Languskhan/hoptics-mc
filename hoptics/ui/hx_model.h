@@ -286,7 +286,7 @@ class Model
 
     // Wi-Fi: false = this radio has none (the screens hide it)
     virtual bool bluetoothSupported() const { return true; } // false: the phone app comes another way (appAddress)
-    virtual bool appAddress(char *out, size_t n) const // where the phone app connects over the network, "" nowhere now
+    virtual bool appAddress(char *out, size_t n) const // where the phone app connects over the network: "" no network now, "off" switched off
     {
         (void)out, (void)n;
         return false;

@@ -3375,8 +3375,8 @@ void App::buildMore(lv_obj_t *p)
                    "Between fixes the GPS is switched off, which saves a lot of battery. Each wake takes up to 3 minutes "
                    "to find you again; your last position stays in the meantime.");
     }
-    addSetting(cg, "adv_loc", LV_SYMBOL_UPLOAD " Share my position in adverts", nullptr, nullptr, 0,
-               "Puts you on other people's maps. Off keeps your location to yourself.");
+    addSetting(cg, "adv_loc", LV_SYMBOL_UPLOAD " Share my position", nullptr, nullptr, 0,
+               "Your adverts carry it, which puts you on other people's maps. Off keeps your location to yourself.");
 
     lv_obj_t *cbk = card(moreSec[M_MESSAGES], "BLOCKED SENDERS");
     lv_obj_t *bkh = label(cbk, F10, C_DIM, "Their messages are dropped here: no line, sound or notice. Block someone from a message's menu.");
@@ -4464,7 +4464,7 @@ void App::refreshSettings(void)
     if (appInfo) {
         char ad[64] = "";
         m.appAddress(ad, sizeof(ad));
-        setTextFmt(appInfo, m.appConnected() ? LV_SYMBOL_OK " The phone app is connected.\n%s" : "%s", !ad[0] ? "Not reachable over the network now. Is Wi-Fi on?"
+        setTextFmt(appInfo, m.appConnected() ? LV_SYMBOL_OK " The phone app is connected.\n%s" : "%s", !ad[0] ? "Not reachable over the network now. Is Wi-Fi on?" : !strcmp(ad, "off") ? "Turned off in this radio's settings file."
                    : (std::string("MeshCore app > Connect > Wi-Fi:\n") + ad).c_str());
     }
     if (m.bluetoothEnabled()) {
