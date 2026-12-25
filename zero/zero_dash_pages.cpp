@@ -270,6 +270,7 @@ void Dashboard::act(lv_obj_t *o, int pg, std::function<void()> f)
 {
     lv_obj_add_flag(o, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_remove_flag(o, LV_OBJ_FLAG_SCROLL_ON_FOCUS);
+    lv_obj_remove_flag(o, LV_OBJ_FLAG_CLICK_FOCUSABLE); // the highlight is the keys' (focus()): a click leaves none behind
     lv_obj_add_style(o, &stFocus, LV_STATE_FOCUSED);
     lv_obj_add_style(o, &stHover, LV_STATE_HOVERED);
     lv_obj_add_style(o, &stPress, LV_STATE_PRESSED);
@@ -407,11 +408,7 @@ void Dashboard::setKeys(bool on)
     if (on == keys)
         return;
     keys = on;
-    if (keysChip) {
-        lv_label_set_text(lv_obj_get_child(keysChip, 0),
-                          on ? LV_SYMBOL_KEYBOARD "  Keys on the TV   ctrl+T" : LV_SYMBOL_KEYBOARD "  Keys on the Zero   ctrl+T");
-        setOn(keysChip, on);
-    }
+    setOn(keysChip, on);
     if (on) {
         if (!focused)
             moveFocus(0, 1);
@@ -424,16 +421,17 @@ void Dashboard::setKeys(bool on)
         keysChanged(on);
 }
 
+int Dashboard::listEdge(Key k, const lv_obj_t *top, const lv_obj_t *bottom, int first, int rows, int total) const
+{
+    return !focused ? 0 : k == K_UP && focused == top && first > 0 ? -1 : k == K_DOWN && focused == bottom && first + rows < total ? 1 : 0;
+}
+
 void Dashboard::key(Key k)
 {
-    if (!scr || (page == P_TEAM && teamKey(k)))
+    if (!scr || (page == P_TEAM && teamKey(k)) || (page == P_REACH && reachKey(k)))
         return;
     const bool onChart = focused && (focused == ui.mcRate || focused == ui.mtRate || focused == ndChart);
     const int which = focused == ui.mcRate ? 0 : focused == ui.mtRate ? 1 : 2;
-    // a list longer than its rows scrolls under a highlight kept on its first or last one: -1 up, 1 down, 0 neither
-    auto edge = [&](lv_obj_t *top, lv_obj_t *bottom, int first, int rows, int total) {
-        return !focused ? 0 : k == K_UP && focused == top && first > 0 ? -1 : k == K_DOWN && focused == bottom && first + rows < total ? 1 : 0;
-    };
     switch (k) {
     case K_LEFT:
     case K_RIGHT:
@@ -443,23 +441,23 @@ void Dashboard::key(Key k)
     case K_UP:
     case K_DOWN:
         if (page == P_NODES) {
-            if (const int d = edge(nRows[0].row, nRows[kRows - 1].row, nFirst, kRows, nTotal)) {
+            if (const int d = listEdge(k, nRows[0].row, nRows[kRows - 1].row, nFirst, kRows, nTotal)) {
                 nFirst += d;
                 return nodeRows((uint32_t)time(nullptr));
             }
         } else if (page == P_PKTS) {
-            if (const int d = edge(pkRow[0], pkRow[kPkRows - 1], (int)pkFirst, kPkRows, (int)pkList.size())) {
+            if (const int d = listEdge(k, pkRow[0], pkRow[kPkRows - 1], (int)pkFirst, kPkRows, (int)pkList.size())) {
                 pkFirst = d < 0 ? pkFirst - 1 : pkFirst + 1;
                 return pkRows();
             }
         } else if (page == P_TEAM) {
             const int n = app && app->team() ? app->team()->runnerCount() : 0;
-            if (const int d = edge(tRows[0].row, tRows[kTeamRows - 1].row, tFirst, kTeamRows, n)) {
+            if (const int d = listEdge(k, tRows[0].row, tRows[kTeamRows - 1].row, tFirst, kTeamRows, n)) {
                 tFirst += d;
                 return renderTeam(true);
             }
         } else if (page == P_MSGS) {
-            if (const int d = edge(mRow[0], mRow[kChatRows - 1], mFirst, kChatRows, (int)mChats.size()))
+            if (const int d = listEdge(k, mRow[0], mRow[kChatRows - 1], mFirst, kChatRows, (int)mChats.size()))
                 return chatScroll(d);
             if (focused && focused == mBox) { // the conversation: older above, newer below, and on past its ends
                 const int was = mBack;
@@ -588,6 +586,8 @@ void Dashboard::mouseWheel(int clicks)
         tFirst = std::max(0, tFirst - clicks);
         return renderTeam(true);
     }
+    if (page == P_REACH && clicks)
+        return reachWheel(clicks);
     if (page == P_MSGS && clicks && mBox) { // over the conversation: its lines; over the chats: them
         lv_area_t a;
         lv_obj_get_coords(mBox, &a);
@@ -625,6 +625,7 @@ void Dashboard::show(int p, bool remember)
     setOn(tabs[2], p == P_MSGS);
     setOn(tabs[3], p == P_INSIGHTS || p == P_PKTS);
     setOn(tabs[4], p == P_TEAM);
+    setOn(tabs[5], p == P_REACH);
     // the highlight: the page's first control (the Node page: its first action), or none
     if (focused && std::find(focusable[P_COUNT].begin(), focusable[P_COUNT].end(), focused) == focusable[P_COUNT].end())
         focus(nullptr);
@@ -656,6 +657,8 @@ void Dashboard::show(int p, bool remember)
         renderPackets();
     } else if (p == P_TEAM) {
         renderTeam(true);
+    } else if (p == P_REACH) {
+        renderReach(true);
     }
     // the Nodes page starts on its first node, not on the advert buttons
     if (keys && p == P_NODES && nTotal > nFirst && nRows[0].row)
@@ -719,8 +722,8 @@ void Dashboard::buildHeader()
     tabs[2] = button(row, LV_SYMBOL_ENVELOPE "  Messages", TEXT, -1, [this] { openMessages(); });
     tabs[3] = button(row, "Insights", TEXT, -1, [this] { show(P_INSIGHTS); });
     tabs[4] = button(row, "Team", TEXT, -1, [this] { show(P_TEAM); });
-    keysChip = button(row, keys ? LV_SYMBOL_KEYBOARD "  Keys on the TV   ctrl+T" : LV_SYMBOL_KEYBOARD "  Keys on the Zero   ctrl+T",
-                      MUTED, -1, [this] { setKeys(!keys); });
+    tabs[5] = button(row, "Reach", TEXT, -1, [this] { show(P_REACH); });
+    keysChip = button(row, LV_SYMBOL_KEYBOARD "  ctrl+T", MUTED, -1, [this] { setKeys(!keys); }); // lit while the TV has the keys
     setOn(keysChip, keys);
     hdrLinks = mkLabel(row, fSmall, MUTED, "");
     lv_obj_set_flex_grow(hdrLinks, 1);
@@ -731,8 +734,10 @@ void Dashboard::buildHeader()
     const int32_t lh = lv_font_get_line_height(fSmall);
     lv_obj_set_height(hdrLinks, std::max<int32_t>(lh, std::min<int32_t>(2 * lh, px(40) - 2)));
     lv_obj_set_style_text_line_space(hdrLinks, 0, 0);
+    hdrName = mkLabel(row, fBody, TEXT, "");
+    lv_label_set_long_mode(hdrName, LV_LABEL_LONG_DOT);
+    dashLines(hdrName);
     hdrRight = mkLabel(row, fBody, TEXT, "");
-    lv_obj_set_style_pad_left(hdrRight, px(10), 0);
 }
 
 // the Deck: what can be opened from it. Tiles about nodes open Nodes, rows open their node, the rate charts pick a

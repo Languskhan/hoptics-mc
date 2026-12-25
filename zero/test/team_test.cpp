@@ -74,6 +74,29 @@ int main()
     CHECK(d.teamTextForTest().find("Not on a Chasqui team") != std::string::npos);
     page.open();
     CHECK(!page.isOpen()); // no team: nothing to open
+    { // the pointer over a control shows, and leaves with it; a click's work has the Zero's screen as LVGL's default
+        static lv_display_t *during = nullptr;
+        d.keysChanged = [](bool) { during = lv_display_get_default(); };
+        d.setKeys(true);
+        lv_obj_t *o = d.focusedObj();
+        CHECK(o);
+        lv_area_t at;
+        lv_obj_get_coords(o, &at);
+        d.setKeys(false);
+        auto point = [&](int x, int y) { d.pointTo(x, y), turn(40), turn(40); };
+        point((at.x1 + at.x2) / 2, (at.y1 + at.y2) / 2);
+        CHECK(lv_obj_has_state(o, LV_STATE_HOVERED));
+        d.mouseButton(true), turn(40), d.mouseButton(false), turn(40), turn(40);
+        CHECK(lv_obj_has_state(o, LV_STATE_HOVERED) && !lv_obj_has_state(o, LV_STATE_FOCUSED));
+        point(3, 715);
+        CHECK(!lv_obj_has_state(o, LV_STATE_HOVERED));
+        during = nullptr;
+        for (int x = 760; x < 900 && !during; x += 20) // the keys button in the header
+            point(x, 26), d.mouseButton(true), turn(40), d.mouseButton(false), turn(40);
+        CHECK(during == lcd && lv_display_get_default() == lcd);
+        d.setKeys(false), d.keysChanged = nullptr;
+        d.openTeamForTest();
+    }
     char err[96];
     hx::Chasqui &c = *a.team();
     CHECK(c.create("Ridge", err, sizeof(err)) && c.post());
@@ -149,7 +172,7 @@ int main()
         d.pointTo(rand() % 1280, 60 + rand() % 660);
         if (rand() % 3 == 0) d.mouseButton(rand() % 2);
         if (rand() % 6 == 0) d.mouseWheel(rand() % 5 - 2);
-        if (d.pageShown() != 6) d.openTeamForTest();
+        if (d.pageShown() != 6) d.openTeamForTest(); // (P_TEAM)
         turn((uint32_t)rand() % 400);
         if (i == 3000) d.setSdr(true, 915.0, 2400000), d.setSdr(false, 0, 0); // the TV's layout built again under it
     }

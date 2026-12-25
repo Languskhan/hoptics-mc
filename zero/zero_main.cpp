@@ -962,6 +962,7 @@ int main(int argc, char **argv)
         };
         dash.app = &app;
         dash.trails = &trails;
+        dash.reach = &reach;
         dash.begin(tv, dataDir);
         gDash = &dash;
         dashOn = true;

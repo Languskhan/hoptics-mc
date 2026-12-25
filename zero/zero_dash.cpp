@@ -396,6 +396,7 @@ void Dashboard::build(bool split)
     buildInsights();
     buildPackets();
     buildTeam();
+    buildReach();
     lv_screen_load(scr);
     if (old)
         lv_obj_delete(old);
@@ -1051,7 +1052,7 @@ void Dashboard::tick(uint32_t ms)
         lv_obj_add_flag(cursor, LV_OBJ_FLAG_HIDDEN);
     }
     if (scr)
-        teamTick(ms);
+        teamTick(ms), reachTick(ms);
     if (!scr || (int32_t)(ms - renderAt) < 1000)
         return;
     renderAt = ms;
@@ -1234,12 +1235,18 @@ void Dashboard::render()
     char clock[16];
     strftime(clock, sizeof(clock), "%H:%M:%S", &lt);
     const std::string nm = utf8Cut(model.nodeName(), 24); // whole characters: an emoji is never cut in half
+    if (hdrName) { // as wide as it needs up to its cap: a long one ends in "...", the clock stays whole
+        setText(hdrName, nm.c_str());
+        lv_point_t sz;
+        lv_text_get_size(&sz, lv_label_get_text(hdrName), fBody, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+        lv_obj_set_width(hdrName, std::min<int32_t>(sz.x + 2, px(150)));
+    }
     if (bat > 100)
-        snprintf(b, sizeof(b), "%s   charging   %s", nm.c_str(), clock);
+        snprintf(b, sizeof(b), "charging   %s", clock);
     else if (bat >= 0)
-        snprintf(b, sizeof(b), "%s   %d%%   %s", nm.c_str(), bat, clock);
+        snprintf(b, sizeof(b), "%d%%   %s", bat, clock);
     else
-        snprintf(b, sizeof(b), "%s   %s", nm.c_str(), clock);
+        snprintf(b, sizeof(b), "%s", clock);
     setText(hdrRight, b);
     notices(now);
     // the Radio view's transmit-time gauge (kept once a minute). The counter comes in the same stats frame as the noise
