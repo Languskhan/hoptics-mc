@@ -489,16 +489,26 @@ void writePackets(Print& out, uint32_t since) {
   out.print("]}");
 }
 
-void writeHistory(Print& out, uint32_t from_i) {
-  // samples are numbered from the oldest kept (0); at most 300 per reply, the page asks for the rest
-  if (!mu || !samples) { out.print("{\"interval\":300,\"count\":0,\"s\":[]}"); return; }
+void writeHistory(Print& out, uint32_t from_i, uint32_t after_t) {
+  // samples are numbered from the oldest kept (0); at most 300 per reply, the page asks for the rest.
+  // after_t (RTC seconds, 0 = unused): only the samples newer than that, so an open page fetches just what's new
+  // instead of all 30 days again. "first" and "last" let the page see that history was trimmed or cleared.
+  if (!mu || !samples) { out.print("{\"interval\":300,\"count\":0,\"first\":0,\"last\":0,\"s\":[]}"); return; }
   Lock l;
-  out.printf("{\"interval\":300,\"count\":%d,\"s\":[", sample_count);
+  const auto at = [](int i) -> const Sample& { return samples[(sample_head - sample_count + i + kSamples) % kSamples]; };
+  int start;
+  if (after_t) {
+    start = sample_count;   // samples are in time order: walk back from the newest while they're newer than after_t
+    while (start > 0 && at(start - 1).t > after_t) start--;
+  } else {
+    start = from_i < (uint32_t)sample_count ? (int)from_i : sample_count;
+  }
+  out.printf("{\"interval\":300,\"count\":%d,\"first\":%lu,\"last\":%lu,\"from\":%d,\"s\":[", sample_count,
+             (unsigned long)(sample_count ? at(0).t : 0), (unsigned long)(sample_count ? at(sample_count - 1).t : 0), start);
   bool first = true;
-  const int start = from_i < (uint32_t)sample_count ? (int)from_i : sample_count;
   const int end = start + 300 < sample_count ? start + 300 : sample_count;
   for (int i = start; i < end; i++) {
-    const Sample& s = samples[(sample_head - sample_count + i + kSamples) % kSamples];
+    const Sample& s = at(i);
     out.printf("%s[%lu,%lu,%d,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%u,%d,%lu,%lu,%lu,%d]", first ? "" : ",",
                (unsigned long)s.t, (unsigned long)s.up, s.noise, (unsigned long)s.tx_ms, (unsigned long)s.rx_ms,
                (unsigned long)s.recv, (unsigned long)s.sent, (unsigned long)s.recv_flood,

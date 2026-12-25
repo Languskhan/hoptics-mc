@@ -247,4 +247,159 @@ inline bool bucketTake(Bucket& b, uint32_t cap_per_min, uint32_t now_ms) {
   return true;
 }
 
+
+// The weekly restart's time zone: the offset from UTC now and up to 4 changes coming (daylight saving), worked out
+// by the browser so the node needs no time-zone tables. Minutes east of UTC; times are RTC seconds, increasing.
+//   "-480"  or  "-480,1804327200:-420,1825491600:-480"
+constexpr int kTzChanges = 4;
+struct TzPlan { int16_t off0; uint8_t n; uint32_t at[kTzChanges]; int16_t off[kTzChanges]; };
+
+// a signed whole number of minutes, -840..840 (UTC-14 to UTC+14), nothing else in [s, s+n)
+inline bool parseOffset(const char* s, size_t n, int16_t* out) {
+  if (!s || n == 0) return false;
+  const bool neg = s[0] == '-';
+  uint32_t v;
+  if (!parseUint(s + (neg ? 1 : 0), n - (neg ? 1 : 0), 0, 840, &v)) return false;
+  *out = (int16_t)(neg ? -(int32_t)v : (int32_t)v);
+  return true;
+}
+
+inline bool parseTzPlan(const char* s, TzPlan* out) {
+  if (!s || !out) return false;
+  const size_t n = strnlen(s, 96);
+  if (n == 0 || n >= 96) return false;
+  TzPlan p;
+  memset(&p, 0, sizeof(p));
+  size_t i = 0, j = 0;
+  while (j < n && s[j] != ',') j++;
+  if (!parseOffset(s, j, &p.off0)) return false;
+  uint32_t last = 0;
+  while (j < n) {   // at s[j] == ','
+    if (p.n >= kTzChanges) return false;
+    i = j + 1;
+    size_t c = i;
+    while (c < n && s[c] != ':' && s[c] != ',') c++;
+    if (c >= n || s[c] != ':') return false;
+    if (c - i == 0 || c - i > 10) return false;   // RTC seconds: 10 digits (parseUint takes 9 at most)
+    uint64_t t = 0;
+    for (size_t k = i; k < c; k++) {
+      if (s[k] < '0' || s[k] > '9') return false;
+      t = t * 10 + (uint64_t)(s[k] - '0');
+    }
+    if (t < 1700000000ULL || t > 4000000000ULL || t <= last) return false;
+    j = c + 1;
+    while (j < n && s[j] != ',') j++;
+    int16_t o;
+    if (!parseOffset(s + c + 1, j - c - 1, &o)) return false;
+    p.at[p.n] = (uint32_t)t;
+    p.off[p.n] = o;
+    p.n++;
+    last = (uint32_t)t;
+  }
+  *out = p;
+  return true;
+}
+
+// the offset in force at time t (a plan read back from storage is checked again before it's trusted)
+inline int tzOffsetAt(const TzPlan& p, uint32_t t) {
+  int off = p.off0;
+  const int n = p.n <= kTzChanges ? p.n : kTzChanges;
+  for (int k = 0; k < n; k++) if (t >= p.at[k]) off = p.off[k];
+  return off >= -840 && off <= 840 ? off : 0;
+}
+
+// true in the first half hour of `hour` on weekday `day` (0 = Sunday), local time = rtc + off_min
+inline bool weeklyDue(uint32_t rtc, int off_min, int day, int hour) {
+  const int64_t local = (int64_t)rtc + (int64_t)off_min * 60;
+  if (local < 0) return false;
+  const uint64_t l = (uint64_t)local;
+  const int dow = (int)((l / 86400ULL + 4) % 7);   // 1970-01-01 was a Thursday
+  return dow == day && (int)((l / 3600ULL) % 24) == hour && (int)((l / 60ULL) % 60) < 30;
+}
+
+// ---- HTTPS front door (HopticsTls.cpp): reading and rewriting the web server's reply headers for keep-alive
+// case-insensitive "starts with" for a header line [l, l+n)
+inline bool hasPrefix(const char* l, size_t n, const char* p) {
+  const size_t pn = strlen(p);
+  if (n < pn) return false;
+  for (size_t i = 0; i < pn; i++) {
+    char c = l[i];
+    if (c >= 'A' && c <= 'Z') c += 32;
+    if (c != p[i]) return false;
+  }
+  return true;
+}
+inline bool hasWord(const char* l, size_t n, const char* w) {   // case-insensitive substring
+  const size_t wn = strlen(w);
+  for (size_t i = 0; i + wn <= n; i++) if (hasPrefix(l + i, n - i, w)) return true;
+  return false;
+}
+
+// h[0, n) is a whole reply header (status line to the blank line). Writes it to out without its Connection and
+// Keep-Alive lines, adding keep-alive when the reply has one valid Content-Length (its end can then be counted:
+// *clen) and close when not (no length, chunked, two lengths, a bad number). Returns the length written, 0 if it
+// doesn't fit or isn't a whole header (the caller then passes the original on and closes). A 101 isn't rewritten:
+// it returns 0 so the caller passes it on as it is.
+inline size_t rewriteHeader(const char* h, size_t n, char* out, size_t cap, bool* keep, uint32_t* clen) {
+  size_t o = 0, a = 0;
+  bool first = true, bad = false;
+  int lengths = 0;
+  uint32_t cl = 0;
+  *keep = false;
+  *clen = 0;
+  while (a < n) {
+    size_t b = a;
+    while (b + 1 < n && !(h[b] == '\r' && h[b + 1] == '\n')) b++;
+    if (b + 1 >= n) return 0;   // no line end: not a whole header
+    const size_t len = b - a;
+    if (len == 0) break;       // the blank line
+    const char* l = h + a;
+    bool drop = false;
+    if (first) {
+      if (len < 12 || !hasPrefix(l, len, "http/1.")) return 0;
+      if (l[9] == '1' && l[10] == '0' && l[11] == '1') return 0;   // 101: leave it alone
+      first = false;
+    } else if (hasPrefix(l, len, "connection:") || hasPrefix(l, len, "keep-alive:")) {
+      drop = true;
+    } else if (hasPrefix(l, len, "content-length:")) {
+      lengths++;
+      size_t k = 15, digits = 0;
+      uint64_t v = 0;
+      while (k < len && (l[k] == ' ' || l[k] == '\t')) k++;
+      while (k < len && l[k] >= '0' && l[k] <= '9' && digits < 11) { v = v * 10 + (uint64_t)(l[k] - '0'); k++; digits++; }
+      while (k < len && (l[k] == ' ' || l[k] == '\t')) k++;
+      if (!digits || k != len || v > 0xFFFFFFFFULL) bad = true;
+      else cl = (uint32_t)v;
+    } else if (hasPrefix(l, len, "transfer-encoding:")) {
+      bad = true;   // chunked or anything else: the end can't be counted here, so close after it
+    }
+    if (!drop) {
+      if (o + len + 2 > cap) return 0;
+      memcpy(out + o, l, len);
+      o += len;
+      out[o++] = '\r';
+      out[o++] = '\n';
+    }
+    a = b + 2;
+  }
+  if (first) return 0;   // no status line
+  *keep = lengths == 1 && !bad;
+  *clen = *keep ? cl : 0;
+  // the node closes a waiting connection after 15 s; tell the browser 10 so it never reuses one being closed
+  static const char ka[] = "Connection: keep-alive\r\nKeep-Alive: timeout=10\r\n\r\n", cs[] = "Connection: close\r\n\r\n";
+  const char* tail = *keep ? ka : cs;
+  const size_t tl = strlen(tail);
+  if (o + tl > cap) return 0;
+  memcpy(out + o, tail, tl);
+  return o + tl;
+}
+
+// end of the header in h[0, n): the index just past "\r\n\r\n", or 0
+inline size_t headerEnd(const char* h, size_t n) {
+  for (size_t i = 3; i < n; i++)
+    if (h[i - 3] == '\r' && h[i - 2] == '\n' && h[i - 1] == '\r' && h[i] == '\n') return i + 1;
+  return 0;
+}
+
+
 }  // namespace hxp

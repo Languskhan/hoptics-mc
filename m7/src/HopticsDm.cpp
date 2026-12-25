@@ -627,10 +627,45 @@ void writeTrace(Print& out) {
   out.printf("],\"back\":%.2f}", tr.done ? tr.last4 / 4.0f : 0.0f);
 }
 
-void writeDm(Print& out, uint32_t since) {
+// a fingerprint of everything writeDm would send (FNV-1a), so a page that already has it gets a few bytes back
+// instead of every contact again; the page polls every few seconds
+static uint32_t dmFingerprint() {
+  uint32_t h = 2166136261u;
+  const auto mix = [&h](const void* p, size_t n) {
+    const uint8_t* b = (const uint8_t*)p;
+    for (size_t i = 0; i < n; i++) { h ^= b[i]; h *= 16777619u; }
+  };
+  const uint8_t flags[2] = {(uint8_t)(on ? 1 : 0), (uint8_t)(pend.busy ? 1 : 0)};
+  mix(flags, sizeof(flags));
+  mix(&msg_seq, sizeof(msg_seq));
+  mix(my_name, strnlen(my_name, sizeof(my_name)));
+  for (int i = 0; i < kContacts; i++) {
+    const Contact& c = contacts[i];
+    if (!c.heard && !c.saved) continue;
+    mix(c.pub, sizeof(c.pub));
+    mix(c.name, strnlen(c.name, sizeof(c.name)));
+    mix(&c.heard, sizeof(c.heard));
+    mix(&c.path_len, sizeof(c.path_len));
+    const uint8_t cf[2] = {(uint8_t)(c.saved ? 1 : 0), c.type};
+    mix(cf, sizeof(cf));
+  }
+  const uint32_t lo = msg_seq > 48 ? msg_seq - 48 : 0;
+  for (uint32_t s = lo + 1; s <= msg_seq; s++) {
+    const Msg* m = findMsg(s);
+    if (!m) continue;
+    const uint8_t mf[3] = {m->out, m->status, m->hops};
+    mix(&m->seq, sizeof(m->seq));
+    mix(mf, sizeof(mf));
+  }
+  return h ? h : 1;   // 0 means "the page has nothing yet"
+}
+
+void writeDm(Print& out, uint32_t since, uint32_t have) {
   if (!mu || !contacts || !msgs) { out.print("{\"on\":false,\"contacts\":[],\"msgs\":[]}"); return; }
   Lock l;
-  out.printf("{\"on\":%s,\"name\":", on ? "true" : "false");
+  const uint32_t fp = dmFingerprint();
+  if (have && have == fp) { out.printf("{\"same\":true,\"h\":%lu}", (unsigned long)fp); return; }
+  out.printf("{\"h\":%lu,\"on\":%s,\"name\":", (unsigned long)fp, on ? "true" : "false");
   jstr(out, my_name);
   out.print(",\"pub\":\"");
   if (on) hexOut(out, me.pub_key, 32);
