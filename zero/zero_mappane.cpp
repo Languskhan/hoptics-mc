@@ -259,6 +259,8 @@ void MapPane::rings(lv_layer_t *l, const lv_area_t &a, double la, double lo) con
 // names never cover a dot or each other: beside it, else above or below, else left out. The ones that must, always show
 void MapPane::tags(lv_layer_t *l, const lv_area_t &a, std::vector<Tag> &v, std::vector<lv_area_t> &taken) const
 {
+    if (look.hint)
+        taken.push_back({w - sizeOf(look.small, look.hint).x - 9, 0, w, 16});
     const size_t dots = taken.size(); // what is in it before the names
     std::stable_sort(v.begin(), v.end(), [](const Tag &p, const Tag &q) { return p.must > q.must; });
     for (const Tag &t : v) {
