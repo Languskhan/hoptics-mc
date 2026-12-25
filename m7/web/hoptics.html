@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="color-scheme" content="dark">
 <title>Hoptics</title>
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://unpkg.com; style-src 'self' 'unsafe-inline' https://unpkg.com; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https://raw.githubusercontent.com; form-action 'self'; base-uri 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https://raw.githubusercontent.com; form-action 'self'; base-uri 'none'; object-src 'none'">
 <meta name="referrer" content="no-referrer">
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="anonymous">
+<link rel="stylesheet" href="/hoptics/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="anonymous">
 <style>
 :root{--text:#eef3f8;--dim:#9aa7b4;--faint:rgba(255,255,255,.08);--glass:rgba(16,24,34,.52);--glass2:rgba(24,34,46,.62);--edge:rgba(255,255,255,.12);
 --cyan:#3fd6e0;--green:#46e08a;--violet:#a78bfa;--blue:#5b9dff;--amber:#f4b740;--orange:#f0883e;--red:#ff6b6b;--pink:#f778ba;
@@ -34,6 +34,9 @@ nav button{border:0;background:transparent;color:var(--dim);padding:8px 14px;bor
 nav button:hover{color:var(--text)}nav button.on{background:rgba(255,255,255,.12);color:var(--text);box-shadow:inset 0 1px 0 rgba(255,255,255,.1)}
 main{padding:0 12px 30px;max-width:1400px;margin:0 auto}section{display:none;animation:in .25s ease}section.on{display:block}
 @keyframes in{from{opacity:0;transform:translateY(4px)}to{opacity:1}}
+.spin{display:inline-block;width:14px;height:14px;border:2px solid rgba(255,255,255,.18);border-top-color:var(--cyan,#3fd6e0);border-radius:50%;vertical-align:-2px;animation:hxspin .8s linear infinite}
+@keyframes hxspin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.spin{animation-duration:3s}}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px;margin-bottom:12px}
 .tile{padding:14px 16px;cursor:default}.tile .k{color:var(--dim);font-size:12px;font-weight:550;text-transform:uppercase;letter-spacing:.5px}
 .tile .v{font-size:28px;font-weight:600;font-variant-numeric:tabular-nums;margin-top:4px}.tile .s{color:var(--dim);font-size:12px}
@@ -55,6 +58,7 @@ select option{background:var(--opt)}
 #map{height:600px;border-radius:18px;overflow:hidden}
 .pill{display:inline-block;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:550;background:rgba(255,255,255,.1)}
 .pill.ok{background:rgba(70,224,138,.18);color:#8ff0b8}.pill.bad{background:rgba(255,107,107,.18);color:#ffaaa5}.pill.mid{background:rgba(244,183,64,.18);color:#ffd57e}
+#cout .cc{color:#9eeaf0}#cout .ce{color:#ff8a8a}#cout .cr{color:#dfe7ee;margin-bottom:4px}
 pre{background:rgba(0,0,0,.35);border:1px solid var(--faint);border-radius:12px;padding:12px;max-height:440px;overflow:auto;white-space:pre-wrap;margin:0;font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
 code,.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12.5px}
 #login{max-width:380px;margin:16vh auto;padding:28px;text-align:center}#login input{width:100%;margin:14px 0}
@@ -91,7 +95,10 @@ body.hxt .hxart [fill="#3fd6e0"]{fill:var(--cyan)}body.hxt .hxart [stroke="#3fd6
 body.hxt .hxpk{filter:drop-shadow(0 0 5px var(--cyan))}body.hxt .wm{background:linear-gradient(90deg,var(--cyan),var(--violet));-webkit-background-clip:text;background-clip:text}
 .gh{margin:4px 2px 8px;font-size:12px;font-weight:650;letter-spacing:.6px;text-transform:uppercase;color:var(--dim)}
 /* ---- header: the node, live */
-header{padding:14px 18px 10px 8px}
+header{padding:14px 18px 10px 8px;transition:padding .2s}
+#hnet{white-space:nowrap;flex:none}
+/* scrolled down: a slimmer header, so it covers less of the page */
+body.slim header{padding-top:4px;padding-bottom:3px}body.slim header .m7wrap{zoom:.55}body.slim header .brand{display:none}body.slim #name{font-size:18px}
 #name{font-size:22px;font-weight:680;letter-spacing:-.3px;background:linear-gradient(100deg,#fff 30%,#9eeaf0 70%,#c6b6ff);-webkit-background-clip:text;background-clip:text;color:transparent}
 .eyebrow{display:flex;align-items:center;gap:7px;font-size:11.5px;font-weight:600;letter-spacing:.5px;text-transform:uppercase;color:var(--dim)}
 .live{width:8px;height:8px;border-radius:50%;background:#7c8794}.live.on{background:#46e08a;box-shadow:0 0 0 0 rgba(70,224,138,.6);animation:pulse 2.4s infinite}
@@ -470,7 +477,7 @@ background:rgba(30,42,54,.85);color:var(--text);cursor:pointer;opacity:0;transit
     <div class="card glass"><h3>Repeaters heard well, and their SNR</h3><div class="chart"><canvas id="g-nb"></canvas><div class="tip"></div></div></div>
     <div class="card glass"><h3>MQTT uploads per 5 minutes</h3><div class="chart"><canvas id="g-mq"></canvas><div class="tip"></div></div></div>
   </div>
-  <div class="card glass" id="c-flow"><h3>Where packets went</h3><div id="g-flow"></div></div>
+  <div class="card glass" id="c-flow"><h3>Where packets went <span class="dim" id="flowrng" style="font-weight:400;font-size:13px"></span></h3><div id="g-flow"></div></div>
   <div class="card glass"><div class="row" style="margin-bottom:4px"><h3 style="margin:0">Packet types, recent packets</h3><span class="sp"></span><select id="ptbin"><option value="60">per minute</option><option value="300" selected>per 5 minutes</option><option value="900">per 15 minutes</option></select></div>
     <div id="ptpick" style="display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12.5px;margin-bottom:6px"></div>
     <div class="chart"><canvas id="g-pt"></canvas><div class="tip"></div></div>
@@ -488,7 +495,7 @@ background:rgba(30,42,54,.85);color:var(--text);cursor:pointer;opacity:0;transit
   <div class="card glass admin-only"><h3>Remote admin</h3>
     <div id="admoff" class="dim" hidden>Remote admin signs in with this node's chat identity, so turn on <b>Direct messages</b> on the Chat tab first.</div>
     <div id="admon">
-      <div class="row"><select id="admsel" style="flex:1;min-width:200px"></select><input id="admpw" type="password" maxlength="15" autocomplete="off" placeholder="Its admin password" style="width:180px"><button class="b p" id="admgo">Sign in</button><button class="b" id="admout">Sign out</button></div>
+      <div class="row"><input id="admfind" maxlength="30" placeholder="Find a repeater or room" style="width:190px"><select id="admsel" style="flex:1;min-width:200px"></select><input id="admpw" type="password" maxlength="15" autocomplete="off" placeholder="Its admin password" style="width:180px"><button class="b p" id="admgo">Sign in</button><button class="b" id="admout">Sign out</button></div>
       <div id="admstat" class="dim" style="margin:8px 0;font-size:13px">Pick a repeater or room this node has heard. The password goes out in one sign-in packet and is not kept anywhere.</div>
       <div class="row" style="flex-wrap:wrap;gap:6px" id="admquick"></div>
       <div id="admlog" class="scroll mono" style="height:260px;margin-top:8px;padding:6px;font-size:12.5px;white-space:pre-wrap"></div>
@@ -500,7 +507,7 @@ background:rgba(30,42,54,.85);color:var(--text);cursor:pointer;opacity:0;transit
     <div class="row"><input id="trpath" maxlength="64" placeholder="Repeater IDs, e.g. a1 or a1,b2" style="flex:1" class="mono"><label><input type="checkbox" id="trback" checked> and back</label><button class="b p" id="trgo">Trace</button></div>
     <div id="trout" style="margin-top:8px"><span class="dim" style="font-size:12px">Sends a trace out through the repeaters you list; each one adds the signal it heard. "And back" returns it the same way so you see both directions. Or press Trace on a neighbour below.</span></div></div>
   <div class="card glass" id="c-nbrs"><div class="row" style="margin-bottom:8px"><h3 style="margin:0">Neighbours</h3><span class="sp"></span><input id="nbfilter" maxlength="30" placeholder="Filter by name or ID" style="width:200px"><select id="nbsig"><option value="">Any signal</option><option value="5">Strong only</option><option value="0">Good or better</option></select></div><div class="scroll"><table><thead><tr><th>Name</th><th>ID</th><th>SNR (dB)</th><th>Signal</th><th>Distance</th><th>Last heard</th><th></th></tr></thead><tbody id="nbody"></tbody></table></div></div>
-  <div class="card glass"><h3>All nodes heard (adverts)</h3><div class="scroll"><table><thead><tr><th>Name</th><th>Type</th><th>ID</th><th>Hops</th><th>SNR (dB)</th><th>Distance</th><th>Seen</th></tr></thead><tbody id="allbody"></tbody></table></div></div>
+  <div class="card glass"><h3>All nodes heard (adverts)</h3><div class="scroll"><table><thead><tr><th>Name</th><th>Type</th><th>ID</th><th>Hops</th><th title="Signal of the last repeater that passed the advert on (the node itself when it's 0 hops)">Last-hop SNR (dB)</th><th>Distance</th><th>Seen</th></tr></thead><tbody id="allbody"></tbody></table></div></div>
 </section>
 <section id="t-packets">
   <div class="row glass" style="padding:10px 14px;border-radius:14px">
@@ -584,7 +591,7 @@ background:rgba(30,42,54,.85);color:var(--text);cursor:pointer;opacity:0;transit
       <label>Only packets heard within <select id="lkhops"><option value="0" selected>0 hops (direct)</option><option value="1">1 hop</option><option value="2">2 hops</option><option value="3">3 hops</option></select></label></div>
     <p class="dim" style="font-size:12px;margin:4px 0 8px">The share is time this node may spend putting link traffic on the air, over the last hour. Remember every repeater that hears it repeats it, so the mesh as a whole carries several times this.</p>
     <div class="row"><b>Carry</b><label><input type="checkbox" id="lkt5" checked> Channel messages</label><label><input type="checkbox" id="lkt2"> Direct messages (with their acks and paths)</label><label><input type="checkbox" id="lkt4"> Adverts</label></div>
-    <div class="row"><input id="lkkey" maxlength="64" placeholder="Link key: 64 hex characters, the same on both ends (blank keeps the saved one)" style="flex:1" class="mono" autocomplete="off"><button class="b" id="lkgen">Make a key</button></div>
+    <div class="row"><input id="lkkey" type="password" maxlength="64" spellcheck="false" placeholder="Link key: 64 hex characters, the same on both ends (blank keeps the saved one)" style="flex:1" class="mono" autocomplete="off"><button class="b" id="lkshow" type="button">Show</button><button class="b" id="lkgen">Make a key</button></div>
     <div class="row"><button class="b" id="lkon">Turn on… (for 24 hours)</button><button class="b" id="lkoff">Turn off</button><button class="b" id="lkrepair" title="Forget the paired node, so the next one with the key can link">Pair again</button><span id="lkmsg" class="dim" style="font-size:13px"></span></div></div>
   <div class="card glass"><h3>Regional feed</h3>
     <div class="row"><span class="dim" id="fdnote">What every observer in your area uploaded, from your regional analyzer.</span><span class="sp"></span><label><input type="checkbox" id="fdmine"> Only packets this node also heard</label></div>
@@ -601,7 +608,7 @@ background:rgba(30,42,54,.85);color:var(--text);cursor:pointer;opacity:0;transit
       <div class="row"><select id="hasel"></select><button class="b" id="haset">Turn on</button><button class="b" id="haoff">Turn off</button><button class="b" id="hare">Announce again</button></div>
       <div id="hamsg" class="dim" style="margin-top:8px;font-size:13px">Loading…</div></div>
     <div class="card glass"><h3>Scheduled restart</h3>
-      <p class="dim" style="margin-top:0">Restart once a week at a quiet time, to clear out any slow memory build-up. Never within 2 hours of starting up. Times are your browser's local time; after a daylight-saving change, save it again.</p>
+      <p class="dim" style="margin-top:0">Restart once a week at a quiet time, to clear out any slow memory build-up. Never within 2 hours of starting up. Times are your local time (this browser's time zone); daylight-saving changes are handled.</p>
       <div class="row"><select id="sday"><option value="-1">Off</option></select><select id="shour"></select><button class="b" id="ssave">Save</button></div>
       <div id="smsg" class="dim" style="margin-top:8px;font-size:13px"></div></div>
     <div class="card glass"><h3>Viewer access</h3>
@@ -637,7 +644,7 @@ background:rgba(30,42,54,.85);color:var(--text);cursor:pointer;opacity:0;transit
     <div class="two">
       <div><div class="row" style="justify-content:space-between"><b>This repeater's regions</b><button class="b" id="rgread">Refresh</button></div>
         <pre id="rgtree" style="min-height:90px">Loading…</pre>
-        <div class="dim" style="font-size:12px;margin-top:6px"><b>F</b> = floods allowed (passed on) · <b>^</b> = home region · no F = carried but not passed on</div>
+        <div class="dim" style="font-size:12px;margin-top:6px">A region shown under another sits inside it. "Carried, not passed on": this node knows the region but doesn't repeat floods scoped to it.</div>
         <div class="row" style="margin-top:8px"><span>Default scope <b id="rgdef">…</b></span><span class="dim">· home <b id="rghome">…</b></span></div></div>
       <div><b>Change</b>
         <div class="row" style="margin-top:8px"><input id="rgname" maxlength="30" placeholder="Region name, e.g. sac-county" style="flex:1"><input id="rgparent" maxlength="30" placeholder="Inside (optional)" style="width:150px"></div>
@@ -683,19 +690,20 @@ background:rgba(30,42,54,.85);color:var(--text);cursor:pointer;opacity:0;transit
     <div class="row"><span id="tlsstate" class="pill">…</span><button class="b" id="tlson">Turn on</button><button class="b" id="tlsoff">Turn off</button><a class="b" id="tlscert" href="/api/hx/cert" hidden>Download certificate</a></div>
     <div id="tlsinfo" class="dim mono" style="font-size:12px;margin-top:8px;word-break:break-all"></div></div>
   <div class="card glass"><h3>Role</h3><div id="rolecard"><span class="dim">Loading...</span></div></div>
-  <div class="card glass"><h3>Updates</h3><div class="row"><select id="chan"><option value="stable">Stable</option><option value="beta">Beta</option></select><button class="b" id="chk">Check for updates</button><span class="dim" id="chkmsg"></span></div></div>
+  <div class="card glass"><h3>Updates</h3><div class="row"><select id="chan"><option value="stable">Stable</option><option value="beta">Beta</option></select><button class="b" id="chk">Check for updates</button><span class="dim" id="chkmsg"></span></div><p class="dim" id="chkver" style="margin:8px 0 0"></p></div>
   <div class="card glass"><h3>Alerts (Discord or ntfy)</h3><div id="alertcard"><span class="dim">Loading...</span></div></div>
   <div class="card glass"><h3>Stats feed (Home Assistant, Grafana)</h3><div id="statscard"><span class="dim">Loading...</span></div></div>
   <div class="card glass"><h3>Restart</h3><div class="row"><button class="b" id="reboot">Restart node</button><span class="dim">History in memory is cleared by a restart.</span></div></div>
 </section>
 <section id="t-console">
-  <div class="card glass"><div class="row"><input id="cmd" style="flex:1" placeholder="Command, e.g. get txdelay"><button class="b p" id="run">Run</button></div>
-  <pre id="cout"></pre></div>
+  <div class="card glass"><div class="row"><input id="cmd" style="flex:1" maxlength="160" autocomplete="off" spellcheck="false" placeholder="Command, e.g. get txdelay (↑ ↓ for earlier ones)"><button class="b p" id="run">Run</button></div>
+  <div class="row" id="cquick" style="gap:6px;margin:8px 0;font-size:12.5px"><span class="dim">Quick, read only:</span></div>
+  <pre id="cout"></pre><div class="row" style="margin-top:6px"><span class="sp"></span><button class="b" id="cclear" style="padding:4px 10px">Clear</button></div></div>
 </section>
 </main>
 </div>
 <div id="modal"><div id="mbox" class="glass"><button class="b" id="mclose">Close</button><div id="mbody2"></div></div></div>
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"></script>
+<script src="/hoptics/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"></script>
 <script src="hx-shared.js"></script>
 <script>
 "use strict";
@@ -814,8 +822,8 @@ const AES = (() => {
 })();
 
 
-const TYPES=["Request","Response","Direct message","Ack","Advert","Channel message","Channel data","Anonymous request","Path","Trace","Multipart","Control","","","","Custom"];
-const TCOL=["#a78bfa","#a78bfa","#5b9dff","#7d8a97","#46e08a","#3fd6e0","#3fd6e0","#f0883e","#f4b740","#f778ba","#9aa7b4","#f0883e","#999","#999","#999","#999"];
+const TYPES=["Request","Response","Direct message","Ack","Advert","Channel message","Channel data","Anonymous request","Path","Trace","Multipart","Control","Type 12 (unknown)","Type 13 (unknown)","Type 14 (unknown)","Custom"];
+const TCOL=["#a78bfa","#a78bfa","#5b9dff","#b8c2cc","#46e08a","#3fd6e0","#3fd6e0","#f0883e","#f4b740","#f778ba","#9aa7b4","#f0883e","#999","#999","#999","#999"];
 const ADV=["Node","Companion","Repeater","Room","Sensor"];
 const ROUTE=["Flood (scoped)","Flood","Direct","Direct (scoped)"];
 const S={stats:null,self:null,nodes:[],nbrs:[],hist:[],pk:[],seq:0,upAt:0,paused:false,repeat:null,region:[],regionInfo:null};
@@ -903,7 +911,8 @@ function tickFill(){const st=S.stats;if(!st)return null;const air=airLastHour(),
         tr.style.transform=`translate3d(${TK.x.toFixed(1)}px,0,0)`}}
     requestAnimationFrame(frame)}requestAnimationFrame(frame)})();
 setInterval(()=>{$("clock").textContent=new Date().toLocaleTimeString([],{hour:"2-digit",minute:"2-digit",second:"2-digit"})},1000);
-function fromText(p){if(!p[7])return"";if(p[3]===5||p[3]===6)return chanName(p[7]);const n=nodeByPrefix(pfx(p[7]));return n&&n.name?n.name:pfx(p[7]).toUpperCase()}
+function fromNode(p){if(!p[7]||p[3]===5||p[3]===6)return null;if(ownPacket(p)){const me=selfKeys(),k=me.find(n=>n.id.startsWith(pfx(p[7])));if(k||me[0])return k||me[0]}return nodeByPrefix(pfx(p[7]))}
+function fromText(p){if(!p[7])return"";if(p[3]===5||p[3]===6)return chanName(p[7]);const n=fromNode(p);return n&&n.name?n.name:pfx(p[7]).toUpperCase()}
 // new packets: lamps, the background mesh, and the ticker (adverts, sent floods and anything unusual; channel messages come from the chat)
 function onPackets(list){list.forEach(p=>{if(p[2])flash("tx");else{flash("rx");if(p[3]===4)flash("adv")}});
   list.slice(-4).forEach(p=>p[2]?SKY.tx():SKY.ping(p[5],TCOL[p[3]]||"#3fd6e0"));
@@ -1024,14 +1033,23 @@ $("hare").onclick=async()=>{const e=await haPost({resend:1});$("hamsg").textCont
 {const D=["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];D.forEach((d,i)=>$("sday").insertAdjacentHTML("beforeend",`<option value="${i}">${d}</option>`));
   for(let h=0;h<24;h++)$("shour").insertAdjacentHTML("beforeend",`<option value="${h}">${new Date(2026,0,4,h).toLocaleTimeString([],{hour:"numeric"})}</option>`)}
 function localAt(day,hour){const d=new Date();d.setHours(hour,0,0,0);d.setDate(d.getDate()+((day-d.getDay()+7)%7));return d}
+// The weekly restart is kept in this browser's local time, with a time-zone plan: the offset now and the next
+// daylight-saving changes (up to 4, about two years), found by stepping through the calendar. The node uses it to
+// stay on the same local hour; opening the System tab renews the plan before it runs out.
+function tzPlan(){const off=t=>-new Date(t*1000).getTimezoneOffset(),now=Math.floor(Date.now()/1000),out=[off(now)];let prev=out[0],t=now;
+  for(let d=0;d<800&&out.length<5;d++){const n=t+86400,o=off(n);if(o!==prev){let lo=t,hi=n;while(hi-lo>60){const m=Math.floor((lo+hi)/2);if(off(m)===prev)lo=m;else hi=m}out.push(Math.floor(hi/60)*60+":"+o);prev=o}t=n}
+  return out.join(",")}
+async function saveSched(day,hour){const body=day<0?{day:-1,hour:0}:{day,hour,tz:tzPlan()};
+  const r=await fetch("/api/hx/sched",{method:"POST",body:new URLSearchParams(body)});if(r.status===401){showLogin();return null}const j=await r.json().catch(()=>({}));return r.ok?{}:{error:j.error||r.status}}
 let schedRead=false;async function readSched(){if(schedRead)return;schedRead=true;try{const j=await api("/api/hx?k=sched");
   if(j.day<0){$("sday").value="-1";$("smsg").textContent="Off.";return}
-  const u=new Date();u.setUTCHours(j.hour,0,0,0);u.setUTCDate(u.getUTCDate()+((j.day-u.getUTCDay()+7)%7));
-  $("sday").value=String(u.getDay());$("shour").value=String(u.getHours());$("smsg").textContent="Restarts every "+u.toLocaleDateString([],{weekday:"long"})+" at "+u.toLocaleTimeString([],{hour:"numeric"})+"."}catch(e){schedRead=false}}
-$("ssave").onclick=async()=>{const day=+$("sday").value,hour=+$("shour").value;let body={day:-1,hour:0};
-  if(day>=0){const t=localAt(day,hour);body={day:t.getUTCDay(),hour:t.getUTCHours()}}
-  const r=await fetch("/api/hx/sched",{method:"POST",body:new URLSearchParams(body)});if(r.status===401){showLogin();return}const j=await r.json().catch(()=>({}));
-  $("smsg").textContent=r.ok?(day<0?"Off.":"Saved: every "+$("sday").selectedOptions[0].text+" at "+$("shour").selectedOptions[0].text+"."):"Not saved: "+(j.error||r.status)};
+  let day=j.day,hour=j.hour;
+  if(!j.local){const u=new Date();u.setUTCHours(j.hour,0,0,0);u.setUTCDate(u.getUTCDate()+((j.day-u.getUTCDay()+7)%7));day=u.getDay();hour=u.getHours();
+    if(!S.viewer)await saveSched(day,hour)}   // saved by an older version in UTC: keep the same local time, now with the plan
+  else if(!S.viewer&&j.until&&j.until<Date.now()/1000+60*86400)await saveSched(day,hour);   // plan running out: renew it
+  $("sday").value=String(day);$("shour").value=String(hour);$("smsg").textContent="Restarts every "+$("sday").selectedOptions[0].text+" at "+$("shour").selectedOptions[0].text+", your local time (daylight saving included)."}catch(e){schedRead=false}}
+$("ssave").onclick=async()=>{const day=+$("sday").value,hour=+$("shour").value;const e=await saveSched(day,hour);if(!e)return;
+  $("smsg").textContent=!e.error?(day<0?"Off.":"Saved: every "+$("sday").selectedOptions[0].text+" at "+$("shour").selectedOptions[0].text+", your local time."):"Not saved: "+e.error};
 // viewer password (admin)
 async function setViewPass(pw){const r=await fetch("/api/hx/view-pass",{method:"POST",body:new URLSearchParams({password:pw})});if(r.status===401){showLogin();return}
   const j=await r.json().catch(()=>({}));$("vmsg").textContent=r.ok?(j.on?"Viewer sign-in is on. Share the password only with people you want watching.":"Viewer sign-in is off."):"Not set: "+(j.error||r.status)}
@@ -1078,12 +1096,32 @@ let tab="overview";
 TABS.forEach(([id,label])=>{const b=document.createElement("button");b.textContent=label;b.onclick=()=>setTab(id);b.id="b-"+id;$("tabs").appendChild(b)});
 function setTab(id){if(!TABS.some(t=>t[0]===id)||(S.viewer&&!VIEW_TABS.includes(id)))id="overview";tab=id;TABS.forEach(([t])=>{$("t-"+t).classList.toggle("on",t===id);$("b-"+t).classList.toggle("on",t===id)});
   if(id==="map"){initMap();if(mapReady)setTimeout(()=>{map.invalidateSize();renderMapNodes(!S.mapFit);S.mapFit=1},60)}if(id==="advisor")loadAdvisor();history.replaceState(null,"","#"+id);if(id==="chat")["msg","dm","al"].forEach(l=>latch(l,false));render()}
-TYPES.forEach((t,i)=>{if(t){const o=document.createElement("option");o.value=i;o.textContent=t;$("pf").appendChild(o)}});
+TYPES.forEach((t,i)=>{if(t&&!/unknown/.test(t)){const o=document.createElement("option");o.value=i;o.textContent=t;$("pf").appendChild(o)}});
 
 // ================================================================ data
 const nodeById=id=>S.nodes.find(n=>n.id===id);
-function nodeByPrefix(h2){const heard=S.nodes.filter(n=>n.id.startsWith(h2)).sort((a,b)=>(b.type===2)-(a.type===2)||b.seen-a.seen)[0];if(heard)return heard;
-  return S.region.filter(n=>n.id.startsWith(h2)).sort((a,b)=>(b.type===2)-(a.type===2)||b.relays-a.relays)[0]}
+// Who a short ID (1-3 bytes of a key, in a packet's path or as its sender) belongs to. Many nodes share a 1-byte ID,
+// so: this node's own keys first; then, for the repeater a packet was last handed over by ("relay"), the
+// repeaters heard directly; then nodes this node has heard (repeaters, then recent); the regional map last.
+// A guess is marked with "?" (two or more heard nodes fit, or only the regional map knows the ID).
+function selfKeys(){const a=[];if(S.self&&S.self.id)a.push({id:S.self.id.toLowerCase(),name:S.self.name,type:S.self.role==="room"?3:2,lat:S.self.lat,lon:S.self.lon,self:1});
+  if(S.dm&&S.dm.on&&S.dm.pub)a.push({id:S.dm.pub.toLowerCase(),name:S.dm.name||"Chat identity",type:1,self:1});return a}
+let nbpCache=new Map(),nbpKey="";
+function nodeByPrefix(h,mode){h=String(h||"").toLowerCase();if(!h)return undefined;
+  const key=S.nodes.length+"|"+S.region.length+"|"+S.nbrs.length+"|"+(S.self&&S.self.id)+"|"+(S.dm&&S.dm.on&&S.dm.pub)+"|"+(S.nodes[0]&&S.nodes[0].seen);
+  if(key!==nbpKey){nbpCache=new Map();nbpKey=key}const ck=h+"|"+(mode||"");if(nbpCache.has(ck))return nbpCache.get(ck);
+  const pick=(list,why)=>{if(!list.length)return null;const n=list[0];return list.length>1||why?{...n,name:n.name?n.name+" ?":n.name,guess:why||"shared",also:list.length-1}:n};
+  let r=null;const me=selfKeys().filter(n=>n.id.startsWith(h));
+  if(me.length&&mode!=="relay")r=me[0];
+  if(!r&&mode==="relay"){const nb=new Set(S.nbrs.map(n=>n.id.toLowerCase()));const z=S.nodes.filter(n=>n.id.startsWith(h)&&nb.has(n.id.slice(0,8).toLowerCase()));
+    if(z.length)r=z.length===1?z[0]:pick(z.sort((a,b)=>b.seen-a.seen))}
+  if(!r){const heard=S.nodes.filter(n=>n.id.startsWith(h)).sort((a,b)=>(b.type===2)-(a.type===2)||(a.hops??9)-(b.hops??9)||b.seen-a.seen);
+    if(heard.length){const top=heard.filter(n=>(n.type===2)===(heard[0].type===2));r=top.length===1?top[0]:pick(top)}}
+  if(!r&&me.length)r=me[0];
+  if(!r)r=pick(S.region.filter(n=>n.id.startsWith(h)).sort((a,b)=>(b.type===2)-(a.type===2)||b.relays-a.relays),"region");
+  r=r||undefined;nbpCache.set(ck,r);return r}
+// the sender of a packet this node sent, or heard back after sending: this node (or its chat identity)
+function ownPacket(p){return p[2]||S.txh&&S.txh.has(p[10])}
 const pfx=b=>b.toString(16).padStart(2,"0");
 async function pollStats(){try{const j=await api("/api/stats");if(j.uptime_s!==undefined){const ok=(j.slots||[]).reduce((a,x)=>a+(x.ok||0),0),er=(j.slots||[]).reduce((a,x)=>a+(x.err||0),0);
     if(S.stats){if(ok>S.mqOk)flash("mq");if(er>S.mqErr){flash("al");tick("MQTT","An upload to an MQTT server failed","#ff5b5b")}}S.mqOk=ok;S.mqErr=er;S.stats=j;S.okAt=Date.now()}}catch(e){}}
@@ -1106,10 +1144,18 @@ $("areas").onchange=e=>{const c=e.target.dataset&&e.target.dataset.area;if(!c)re
 async function pollRegion(){try{let all=[],from=0,info=null,areas=null;for(let n=0;n<15;n++){const j=await api("/api/hx?k=region&from="+from);info=j;if(!from)areas=j.areas||[];
     all.push(...j.nodes.map(r=>({id:r[0],type:r[1],lat:r[2],lon:r[3],seen:r[4],relays:r[5],name:r[6],region:1})));from+=j.nodes.length;if(!j.nodes.length||from>=j.count)break}
   setAreas(areas||[],all);S.region=all;S.regionInfo=info&&{count:info.count,age:info.age,err:info.err,src:info.src||""};if(mapReady)renderMapNodes(false)}catch(e){}}
-async function pollHist(){try{let all=[],from=0;for(let n=0;n<40;n++){const j=await api("/api/hx?k=history&from="+from);all.push(...j.s);from+=j.s.length;if(!j.s.length||from>=j.count)break}S.hist=all;S.rows=deltas(all)}catch(e){}}
+// History: all of it once, then only the newer samples (the node can hold 30 days, ~300 KB: fetching that every
+// minute kept the node busy). Starts over if the node's history was cleared; drops what the node trimmed.
+async function pollHist(){try{const H=S.hist,last=H.length?H[H.length-1][0]:0;
+  if(last){let add=[],after=last,j=null;
+    for(let n=0;n<40;n++){j=await api("/api/hx?k=history&after="+after);if(!Array.isArray(j.s))throw 0;add.push(...j.s);if(j.s.length<300)break;after=j.s[j.s.length-1][0]}
+    if(j&&j.count&&j.last<last){S.hist=[];return pollHist()}
+    if(j&&j.first){let k=0;while(k<H.length&&H[k][0]<j.first)k++;if(k)H.splice(0,k)}
+    if(add.length){H.push(...add);S.rows=deltas(H)}return}
+  let all=[],from=0;for(let n=0;n<40;n++){const j=await api("/api/hx?k=history&from="+from);all.push(...j.s);from+=j.s.length;if(!j.s.length||from>=j.count)break}S.hist=all;S.rows=deltas(all)}catch(e){}}
 async function pollPk(){if(S.paused)return;
   try{for(let n=0;n<8;n++){const j=await api("/api/hx?k=packets&since="+S.seq);if(j.seq<S.seq){S.pk=[];S.seq=0;continue}
-    S.upAt=Date.now()/1000-j.now;S.pk.push(...j.p);if(S.seq&&j.p.length)safe(()=>onPackets(j.p));S.seq=j.p.length?j.p[j.p.length-1][0]:j.seq;
+    {const est=Date.now()/1000-j.now;S.upAt=!S.upAt||Math.abs(est-S.upAt)>30?est:Math.min(S.upAt,est)}S.txh=S.txh||new Set();for(const q of j.p)if(q[2]&&q[10]){S.txh.add(q[10]);if(S.txh.size>500)S.txh.delete(S.txh.values().next().value)}S.pk.push(...j.p);if(S.seq&&j.p.length)safe(()=>onPackets(j.p));S.seq=j.p.length?j.p[j.p.length-1][0]:j.seq;
     if(S.pk.length>3000)S.pk.splice(0,S.pk.length-3000);if(j.p.length&&mapReady&&n===0)addMapLines(j.p);if(S.seq>=j.seq)break}}catch(e){}}
 
 // ================================================================ numbers per 5-minute interval, and health
@@ -1157,50 +1203,68 @@ const hasLoc=()=>S.self&&(S.self.lat||S.self.lon);
 function distTo(n){return hasLoc()&&n&&n.lat!=null?km(S.self.lat,S.self.lon,n.lat,n.lon):null}
 const fmtKm=d=>d==null?"-":d<1?Math.round(d*1000)+" m":d.toFixed(d<10?1:0)+" km";
 function histHours(){return S.hist.length<2?0:(S.hist[S.hist.length-1][0]-S.hist[0][0])/3600}
+// hours of samples actually recorded (the span above includes any time the node was off)
+function recentHours(){return windowRows(86400).reduce((a,r)=>a+r.dt,0)/3600}
+function dataHours(){return (S.rows||[]).reduce((a,r)=>a+r.dt,0)/3600}
+function histNote(){const d=dataHours(),span=histHours()/24;return d.toFixed(0)+" h of data"+(span>=1.5?" over "+span.toFixed(0)+" days":"")+" (kept up to 30 days, through restarts)"}
 function recTiming(n){if(n<=3)return{tx:1.1,dtx:0.5,rx:n>=2?3:0,tier:"1 to 3"};if(n<=8)return{tx:1.4,dtx:0.6,rx:3,tier:"4 to 8"};
   if(n<=12)return{tx:2.0,dtx:0.75,rx:3,tier:"9 to 12"};return{tx:2.2,dtx:0.75,rx:3,tier:"13 or more"}}
 const scoreCol=s=>tc(s==null?"#7d8a97":s>=80?"#46e08a":s>=60?"#f4b740":"#ff6b6b");
 
 // ================================================================ charts: sharp on any screen, hover read-out, click for details
+// Round tick values for an axis from a to b (about n steps): 0, 5, 10 rather than 0, 3.7, 7.4
+function niceTicks(a,b,n){const raw=(b-a)/(n||4),mag=Math.pow(10,Math.floor(Math.log10(raw||1))),f=raw/mag,step=(f<=1?1:f<=2?2:f<=2.5?2.5:f<=5?5:10)*mag;
+  const out=[];for(let v=Math.ceil(a/step-1e-9)*step;v<=b+1e-9;v+=step)out.push(+v.toFixed(10));return{step,out}}
+function axisRange(pts,mn,mx){let y0=mn!=null?mn:Math.min(...pts.map(p=>p[1])),y1=mx!=null?mx:Math.max(...pts.map(p=>p[1]));if(y1-y0<1e-9){y1=y0+1;if(mn==null)y0-=1}
+  if(mn==null||mx==null){const t=niceTicks(y0,y1,4);if(mn==null)y0=Math.floor(y0/t.step)*t.step;if(mx==null)y1=Math.ceil(y1/t.step)*t.step}return[y0,y1]}
+// opt: min/max (left axis), x0/x1 (the time range shown, so a range with missing data still spans it), gap (seconds
+// between points that breaks the line: the node was off), dp, unit. A series with ax:2 uses its own axis on the right.
 function chart(cv,series,opt){series=series.map(s=>({...s,c:tc(s.c)}));
   const box=cv.parentElement,tip=box.querySelector(".tip");
   const dpr=Math.min(devicePixelRatio||1,3),w=cv.clientWidth,h=cv.clientHeight;if(w<40||h<40)return;cv.width=w*dpr;cv.height=h*dpr;
   const c=cv.getContext("2d");c.setTransform(dpr,0,0,dpr,0,0);c.clearRect(0,0,w,h);
   const pts=series.flatMap(s=>s.d.filter(p=>p[1]!=null));
   if(!pts.length){c.fillStyle=tc("#9aa7b4");c.font="13px -apple-system,Segoe UI,sans-serif";c.fillText("No data yet: a point is added every 5 minutes.",12,24);cv.onmousemove=cv.onclick=null;return}
-  const x0=Math.min(...pts.map(p=>p[0])),x1=Math.max(...pts.map(p=>p[0]));
-  let y0=opt.min!=null?opt.min:Math.min(...pts.map(p=>p[1])),y1=opt.max!=null?opt.max:Math.max(...pts.map(p=>p[1]));if(y1-y0<1e-9)y1=y0+1;
-  if(opt.min==null){const pad=(y1-y0)*.1;y0-=pad;y1+=pad}
-  const L=46,R=12,T=24,B=24,X=v=>L+(x1>x0?(v-x0)/(x1-x0):.5)*(w-L-R),Y=v=>h-B-(v-y0)/(y1-y0)*(h-T-B);
+  const p1=series.filter(s=>s.ax!==2).flatMap(s=>s.d.filter(p=>p[1]!=null)),p2=series.filter(s=>s.ax===2).flatMap(s=>s.d.filter(p=>p[1]!=null));
+  const x0=opt.x0!=null?Math.min(opt.x0,...pts.map(p=>p[0])):Math.min(...pts.map(p=>p[0])),x1=opt.x1!=null?Math.max(opt.x1,...pts.map(p=>p[0])):Math.max(...pts.map(p=>p[0]));
+  const [y0,y1]=axisRange(p1.length?p1:pts,opt.min,opt.max),[z0,z1]=p2.length?axisRange(p2,opt.min2,opt.max2):[0,1];
+  const L=46,R=p2.length?44:12,T=24,B=24,X=v=>L+(x1>x0?(v-x0)/(x1-x0):.5)*(w-L-R),Y=v=>h-B-(v-y0)/(y1-y0)*(h-T-B),Z=v=>h-B-(v-z0)/(z1-z0)*(h-T-B);
   c.font="11px -apple-system,Segoe UI,sans-serif";c.lineWidth=1;
-  for(let i=0;i<=4;i++){const v=y0+(y1-y0)*i/4,y=Math.round(Y(v))+.5;c.strokeStyle=cssv("--hc-grid");c.beginPath();c.moveTo(L,y);c.lineTo(w-R,y);c.stroke();
-    c.fillStyle=tc("#9aa7b4");c.fillText(Math.abs(y1-y0)<8?v.toFixed(1):Math.round(v),6,y+4)}
+  const tk=niceTicks(y0,y1,4),fmt=(v,st)=>st<1?v.toFixed(st<.1?2:1):String(Math.round(v));
+  tk.out.forEach(v=>{const y=Math.round(Y(v))+.5;c.strokeStyle=cssv("--hc-grid");c.beginPath();c.moveTo(L,y);c.lineTo(w-R,y);c.stroke();c.fillStyle=tc("#9aa7b4");c.fillText(fmt(v,tk.step),6,y+4)});
+  if(p2.length){const s2=series.find(s=>s.ax===2),t2=niceTicks(z0,z1,4);c.fillStyle=s2.c;t2.out.forEach(v=>{const s=fmt(v,t2.step);c.fillText(s,w-R+6,Math.round(Z(v))+4)})}
   const span=x1-x0;for(let i=0;i<=4&&span>0;i++){const t=x0+span*i/4,d=new Date(t*1000);const s=span>172800?d.toLocaleDateString([],{month:"short",day:"numeric"}):d.toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"});
     c.fillStyle=tc("#9aa7b4");c.fillText(s,Math.min(w-R-c.measureText(s).width,Math.max(L,X(t)-c.measureText(s).width/2)),h-7)}
-  series.forEach(s=>{const d=s.d.filter(p=>p[1]!=null);if(!d.length)return;
-    if(s.fill){const g=c.createLinearGradient(0,T,0,h-B);g.addColorStop(0,s.c+"55");g.addColorStop(1,s.c+"00");c.fillStyle=g;c.beginPath();c.moveTo(X(d[0][0]),h-B);d.forEach(p=>c.lineTo(X(p[0]),Y(p[1])));c.lineTo(X(d[d.length-1][0]),h-B);c.fill()}
-    c.strokeStyle=s.c;c.lineWidth=2;c.lineJoin="round";c.beginPath();d.forEach((p,i)=>i?c.lineTo(X(p[0]),Y(p[1])):c.moveTo(X(p[0]),Y(p[1])));c.stroke();
-    if(d.length<40)d.forEach(p=>{c.fillStyle=s.c;c.beginPath();c.arc(X(p[0]),Y(p[1]),2.6,0,6.283);c.fill()})});
-  let lx=L;series.forEach(s=>{c.fillStyle=s.c;c.beginPath();c.arc(lx+5,11,4,0,6.283);c.fill();c.fillStyle=tc("#dfe7ee");c.fillText(s.n,lx+13,15);lx+=c.measureText(s.n).width+30});
+  const gap=opt.gap||900;
+  series.forEach(s=>{const d=s.d.filter(p=>p[1]!=null);if(!d.length)return;const YY=s.ax===2?Z:Y;
+    const runs=[];let run=[];d.forEach((p,i)=>{if(i&&p[0]-d[i-1][0]>gap){runs.push(run);run=[]}run.push(p)});runs.push(run);
+    if(s.fill)runs.forEach(r=>{const g=c.createLinearGradient(0,T,0,h-B);g.addColorStop(0,s.c+"55");g.addColorStop(1,s.c+"00");c.fillStyle=g;c.beginPath();c.moveTo(X(r[0][0]),h-B);r.forEach(p=>c.lineTo(X(p[0]),YY(p[1])));c.lineTo(X(r[r.length-1][0]),h-B);c.fill()});
+    c.strokeStyle=s.c;c.lineWidth=2;c.lineJoin="round";c.beginPath();runs.forEach(r=>r.forEach((p,i)=>i?c.lineTo(X(p[0]),YY(p[1])):c.moveTo(X(p[0]),YY(p[1]))));c.stroke();
+    runs.forEach(r=>{if(r.length===1||d.length<40)r.forEach(p=>{c.fillStyle=s.c;c.beginPath();c.arc(X(p[0]),YY(p[1]),2.6,0,6.283);c.fill()})})});
+  // the node was off (or not recording): shade the gaps so they don't read as data
+  {const ts=[...new Set(pts.map(p=>p[0]))].sort((a,b)=>a-b);c.fillStyle="rgba(255,255,255,.035)";const edge=(a,b)=>{if(b-a>gap)c.fillRect(X(a),T,Math.max(1,X(b)-X(a)),h-T-B)};
+    edge(x0,ts[0]);for(let i=1;i<ts.length;i++)edge(ts[i-1],ts[i]);edge(ts[ts.length-1],x1)}
+  let lx=L;series.forEach(s=>{c.fillStyle=s.c;c.beginPath();c.arc(lx+5,11,4,0,6.283);c.fill();c.fillStyle=tc("#dfe7ee");const lab=s.n+(s.ax===2&&p1.length?" (right)":"");c.fillText(lab,lx+13,15);lx+=c.measureText(lab).width+30});
   const xs=[...new Set(pts.map(p=>p[0]))].sort((a,b)=>a-b);
   const near=mx=>{let best=xs[0];for(const x of xs)if(Math.abs(X(x)-mx)<Math.abs(X(best)-mx))best=x;return best};
   cv.onmousemove=e=>{const r=cv.getBoundingClientRect(),x=near(e.clientX-r.left);
-    tip.innerHTML=`<b>${fmtT(x)}</b><br>`+series.map(s=>{const p=s.d.find(q=>q[0]===x);return p&&p[1]!=null?`<span style="color:${s.c}">●</span> ${s.n}: ${(+p[1]).toFixed(opt.dp??1)}${opt.unit||""}`:""}).filter(Boolean).join("<br>");
+    tip.innerHTML=`<b>${fmtT(x)}</b><br>`+series.map(s=>{const p=s.d.find(q=>q[0]===x);return p&&p[1]!=null?`<span style="color:${s.c}">●</span> ${esc(s.n)}: ${(+p[1]).toFixed(s.dp??opt.dp??1)}${s.unit??opt.unit??""}`:""}).filter(Boolean).join("<br>");
     tip.style.display="block";const tx=X(x)+14;tip.style.left=Math.min(tx,w-tip.offsetWidth-4)+"px";tip.style.top="28px"};
   cv.onmouseleave=()=>tip.style.display="none";
   cv.onclick=e=>{const r=cv.getBoundingClientRect(),x=near(e.clientX-r.left);const row=(S.rows||[]).find(q=>q.t===x);if(row)openSample(row)}}
 
 function drawGraphs(){
-  const rows=windowRows(+$("range").value);
-  $("gnote").textContent=rows.length+" points · "+histHours().toFixed(1)+" h of history kept (up to 30 days)";
+  const sec=+$("range").value,rows=windowRows(sec),now=nowEpoch(),X={x0:now-sec,x1:now};
+  $("gnote").textContent=rows.length+" points · "+histNote();
+  $("flowrng").textContent="· "+$("range").selectedOptions[0].textContent.trim();
   const P=(k,f)=>rows.map(r=>[r.t,f?f(r):r[k]]);
-  chart($("g-health2"),[{n:"health",c:"#46e08a",fill:1,d:P(0,r=>r.h.score)}],{min:0,max:100,dp:0});
-  chart($("g-noise"),[{n:"noise floor",c:"#3fd6e0",fill:1,d:P("noise")}],{dp:0,unit:" dBm"});
-  chart($("g-air"),[{n:"transmit",c:"#f0883e",fill:1,d:P("tx")},{n:"receive",c:"#5b9dff",d:P("rx")}],{min:0,unit:" %"});
-  chart($("g-pk"),[{n:"flood heard",c:"#a78bfa",d:P("rf")},{n:"direct heard",c:"#46e08a",d:P("rd")},{n:"sent",c:"#f0883e",d:P("sent")}],{min:0,dp:0});
-  chart($("g-dup"),[{n:"copies per flood",c:"#f4b740",fill:1,d:P("copies")}],{min:0});
-  chart($("g-nb"),[{n:"repeaters heard well",c:"#46e08a",d:P("nb")},{n:"their avg SNR",c:"#5b9dff",d:P("nbsnr")}],{});
-  chart($("g-mq"),[{n:"uploads",c:"#3fd6e0",d:P("mok")},{n:"errors",c:"#ff6b6b",d:P("merr")}],{min:0,dp:0});
+  chart($("g-health2"),[{n:"health",c:"#46e08a",fill:1,d:P(0,r=>r.h.score)}],{...X,min:0,max:100,dp:0});
+  chart($("g-noise"),[{n:"noise floor",c:"#3fd6e0",fill:1,d:P("noise")}],{...X,dp:0,unit:" dBm"});
+  chart($("g-air"),[{n:"transmit",c:"#f0883e",fill:1,d:P("tx")},{n:"receive",c:"#5b9dff",d:P("rx")}],{...X,min:0,unit:" %"});
+  chart($("g-pk"),[{n:"flood heard",c:"#a78bfa",d:P("rf")},{n:"direct heard",c:"#46e08a",d:P("rd")},{n:"sent",c:"#f0883e",d:P("sent")}],{...X,min:0,dp:0});
+  chart($("g-dup"),[{n:"copies per flood",c:"#f4b740",fill:1,d:P("copies")}],{...X,min:0});
+  chart($("g-nb"),[{n:"repeaters heard well",c:"#46e08a",d:P("nb"),dp:0},{n:"their avg SNR",c:"#5b9dff",d:P("nbsnr"),ax:2,unit:" dB"}],{...X,min:0});
+  chart($("g-mq"),[{n:"uploads",c:"#3fd6e0",d:P("mok")},{n:"errors",c:"#ff6b6b",d:P("merr")}],{...X,min:0,dp:0});
   refreshStyled("graphs");
 }
 // ---- chart styles from Hoptics Scope (shared hoptics/web/charts.js): each card keeps its classic chart and offers
@@ -1228,7 +1292,7 @@ const ptsOf=(rows,f)=>rows.map(r=>[r.t,f(r)]);
     if(s==="bars")return HxCharts.bars([{label:"New packets",value:recv-dup,tone:"c1"},...reasons.map(r=>({...r,tone:"c3"}))]);
     return HxCharts.flow({total:recv+err,from:"Heard",kept:{label:"New",value:recv-dup},lost:{label:"Not used",value:dup+err},reasons})},"graphs",rowsSig);
   // neighbours: SNR >= 0 good, >= -7 marginal, else poor; not heard for a day is stale. The filter above applies.
-  const nbList=()=>{const now=nowEpoch(),sig=$("nbsig").value;return S.nbrs.map(n=>({n,nd:nodeById(n.id)||nodeByPrefix(n.id.slice(0,2))||{}})).filter(({n,nd})=>nbMatch(nd.name,n.id)&&(sig===""||n.snr>=+sig)).map(({n,nd})=>{const old=now-n.heard>86400,id2=n.id.slice(0,2);
+  const nbList=()=>{const now=nowEpoch(),sig=$("nbsig").value;return S.nbrs.map(n=>({n,nd:nodeById(n.id)||nodeByPrefix(n.id.slice(0,2),"relay")||{}})).filter(({n,nd})=>nbMatch(nd.name,n.id)&&(sig===""||n.snr>=+sig)).map(({n,nd})=>{const old=now-n.heard>86400,id2=n.id.slice(0,2);
     return{name:nd.name||"("+id2.toUpperCase()+")",snr:n.snr,tone:old?"mute":n.snr>=0?"good":n.snr>=-7?"warn":"bad",big:true,halo:true,...HxCharts.place(S.self,nd),
       rows:[["SNR",n.snr.toFixed(1)+" dB"],["Last heard",ago(now-n.heard)+" ago"]],sub:[["SNR",n.snr.toFixed(1)+" dB"],["ID",id2.toUpperCase()]],
       onClick:S.viewer?null:()=>{const t=$("trpath");if(t){t.value=id2;t.scrollIntoView({behavior:"smooth",block:"center"})}}}}).sort((a,b)=>b.snr-a.snr)};
@@ -1295,7 +1359,7 @@ function decode(b){
   return o}
 function who(b){const n=nodeByPrefix(pfx(b));return(n&&n.name?esc(n.name)+" ":"")+`<span class="mono">${pfx(b).toUpperCase()}</span>`}
 function whoText(b){const n=nodeByPrefix(pfx(b));return(n&&n.name?n.name+" ":"")+pfx(b).toUpperCase()}
-function pathNames(path){return path.map(h=>{const n=nodeByPrefix(h.slice(0,2));return`<span class="pill" title="${h}">${n&&n.name?esc(n.name):h.toUpperCase()}</span>`}).join(" → ")}
+function pathNames(path){return path.map((h,i)=>{const n=nodeByPrefix(h,i===path.length-1?"relay":"");return`<span class="pill" title="${h}">${n&&n.name?esc(n.name):h.toUpperCase()}</span>`}).join(" → ")}
 async function openPacket(p){
   modal('<p class="dim">Loading packet...</p>');
   let raw=null,j=null;try{j=await api("/api/hx?k=raw&seq="+p[0]);if(j.raw)raw=unhex(j.raw)}catch(e){}
@@ -1315,7 +1379,7 @@ async function openPacket(p){
     d&&d.src!=null&&["From → to",`${who(d.src)} → ${who(d.dst)}`],
     d&&d.trace&&["Trace route",d.trace.join(" → ").toUpperCase()]]);
   if(copies.length>1)html+=`<h3 style="margin-top:16px">Heard ${copies.length} times</h3><p class="dim">Each copy came through a different route. More copies mean more repeaters resent this packet near you.</p>
-    <table><thead><tr><th>Time</th><th>SNR</th><th>RSSI</th><th>Hops</th><th>Last relays</th></tr></thead><tbody>${copies.map(q=>`<tr><td>${new Date((S.upAt+q[1])*1000).toLocaleTimeString()}</td><td>${(q[8]/4).toFixed(1)}</td><td>${q[9]}</td><td>${q[5]}</td><td>${(q[11].match(/../g)||[]).map(x=>{const n=nodeByPrefix(x);return n&&n.name?esc(n.name):x.toUpperCase()}).join(" → ")}</td></tr>`).join("")}</tbody></table>`;
+    <table><thead><tr><th>Time</th><th>SNR</th><th>RSSI</th><th>Hops</th><th>Last relays</th></tr></thead><tbody>${copies.map(q=>`<tr><td>${new Date((S.upAt+q[1])*1000).toLocaleTimeString()}</td><td>${(q[8]/4).toFixed(1)}</td><td>${q[9]}</td><td>${q[5]}</td><td>${(q[11].match(/../g)||[]).map((x,i,a)=>{const n=nodeByPrefix(x,i===a.length-1?"relay":"");return n&&n.name?esc(n.name):x.toUpperCase()}).join(" → ")}</td></tr>`).join("")}</tbody></table>`;
   if(d){html+=`<h3 style="margin-top:16px">Bytes</h3><div class="hex mono">`+d.fields.map(f=>`<span style="background:${f.col}26;border-bottom:2px solid ${f.col}" title="${esc(f.name)}">${hex(raw.subarray(f.a,f.z)).toUpperCase()}</span>`).join(" ")+`</div>
     <table style="margin-top:10px"><thead><tr><th>Field</th><th>Bytes</th><th>Meaning</th></tr></thead><tbody>${d.fields.map(f=>`<tr><td><span style="color:${f.col}">●</span> ${esc(f.name)}</td><td>${f.a}-${f.z-1}</td><td style="white-space:normal">${esc(f.txt)}</td></tr>`).join("")}</tbody></table>`;
     if(d.path.length&&hasLoc())html+=`<p><button class="b" id="showpath">Show path on map</button></p>`}
@@ -1346,17 +1410,17 @@ function renderOverview(){safe(renderLinks);
   $("hsub").textContent=(sf?"v"+sf.version+" · ":"")+"up "+dur(st.uptime_s);
   const fresh=Date.now()-(S.okAt||0)<12000;$("live").classList.toggle("on",fresh);$("onair").classList.toggle("off",!fresh);$("onair").textContent=fresh?"MESH LIVE":"OFFLINE";document.querySelector(".m7wrap").classList.toggle("off",!fresh);
   const rn=roleNow();$("hlive").textContent=(fresh?"Live":"Offline")+(S.viewer?" · view only":"");
-  $("hrole").textContent={repeater:"Repeater + Observer",observer:"Observer only",room:"Room server + Observer"}[rn]||"Node";$("hrole").dataset.r=rn||"";
+  $("hrole").textContent={repeater:"Observer + repeater",observer:"Observer only",room:"Observer + room server"}[rn]||"Node";$("hrole").dataset.r=rn||"";
   $("hnet").textContent=(st.network_medium==="ethernet"?"Ethernet":st.network_medium==="wifi"?"Wi-Fi":st.network_medium||"")+(st.ip?" · "+st.ip:"");
   const hn=healthNow();ring($("ring"),hn&&hn.score);$("hscore").textContent=hn&&hn.score!=null?hn.score:"-";$("hscore").style.color=scoreCol(hn&&hn.score);
   if(hn){const worst=Object.keys(hn.c).filter(k=>hn.c[k]!=null).sort((a,b)=>hn.c[a]-hn.c[b])[0];$("hsum").textContent="Last hour. "+(hn.c[worst]<80?"Weakest: "+HNAME[worst].toLowerCase()+" ("+Math.round(hn.c[worst])+").":"All parts look good.")}
-  const rows=windowRows(86400),sp=(f,c)=>spark(rows.map(f),c);chart($("g-health"),[{n:"health, 24 h",c:"#46e08a",fill:1,d:rows.map(r=>[r.t,r.h.score])}],{min:0,max:100,dp:0});
+  const rows=windowRows(86400),sp=(f,c)=>spark(rows.map(f),c);chart($("g-health"),[{n:"health, 24 h",c:"#46e08a",fill:1,d:rows.map(r=>[r.t,r.h.score])}],{min:0,max:100,dp:0,x0:nowEpoch()-86400,x1:nowEpoch()});
   const air=airLastHour(),cp=copiesNow(),nb=strongNbrs().length,okSlots=(st.slots||[]).filter(s=>/ok/i.test(s.state)).length;
   $("tiles").innerHTML=
     tile("Noise floor",st.noise+" dBm",st.noise<=-110?"quiet":st.noise<=-100?"some noise":"noisy",st.noise<=-110?"#46e08a":st.noise<=-100?"#f4b740":"#ff6b6b",sp(r=>r.noise<0?r.noise:null,"#5b9dff"))+
     tile("Airtime, last hour",air==null?"-":air.toFixed(1)+" %","transmit + receive",air==null?"":air<10?"#46e08a":air<25?"#f4b740":"#ff6b6b",sp(r=>r.tx+r.rx,"#f4b740"))+
-    tile("Packets heard",st.recv.toLocaleString(),`${st.recv_flood} flood · ${st.recv_direct} direct`,"",sp(r=>r.recv,"#3fd6e0"))+
-    tile("Packets sent",st.sent.toLocaleString(),`${st.sent_flood} flood · ${st.sent_direct} direct`,"",sp(r=>r.sent,"#a78bfa"))+
+    tile("Packets heard",st.recv.toLocaleString(),`since start · ${st.recv_flood} flood · ${st.recv_direct} direct`,"",sp(r=>r.recv,"#3fd6e0"))+
+    tile("Packets sent",st.sent.toLocaleString(),`since start · ${st.sent_flood} flood · ${st.sent_direct} direct`,"",sp(r=>r.sent,"#a78bfa"))+
     tile("Repeaters heard well",nb,"SNR 0 dB or better, last 24 h","",sp(r=>r.nb,"#46e08a"))+
     tile("Copies per flood",cp?cp.per.toFixed(1):"-",cp?"last 3 h, "+cp.uniq+" floods":"needs more data","",sp(r=>r.copies,"#f778ba"))+
     tile("MQTT servers",okSlots+" / "+(st.slots||[]).length,"connected",okSlots===(st.slots||[]).length?"#46e08a":"#f4b740",sp(r=>r.mok,"#46e08a"))+
@@ -1367,7 +1431,7 @@ function renderMore(st,rows,sp){const now=nowEpoch(),hr=windowRows(3600),last=S.
   const day=S.nodes.filter(n=>now-n.seen<86400),byType={};day.forEach(n=>{const t=TYPE_NAME[n.type]||"other";byType[t]=(byType[t]||0)+1});
   let far=null;for(const n of S.nodes){const d=distTo(n);if(d!=null&&d<2000&&(!far||d>far.d))far={d,n}}
   const best=S.nbrs.filter(n=>now-n.heard<86400).sort((a,b)=>b.snr-a.snr)[0],bn=best&&(nodeById(best.id)||{}).name;
-  const recv=sum(hr,r=>r.recv),err=sum(hr,r=>r.err),mok=sum(hr,r=>r.mok),merr=sum(hr,r=>r.merr),tx=avg(hr.map(r=>r.tx)),rx=avg(hr.map(r=>r.rx));
+  const recv=sum(hr,r=>r.recv),err=sum(hr,r=>r.err),mok=sum(hr,r=>r.mok),merr=sum(hr,r=>r.merr),aw=windowRows(3900),tx=avg(aw.map(r=>r.tx)),rx=avg(aw.map(r=>r.rx));
   const chat=[...S.chat.values()].filter(m=>!m.tx&&m.t>Date.now()/1000-86400),ppl=new Set(chat.map(m=>m.from)).size;
   const temp=last&&last[19]>-40&&last[19]<150?last[19]:null,heap=last&&last[18]>0?last[18]:null;
   $("tiles2").innerHTML=
@@ -1381,9 +1445,9 @@ function renderMore(st,rows,sp){const now=nowEpoch(),hr=windowRows(3600),last=S.
     tile("Chat heard, 24 h",chat.length,ppl+" "+(ppl===1?"person":"people")+" on channels you read")+
     tile("Chip temperature",temp==null?"-":temp+" °C",temp==null?"":Math.round(temp*9/5+32)+" °F",temp==null?"":temp<60?"#46e08a":temp<75?"#f4b740":"#ff6b6b",sp(r=>r.temp>-40&&r.temp<150?r.temp:null,"#f0883e"))+
     tile("Free memory",heap==null?"-":(heap/1024).toFixed(0)+" KB","internal RAM"+(S.self&&S.self.psram?" · "+(S.self.psram/1048576).toFixed(1)+" MB PSRAM free":""),"",sp(r=>r.heap||null,"#5b9dff"))+
-    tile("Uptime",dur(st.uptime_s),S.hist.length?"history: "+histHours().toFixed(0)+" h kept":"")}
+    tile("Uptime",dur(st.uptime_s),S.hist.length?"history: "+dataHours().toFixed(0)+" h of data":"")}
 function renderWarnings(){
-  const W=[],nb=strongNbrs(),air=airLastHour(),cp=copiesNow(),hrs=histHours(),rep=S.repeat;
+  const W=[],nb=strongNbrs(),air=airLastHour(),cp=copiesNow(),hrs=recentHours(),rep=S.repeat;
   if(!hasLoc())W.push(["info","Set this node's location","The map, distances and the too-close check need it. On the Live map, press Set this node's location and click where it is."]);
   if(rep===true&&nb.length>=3)W.push(["warn","This spot may add little coverage",`It hears ${nb.length} repeaters with strong signal. Each repeater that hears a flood packet sends it again, so one more repeater in an already-covered area mostly adds airtime and collisions. Consider observer only (Console: set repeat off), or keep repeating with a longer txdelay (see Advisor).`]);
   if(rep===false&&S.nbrs.length<=1&&!(S.self&&S.self.role==="room"))W.push(["warn","You may be the only link here",`Repeat is off and this node hears ${S.nbrs.length} other repeater${S.nbrs.length===1?"":"s"}. If nothing else covers this area, turning repeat on helps people nearby.`]);
@@ -1396,7 +1460,7 @@ function renderWarnings(){
     if(rclash.length&&!same.length)W.push(["info","Short ID shared in the region",`${rclash.slice(0,4).map(n=>esc(n.name||n.id)).join(", ")}${rclash.length>4?" and "+(rclash.length-4)+" more":""} also start${rclash.length===1?"s":""} with ${me.toUpperCase()} on the regional map. Not a problem unless you're in range of each other; 2-byte path IDs (System tab) avoid it.`]);
     if(same.length)W.push(["warn","Same short ID as a neighbour",`${esc((nodeById(same[0].id)||{}).name||same[0].id)} also starts with ${me.toUpperCase()}, so paths and traces can't tell you apart. Change the key only before the node is in use.`])}
   if(S.hist.length&&S.hist[S.hist.length-1][0]<1700000000)W.push(["warn","Clock not set","The node has no network time yet, so times are wrong."]);
-  if(hrs<24)W.push(["info","Still learning this spot",`${hrs.toFixed(1)} of 24 hours collected. Suggestions get more reliable after a full day.`]);
+  if(hrs<23)W.push(["info","Still learning this spot",`${hrs.toFixed(1)} of the last 24 hours recorded. Suggestions get more reliable after a full day.`]);
   if(!W.length)W.push(["ok","Looks good","Nothing in the data suggests a change for this spot."]);
   $("warns").innerHTML=W.map(([c,t,w])=>`<div class="msg ${c==="warn"?"":c}"><b>${t}</b><div class="why">${w}</div></div>`).join("")}
 
@@ -1406,24 +1470,27 @@ let map,mapReady=false,nodeLayer,lineLayer,baseLayer;
 // CARTO require one, so only their tile requests carry this page's origin (nothing else about the node).
 const ESRI="https://server.arcgisonline.com/ArcGIS/rest/services/",EA="Tiles © Esri";
 const MAPS=[
- {id:"dark",name:"Dark",url:ESRI+"Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}",o:{maxNativeZoom:16,attribution:EA}},
+ {id:"dark",name:"Dark gray (Esri)",url:ESRI+"Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}",o:{maxNativeZoom:16,attribution:EA}},
  {id:"streets",name:"Streets",url:ESRI+"World_Street_Map/MapServer/tile/{z}/{y}/{x}",o:{maxNativeZoom:19,attribution:EA}},
  {id:"sat",name:"Satellite",url:ESRI+"World_Imagery/MapServer/tile/{z}/{y}/{x}",o:{maxNativeZoom:19,attribution:EA}},
  {id:"topo",name:"Topographic",url:ESRI+"World_Topo_Map/MapServer/tile/{z}/{y}/{x}",o:{maxNativeZoom:19,attribution:EA}},
  {id:"osm",name:"OpenStreetMap",url:"https://tile.openstreetmap.org/{z}/{x}/{y}.png",o:{maxNativeZoom:19,attribution:"© OpenStreetMap contributors",referrerPolicy:"origin"}},
  {id:"otm",name:"OpenTopoMap",url:"https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png",o:{maxNativeZoom:17,subdomains:"abc",attribution:"© OpenStreetMap contributors, SRTM | © OpenTopoMap (CC-BY-SA)",referrerPolicy:"origin"}},
- {id:"carto",name:"CARTO dark",url:"https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png",o:{maxNativeZoom:19,subdomains:"abcd",attribution:"© OpenStreetMap © CARTO",referrerPolicy:"origin"}}];
+ {id:"carto",name:"Dark (CARTO)",url:"https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png",o:{maxNativeZoom:19,subdomains:"abcd",attribution:"© OpenStreetMap © CARTO",referrerPolicy:"origin"}}];
 function setBase(id){const m=MAPS.find(x=>x.id===id)||MAPS[0];if(baseLayer)map.removeLayer(baseLayer);
   baseLayer=L.tileLayer(m.url,Object.assign({maxZoom:19},m.o)).addTo(map);baseLayer.bringToBack();$("mapsel").value=m.id}
 function initMap(){
-  if(mapReady)return;if(!window.L){$("mapnote").textContent="The map needs an internet connection on this computer.";return}
-  map=L.map("map",{zoomControl:true});
+  if(mapReady)return;if(!window.L){$("mapnote").textContent="The map didn't load. Reload the page.";return}
+  // the scroll wheel scrolls the page until the map is clicked (or Ctrl is held), so scrolling past it doesn't zoom it
+  map=L.map("map",{zoomControl:true,scrollWheelZoom:false});
+  map.on("click focus",()=>map.scrollWheelZoom.enable());map.on("mouseout blur",()=>map.scrollWheelZoom.disable());
+  map.getContainer().addEventListener("wheel",e=>{if(e.ctrlKey&&!map.scrollWheelZoom.enabled()){e.preventDefault();map.setZoom(map.getZoom()+(e.deltaY<0?1:-1))}},{passive:false});
   $("mapsel").innerHTML=MAPS.map(m=>`<option value="${m.id}">${esc(m.name)}</option>`).join("");let pick="dark";try{pick=localStorage.getItem("hx.map")||"dark"}catch(e){}
   setBase(pick);$("mapsel").onchange=()=>{setBase($("mapsel").value);try{localStorage.setItem("hx.map",$("mapsel").value)}catch(e){}};
   nodeLayer=L.layerGroup().addTo(map);lineLayer=L.layerGroup().addTo(map);mapReady=true;
   map.on("click",e=>{if(!locPick)return;const p=e.latlng.wrap(),lat=+p.lat.toFixed(5),lon=+p.lng.toFixed(5);
     if(!(Math.abs(lat)<=90&&Math.abs(lon)<=180))return;locPick={lat,lon};
-    if(locMk)locMk.setLatLng([lat,lon]);else locMk=L.marker([lat,lon]).addTo(map);
+    if(locMk)locMk.setLatLng([lat,lon]);else locMk=L.circleMarker([lat,lon],{radius:9,color:"#ffffff",weight:2,fillColor:"#3fd6e0",fillOpacity:1}).addTo(map);
     $("locval").textContent=lat.toFixed(5)+", "+lon.toFixed(5);$("locsave").disabled=false;$("locmsg").textContent=""})}
 // ---- set this node's location by clicking the map (admins only; sent as the firmware's own set lat / set lon)
 let locPick=null,locMk=null;
@@ -1441,18 +1508,23 @@ function renderMapNodes(fit){if(!mapReady)return;nodeLayer.clearLayers();const p
     S.region.filter(n=>n.lat!=null&&!heardIds.has(n.id)&&(now-n.seen)<14*86400&&!areaOff.has(n.area||"?")).forEach(n=>{const col=n.type===2?"#46e08a":"#a78bfa";
       L.circleMarker([n.lat,n.lon],{radius:4,color:col,weight:1,fillColor:col,fillOpacity:.25,opacity:.5}).bindTooltip(`<b>${esc(n.name||n.id)}</b><br>${ADV[n.type]||""} · from ${esc(regName()||"the regional map")}${n.relays?" · "+n.relays+" relays in 24 h":""}${distTo(n)!=null?" · "+fmtKm(distTo(n)):""}<br><span class="dim">last seen ${ago(now-n.seen)} ago</span>`).addTo(nodeLayer)})}
   S.nodes.filter(n=>n.lat!=null).forEach(n=>{const col=n.type===2?"#46e08a":n.type===3?"#a78bfa":n.type===1?"#5b9dff":"#f4b740";
-    L.circleMarker([n.lat,n.lon],{radius:n.type===2?7:5,color:col,weight:2,fillColor:col,fillOpacity:.55}).bindTooltip(`<b>${esc(n.name||n.id)}</b><br>${ADV[n.type]||""} · ${n.hops} hops · ${n.snr} dB${distTo(n)!=null?" · "+fmtKm(distTo(n)):""}`).addTo(nodeLayer);pts.push([n.lat,n.lon])});
+    L.circleMarker([n.lat,n.lon],{radius:n.type===2?7:5,color:col,weight:2,fillColor:col,fillOpacity:.55}).bindTooltip(`<b>${esc(n.name||n.id)}</b><br>${ADV[n.type]||""} · ${n.hops} hops · ${(+n.snr).toFixed(1)} dB${distTo(n)!=null?" · "+fmtKm(distTo(n)):""}`).addTo(nodeLayer);pts.push([n.lat,n.lon])});
   if(hasLoc()){L.circleMarker([S.self.lat,S.self.lon],{radius:10,color:"#3fd6e0",weight:3,fillColor:"#3fd6e0",fillOpacity:.9}).bindTooltip("<b>This node</b>").addTo(nodeLayer);pts.push([S.self.lat,S.self.lon])}
   const ri=S.regionInfo;$("mapnote").textContent=(hasLoc()?"":"Set this node's location to draw packet lines. ")+pts.length+" heard nodes with a location (bright)"+
-    (ri?(ri.count?`, ${ri.count} region nodes from ${esc(regName())} (faint, updated ${ago(ri.age)} ago)`:ri.err?`; region list unavailable (${esc(ri.err)})`:regSrc()?"; region list loading":"; set your area's CoreScope on the System tab to add region nodes"):"")+". Lines show packets arriving.";
-  if(fit&&pts.length)map.fitBounds(pts,{padding:[40,40],maxZoom:12});else if(fit)map.setView([20,0],2)}
+    (ri?(ri.count?`, ${ri.count} region nodes from ${esc(regName())} (faint, updated ${ago(ri.age)} ago)`:ri.err?`; region list unavailable (${esc(ri.err)})`:regSrc()?"; region list loading":"; set your area's CoreScope on the System tab to add region nodes"):"")+". Lines show packets arriving. Click the map, or hold Ctrl, to zoom with the scroll wheel.";
+  if(fit&&pts.length)map.fitBounds(fitPts(pts),{padding:[40,40],maxZoom:12});else if(fit)map.setView([20,0],2)}
+// the area to open the map on: the nodes around this one (a few far-off or misplaced positions shouldn't zoom it out
+// to a whole coast): within 60 km of this node if it has a location and enough are there, else the closest 90 %
+function fitPts(pts){if(pts.length<4)return pts;let c=hasLoc()?[S.self.lat,S.self.lon]:[pts.reduce((a,p)=>a+p[0],0)/pts.length,pts.reduce((a,p)=>a+p[1],0)/pts.length];
+  const d=pts.map(p=>[km(c[0],c[1],p[0],p[1]),p]).sort((a,b)=>a[0]-b[0]);const near=d.filter(x=>x[0]<=60);
+  return (near.length>=3?near:d.slice(0,Math.max(3,Math.ceil(d.length*.9)))).map(x=>x[1])}
 function fade(ln,o){const t=setInterval(()=>{o-=.04;if(o<=0){clearInterval(t);lineLayer.removeLayer(ln)}else ln.setStyle({opacity:o})},2000)}
 function addMapLines(list){if(!hasLoc())return;const me=[S.self.lat,S.self.lon];
   list.forEach(p=>{if(p[2])return;let from=null;
-    if(p[5]>0)from=nodeByPrefix(p[11].slice(-2));else if(p[7]&&p[3]!==5&&p[3]!==6)from=nodeByPrefix(pfx(p[7]));
+    if(p[5]>0)from=nodeByPrefix(p[11].slice(-2),"relay");else if(p[7]&&p[3]!==5&&p[3]!==6)from=fromNode(p);
     if(!from||from.lat==null)return;
     const ln=L.polyline([[from.lat,from.lon],me],{color:p[4]>=2?"#46e08a":"#a78bfa",weight:2.5,opacity:.95}).addTo(lineLayer);fade(ln,.95)})}
-function drawPath(path){if(!mapReady)return;const pts=path.map(h=>nodeByPrefix(h.slice(0,2))).filter(n=>n&&n.lat!=null).map(n=>[n.lat,n.lon]);
+function drawPath(path){if(!mapReady)return;const pts=path.map((h,i)=>nodeByPrefix(h,i===path.length-1?"relay":"")).filter(n=>n&&n.lat!=null).map(n=>[n.lat,n.lon]);
   if(hasLoc())pts.push([S.self.lat,S.self.lon]);if(pts.length<2){$("mapnote").textContent="Not enough known locations to draw this path.";return}
   const ln=L.polyline(pts,{color:"#f4b740",weight:4,opacity:1,dashArray:"8 6"}).addTo(lineLayer);map.fitBounds(pts,{padding:[60,60]});fade(ln,1)}
 
@@ -1460,15 +1532,16 @@ function drawPath(path){if(!mapReady)return;const pts=path.map(h=>nodeByPrefix(h
 function sigPill(snr){return snr>=5?'<span class="pill ok">strong</span>':snr>=0?'<span class="pill mid">good</span>':'<span class="pill bad">weak</span>'}
 function nbMatch(name,id){const q=$("nbfilter").value.trim().toLowerCase();return!q||String(name||"").toLowerCase().includes(q)||String(id).toLowerCase().startsWith(q)}
 function renderNbrs(){const now=nowEpoch(),sig=$("nbsig").value;
-  $("nbody").innerHTML=S.nbrs.slice().sort((a,b)=>b.snr-a.snr).filter(n=>{const nd=nodeById(n.id)||nodeByPrefix(n.id.slice(0,2))||{};return nbMatch(nd.name,n.id)&&(sig===""||n.snr>=+sig)}).map(n=>{const nd=nodeById(n.id)||nodeByPrefix(n.id.slice(0,2))||{};
+  $("nbody").innerHTML=S.nbrs.slice().sort((a,b)=>b.snr-a.snr).filter(n=>{const nd=nodeById(n.id)||nodeByPrefix(n.id.slice(0,2),"relay")||{};return nbMatch(nd.name,n.id)&&(sig===""||n.snr>=+sig)}).map(n=>{const nd=nodeById(n.id)||nodeByPrefix(n.id.slice(0,2),"relay")||{};
     return`<tr><td>${esc(nd.name||"(unknown)")}</td><td class="mono">${n.id.slice(0,2).toUpperCase()}</td><td>${n.snr.toFixed(1)}</td><td>${sigPill(n.snr)}</td><td>${fmtKm(distTo(nd))}</td><td>${ago(now-n.heard)} ago</td><td><button class="b" data-tr="${esc(n.id.slice(0,2))}" title="Ping: a trace there and back, with the signal each way">Ping</button></td></tr>`}).join("")||'<tr><td colspan="7" class="dim">No neighbours heard yet. Press Scan now, or wait for adverts.</td></tr>';
-  $("allbody").innerHTML=S.nodes.slice().sort((a,b)=>b.seen-a.seen).filter(n=>nbMatch(n.name,n.id)).map(n=>`<tr><td>${esc(n.name||"-")}</td><td>${ADV[n.type]||n.type}</td><td class="mono">${n.id.slice(0,2).toUpperCase()}</td><td>${n.hops}</td><td>${n.snr}</td><td>${fmtKm(distTo(n))}</td><td>${ago(now-n.seen)} ago</td></tr>`).join("")||'<tr><td colspan="7" class="dim">No adverts heard yet.</td></tr>';refreshStyled("nbrs")}
+  $("allbody").innerHTML=S.nodes.slice().sort((a,b)=>b.seen-a.seen).filter(n=>nbMatch(n.name,n.id)).map(n=>`<tr><td>${esc(n.name||"-")}</td><td>${ADV[n.type]||n.type}</td><td class="mono">${n.id.slice(0,2).toUpperCase()}</td><td>${n.hops}</td><td>${(+n.snr).toFixed(1)}</td><td>${fmtKm(distTo(n))}</td><td>${ago(now-n.seen)} ago</td></tr>`).join("")||'<tr><td colspan="7" class="dim">No adverts heard yet.</td></tr>';refreshStyled("nbrs")}
 // remote admin (chat identity signs in to another repeater or room)
 S.adm={state:0,lines:[]};const ADMQ=["ver","clock","neighbors","stats-core","stats-radio","stats-packets","get radio","get repeat","get txdelay","get af"];
 const ADM_RISKY=/^\s*(erase|reboot|clkreboot|poweroff|shutdown|password|set |clock sync|advert)/i;
 async function pollAdm(){try{S.adm=await api("/api/hx?k=admin")}catch(e){}}
 function renderAdm(){const D=S.dm,A=S.adm;$("admoff").hidden=!!D.on;$("admon").hidden=!D.on;if(!D.on)return;
-  const now=Date.now()/1000,list=D.contacts.filter(c=>c[5]===2||c[5]===3).sort((a,b)=>b[2]-a[2]),sel=$("admsel"),cur=sel.value||A.pub;
+  const q=$("admfind").value.trim().toLowerCase(),now=Date.now()/1000,sel=$("admsel"),cur=sel.value||A.pub;
+  const list=D.contacts.filter(c=>(c[5]===2||c[5]===3)&&(!q||(c[1]||"").toLowerCase().includes(q)||c[0].startsWith(q)||c[0]===cur)).sort((a,b)=>b[2]-a[2]);
   const opts=list.map(c=>`<option value="${esc(c[0])}">${esc(c[1]||c[0].slice(0,8))} (${esc(c[0].slice(0,2).toUpperCase())}) · ${c[5]===3?"room":"repeater"} · ${c[2]?ago(now-c[2])+" ago":"saved"}${c[3]>=0?" · "+c[3]+" hops":""}</option>`).join("");
   if(sel.dataset.o!==opts){sel.innerHTML=opts||'<option value="">No repeaters heard yet</option>';sel.dataset.o=opts;if(cur&&list.some(c=>c[0]===cur))sel.value=cur}
   const on=A.state===2&&A.admin;$("admcmd").disabled=$("admsend").disabled=!on;$("admquick").innerHTML=on?ADMQ.map(q=>`<button class="b" data-q="${esc(q)}">${esc(q)}</button>`).join(""):"";
@@ -1477,6 +1550,7 @@ function renderAdm(){const D=S.dm,A=S.adm;$("admoff").hidden=!!D.on;$("admon").h
   log.innerHTML=(A.lines||[]).map(l=>`<div style="color:${l[1]?"#4fe0ea":"var(--text)"}">${l[1]?"&gt; ":""}${esc(l[2])}</div>`).join("")||'<span class="dim">Replies show here.</span>';if(atEnd)log.scrollTop=1e9}
 async function admPost(o){const r=await fetch("/api/hx/admin",{method:"POST",body:new URLSearchParams(o)});if(r.status===401){showLogin();return"sign in again"}const j=await r.json().catch(()=>({}));return r.ok?null:(j.error||String(r.status))}
 async function admRefresh(){await pollAdm();renderAdm()}
+$("admfind").oninput=()=>renderAdm();
 $("admgo").onclick=async()=>{const pub=$("admsel").value,pw=$("admpw").value;$("admpw").value="";if(!pub||!pw){$("admstat").textContent="Pick a node and type its password.";return}
   const e=await admPost({op:"login",pub,password:pw});if(e){$("admstat").textContent="Not sent: "+e;return}$("admstat").textContent="Signing in…";
   for(let i=0;i<14;i++){await new Promise(r=>setTimeout(r,2000));await admRefresh();if(S.adm.state!==1)break}};
@@ -1511,7 +1585,7 @@ $("scan").onclick=async()=>{$("scanmsg").textContent="Scanning, about 30 seconds
 
 // ================================================================ packets
 function pkRows(){const f=$("pf").value,rx=$("prx").checked,tx=$("ptx").checked;return S.pk.filter(p=>(f===""||p[3]===+f)&&(p[2]?tx:rx))}
-function fromCell(p){if(!p[7])return"";if(p[3]===5||p[3]===6)return esc(chanName(p[7]));const n=nodeByPrefix(pfx(p[7]));return n&&n.name?esc(n.name):pfx(p[7]).toUpperCase()}
+function fromCell(p){if(!p[7])return"";if(p[3]===5||p[3]===6)return esc(chanName(p[7]));const n=fromNode(p);return n&&n.name?(n.self?"<b>"+esc(n.name)+"</b>":esc(n.name)):pfx(p[7]).toUpperCase()}
 function renderPk(){const rows=pkRows(),cnt=new Map();S.pk.forEach(p=>{if(!p[2])cnt.set(p[10],(cnt.get(p[10])||0)+1)});
   $("pnote").textContent=rows.length+" shown, last "+S.pk.length+" kept";const show=rows.slice(-400).reverse();
   $("pbody").innerHTML=show.map((p,i)=>`<tr class="click" data-i="${p[0]}"><td>${new Date((S.upAt+p[1])*1000).toLocaleTimeString()}</td><td>${p[2]?'<span class="pill mid">TX</span>':'<span class="pill">RX</span>'}</td><td><span style="color:${TCOL[p[3]]}">●</span> ${TYPES[p[3]]||p[3]}</td><td>${ROUTE[p[4]]}</td><td>${p[5]}</td><td class="mono">${(p[11].match(/../g)||[]).join(" ").toUpperCase()}</td><td>${fromCell(p)}</td><td>${p[2]?"":(p[8]/4).toFixed(1)}</td><td>${p[2]?"":p[9]}</td><td>${p[6]}</td><td>${p[2]?"":cnt.get(p[10])+"×"}</td></tr>`).join("")}
@@ -1538,7 +1612,7 @@ function renderChat(){const sel=$("chsel"),names=chanKeys().map(c=>c.name);
   if(sig===log.dataset.sig)return;log.dataset.sig=sig;S.chatShown=msgs;
   log.innerHTML=msgs.map((m,i)=>{const mine=m.tx||m.from===me,ping=!mine&&me&&m.text.includes("@["+me+"]");return`<div class="bub ${mine?"me":"them"}${ping?" ping":""}" data-i="${i}">
     ${m.from?`<button class="rbtn admin-only" data-r="${i}" title="Reply to ${esc(m.from)}" aria-label="Reply to ${esc(m.from)}">↩</button>`:""}
-    <div class="meta"><b data-at="${esc(m.from||"")}" title="Mention ${esc(m.from||"")}">${esc(m.from||"?")}</b> · ${new Date(m.t*1000).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})}${m.tx?(m.copies?` · sent · heard ${m.copies} repeat${m.copies===1?"":"s"}, as far as ${m.far} hop${m.far===1?"":"s"}${m.snr!=null?", best "+m.snr.toFixed(1)+" dB":""}`:" · sent · no repeats heard yet"):` · ${hopChain(m.hops)}${m.hops?m.hops+" hop"+(m.hops===1?"":"s"):"direct"}${m.snr!=null?", "+m.snr.toFixed(1)+" dB":""}${m.copies>1?`, heard ${m.copies}×`:""}`}</div>
+    <div class="meta"><b data-at="${esc(m.from||"")}" title="Mention ${esc(m.from||"")}">${esc(m.from||"?")}</b> · ${new Date(m.t*1000).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})}${m.tx?(m.copies?` · sent · heard ${m.copies} repeat${m.copies===1?"":"s"}, as far as ${m.far} hop${m.far===1?"":"s"}${m.snr!=null?", best "+m.snr.toFixed(1)+" dB":""}`:" · sent · no repeats heard yet"):` · ${hopChain(m.hops)}${m.hops?m.hops+" hop"+(m.hops===1?"":"s"):"direct"}${m.snr!=null?(m.hops?", last hop ":", ")+m.snr.toFixed(1)+" dB":""}${m.copies>1?`, heard ${m.copies}×`:""}`}</div>
     ${msgHtml(m.text)}</div>`}).join("")||'<p class="dim">No messages heard on this channel yet.</p>';
   fillRich(log,msgs);if(atEnd)log.scrollTop=1e9}
 // the route a message took, drawn as sender ● repeaters ● this node (up to 8 repeaters shown)
@@ -1585,12 +1659,13 @@ $("chatlog").onclick=e=>{const r=e.target.closest("[data-r]");if(r){const m=(S.c
 $("rpx").onclick=()=>setReply(null);
 // ================================================================ direct messages (the chat identity on this node)
 S.dm={on:false,contacts:[],msgs:new Map(),seq:0,sel:null,read:{}};
-async function pollDm(){try{const j=await api("/api/hx?k=dm&since="+Math.max(0,S.dm.seq-24));
+async function pollDm(){try{const j=await api("/api/hx?k=dm&since="+Math.max(0,S.dm.seq-24)+"&h="+(S.dm.h||0));
+  if(j.same)return;   // nothing changed on the node since the last reply
   if(j.seq<S.dm.seq)S.dm.msgs.clear();
   Object.assign(S.dm,{on:j.on,name:j.name,pub:j.pub,busy:j.busy,contacts:j.contacts,seq:j.seq});
   for(const m of j.msgs){if(!m[3]&&S.dm.inSeq!=null&&m[0]>S.dm.inSeq){flash("dm");if(tab!=="chat")latch("dm");tick("DM","Direct message from "+dmName(m[2]),"#f778ba")}}
   S.dm.inSeq=Math.max(S.dm.inSeq||0,...j.msgs.filter(m=>!m[3]).map(m=>m[0]));
-  for(const m of j.msgs)S.dm.msgs.set(m[0],{seq:m[0],t:m[1],pub:m[2],out:!!m[3],st:m[4],hops:m[5],text:m[6]})}catch(e){}}
+  for(const m of j.msgs)S.dm.msgs.set(m[0],{seq:m[0],t:m[1],pub:m[2],out:!!m[3],st:m[4],hops:m[5],text:m[6]});S.dm.h=j.h||0}catch(e){}}
 function dmName(pub){const c=S.dm.contacts.find(x=>x[0]===pub);return c&&c[1]?c[1]:pub.slice(0,8)}
 function renderDm(){const D=S.dm;$("dmoff").hidden=D.on;$("dmon").hidden=!D.on;if(!D.on)return;
   $("dmname").textContent=D.name;$("dmpub").textContent=D.pub.slice(0,16)+"…";
@@ -1648,17 +1723,17 @@ function hbars(id,items,col){const max=Math.max(1,...items.map(x=>x[1]));
 function renderInsights(){
   const rx=S.pk.filter(p=>!p[2]),count=f=>{const m=new Map();rx.forEach(p=>{const k=f(p);if(k!=null)m.set(k,(m.get(k)||0)+1)});return[...m].sort((a,b)=>b[1]-a[1])};
   hbars("i-types",count(p=>p[3]).map(([k,v])=>[TYPES[k]||k,v,TCOL[k]]),"#3fd6e0");
-  hbars("i-relay",count(p=>p[5]>0?p[11].slice(-2):null).slice(0,10).map(([k,v])=>{const n=nodeByPrefix(k);return[(n&&n.name?esc(n.name)+" ":"")+`<span class="mono dim">${k.toUpperCase()}</span>`,v]}),"#46e08a");
+  hbars("i-relay",count(p=>p[5]>0?p[11].slice(-2):null).slice(0,10).map(([k,v])=>{const n=nodeByPrefix(k,"relay");return[(n&&n.name?esc(n.name)+" ":"")+`<span class="mono dim">${k.toUpperCase()}</span>`,v]}),"#46e08a");
   {  // this node's own flood packets heard coming back: who picked them up first, and how far they got
     const mine=new Set(S.pk.filter(p=>p[2]&&p[4]<2).map(p=>p[10])),echo=rx.filter(p=>mine.has(p[10])&&p[5]>0);
     const first=new Map();echo.forEach(p=>{if(p[5]<=8){const k=p[11].slice(0,2);first.set(k,(first.get(k)||0)+1)}});
-    hbars("i-carry",[...first].sort((a,b)=>b[1]-a[1]).slice(0,10).map(([k,v])=>{const n=nodeByPrefix(k);return[(n&&n.name?esc(n.name)+" ":"")+`<span class="mono dim">${k.toUpperCase()}</span>`,v]}),"#f4b740");
+    hbars("i-carry",[...first].sort((a,b)=>b[1]-a[1]).slice(0,10).map(([k,v])=>{const n=nodeByPrefix(k,"relay");return[(n&&n.name?esc(n.name)+" ":"")+`<span class="mono dim">${k.toUpperCase()}</span>`,v]}),"#f4b740");
     const far=echo.length?Math.max(...echo.map(p=>p[5])):0;
     $("i-carrynote").textContent=mine.size?`${mine.size} flood packets sent; ${new Set(echo.map(p=>p[10])).size} heard coming back, from up to ${far} hop${far===1?"":"s"} out. The first repeater on each echoed path is the one that heard this node.`:"Shows up after this node sends floods (adverts, channel messages)."}
   hbars("i-hops",count(p=>p[4]<2?Math.min(p[5],10):null).sort((a,b)=>a[0]-b[0]).map(([k,v])=>[k===10?"10+ hops":k+" hop"+(k===1?"":"s"),v]),"#a78bfa");
   hbars("i-snr",count(p=>Math.max(-20,Math.min(15,Math.floor(p[8]/4/5)*5))).sort((a,b)=>b[0]-a[0]).map(([k,v])=>[k+" to "+(k+5)+" dB",v,k>=5?"#46e08a":k>=0?"#f4b740":"#ff6b6b"]),"#5b9dff");
   hbars("i-ch",count(p=>p[3]===5||p[3]===6?p[7]:null).slice(0,10).map(([k,v])=>[esc(chanName(k)),v]),"#3fd6e0");
-  hbars("i-talk",count(p=>p[3]===4&&p[7]?pfx(p[7]):p[3]<=2&&p[7]?pfx(p[7]):null).slice(0,10).map(([k,v])=>{const n=nodeByPrefix(k);return[(n&&n.name?esc(n.name)+" ":"")+`<span class="mono dim">${k.toUpperCase()}</span>`,v]}),"#f0883e");
+  hbars("i-talk",count(p=>ownPacket(p)?null:p[3]===4&&p[7]?pfx(p[7]):p[3]<=2&&p[7]?pfx(p[7]):null).slice(0,10).map(([k,v])=>{const n=nodeByPrefix(k);return[(n&&n.name?esc(n.name)+" ":"")+`<span class="mono dim">${k.toUpperCase()}</span>`,v]}),"#f0883e");
   const hours=Array.from({length:24},()=>[]);(S.rows||[]).forEach(r=>hours[new Date(r.t*1000).getHours()].push(r.recv*12));
   const hv=hours.map(a=>avg(a)),hm=Math.max(1,...hv.filter(v=>v!=null));
   $("i-heat").innerHTML=hv.map((v,i)=>`<i title="${i}:00 · ${v==null?"no data":Math.round(v)+" packets/hour"}" style="background:${v==null?"rgba(255,255,255,.05)":`rgba(63,214,224,${.12+.85*v/hm})`}"></i>`).join("");
@@ -1699,12 +1774,13 @@ const EXPLAIN={
   why:"When several repeaters hear the same packet, the one with the best signal should usually resend it. With rxdelay on, weak copies wait; if a stronger repeater already sent the packet, the weak one hears that and doesn't send again. That means fewer duplicate transmissions and better routes.",
   low:"Off (0) in a busy area: every repeater resends whatever it hears, strong or weak.",high:"Only useful when several repeaters are heard; with 0 or 1 neighbour it just adds delay.",helps:["copies","air"]}};
 async function loadAdvisor(){
-  $("adv").innerHTML='<span class="dim">Reading current settings...</span>';
+  $("adv").innerHTML='<span class="spin"></span> <span class="dim">Reading six settings from the radio, a few seconds...</span>';
   let r;try{r=await cli(["get txdelay","get direct.txdelay","get rxdelay","get af","get flood.max","get repeat"])}catch(e){$("adv").textContent="Could not read settings: "+e.message;return}
   const cur={txdelay:parseFloat(val(r[0])),"direct.txdelay":parseFloat(val(r[1])),rxdelay:parseFloat(val(r[2])),af:parseFloat(val(r[3])),fmax:parseInt(val(r[4])),rep:/on/i.test(val(r[5]))};
   S.repeat=cur.rep;
-  const nb=strongNbrs().length,rec=recTiming(nb),want={txdelay:rec.tx,"direct.txdelay":rec.dtx,rxdelay:rec.rx},hrs=histHours(),ready=hrs>=24,air=airLastHour(),hn=healthNow();
-  let h=`<p>${ready?"Based on the last 24 hours at this spot.":`<b>Learning:</b> ${hrs.toFixed(1)} of 24 hours collected. Suggestions are shown now but get more reliable after a full day.`}</p>
+  const nb=strongNbrs().length,rec=recTiming(nb),want={txdelay:rec.tx,"direct.txdelay":rec.dtx,rxdelay:rec.rx},hrs=recentHours(),ready=hrs>=23,air=airLastHour(),hn=healthNow();
+  let h=`<p>${ready?"Based on the last 24 hours at this spot.":`<b>Learning:</b> ${hrs.toFixed(1)} of the last 24 hours recorded. Suggestions are shown now but get more reliable after a full day.`}</p>
+  ${cur.rep?"":`<div class="msg info"><b>Repeat is off</b><div class="why">This node doesn't resend floods, so the timings below only matter if you turn repeat on.</div></div>`}
   <div class="bar" style="margin-bottom:12px"><i style="width:${Math.min(100,hrs/24*100)}%"></i></div>
   ${kv([["Repeaters heard well",`${nb} (SNR 0 dB or better, last 24 h). That puts this spot in the "${rec.tier}" group.`],["Airtime last hour",air==null?"-":air.toFixed(1)+" %"],["Repeat",cur.rep?"on":"off"],hn&&["Health, last hour",`${hn.score} / 100`]])}`;
   for(const k of ["txdelay","direct.txdelay","rxdelay"]){const now=cur[k],w=want[k],same=Math.abs(now-w)<.05,E=EXPLAIN[k];
@@ -1721,8 +1797,14 @@ async function loadAdvisor(){
 
 // ================================================================ system
 function renderSystem(){const st=S.stats,sf=S.self;if(!st||!sf)return;
-  $("sysinfo").innerHTML=kv([["Version","Hoptics M7 "+esc(sf.version)],["Name",esc(sf.name)],["Uptime",dur(st.uptime_s)],["Network",esc(st.network_medium)+" "+esc(st.ip)],
-    ["Free memory",Math.round(st.heap_free/1024)+" KB (lowest "+Math.round(st.heap_min/1024)+" KB)"],["Free PSRAM",Math.round(sf.psram/1024)+" KB"],["Public key",`<code style="word-break:break-all">${esc(sf.id)}</code>`]])}
+  $("chkver").textContent="This node runs v"+sf.version+". The channel picked here ("+(CHAN==="beta"?"Beta":"Stable")+") is kept in this browser.";
+  const tidy=String(sf.name||"").replace(/\s+/g," ").trim(),messy=!S.viewer&&tidy&&tidy!==sf.name;
+  $("sysinfo").innerHTML=kv([["Version","Hoptics M7 "+esc(sf.version)],["Name",esc(sf.name)+(messy?` <span class="pill mid">extra spaces</span> <button class="b" data-fixname="1" style="padding:3px 9px">Tidy to "${esc(tidy)}"</button>`:"")],["Uptime",dur(st.uptime_s)],["Network",esc(st.network_medium)+" "+esc(st.ip)],
+    ["Free memory",Math.round(st.heap_free/1024)+" KB (lowest "+Math.round(st.heap_min/1024)+" KB)"+(st.heap_min<30720?' <span class="pill mid" title="Below about 30 KB the web page and HTTPS can start failing">low point was tight</span>':"")],["Free PSRAM",Math.round(sf.psram/1024)+" KB"],["Public key",`<code style="word-break:break-all">${esc(sf.id)}</code>`]])}
+// a name with doubled or trailing spaces looks the same here but goes to the mesh and MQTT as typed
+$("sysinfo").addEventListener("click",async e=>{const b=e.target.closest("[data-fixname]");if(!b||!S.self)return;const tidy=String(S.self.name||"").replace(/\s+/g," ").trim();
+  if(!tidy||tidy.length>31)return;b.disabled=true;b.textContent="Saving...";
+  try{const r=await cli(["set name "+tidy]);if(/^ok/i.test(val(r[0]))){S.self.name=tidy;b.textContent="Saved. The next advert carries it."}else b.textContent="Not saved: "+val(r[0]).slice(0,40)}catch(err){b.textContent="Not saved"}});
 $("upgo").onclick=()=>{const f=$("upfile").files[0];if(!f){$("upmsg").textContent="Choose a file first.";return}
   if(!/\.bin$/i.test(f.name)||f.size<500000||f.size>BRD().maxBin){$("upmsg").textContent="That doesn't look like a firmware .update.bin file.";return}
   if(/factory/i.test(f.name)){$("upmsg").textContent="Use the .update.bin file, not the factory one.";return}
@@ -1876,9 +1958,17 @@ $("chk").onclick=async()=>{const env=S.self&&S.self.role==="room"?BRD().room:BRD
 $("reboot").onclick=async()=>{if(!confirm("Restart the node now?"))return;try{await api("/api/reboot",{method:"POST"});$("upmsg").textContent="Restarting...";setTimeout(()=>location.reload(),25000)}catch(e){}};
 
 // ================================================================ console
-async function runCmd(){const c=$("cmd").value.trim();if(!c)return;$("cmd").value="";$("cout").textContent+="> "+c+"\n";
-  try{const r=await cli([c]);$("cout").textContent+=(r[0]||"(no reply)")+"\n"}catch(e){$("cout").textContent+="Error: "+e.message+"\n"}$("cout").scrollTop=1e9}
-$("run").onclick=runCmd;$("cmd").onkeydown=e=>{if(e.key==="Enter")runCmd()};
+// console: commands in cyan, replies plain, errors red; ↑/↓ walk back through this visit's commands
+const chist=[];let cpos=0;
+function cline(t,cls){const d=document.createElement("div");d.className=cls;d.textContent=t;$("cout").appendChild(d);$("cout").scrollTop=1e9}
+async function runCmd(){const c=$("cmd").value.trim();if(!c)return;$("cmd").value="";if(chist[chist.length-1]!==c)chist.push(c);if(chist.length>50)chist.shift();cpos=chist.length;cline("› "+c,"cc");
+  try{const r=await cli([c]);cline(String(r[0]||"(no reply)").replace(/^\s*-?>\s?/,""),"cr")}catch(e){cline("Error: "+e.message,"ce")}}
+$("run").onclick=runCmd;$("cmd").onkeydown=e=>{if(e.key==="Enter")runCmd();
+  else if(e.key==="ArrowUp"&&cpos>0){e.preventDefault();$("cmd").value=chist[--cpos]}
+  else if(e.key==="ArrowDown"){e.preventDefault();cpos=Math.min(chist.length,cpos+1);$("cmd").value=chist[cpos]||""}};
+$("cclear").onclick=()=>{$("cout").textContent=""};
+["ver","clock","get name","get radio","get repeat","get txdelay"].forEach(c=>{const b=document.createElement("button");b.className="b";b.style.padding="3px 9px";b.textContent=c;
+  b.onclick=()=>{$("cmd").value=c;runCmd()};$("cquick").appendChild(b)});
 
 // ================================================================ mesh tools: regions, forward rules, HTTPS, per-server MQTT options, mesh link
 async function hxPost(path,o){const r=await fetch(path,{method:"POST",headers:{"X-Hoptics":"1"},body:new URLSearchParams(o)});
@@ -1892,10 +1982,18 @@ new MutationObserver(()=>{if(!$("modal").classList.contains("on")&&askDone)askDo
 const RGNAME=/^[#A-Za-z0-9_.-]{1,30}$/;
 
 // ---- regions: everything through the node's own region commands
+// "*^ F" lines -> name, home, passes floods; indented names sit inside the one above. Built with textContent.
+function rgTree(raw){const el=$("rgtree");el.textContent="";const lines=String(raw).replace(/^\s*-?>\s?/,"").split("\n").map(l=>l.replace(/\s+$/,"")).filter(Boolean);
+  const rows=lines.map(l=>{const m=/^(\s*)(\S+?)(\^?)(?:\s+(F))?$/.exec(l);return m?{ind:m[1].length,name:m[2],home:!!m[3],f:!!m[4]}:null});
+  if(!lines.length||rows.some(x=>!x)){el.textContent=lines.join("\n")||"(none)";return}
+  rows.forEach(x=>{const d=document.createElement("div");d.style.paddingLeft=(x.ind*10)+"px";const b=document.createElement("b");b.textContent=x.name==="*"?"* (everything without a region)":x.name;d.appendChild(b);
+    const add=(t,c)=>{const s=document.createElement("span");s.className="pill "+c;s.style.marginLeft="8px";s.textContent=t;d.appendChild(s)};
+    if(x.home)add("home","ok");add(x.f?"passes floods on":"carried, not passed on",x.f?"ok":"mid");el.appendChild(d)})}
 async function rgRead(){$("rgtree").textContent="Reading…";
   try{const r=await cli(["region","region default","region home"]);
-    $("rgtree").textContent=(r[0]||"").replace(/\s+$/,"")||"(none)";if((r[0]||"").length>=158)$("rgtree").textContent+="\n… (more than fits in one reply)";
-    $("rgdef").textContent=val(r[1]).replace(/^default scope is\s*/,"")||"?";$("rghome").textContent=val(r[2]).replace(/^home is\s*/,"")||"?"}
+    rgTree(r[0]||"");if((r[0]||"").length>=158){const d=document.createElement("div");d.className="dim";d.textContent="… more than fits in one reply: see the console (region)";$("rgtree").appendChild(d)}
+    const nul=v=>/^<?null>?$|^$/i.test(v)?"none (the * wildcard)":v;
+    $("rgdef").textContent=nul(val(r[1]).replace(/^default scope is\s*/i,"").trim());$("rghome").textContent=nul(val(r[2]).replace(/^home is\s*/i,"").trim())}
   catch(e){$("rgtree").textContent="Couldn't read the regions."}}
 $("rgread").onclick=rgRead;
 document.querySelectorAll("[data-rg]").forEach(b=>b.onclick=async()=>{const op=b.dataset.rg,name=$("rgname").value.trim(),par=$("rgparent").value.trim();
@@ -1982,7 +2080,8 @@ async function readLink(){let l;try{l=await api("/api/hx?k=link")}catch(e){retur
     $("lkt5").checked=!!(l.types&32);$("lkt2").checked=!!(l.types&4);$("lkt4").checked=!!(l.types&16);$("lkhost").dataset.set=1}
   $("lkpass").placeholder=l.pass_set?"Password saved (blank keeps it)":"Password (8+)";
   $("lkkey").placeholder=l.key_set?"Link key is saved (blank keeps it), or paste a new one":"Link key: 64 hex characters, the same on both ends"}
-$("lkgen").onclick=()=>{$("lkkey").value=hex(crypto.getRandomValues(new Uint8Array(32)));$("lkmsg").textContent="New key made. Send it to the other owner privately (not on the mesh or a public chat); both ends need the same one."};
+$("lkshow").onclick=()=>{const k=$("lkkey"),show=k.type==="password";k.type=show?"text":"password";$("lkshow").textContent=show?"Hide":"Show"};
+$("lkgen").onclick=()=>{$("lkkey").value=hex(crypto.getRandomValues(new Uint8Array(32)));$("lkkey").type="text";$("lkshow").textContent="Hide";$("lkmsg").textContent="New key made. Send it to the other owner privately (not on the mesh or a public chat); both ends need the same one."};
 $("lkoff").onclick=async()=>{const e=await hxPost("/api/hx/link",{on:0});$("lkmsg").textContent=e?"Not done: "+e:"Turned off.";readLink()};
 $("lkrepair").onclick=async()=>{if(await ask(`<h3 style="margin-top:0">Pair again?</h3><p>The node forgets the far end it paired with. The next node that links with this key is accepted, so only do this when you expect it (a replaced node at the far end).</p>`,[["Cancel"],["Pair again","p"]])!==1)return;
   const e=await hxPost("/api/hx/link",{repair:1});$("lkmsg").textContent=e?"Not done: "+e:"Forgotten. The next node to link is paired.";readLink()};
@@ -2011,7 +2110,7 @@ setInterval(()=>{if(tab==="mqtt"&&!S.viewer)readLink()},10000);
 
 // ---- packet types over time, from the packets this page has seen
 const PTON=new Set([4,5,2,3]);
-function ptPick(){$("ptpick").innerHTML=TYPES.map((t,i)=>t?`<label><input type="checkbox" data-pt="${i}" ${PTON.has(i)?"checked":""}> <span style="color:${TCOL[i]}">●</span> ${t}</label>`:"").join("")}
+function ptPick(){$("ptpick").innerHTML=TYPES.map((t,i)=>t&&!/unknown/.test(t)?`<label><input type="checkbox" data-pt="${i}" ${PTON.has(i)?"checked":""}> <span style="color:${TCOL[i]}">●</span> ${t}</label>`:"").join("")}
 ptPick();$("ptpick").onchange=e=>{const c=e.target.closest("[data-pt]");if(!c)return;c.checked?PTON.add(+c.dataset.pt):PTON.delete(+c.dataset.pt);drawPt()};$("ptbin").onchange=()=>drawPt();
 function drawPt(){const bin=+$("ptbin").value||300,cnt=new Map();let lo=Infinity,hi=-Infinity;
   for(const p of S.pk){if(!PTON.has(p[3]))continue;const t=Math.floor((S.upAt+p[1])/bin)*bin;lo=Math.min(lo,t);hi=Math.max(hi,t);const k=p[3]+"|"+t;cnt.set(k,(cnt.get(k)||0)+1)}
@@ -2021,15 +2120,20 @@ function drawPt(){const bin=+$("ptbin").value||300,cnt=new Map();let lo=Infinity
 function safe(f){try{f()}catch(e){console.error("Hoptics:",e)}}
 function render(){safe(renderOverview);if(tab==="system"){safe(renderRegSrc);readPhm();readSched();renderHa()}if(tab==="graphs")safe(drawGraphs);if(tab==="nbrs"){safe(renderNbrs);safe(renderAdm)}if(tab==="packets")safe(renderPk);if(tab==="chat"){safe(renderChat);safe(renderDm);safe(renderRoom)}if(tab==="insights")safe(renderInsights);if(tab==="mqtt"){safe(renderMqtt);safe(renderFeed)};if(tab==="system"){safe(renderSystem);if(!S.roleDrawn){safe(renderRole);renderAlerts();renderStats();rgRead();readFwd();readHl();readTls();S.roleDrawn=1}}
   if(tab==="mqtt"&&!S.viewer){safe(mqFill);if(!S.lkRead){S.lkRead=1;readLink()}}if(tab==="graphs")safe(drawPt)}
+// true when a poll should run: always while the page is on screen; in a background tab, once every `ms`
+const lastPoll={};function due(k,ms){if(!document.hidden)return true;const n=Date.now();if(n-(lastPoll[k]||0)<ms)return false;lastPoll[k]=n;return true}
+{let slim=false;addEventListener("scroll",()=>{const y=scrollY,want=slim?y>20:y>90;if(want!==slim){slim=want;document.body.classList.toggle("slim",slim)}},{passive:true})}
 let started=false;
 async function start(){if(started)return;started=true;
   await Promise.all([pollStats(),pollSelf(),pollNodes(),pollHist(),pollPk()]);
   if(!S.viewer)cli(["get repeat"]).then(r=>{S.repeat=/on/i.test(val(r[0]));render()}).catch(()=>{});
   setTab((location.hash||"#overview").slice(1).replace(/[^a-z]/g,""));
-  setInterval(async()=>{await pollStats();if(!$("modal").classList.contains("on"))render()},3000);
-  setInterval(pollPk,2000);pollChat();if(!S.viewer){pollDm();pollRoom();pollAdm()}setInterval(async()=>{await pollChat();if(!S.viewer){await pollDm();await pollRoom();if(tab==="nbrs"&&S.adm.state)await pollAdm()}if(tab==="chat"){safe(renderChat);safe(renderDm);safe(renderRoom)}if(tab==="nbrs")safe(renderAdm);if(tab==="mqtt"&&!S.viewer){await pollFeed();safe(renderFeed)}},4000);
-  setInterval(async()=>{await pollNodes();await pollSelf();if(mapReady)renderMapNodes(false)},15000);
-  setInterval(pollHist,60000);pollRegion();setInterval(()=>{if(!S.regionInfo||!S.regionInfo.src||S.regionInfo.count)return;pollRegion()},60000);setInterval(pollRegion,1800000);$("showreg").onchange=()=>renderMapNodes(false)}
+  // while the page is in a background tab it polls only now and then (see due()), and catches up when it's shown
+  setInterval(async()=>{if(!due("stats",30000))return;await pollStats();if(!$("modal").classList.contains("on"))render()},3000);
+  setInterval(()=>{if(due("pk",30000))pollPk()},2000);pollChat();if(!S.viewer){pollDm();pollRoom();pollAdm()}setInterval(async()=>{if(!due("chat",60000))return;await pollChat();if(!S.viewer){await pollDm();await pollRoom();if(tab==="nbrs"&&S.adm.state)await pollAdm()}if(tab==="chat"){safe(renderChat);safe(renderDm);safe(renderRoom)}if(tab==="nbrs")safe(renderAdm);if(tab==="mqtt"&&!S.viewer){await pollFeed();safe(renderFeed)}},4000);
+  setInterval(async()=>{if(!due("nodes",120000))return;await pollNodes();await pollSelf();if(mapReady)renderMapNodes(false)},15000);
+  setInterval(()=>{if(due("hist",300000))pollHist()},60000);
+  document.addEventListener("visibilitychange",async()=>{if(document.hidden)return;await Promise.all([pollStats(),pollPk()]);if(!$("modal").classList.contains("on"))render()});pollRegion();setInterval(()=>{if(!S.regionInfo||!S.regionInfo.src||S.regionInfo.count)return;pollRegion()},60000);setInterval(pollRegion,1800000);$("showreg").onchange=()=>renderMapNodes(false)}
 (async()=>{try{const w=await fetch("/api/hx?k=whoami").then(r=>r.json());$("vgo").hidden=!w.viewers;
   if(w.admin){$("app").hidden=false;start()}else if(w.viewer){viewerMode();$("app").hidden=false;start()}else showLogin()}catch(e){$("app").hidden=false;start()}})();
 </script>

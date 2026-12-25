@@ -47,7 +47,7 @@ void setNeighbours(const Neighbour* n, int count);
 
 // JSON writers (call from the web server). Replies are size-capped; the page pages through them.
 void writePackets(Print& out, uint32_t since);
-void writeHistory(Print& out, uint32_t from_i);
+void writeHistory(Print& out, uint32_t from_i, uint32_t after_t = 0);
 void writeNodes(Print& out);
 void writeSelf(Print& out);
 void writeRaw(Print& out, uint32_t seq);   // one packet's bytes, for the detail view
@@ -78,7 +78,7 @@ void writeGroup(Print& out, uint32_t since);
 void markUpdateInstalled();
 void ledTick(uint8_t state);
 // Scheduled weekly restart: day 0-6 (Sunday = 0) and hour in UTC, day -1 = off
-bool schedSet(int day, int hour);
+bool schedSet(int day, int hour, const char* tz = nullptr);   // tz: the page's time-zone plan (local day/hour)
 void writeSched(Print& out);
 bool schedDue(uint32_t rtc, uint32_t uptime_s);   // 0 offline, 1 online, 2 setup hotspot, 3 button held
 void bootCheck();
@@ -112,7 +112,7 @@ bool dmQueue(const uint8_t pub[32], const char* text);
 bool dmAdvert();
 bool dmEnable(bool enable, const char* name);
 bool dmSaveContact(const uint8_t pub[32], const char* name, bool keep, uint8_t type);  // type ADV_TYPE_*
-void writeDm(Print& out, uint32_t since);
+void writeDm(Print& out, uint32_t since, uint32_t have = 0);   // have: the page's last "h"; unchanged -> tiny reply
 // Home Assistant discovery (HopticsHA.cpp): a dozen retained config messages to one of the owner's own MQTT
 // servers, pointing at the status topic the node already publishes. Off until a slot is picked.
 void haTick(MQTTBridge& bridge);

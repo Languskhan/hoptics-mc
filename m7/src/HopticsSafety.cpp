@@ -1,5 +1,6 @@
 // Hoptics M7: rollback after a bad update, and the read-only stats feed for Home Assistant / Grafana.
 #include "HopticsData.h"
+#include "HopticsPure.h"
 #include <Preferences.h>
 #include <esp_ota_ops.h>
 #include <esp_random.h>
@@ -111,48 +112,59 @@ void ledTick(uint8_t state) {
 }
 }  // namespace hx
 
-// ---- Scheduled weekly restart (off until set). Day and hour are UTC; the page converts from local time.
+// ---- Scheduled weekly restart (off until set). Day and hour are the owner's local time, with the time-zone plan
+// the page sends (the offset now and the daylight-saving changes coming, HopticsPure.h), so the restart stays at
+// the same local hour across a clock change. Settings saved by older versions (UTC, no plan) still work as UTC.
 // Never within 2 hours of starting, so a wrong clock can't make it restart over and over.
 namespace hx {
 namespace {
 int8_t sched_day = -1, sched_hour = 0;   // day -1 = off; 0 = Sunday
-bool sched_loaded = false;
+hxp::TzPlan sched_tz = {};               // off0 0 and no changes = UTC
+bool sched_local = false, sched_loaded = false;
 void schedLoad() {
   if (sched_loaded) return;
   sched_loaded = true;
   Preferences p;
   if (!p.begin("hxsched", true)) return;
   const int d = p.getChar("day", -1), h = p.getChar("hour", 0);
+  hxp::TzPlan tz;
+  const bool has_tz = p.getBytesLength("tz") == sizeof(tz) && p.getBytes("tz", &tz, sizeof(tz)) == sizeof(tz);
   p.end();
   if (d >= 0 && d <= 6 && h >= 0 && h <= 23) { sched_day = d; sched_hour = h; }
+  if (has_tz && tz.n <= hxp::kTzChanges) { sched_tz = tz; sched_local = true; }   // tzOffsetAt bounds the rest
 }
 }  // namespace
 
-bool schedSet(int day, int hour) {
+bool schedSet(int day, int hour, const char* tz) {
   if (day < -1 || day > 6 || hour < 0 || hour > 23) return false;
+  hxp::TzPlan plan = {};
+  const bool local = tz && *tz;
+  if (local && !hxp::parseTzPlan(tz, &plan)) return false;
   Preferences p;
   if (!p.begin("hxsched", false)) return false;
   p.putChar("day", (int8_t)day);
   p.putChar("hour", (int8_t)hour);
+  if (local) p.putBytes("tz", &plan, sizeof(plan));
+  else p.remove("tz");
   p.end();
   sched_day = day;
   sched_hour = hour;
+  sched_tz = plan;
+  sched_local = local;
   sched_loaded = true;
   return true;
 }
 
 void writeSched(Print& out) {
   schedLoad();
-  out.printf("{\"day\":%d,\"hour\":%d}", sched_day, sched_hour);
+  const uint32_t until = sched_local && sched_tz.n ? sched_tz.at[sched_tz.n - 1] : 0;
+  out.printf("{\"day\":%d,\"hour\":%d,\"local\":%s,\"until\":%lu}", sched_day, sched_hour, sched_local ? "true" : "false",
+             (unsigned long)until);
 }
 
 bool schedDue(uint32_t rtc, uint32_t uptime_s) {
   schedLoad();
   if (sched_day < 0 || rtc < 1700000000UL || uptime_s < 7200) return false;
-  const uint32_t days = rtc / 86400UL;
-  const int dow = (int)((days + 4) % 7);   // 1970-01-01 was a Thursday
-  const int hour = (int)((rtc / 3600UL) % 24);
-  const int minute = (int)((rtc / 60UL) % 60);
-  return dow == sched_day && hour == sched_hour && minute < 30;
+  return hxp::weeklyDue(rtc, sched_local ? hxp::tzOffsetAt(sched_tz, rtc) : 0, sched_day, sched_hour);
 }
 }  // namespace hx

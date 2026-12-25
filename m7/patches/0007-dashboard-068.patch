@@ -1,0 +1,100 @@
+Hoptics M7 0.6.8: incremental history and DM polling, Leaflet served from the node, local-time weekly restart, tidy node names
+
+diff --git a/src/helpers/esp32/WebConfigServer.cpp b/src/helpers/esp32/WebConfigServer.cpp
+index 08607b2..a3aa103 100644
+--- a/src/helpers/esp32/WebConfigServer.cpp
++++ b/src/helpers/esp32/WebConfigServer.cpp
+@@ -793,6 +793,9 @@ void WebConfigServer::registerRoutes() {
+   _server->on("/api/reboot", HTTP_POST, [](AsyncWebServerRequest* r) { dispatchRequest(r, &WebConfigServer::handleReboot); });
+   _server->on("/api/portal/exit", HTTP_POST, [](AsyncWebServerRequest* r) { dispatchRequest(r, &WebConfigServer::handlePortalExit); });
+ #ifdef HOPTICS_M7
++  // before "/hoptics": a handler for /x also takes /x/anything
++  _server->on("/hoptics/leaflet.js", HTTP_GET, [](AsyncWebServerRequest* r) { dispatchRequest(r, &WebConfigServer::handleHxLeafletJs); });
++  _server->on("/hoptics/leaflet.css", HTTP_GET, [](AsyncWebServerRequest* r) { dispatchRequest(r, &WebConfigServer::handleHxLeafletCss); });
+   _server->on("/hoptics", HTTP_GET, [](AsyncWebServerRequest* r) { dispatchRequest(r, &WebConfigServer::handleHxPage); });
+   _server->on("/api/hx", HTTP_GET, [](AsyncWebServerRequest* r) { dispatchRequest(r, &WebConfigServer::handleHxData); });
+   _server->on("/metrics", HTTP_GET, [](AsyncWebServerRequest* r) { dispatchRequest(r, &WebConfigServer::handleHxMetrics); });
+@@ -2114,7 +2117,12 @@ void WebConfigServer::handleHxSched(AsyncWebServerRequest* req) {
+   if (!hxSameOrigin(req)) { req->send(403, "application/json", "{\"error\":\"wrong origin\"}"); return; }
+   const long d = req->hasParam("day", true) ? req->getParam("day", true)->value().toInt() : -2;
+   const long h = req->hasParam("hour", true) ? req->getParam("hour", true)->value().toInt() : -1;
+-  if (!hx::schedSet((int)d, (int)h)) { req->send(400, "application/json", "{\"error\":\"bad day or hour\"}"); return; }
++  // tz (optional): the browser's time-zone plan, so day and hour are local time (parsed and checked in schedSet)
++  const String tz = req->hasParam("tz", true) ? req->getParam("tz", true)->value() : String("");
++  if (tz.length() > 95 || !hx::schedSet((int)d, (int)h, tz.c_str())) {
++    req->send(400, "application/json", "{\"error\":\"bad day, hour or time zone\"}");
++    return;
++  }
+   req->send(200, "application/json", "{\"ok\":true}");
+ }
+ 
+@@ -2364,6 +2372,24 @@ void WebConfigServer::handleHxPage(AsyncWebServerRequest* req) {
+   req->send(res);
+ }
+ 
++// Leaflet 1.9.4 (BSD-2-Clause), gzipped into the firmware: the map works without the internet, and the page's CSP
++// doesn't have to allow a CDN. Same files as unpkg's, so the page's SRI hashes still check them.
++static void hxSendAsset(AsyncWebServerRequest* req, const char* type, const uint8_t* gz, size_t len) {
++  AsyncWebServerResponse* res = req->beginResponse(200, type, gz, len);
++  res->addHeader("Content-Encoding", "gzip");
++  res->addHeader("Cache-Control", "public, max-age=604800, immutable");
++  hxSecurityHeaders(res);
++  req->send(res);
++}
++void WebConfigServer::handleHxLeafletJs(AsyncWebServerRequest* req) {
++  if (_mode == MODE_OFF) { req->send(503); return; }
++  hxSendAsset(req, "application/javascript", HX_LEAFLET_JS_GZ, HX_LEAFLET_JS_GZ_LEN);
++}
++void WebConfigServer::handleHxLeafletCss(AsyncWebServerRequest* req) {
++  if (_mode == MODE_OFF) { req->send(503); return; }
++  hxSendAsset(req, "text/css", HX_LEAFLET_CSS_GZ, HX_LEAFLET_CSS_GZ_LEN);
++}
++
+ // /api/hx?k=packets&since=N | history&from=I | nodes | region&from=I | raw&seq=N | self (signed-in admin only)
+ void WebConfigServer::handleHxData(AsyncWebServerRequest* req) {
+   // LAN only: the setup hotspot skips sign-in, so it must not serve messages, packets or alert settings
+@@ -2382,7 +2408,8 @@ void WebConfigServer::handleHxData(AsyncWebServerRequest* req) {
+   res->addHeader("Cache-Control", "no-store");
+   hxSecurityHeaders(res);
+   if (k == "packets") hx::writePackets(*res, req->hasParam("since") ? strtoul(req->getParam("since")->value().c_str(), NULL, 10) : 0);
+-  else if (k == "history") hx::writeHistory(*res, req->hasParam("from") ? strtoul(req->getParam("from")->value().c_str(), NULL, 10) : 0);
++  else if (k == "history") hx::writeHistory(*res, req->hasParam("from") ? strtoul(req->getParam("from")->value().c_str(), NULL, 10) : 0,
++                                            req->hasParam("after") ? strtoul(req->getParam("after")->value().c_str(), NULL, 10) : 0);
+   else if (k == "nodes") hx::writeNodes(*res);
+   else if (k == "alerts") hx::writeAlerts(*res);
+   else if (k == "statson") res->print(hx::statsOn() ? "{\"on\":true}" : "{\"on\":false}");
+@@ -2396,7 +2423,8 @@ void WebConfigServer::handleHxData(AsyncWebServerRequest* req) {
+   else if (k == "admin") hx::writeAdmin(*res);
+   else if (k == "room") hx::writeRoom(*res);
+   else if (k == "trace") hx::writeTrace(*res);
+-  else if (k == "dm") hx::writeDm(*res, req->hasParam("since") ? strtoul(req->getParam("since")->value().c_str(), NULL, 10) : 0);
++  else if (k == "dm") hx::writeDm(*res, req->hasParam("since") ? strtoul(req->getParam("since")->value().c_str(), NULL, 10) : 0,
++                                  req->hasParam("h") ? strtoul(req->getParam("h")->value().c_str(), NULL, 10) : 0);
+   else if (k == "grp") hx::writeGroup(*res, req->hasParam("since") ? strtoul(req->getParam("since")->value().c_str(), NULL, 10) : 0);
+   else if (k == "region") hx::writeRegion(*res, req->hasParam("from") ? strtoul(req->getParam("from")->value().c_str(), NULL, 10) : 0);
+   else if (k == "raw") hx::writeRaw(*res, req->hasParam("seq") ? strtoul(req->getParam("seq")->value().c_str(), NULL, 10) : 0);
+diff --git a/src/helpers/esp32/WebConfigServer.h b/src/helpers/esp32/WebConfigServer.h
+index 42054a8..bcdaaa8 100644
+--- a/src/helpers/esp32/WebConfigServer.h
++++ b/src/helpers/esp32/WebConfigServer.h
+@@ -241,6 +241,8 @@ private:
+   void handleNotFound(AsyncWebServerRequest* req);
+ #ifdef HOPTICS_M7
+   void handleHxPage(AsyncWebServerRequest* req);
++  void handleHxLeafletJs(AsyncWebServerRequest* req);
++  void handleHxLeafletCss(AsyncWebServerRequest* req);
+   void handleHxData(AsyncWebServerRequest* req);
+   void handleHxUpdateDone(AsyncWebServerRequest* req);
+   void handleHxAlerts(AsyncWebServerRequest* req);
+diff --git a/webui/index.html b/webui/index.html
+index c51dc27..0ca0a50 100644
+--- a/webui/index.html
++++ b/webui/index.html
+@@ -772,6 +772,7 @@ function loadConfig(){
+   });
+ }
+ function markDirty(k,v,el){
++  if(k==="name"&&typeof v==="string")v=v.replace(/\s+/g," ").trim();   // doubled spaces go to the mesh and MQTT as typed
+   if(v===st.orig[k]){delete st.dirty[k]}else{st.dirty[k]=v}
+   if(el)el.classList.toggle("dirty",k in st.dirty);
+   if(k==="af")afHint();

@@ -26,12 +26,15 @@
 #include <errno.h>
 #include <time.h>
 #include "HopticsData.h"
+#include "HopticsPure.h"
 
 namespace hx {
 namespace {
 
 constexpr int kSess = 3;                 // browser connections at once
 constexpr uint32_t kIdleMs = 30000;      // a connection with nothing moving is closed
+constexpr uint32_t kKeepMs = 15000;      // ... or sooner when it's only waiting for the browser's next request
+constexpr size_t kHdrMax = 1024;         // the longest reply header the front door rewrites
 constexpr uint32_t kHandshakeMs = 10000;
 
 bool want = false, loaded = false, running = false;
@@ -40,8 +43,8 @@ mbedtls_ssl_config conf;
 mbedtls_x509_crt crt;
 mbedtls_pk_context key;
 #if defined(MBEDTLS_SSL_TICKET_C)
-mbedtls_ssl_ticket_context tickets;   // the web server closes after each reply, so browsers reconnect often: a
-#elif defined(MBEDTLS_SSL_CACHE_C)    // resumed session skips the slow key maths
+mbedtls_ssl_ticket_context tickets;   // a browser that does reconnect (after the keep-alive below runs out)
+#elif defined(MBEDTLS_SSL_CACHE_C)    // resumes its session, which skips the slow key maths
 mbedtls_ssl_cache_context cache;
 #endif
 uint8_t der[640];
@@ -142,10 +145,19 @@ bool handshakeOver(const mbedtls_ssl_context& ssl) {
 #endif
 }
 
+// The node's web server answers one request per connection and then closes it ("Connection: close"). Doing a TLS
+// handshake for every request kept the node busy (the page polls every few seconds) and most handshakes ended up
+// cut short. So the front door keeps the browser's TLS connection open between replies: when a reply's length is
+// known (Content-Length or chunked) its Connection header is rewritten to keep-alive, and the browser's next request
+// goes to a fresh connection to the web server. Replies of unknown length still close as before.
 struct Sess {
   bool used, ready;
-  int fd, up;            // browser socket, and the socket to our own web server
+  int fd, up;            // browser socket, and the socket to our own web server (-1 between requests)
   uint32_t at;           // last time anything moved
+  bool hdr_done;         // the current reply's header has gone to the browser
+  bool keep;             // ... and it lets the browser's connection stay open
+  uint16_t hlen;
+  char hdr[kHdrMax];     // the current reply's header, gathered until it ends
   mbedtls_ssl_context ssl;
 };
 Sess* sess = nullptr;    // kSess of them, in PSRAM
@@ -195,6 +207,55 @@ void fail(const char* what, int code) {
   snprintf(last_err, sizeof(last_err), "%s (-0x%04X)", what, (unsigned)(code < 0 ? -code : code));
 }
 
+bool sendAll(Sess& s, const uint8_t* b, size_t n) {   // to the browser
+  size_t off = 0;
+  const uint32_t t0 = millis();
+  while (off < n) {
+    const int w = mbedtls_ssl_write(&s.ssl, b + off, n - off);
+    if (w > 0) { off += w; continue; }
+    if ((w == MBEDTLS_ERR_SSL_WANT_WRITE || w == MBEDTLS_ERR_SSL_WANT_READ) && millis() - t0 < 5000) { vTaskDelay(1); continue; }
+    return false;
+  }
+  return true;
+}
+
+void newReply(Sess& s) { s.hdr_done = false; s.keep = false; s.hlen = 0; }
+
+// a piece of the web server's reply: the header is gathered and rewritten, the rest passes straight on
+bool toBrowser(Sess& s, const uint8_t* b, size_t n) {
+  while (!s.hdr_done) {
+    const size_t room = kHdrMax - s.hlen, take = n < room ? n : room;
+    memcpy(s.hdr + s.hlen, b, take);
+    s.hlen += take;
+    b += take;
+    n -= take;
+    const size_t end = hxp::headerEnd(s.hdr, s.hlen);
+    if (!end) {
+      if (s.hlen < kHdrMax) return true;   // wait for the rest of the header (n is 0 here)
+      s.hdr_done = true;                   // too long to rewrite: pass it on as it is and close after the reply
+      s.keep = false;
+      if (!sendAll(s, (const uint8_t*)s.hdr, s.hlen)) return false;
+      break;
+    }
+    // "HTTP/1.1 100 Continue" and other 1xx (not 101): passed on as it is, and the real header follows
+    const bool interim = end >= 12 && s.hdr[9] == '1' && !(s.hdr[10] == '0' && s.hdr[11] == '1');
+    const size_t rest = s.hlen - end;   // what came after this header
+    if (interim) {
+      if (!sendAll(s, (const uint8_t*)s.hdr, end)) return false;
+      memmove(s.hdr, s.hdr + end, rest);
+      s.hlen = (uint16_t)rest;
+      continue;
+    }
+    static char out[kHdrMax + 64];
+    const size_t ol = hxp::rewriteHeader(s.hdr, end, out, sizeof(out), &s.keep);
+    if (!ol) s.keep = false;
+    if (!(ol ? sendAll(s, (const uint8_t*)out, ol) : sendAll(s, (const uint8_t*)s.hdr, end))) return false;
+    s.hdr_done = true;
+    if (rest && !sendAll(s, (const uint8_t*)s.hdr + end, rest)) return false;
+  }
+  return !n || sendAll(s, b, n);
+}
+
 // moves what's waiting each way; false when the connection is finished
 bool pump(Sess& s) {
   static uint8_t buf[1460];
@@ -203,6 +264,13 @@ bool pump(Sess& s) {
     const int r = mbedtls_ssl_read(&s.ssl, buf, sizeof(buf));
     if (r == MBEDTLS_ERR_SSL_WANT_READ || r == MBEDTLS_ERR_SSL_WANT_WRITE) break;
     if (r <= 0) return false;      // closed, or an error
+    // the browser's next request: browsers don't pipeline, so the last reply is complete and its connection done
+    if (s.up >= 0 && s.hdr_done && s.keep) { lwip_close(s.up); s.up = -1; }
+    if (s.up < 0) {
+      s.up = openUpstream();
+      if (s.up < 0) { fail("couldn't reach the web page", 0); return false; }
+      newReply(s);
+    }
     int off = 0;
     const uint32_t t0 = millis();
     while (off < r) {
@@ -213,22 +281,23 @@ bool pump(Sess& s) {
     }
     moved = true;
   }
-  for (int i = 0; i < 8; i++) {   // node -> browser
+  for (int i = 0; i < 8 && s.up >= 0; i++) {   // node -> browser
     const int r = lwip_recv(s.up, buf, sizeof(buf), 0);
     if (r < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) break;
-    if (r <= 0) return false;
-    int off = 0;
-    const uint32_t t0 = millis();
-    while (off < r) {
-      const int w = mbedtls_ssl_write(&s.ssl, buf + off, r - off);
-      if (w > 0) { off += w; continue; }
-      if ((w == MBEDTLS_ERR_SSL_WANT_WRITE || w == MBEDTLS_ERR_SSL_WANT_READ) && millis() - t0 < 5000) { vTaskDelay(1); continue; }
-      return false;
+    if (r == 0) {   // the web server finished this reply
+      if (!s.hdr_done) return false;   // cut off inside the header (it's passed on only once whole): drop
+      lwip_close(s.up);
+      s.up = -1;
+      s.at = millis();
+      if (!s.keep) return false;   // a reply of unknown length ends when the connection does
+      break;
     }
+    if (r < 0) return false;
+    if (!toBrowser(s, buf, (size_t)r)) return false;
     moved = true;
   }
   if (moved) s.at = millis();
-  return millis() - s.at < kIdleMs;
+  return millis() - s.at < (s.up < 0 ? kKeepMs : kIdleMs);
 }
 
 void task(void*) {
@@ -263,9 +332,12 @@ void task(void*) {
   for (;;) {
     fd_set rd;
     FD_ZERO(&rd);
-    bool free_slot = false;
-    for (int i = 0; i < kSess; i++) if (!sess[i].used) free_slot = true;
-    if (free_slot) FD_SET(ls, &rd);
+    bool free_slot = false, spare = false;   // spare: a kept-open connection that's only waiting, which can give way
+    for (int i = 0; i < kSess; i++) {
+      if (!sess[i].used) free_slot = true;
+      else if (sess[i].ready && sess[i].up < 0) spare = true;
+    }
+    if (free_slot || spare) FD_SET(ls, &rd);
     int mx = ls;
     bool buffered = false;
     for (int i = 0; i < kSess; i++) {
@@ -281,6 +353,17 @@ void task(void*) {
 
     bool room = false;
     for (int i = 0; i < kSess; i++) if (!sess[i].used) room = true;
+    if (!room && FD_ISSET(ls, &rd)) {   // all taken: a new browser (or another tab) gets the longest-waiting kept one
+      int v = -1;
+      uint32_t oldest = 0;
+      for (int i = 0; i < kSess; i++) {
+        const Sess& c = sess[i];
+        if (!c.used || !c.ready || c.up >= 0) continue;
+        const uint32_t age = millis() - c.at;
+        if (v < 0 || age > oldest) { v = i; oldest = age; }
+      }
+      if (v >= 0) { closeSess(sess[v]); room = true; }
+    }
     if (room && FD_ISSET(ls, &rd)) {   // when full, connections wait in the listen queue until one closes
       struct sockaddr_in from;
       socklen_t fl = sizeof(from);
@@ -313,8 +396,7 @@ void task(void*) {
         // the handshake, a step at a time with a tick between so the idle task isn't starved
         const int r = mbedtls_ssl_handshake_step(&s.ssl);
         if (!r && handshakeOver(s.ssl)) {
-          s.up = openUpstream();
-          if (s.up < 0) { fail("couldn't reach the web page", 0); closeSess(s); continue; }
+          s.up = -1;   // opened when the first request arrives (browsers open spare connections they may not use)
           s.ready = true;
           s.at = millis();
           n_ok++;

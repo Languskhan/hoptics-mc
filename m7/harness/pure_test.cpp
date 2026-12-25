@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <random>
 #include <vector>
+#include <string>
 
 static int fails = 0, checks = 0;
 #define CHECK(x) do { checks++; if (!(x)) { fails++; printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #x); } } while (0)
@@ -131,6 +132,64 @@ int main() {
   CHECK(!hxp::bucketTake(w, 6, 0xFFFFF100u));
   CHECK(hxp::bucketTake(w, 6, 0x00002000u));  // about 12 s later, past the wrap
 
+
+  // weekly restart time-zone plan
+  {
+    hxp::TzPlan tp;
+    CHECK(hxp::parseTzPlan("-480", &tp) && tp.off0 == -480 && tp.n == 0);
+    CHECK(hxp::parseTzPlan("-480,1804327200:-420,1825491600:-480", &tp) && tp.n == 2 && tp.at[0] == 1804327200u && tp.off[0] == -420 && tp.off[1] == -480);
+    CHECK(hxp::tzOffsetAt(tp, 1804327199u) == -480 && hxp::tzOffsetAt(tp, 1804327200u) == -420 && hxp::tzOffsetAt(tp, 1825491600u) == -480);
+    CHECK(hxp::parseTzPlan("330", &tp) && tp.off0 == 330);
+    CHECK(!hxp::parseTzPlan("", &tp));
+    CHECK(!hxp::parseTzPlan("-841", &tp));
+    CHECK(!hxp::parseTzPlan("841", &tp));
+    CHECK(!hxp::parseTzPlan("--5", &tp));
+    CHECK(!hxp::parseTzPlan("-480,", &tp));
+    CHECK(!hxp::parseTzPlan("-480,1804327200", &tp));
+    CHECK(!hxp::parseTzPlan("-480,1804327200:", &tp));
+    CHECK(!hxp::parseTzPlan("-480,1825491600:-420,1804327200:-480", &tp));   // not increasing
+    CHECK(!hxp::parseTzPlan("-480,1600000000:-420", &tp));                   // before 2023
+    CHECK(!hxp::parseTzPlan("-480,1804327200:-420,1804327300:-480,1804327400:-420,1804327500:-480,1804327600:-420", &tp));  // 5 changes
+    CHECK(!hxp::parseTzPlan("-480,18043x7200:-420", &tp));
+    hxp::TzPlan bad;
+    memset(&bad, 0xff, sizeof(bad));
+    CHECK(hxp::tzOffsetAt(bad, 1800000000u) == -1 || hxp::tzOffsetAt(bad, 1800000000u) == 0);  // garbage stays bounded
+    // Sunday 2027-03-14 03:10 local (UTC-7 after the change) = 10:10 UTC
+    CHECK(hxp::weeklyDue(1805019000u, -420, 0, 3));
+    CHECK(!hxp::weeklyDue(1805019000u, -480, 0, 3));
+    CHECK(!hxp::weeklyDue(1805019000u + 1800, -420, 0, 3));   // 03:40: past the half hour
+    CHECK(!hxp::weeklyDue(0, -840, 0, 0));
+  }
+
+  // HTTPS front door: reply headers rewritten for keep-alive
+  {
+    char out[1100];
+    bool keep = false;
+    const char* h1 = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 12\r\nConnection: close\r\n\r\n";
+    size_t n1 = strlen(h1);
+    CHECK(hxp::headerEnd(h1, n1) == n1);
+    size_t o = hxp::rewriteHeader(h1, n1, out, sizeof(out), &keep);
+    std::string r1(out, o);
+    CHECK(o && keep && r1.find("Connection: close") == std::string::npos && r1.find("Connection: keep-alive\r\n") != std::string::npos &&
+          r1.compare(r1.size() - 4, 4, "\r\n\r\n") == 0 && r1.find("Content-Length: 12\r\n") != std::string::npos);
+    const char* h2 = "HTTP/1.1 200 OK\r\ntransfer-encoding: Chunked\r\nCONNECTION: Close\r\n\r\n";
+    o = hxp::rewriteHeader(h2, strlen(h2), out, sizeof(out), &keep);
+    CHECK(o && keep && std::string(out, o).find("CONNECTION") == std::string::npos);
+    const char* h3 = "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\n";   // no length: must close
+    o = hxp::rewriteHeader(h3, strlen(h3), out, sizeof(out), &keep);
+    CHECK(o && !keep && std::string(out, o).find("Connection: close\r\n\r\n") != std::string::npos);
+    const char* h4 = "HTTP/1.1 101 Switching Protocols\r\nContent-Length: 0\r\nUpgrade: websocket\r\n\r\n";
+    o = hxp::rewriteHeader(h4, strlen(h4), out, sizeof(out), &keep);
+    CHECK(o && !keep);
+    const char* h5 = "HTTP/1.1 200 OK\r\nContent-Length: 5";   // not whole
+    CHECK(hxp::headerEnd(h5, strlen(h5)) == 0);
+    CHECK(hxp::rewriteHeader(h5, strlen(h5), out, sizeof(out), &keep) == 0 && !keep);
+    CHECK(hxp::rewriteHeader(h1, n1, out, 20, &keep) == 0);   // doesn't fit
+    const char* h6 = "HTTP/1.1 308 Permanent Redirect\r\nLocation: https://x/\r\nContent-Length: 11\r\nKeep-Alive: timeout=5\r\n\r\n";
+    o = hxp::rewriteHeader(h6, strlen(h6), out, sizeof(out), &keep);
+    CHECK(o && keep && std::string(out, o).find("timeout=5") == std::string::npos);
+    CHECK(hxp::headerEnd("\r\n\r\n", 4) == 4 && hxp::headerEnd("ab", 2) == 0 && hxp::headerEnd("", 0) == 0);
+  }
   // random hostile input: nothing may crash or read out of bounds (ASan/UBSan watch)
   std::mt19937 rng(1);
   for (int it = 0; it < 200000; it++) {
@@ -149,6 +208,23 @@ int main() {
     hxp::parseUintZ(s.c_str(), 0, 100, &v);
     hxp::hostOk(s.c_str());
     hxp::credOk(s.c_str(), 1, 64);
+    {
+      std::string hh(len % 300, ' ');
+      for (auto& ch : hh) ch = "HTP/1. 2010\r\n:CcLlKkAa-"[rng() % 24];
+      if (rng() % 3 == 0 && hh.size() > 4) hh.replace(hh.size() - 4, 4, "\r\n\r\n");
+      char ob[200];
+      bool kk;
+      const size_t he = hxp::headerEnd(hh.data(), hh.size());
+      if (he > hh.size()) fails++;
+      const size_t ol = hxp::rewriteHeader(hh.data(), he ? he : hh.size(), ob, sizeof(ob), &kk);
+      if (ol > sizeof(ob)) fails++;
+    }
+    {
+      std::string z(len % 100, ' ');
+      for (auto& ch : z) ch = "0123456789,:-8"[rng() % 14];
+      hxp::TzPlan fz;
+      if (hxp::parseTzPlan(z.c_str(), &fz)) { const int o = hxp::tzOffsetAt(fz, (uint32_t)rng()); if (o < -840 || o > 840) fails++; }
+    }
     hxp::dutyLimitPermille((float)(rng() % 2000000) / 1000.0f, (float)(rng() % 3000) / 10.0f);
   }
   printf("pure_test: %d checks, %d failed\n", checks, fails);
