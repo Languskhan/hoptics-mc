@@ -1,11 +1,12 @@
 // Hoptics Zero: the Chasqui team page on the Zero's own screen. The map comes first; one key for each action:
-//   Tab next teammate, arrows (or F X Z C) and + - the map, A all of it, Enter what can be done for the one chosen
+//   Tab next teammate, arrows (or F X Z C) move the map, I and U (or + -) zoom, A all of it, Enter what can be done for the one chosen
 //   S status   R quick report   M marker (at the cross)   P share position   L list   K markers   G log
 //   H NEED HELP: a tap asks first, held for 1.5 s it goes at once
 //   O (a command post) roll call, ask again, the status names and the quick reports
 // Opened from Home's team card, the team card in More, an alarm, or ctrl+G. What is sent, and when, is all the shared
 // engine's (hoptics/ui/hx_chasqui.h), the same as on the handhelds and the P4 Console. MIT licence, see LICENSE.
 #pragma once
+#include "zero_page.h"
 #include "zero_teammap.h"
 
 namespace hz
@@ -25,11 +26,6 @@ class TeamPage
 
   private:
     enum Mode { MAP, STATUS, REPORT, MARK, LABEL, LIST, WHO, MARKS, LOG, POST, NAMES, QUICKS, EDIT };
-    struct Item {
-        std::string text, right;
-        lv_color_t c;
-        int id;
-    };
     void go(Mode m);
     void draw();                 // the bars, and the menu over the map
     void menu(const char *title, lv_color_t c, int cols, bool numbers);
@@ -44,7 +40,7 @@ class TeamPage
              *panel = nullptr, *hold = nullptr, *holdBar = nullptr;
     int W = 320, H = 170, mapH = 104;
     Mode mode = MAP;
-    std::vector<Item> items;
+    std::vector<page::Item> items;
     int at = 0;
     int kind = 0;                // the marker being placed
     std::string input, title;    // the line being typed, and what it is

@@ -61,6 +61,7 @@ class App : public Ui
     // the Chasqui team, for a device with its own team page (Hoptics Zero, and its TV). Null: this device has none
     Chasqui *team(void) { return chqLevel ? chq : nullptr; }
     void (*onTeamPage)(void) = nullptr; // opens that page in place of the shared one
+    void (*onReach)(uint32_t id) = nullptr; // opens a page that shows where a message you sent went (Hoptics Zero)
     bool teamPos(double &lat, double &lon); // where this radio is, as the team is told
     void teamAskHelp(void); // "Send NEED HELP?", in the shared box
     void teamSay(bool ok, const char *okText, const char *err) { chqSay(ok, okText, err); }

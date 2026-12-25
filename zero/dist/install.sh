@@ -107,6 +107,7 @@ fi
 command -v curl >/dev/null || echo "note: curl is missing, so the map can't download tiles (sudo apt install curl)"
 install -d -m 0755 /usr/local/lib/hoptics-zero
 install -m 0644 -o root -g root alerts.py /usr/local/lib/hoptics-zero/alerts.py
+install -m 0644 -o root -g root reach.py /usr/local/lib/hoptics-zero/reach.py
 # updates from the Zero itself (ctrl+U): a root helper, started when Hoptics Zero asks, that downloads, checks and
 # installs a newer build; Hoptics Zero only asks and shows its status
 install -m 0755 -o root -g root hoptics-update.sh /usr/local/lib/hoptics-zero/hoptics-update.sh

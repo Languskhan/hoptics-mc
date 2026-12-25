@@ -27,6 +27,10 @@ class ZeroModel : public hx::Model
     // every packet any radio heard (the dashboard): kind is the packet type's name (Meshtastic: its port, e.g. POSITION)
     // every packet any radio heard; raw, rawLen: its bytes as heard (MeshCore's log; null otherwise), only for the call
     std::function<void(const hx::Packet &, const char *via, const char *kind, const uint8_t *raw, size_t rawLen)> packetTap;
+    // a command that went out to the radio (a message, an advert), whoever asked for it (the screens or the phone app);
+    // id: the chat line's, 0 from the app. And a trace that came back: its route's hop codes and the SNR at each step
+    std::function<void(const std::vector<uint8_t> &frame, uint32_t id)> sentTap;
+    std::function<void(uint32_t tag, uint8_t flags, const uint8_t *path, size_t pathLen, const int8_t *snrs, size_t n)> traceTap;
     // the phone-app relay: serve the companion protocol on this port so the MeshCore app and the screens share the
     // radio. lan: accept private-network addresses (else this Zero only). false: the port couldn't be opened
     bool listenApp(int port, bool lan);
@@ -110,6 +114,9 @@ class ZeroModel : public hx::Model
     // the Zero's tools (zero_tools)
     bool addContactKey(const uint8_t pub[32], const char *name, uint8_t type); // a MeshCore contact from a QR code
     int addChannelKey(const char *name, const uint8_t secret[16]);              // a channel from a QR code: its slot, -1
+    bool sendTrace(uint32_t tag, uint8_t flags, const std::vector<uint8_t> &path); // one packet along exactly this route
+    bool channelSecret(uint8_t index, uint8_t out[16]) const;                      // false: no such channel
+    void repeated(uint32_t id, uint8_t copies, uint8_t far); // a message we sent was heard passed on: its line says so
     int channelByName(const char *name) const;                                  // -1: not joined
     // the MeshCore radio's own position (what its adverts carry, from its self info); false when none is set
     bool selfPosition(int32_t &lat, int32_t &lon) const

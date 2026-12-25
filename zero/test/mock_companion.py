@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """A stand-in MeshCore companion (like Hoptics Radio on 127.0.0.1:5000) for testing Hoptics Zero on a PC.
-   mock_companion.py [port] [--hostile] [--team]   --hostile also sends junk and malformed frames between the good ones."""
+   mock_companion.py [port] [--hostile] [--team] [--reach]   --hostile also sends junk and malformed frames between the
+   good ones; --reach: made-up repeaters pass on what is sent (needs python3-cryptography), and traces come back."""
 import socket, struct, sys, time, threading, os, random, hashlib
 
 PORT = int(sys.argv[1]) if len(sys.argv) > 1 and sys.argv[1].isdigit() else 5055
@@ -28,6 +29,30 @@ CONTACTS = [
     (bytes([0x55] * 32), 2, "\U0001F7E6BD6E sacmesh \u26A1\uFE0F", 1, 38640000, -121270000),  # emoji in names
     (bytes([0x66] * 32), 2, "\u019D\U0001D49B\U0001D7DE\u1D0B \u00B7 \U0001FAB6", 2, 38750000, -121300000),  # "fancy text"
 ]
+REACH = "--reach" in sys.argv  # what is sent comes back, passed on by made-up repeaters with 2-byte codes
+if REACH:
+    from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+    import hmac
+    CONTACTS = [(bytes([a, b]) + bytes([a ^ b] * 30), t, n, h, la, lo) for a, b, t, n, h, la, lo in (
+        (0x1A, 0xC4, 2, "Oak Ridge", 1, 38742000, -121135000), (0x4F, 0x02, 2, "Quarry Hill", 1, 38655000, -121290000),
+        (0x9B, 0x7E, 2, "Water Tower 3", 2, 38812000, -121301000), (0xD3, 0x15, 2, "Lookout", 2, 38905000, -121062000),
+        (0x60, 0xAA, 2, "South Fork", 3, 38560000, -121010000), (0xE8, 0x31, 2, "Levee Road", 2, 38571000, -121478000),
+        (0x33, 0x33, 1, "Hilltop Base", 1, 38580000, -121440000), (0x72, 0x9D, 2, "New roof rptr", 1, 38701000, -121260000))]
+ROUTES = [["1AC4"], ["4F02"], ["1AC4", "9B7E"], ["4F02", "E831"], ["1AC4", "D315"], ["1AC4", "D315", "60AA"]]
+SELF, NAME = bytes([0xAB] * 32), b"BLUFFS CARDPUTER ZERO PI"
+
+def group_payload(key, ts, text):  # MeshCore's own way: AES-128-ECB, zero padded, a 2-byte HMAC over it, the channel's hash
+    plain = ts + b"\0" + NAME + b": " + text
+    plain += bytes(-len(plain) % 16)
+    e = Cipher(algorithms.AES(key), modes.ECB()).encryptor()
+    ct = e.update(plain) + e.finalize()
+    return hashlib.sha256(key).digest()[:1] + hmac.new(key + bytes(16), ct, hashlib.sha256).digest()[:2] + ct
+
+def echoes(typ, payload):
+    for r in ROUTES:
+        path = b"".join(bytes.fromhex(x) for x in r)
+        yield out(0x88, bytes([random.randint(-10, 30) & 0xff, 0xA6, (typ << 2) | 1, 0x40 | len(r)]) + path + payload)
+
 PUB_KEY = bytes.fromhex("8b3387e9c5cdea6ac9e5edbaa115cd72")
 CHANNELS = {  # slot: name and key, as CMD_SET_CHANNEL leaves them
     0: name32("Public") + PUB_KEY,
@@ -83,7 +108,7 @@ def handle(c):
                 if TEAM and i == 3:
                     inbox.extend(team(w, t, 1 + k % 3) for k, (w, t) in enumerate(TEAM_LINES))
                     send(out(0x83))
-                if i % 5 == 0 and not TEAM:
+                if i % 5 == 0 and not TEAM and not REACH:
                     inbox.append(out(17, bytes([12, 0, 0, 0, 3, 0]) + struct.pack("<I", int(time.time())) + f"Dennis Mobile: ping {i}".encode()))
                     send(out(0x83))
             except OSError:
@@ -105,7 +130,7 @@ def handle(c):
             cmd = f[0]
             if cmd == 22:
                 send(out(13, bytes([9, 50, 8]) + bytes(4) + b"20-Nov-2026\0" + name32("RaspberryPiMC")[:32] + bytes(8)
-                         + b"v1.12.0-rpi".ljust(20, b"\0") + bytes([0, 1])))
+                         + b"v1.12.0-rpi".ljust(20, b"\0") + bytes([0, 1]) + (bytes([1]) if REACH else b"")))
             elif cmd == 1:
                 send(out(5, bytes([1, 22, 22]) + bytes([0xAB] * 32) + struct.pack("<ii", 38680000, -121210000) + bytes([0, 0, 0, 0])
                          + struct.pack("<II", 909875, 62500) + bytes([9, 5]) + b"BLUFFS CARDPUTER ZERO PI"))
@@ -143,6 +168,21 @@ def handle(c):
                     inbox.append(team("Mara", f"^A {said.split()[1]} MOVE", 2))
                     send(out(0x83))
                 send(out(0))
+                if REACH and f[2] in CHANNELS:
+                    def pass_on(frames=tuple(echoes(5, group_payload(CHANNELS[f[2]][32:48], f[3:7], f[7:])))):
+                        for x in frames:
+                            time.sleep(0.4)
+                            send(x)
+                    threading.Thread(target=pass_on, daemon=True).start()
+            elif cmd == 7 and REACH:
+                send(out(0))
+                for x in echoes(4, SELF + struct.pack("<I", int(time.time())) + bytes(64) + bytes([0x81]) + NAME):
+                    send(x)
+            elif cmd == 36 and REACH:  # a trace: every hop's SNR, and the last one home
+                sz = 1 << (f[9] & 3)
+                n = len(f[10:]) // sz
+                send(out(6, bytes([0]) + f[1:5] + struct.pack("<I", 4000)))
+                send(out(0x89, bytes([0, n * sz, f[9]]) + f[1:9] + f[10:] + bytes((x & 0xff) for x in ([22, -31, 6, 17, -8, 30, 12, 4, 9, 3, 2, 1][:n + 1]))))
             elif cmd in (7, 8, 11, 12, 13, 61):
                 print("cmd", cmd, f.hex(), flush=True)
                 send(out(0))

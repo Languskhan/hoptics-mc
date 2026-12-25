@@ -33,12 +33,12 @@ enum : uint8_t {
     CMD_RESET_PATH = 13, CMD_SET_ADVERT_LATLON = 14, CMD_DEVICE_QUERY = 22, CMD_GET_CONTACT_BY_KEY = 30, CMD_GET_CHANNEL = 31, CMD_SET_CHANNEL = 32,
     CMD_SET_OTHER_PARAMS = 38, CMD_GET_STATS = 56, CMD_SET_AUTOADD_CONFIG = 58, CMD_GET_AUTOADD_CONFIG = 59,
     CMD_ADD_UPDATE_CONTACT = 9, CMD_REMOVE_CONTACT = 15, CMD_IMPORT_CONTACT = 18, RESP_CONTACT_MSG_RECV = 7, RESP_CHANNEL_MSG_RECV = 8,
-    CMD_SET_PATH_HASH_MODE = 61, CMD_SEND_LOGIN = 26, CMD_SEND_STATUS_REQ = 27, CMD_SEND_BINARY_REQ = 50,
+    CMD_SEND_TRACE_PATH = 36, CMD_SET_PATH_HASH_MODE = 61, CMD_SEND_LOGIN = 26, CMD_SEND_STATUS_REQ = 27, CMD_SEND_BINARY_REQ = 50,
     RESP_OK = 0, RESP_ERR = 1, RESP_CONTACTS_START = 2, RESP_CONTACT = 3, RESP_END_OF_CONTACTS = 4, RESP_SELF_INFO = 5,
     RESP_SENT = 6, RESP_NO_MORE_MESSAGES = 10, RESP_DEVICE_INFO = 13, RESP_CONTACT_MSG_RECV_V3 = 16,
     RESP_CHANNEL_MSG_RECV_V3 = 17, RESP_CHANNEL_INFO = 18, RESP_STATS = 24, RESP_AUTOADD_CONFIG = 25,
     PUSH_ADVERT = 0x80, PUSH_PATH_UPDATED = 0x81, PUSH_SEND_CONFIRMED = 0x82, PUSH_MSG_WAITING = 0x83,
-    PUSH_LOG_RX_DATA = 0x88, PUSH_NEW_ADVERT = 0x8A, PUSH_CONTACT_DELETED = 0x8F,
+    PUSH_LOG_RX_DATA = 0x88, PUSH_TRACE_DATA = 0x89, PUSH_NEW_ADVERT = 0x8A, PUSH_CONTACT_DELETED = 0x8F,
     PUSH_LOGIN_OK = 0x85, PUSH_LOGIN_FAIL = 0x86, PUSH_STATUS = 0x87, PUSH_BINARY = 0x8C,
 };
 constexpr uint8_t APP_VER = 3; // the V3 message frames (with SNR)
@@ -318,6 +318,8 @@ void ZeroModel::pump(uint32_t ms)
             ui->onDelivered(c.id, false);
         return;
     }
+    if (sentTap && !c.frame.empty() && (c.frame[0] == CMD_SEND_TXT_MSG || c.frame[0] == CMD_SEND_CHANNEL_TXT_MSG || c.frame[0] == CMD_SEND_SELF_ADVERT))
+        sentTap(c.frame, c.kind == K_DM || c.kind == K_CHAN ? c.id : 0);
     inFlight = true;
     if (c.kind == K_APP)
         appFrame = c.frame;
@@ -584,6 +586,20 @@ void ZeroModel::onFrame(size_t link, const uint8_t *p, size_t n)
                 c->c.lastHeard = now();
                 cver++;
             }
+        return;
+    }
+    case PUSH_TRACE_DATA: { // [reserved, path length, flags, tag 4, auth 4, the path, an SNR per step, the last step's SNR]
+        r.u8();
+        const uint8_t len = r.u8(), flags = r.u8(), sz = flags & 3;
+        const uint32_t tag = r.u32();
+        r.u32();
+        uint8_t path[255];
+        int8_t snrs[256];
+        const size_t steps = (size_t)(len >> sz) + 1;
+        if (!r.bytes(path, len) || !r.bytes(snrs, steps))
+            return;
+        if (traceTap)
+            traceTap(tag, flags, path, len, snrs, steps);
         return;
     }
     case PUSH_LOGIN_OK:
@@ -1427,6 +1443,33 @@ bool ZeroModel::sendAdvert(bool flood)
         return false;
     queue(K_OK, frame({CMD_SEND_SELF_ADVERT, (uint8_t)(flood ? 1 : 0)}));
     return true;
+}
+
+bool ZeroModel::sendTrace(uint32_t tag, uint8_t flags, const std::vector<uint8_t> &path)
+{
+    if (!radioUp() || path.empty() || path.size() > 64 || (path.size() & ((1u << (flags & 3)) - 1)))
+        return false;
+    std::vector<uint8_t> f = frame({CMD_SEND_TRACE_PATH});
+    put32(f, tag);
+    put32(f, 0); // no auth code
+    f.push_back(flags);
+    f.insert(f.end(), path.begin(), path.end());
+    queue(K_OK, f);
+    return true;
+}
+
+bool ZeroModel::channelSecret(uint8_t index, uint8_t out[16]) const
+{
+    if (index >= 40 || !channels[index].set)
+        return false;
+    memcpy(out, channels[index].secret, 16);
+    return true;
+}
+
+void ZeroModel::repeated(uint32_t id, uint8_t copies, uint8_t far)
+{
+    if (ui && id)
+        ui->onRepeated(id, copies, far);
 }
 
 bool ZeroModel::resetPath(const uint8_t key[6])

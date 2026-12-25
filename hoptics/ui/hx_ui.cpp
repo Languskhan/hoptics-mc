@@ -1833,7 +1833,7 @@ void App::buildChatOverlay(void)
 
 namespace
 {
-enum MsgAct { A_REPLY, A_PRIVATE, A_NODE, A_RESEND, A_DELETE, A_CLOSE, A_PATH, A_BLOCK };
+enum MsgAct { A_REPLY, A_PRIVATE, A_NODE, A_RESEND, A_DELETE, A_CLOSE, A_PATH, A_BLOCK, A_REACH };
 }
 
 void App::openMsgMenu(uint32_t seq, bool showPath)
@@ -1973,6 +1973,8 @@ void App::openMsgMenu(uint32_t seq, bool showPath)
         act(LV_SYMBOL_CLOSE " Block sender", C_AMBER, A_BLOCK);
     if (l->mine)
         first = act(LV_SYMBOL_REFRESH " Send again", C_CYAN, A_RESEND);
+    if (l->mine && l->id && onReach)
+        act(LV_SYMBOL_SHUFFLE " Where it went", C_BLUE, A_REACH);
     act(LV_SYMBOL_TRASH " Delete", C_RED, A_DELETE);
     lv_obj_t *cl = act("Close", C_MUTED, A_CLOSE);
     lv_obj_remove_flag(msgBox, LV_OBJ_FLAG_HIDDEN);
@@ -2031,6 +2033,11 @@ void App::msgAction(int a)
     }
     case A_PATH:
         return openMsgMenu(l.seq, true);
+    case A_REACH:
+        refocus(chatInput);
+        if (onReach)
+            onReach(l.id);
+        return;
     case A_BLOCK: {
         std::string name = chatKey.dm ? c.title : l.from;
         blockSender(name, chatKey.dm ? chatKey.key : (msgFromKnown ? msgFrom : nullptr));
@@ -6287,6 +6294,8 @@ void App::key(uint32_t k)
         case 'x': case 'X': return mapPan(0, 1);
         case 'z': case 'Z': return mapPan(-1, 0);
         case 'c': case 'C': return mapPan(1, 0);
+        case 'i': case 'I': case '+': case '=': return mapZoom(0.625f); // zoom in and out: + and - need the Zero's sym key
+        case 'u': case 'U': case '-': case '_': return mapZoom(1.6f);
         default: break;
         }
     }
