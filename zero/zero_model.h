@@ -145,6 +145,7 @@ class ZeroModel : public hx::Model
     // for tests: our advertised position and Meshtastic node number as the radios would report them, and a Meshtastic
     // node as its radio would list it
     void selfForTest(int32_t lat, int32_t lon, uint32_t mtNum) { self.lat = lat, self.lon = lon, mtSelf = mtNum; }
+    void keyForTest(const uint8_t pub[32]) { memcpy(self.pub, pub, 32); }
     void mtNodeForTest(const MtNodeInfo &ni) { onMtNode(0, ni); }
     // for tests: the radio's stats as its stats frame would set them (noise floor dBm, transmit time ms)
     void statsForTest(int16_t noiseFloor, uint32_t airtimeTxMs, uint32_t rxMs = 0xFFFFFFFFu)

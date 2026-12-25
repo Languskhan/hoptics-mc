@@ -244,6 +244,7 @@ int main()
             again.onSent(frameSent(i, 0, "x"), i + 1);
         CHECK(again.log().size() == 60 && again.log()[0].id == 500);
     }
+    CHECK(r.verdict(9).tested == false); // no test yet: nothing to say
     r.setServer("");
     // this radio's test: the advert goes out, its echo makes it "heard", and the result is kept
     script(r.helper.c_str(), "pass\n");

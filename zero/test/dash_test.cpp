@@ -22,6 +22,10 @@ static void writeNoise(const char *dir, uint32_t t, const int16_t *v, int n, siz
     fclose(f);
 }
 
+extern "C" {
+void ed25519_create_keypair(unsigned char *pub, unsigned char *priv, const unsigned char *seed);
+void ed25519_sign(unsigned char *sig, const unsigned char *msg, size_t len, const unsigned char *pub, const unsigned char *priv);
+}
 int main() {
     int nf = 0;
     { // the noise history across a restart: an hour off is 12 empty readings, the site check never sees them
@@ -616,7 +620,12 @@ int main() {
         r.onSent({7, 1}, 0);
         std::vector<uint8_t> raw = {0x11, 63};
         for (int i = 1; i < 64; i++) raw.push_back((uint8_t)i);
-        raw.insert(raw.end(), 32 + 4 + 64, 0), raw.push_back(0x81), raw.push_back('Z');
+        uint8_t pub[32], priv[64], sig[64], msg[38] = {};
+        const uint8_t seed[32] = {7};
+        ed25519_create_keypair(pub, priv, seed), mr.keyForTest(pub);
+        memcpy(msg, pub, 32), msg[36] = 0x81, msg[37] = 'Z';
+        ed25519_sign(sig, msg, sizeof(msg), pub, priv);
+        raw.insert(raw.end(), msg, msg + 36), raw.insert(raw.end(), sig, sig + 64), raw.insert(raw.end(), msg + 36, msg + 38);
         for (size_t n = 0; n <= raw.size(); n++) r.onHeard(raw.data(), n, -90);
         turn(400);
         want("63 repeaters", "a path of 63"), want("position isn't known", "no position");
@@ -641,7 +650,11 @@ int main() {
             else if (what == 7) dr.pointTo((int)(rr() % 1280), 60 + (int)(rr() % 660));
             else if (what == 8) dr.mouseButton(rr() & 1);
             else if (what == 9) dr.mouseWheel((int)(rr() % 9) - 4);
-            else if (what == 10 && i % 7 == 0) r.onSent({7, 1}, 0), r.onHeard(raw.data(), raw.size(), (int)(rr() % 60) - 30);
+            else if (what == 10 && i % 7 == 0) { // another advert, so another time and signature: the last one's bytes would be the last one again
+                memcpy(msg + 32, &i, 4), ed25519_sign(sig, msg, sizeof(msg), pub, priv);
+                memcpy(&raw[raw.size() - 102], msg, 36), memcpy(&raw[raw.size() - 66], sig, 64);
+                r.onSent({7, 1}, 0), r.onHeard(raw.data(), raw.size(), (int)(rr() % 60) - 30);
+            }
             else if (what == 11 && i % 400 < 30) r.startTest(), r.stopTest(); // (no radio: it can't start)
             if (!dr.keysOn()) dr.setKeys(true);
             if (dr.pageShown() != 7) dr.openReachForTest();

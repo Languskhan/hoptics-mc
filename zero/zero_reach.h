@@ -87,6 +87,7 @@ struct Verdict {
     enum Tone { GOOD, WARN, BAD } tone = BAD;
     std::string title;
     std::vector<std::string> tips;
+    bool tested = true; // false: nothing was sent, or it couldn't be followed, so there are no figures
 };
 Verdict judge(const Trip &t, int sf, bool server);
 
@@ -193,6 +194,7 @@ class Reach
     bool startTest(std::string key64 = "", std::string name = ""); // "": this radio
     void stopTest();
     const Test &test() const { return tst; }
+    Verdict verdict(int sf) const; // of the test that has ended
     const Sent *testSent() const;
     const std::vector<Past> &past() const { return pasts; }
     const Past *before() const; // the test before this one, of the same node

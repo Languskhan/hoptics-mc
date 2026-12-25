@@ -849,6 +849,20 @@ void Reach::testDone()
         savePast();
     }
 }
+Verdict Reach::verdict(int sf) const
+{
+    const Sent *s = testSent();
+    Verdict v;
+    v.tone = Verdict::WARN;
+    if (!s || (tst.self && !tst.asked)) { // it never went: that says nothing about who can hear it
+        v.tested = false, v.title = "The advert wasn't sent";
+        v.tips = {tst.note.empty() ? "The radio didn't take it. Is it connected?" : tst.note};
+    } else if (!s->known && !tst.note.empty()) {
+        v.tested = false, v.title = "No result", v.tips = {tst.note};
+    } else
+        v = judge(trip(*s), sf, !host.empty());
+    return v;
+}
 const Reach::Past *Reach::before() const
 {
     bool skip = tst.state == Test::DONE; // its own result is the newest

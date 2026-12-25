@@ -286,7 +286,7 @@ void Dashboard::buildReach()
             return;
         if (running(reach->test()))
             reach->stopTest(), reachTestOpen(false);
-        else if (!reach->startTest())
+        else if (!(reach->test().state == Reach::Test::DONE && !reach->test().self ? reach->startTest(reach->test().key, reach->test().name) : reach->startTest()))
             reachSay("The radio isn't connected", true);
         renderReach(true);
     });
@@ -674,17 +674,15 @@ void Dashboard::renderReachTest()
         l[2] = "Up to " + std::to_string(left) + " s more";
         l[3] = t.note;
     } else {
-        const Verdict v = judge(tr, model.radio().sf, !reach->server().empty());
+        const Verdict v = reach->verdict(model.radio().sf);
         head = v.tone == Verdict::GOOD ? GREEN : v.tone == Verdict::WARN ? AMBER : RED;
         l[0] = v.title;
-        l[1] = "Tested " + ins::screenName(t.name, 31) + "\n" + figures();
-        if (const Reach::Past *b = reach->before()) {
+        l[1] = "Tested " + ins::screenName(t.name, 31) + (v.tested ? "\n" + figures() : "");
+        if (const Reach::Past *b = v.tested ? reach->before() : nullptr) {
             const int d = tr.direct() - b->direct;
             last = d > 0 ? GREEN : d < 0 ? AMBER : MUTED;
             l[2] = "The test before (" + ago(model.now(), b->t) + "): " + std::to_string(b->direct) + " heard it directly" + (d > 0 ? ", so this is better." : d < 0 ? ", so this is worse." : ", the same.");
         }
-        if (!s && !t.note.empty())
-            l[3] = t.note;
         for (const std::string &tip : v.tips)
             l[3] += (l[3].empty() ? "" : "\n\n") + onZero(tip);
     }

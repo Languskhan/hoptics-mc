@@ -370,17 +370,13 @@ void ReachPage::drawTest()
         foot(std::to_string(left) + " s left", MUTED, "", "#22D3EE M#ap  Esc: stop");
         return;
     }
-    if (!s || (!s->known && !t.note.empty())) { // it never went, or the server couldn't be asked which one it was
-        const int y = wrap(5, F14, AMBER, s ? "No result" : "The advert wasn't sent");
-        wrap(y, F12, TEXT, t.note.empty() ? "The radio didn't take it. Is it connected?" : t.note);
-        return foot("Tested " + t.name, MUTED, "", "#22D3EE Enter# again  #22D3EE O#ther radio");
-    }
-    const Verdict v = judge(tr, model.radio().sf, !reach.server().empty());
+    const Verdict v = reach.verdict(model.radio().sf);
     int y = wrap(5, F14, v.tone == Verdict::GOOD ? GREEN : v.tone == Verdict::WARN ? AMBER : RED, v.title);
     std::string g = "Direct: " + std::to_string(tr.direct()) + "   Repeaters: " + std::to_string(tr.hops.size()) + (tr.watchers.empty() ? "" : "   Observers: " + std::to_string(tr.watchers.size())) +
                     (tr.farKm >= 0 ? "   " + hx::App::dist(tr.farKm) : "");
-    y = wrap(y, F12, TEXT, g);
-    if (const Reach::Past *b = reach.before()) {
+    if (v.tested)
+        y = wrap(y, F12, TEXT, g);
+    if (const Reach::Past *b = v.tested ? reach.before() : nullptr) {
         const int d = tr.direct() - b->direct;
         y = wrap(y, F12, d > 0 ? GREEN : d < 0 ? AMBER : MUTED, "Last time (" + ago(model.now(), b->t) + "): " + count(b->direct, "direct") + (d ? d > 0 ? ", so better" : ", so worse" : ", the same"));
     }
