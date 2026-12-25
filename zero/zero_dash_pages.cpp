@@ -25,7 +25,7 @@ const lv_color_t CARD = lv_color_hex(0x131B24), CARD2 = lv_color_hex(0x18222D), 
                  VIOLET = lv_color_hex(0xA78BFA);
 
 // shared styles (one copy for every control): the key highlight, the pointer's hover and a press
-lv_style_t stFocus, stHover, stPress, stOn;
+lv_style_t stFocus, stHover, stPress, stOn, stOff;
 int ringOut = 4; // how far the focus ring reaches outside a control
 } // namespace
 
@@ -53,6 +53,16 @@ void initDashStyles(int ring)
     lv_style_set_bg_opa(&stOn, LV_OPA_COVER);
     lv_style_set_border_color(&stOn, CYAN);
     lv_style_set_text_color(&stOn, CYAN);
+    lv_style_init(&stOff); // a button with nothing to do now
+    lv_style_set_bg_opa(&stOff, LV_OPA_30);
+    lv_style_set_text_opa(&stOff, LV_OPA_40);
+}
+
+void dashLines(lv_obj_t *l, int n)
+{
+    const int32_t ls = lv_obj_get_style_text_line_space(l, LV_PART_MAIN);
+    lv_obj_set_height(l, n * lv_font_get_line_height(lv_obj_get_style_text_font(l, LV_PART_MAIN)) + (n - 1) * ls +
+                             lv_obj_get_style_pad_top(l, LV_PART_MAIN) + lv_obj_get_style_pad_bottom(l, LV_PART_MAIN));
 }
 
 namespace
@@ -177,6 +187,18 @@ std::string clockText(uint32_t t)
     return b;
 }
 
+std::string dateText(uint32_t t) // "Dec 23 14:05"
+{
+    if (!t)
+        return "-";
+    tm g;
+    const time_t tt = t;
+    localtime_r(&tt, &g);
+    char d[16];
+    strftime(d, sizeof(d), "%b %d ", &g);
+    return d + clockText(t);
+}
+
 const char *typeWord(hx::NodeType t)
 {
     switch (t) {
@@ -252,7 +274,13 @@ void Dashboard::act(lv_obj_t *o, int pg, std::function<void()> f)
     lv_obj_add_style(o, &stHover, LV_STATE_HOVERED);
     lv_obj_add_style(o, &stPress, LV_STATE_PRESSED);
     if (f) {
-        actions.emplace_back(new std::function<void()>(std::move(f)));
+        actions.emplace_back(new std::function<void()>([this, f = std::move(f)] {
+            lv_display_t *d = lv_display_get_default(); // the TV during a click (begin()): what it opens may be on the Zero
+            if (homeDisp)
+                lv_display_set_default(homeDisp);
+            f();
+            lv_display_set_default(d);
+        }));
         lv_obj_add_event_cb(
             o,
             [](lv_event_t *e) {
@@ -278,6 +306,7 @@ lv_obj_t *Dashboard::button(lv_obj_t *parent, const char *text, lv_color_t c, in
     lv_obj_set_style_pad_ver(b, px(4), 0);
     lv_obj_set_style_text_color(b, c, 0);
     lv_obj_add_style(b, &stOn, LV_STATE_CHECKED);
+    lv_obj_add_style(b, &stOff, LV_STATE_DISABLED);
     lv_obj_remove_flag(b, LV_OBJ_FLAG_SCROLLABLE);
     if (!lv_obj_has_flag(parent, LV_OBJ_FLAG_OVERFLOW_VISIBLE)) {
         // a row of buttons: room for the focus ring around them (a parent clips to its own area otherwise)
@@ -307,7 +336,7 @@ std::vector<lv_obj_t *> Dashboard::candidates() const
     std::vector<lv_obj_t *> v;
     for (int g : {(int)P_COUNT, page})
         for (lv_obj_t *o : focusable[g])
-            if (lv_obj_has_flag(o, LV_OBJ_FLAG_CLICKABLE) && lv_obj_is_visible(o))
+            if (lv_obj_has_flag(o, LV_OBJ_FLAG_CLICKABLE) && !lv_obj_has_state(o, LV_STATE_DISABLED) && lv_obj_is_visible(o))
                 v.push_back(o);
     return v;
 }
@@ -401,7 +430,10 @@ void Dashboard::key(Key k)
         return;
     const bool onChart = focused && (focused == ui.mcRate || focused == ui.mtRate || focused == ndChart);
     const int which = focused == ui.mcRate ? 0 : focused == ui.mtRate ? 1 : 2;
-    const bool onRow = page == P_NODES && focused && std::any_of(nRows.begin(), nRows.end(), [&](auto &r) { return r.row == focused; });
+    // a list longer than its rows scrolls under a highlight kept on its first or last one: -1 up, 1 down, 0 neither
+    auto edge = [&](lv_obj_t *top, lv_obj_t *bottom, int first, int rows, int total) {
+        return !focused ? 0 : k == K_UP && focused == top && first > 0 ? -1 : k == K_DOWN && focused == bottom && first + rows < total ? 1 : 0;
+    };
     switch (k) {
     case K_LEFT:
     case K_RIGHT:
@@ -410,21 +442,35 @@ void Dashboard::key(Key k)
         return moveFocus(k == K_LEFT ? -1 : 1, 0);
     case K_UP:
     case K_DOWN:
-        // the Nodes list scrolls under a highlight kept on its first or last row
-        if (onRow) {
-            const bool first = focused == nRows[0].row, last = focused == nRows[(size_t)std::min(kRows, std::max(1, nTotal - nFirst)) - 1].row;
-            if (k == K_UP && first && nFirst > 0) {
-                nFirst--;
+        if (page == P_NODES) {
+            if (const int d = edge(nRows[0].row, nRows[kRows - 1].row, nFirst, kRows, nTotal)) {
+                nFirst += d;
                 return nodeRows((uint32_t)time(nullptr));
             }
-            if (k == K_DOWN && last && nFirst + kRows < nTotal) {
-                nFirst++;
-                return nodeRows((uint32_t)time(nullptr));
+        } else if (page == P_PKTS) {
+            if (const int d = edge(pkRow[0], pkRow[kPkRows - 1], (int)pkFirst, kPkRows, (int)pkList.size())) {
+                pkFirst = d < 0 ? pkFirst - 1 : pkFirst + 1;
+                return pkRows();
+            }
+        } else if (page == P_TEAM) {
+            const int n = app && app->team() ? app->team()->runnerCount() : 0;
+            if (const int d = edge(tRows[0].row, tRows[kTeamRows - 1].row, tFirst, kTeamRows, n)) {
+                tFirst += d;
+                return renderTeam(true);
+            }
+        } else if (page == P_MSGS) {
+            if (const int d = edge(mRow[0], mRow[kChatRows - 1], mFirst, kChatRows, (int)mChats.size()))
+                return chatScroll(d);
+            if (focused && focused == mBox) { // the conversation: older above, newer below, and on past its ends
+                const int was = mBack;
+                msgScroll(k == K_UP ? 1 : -1);
+                if (mBack != was)
+                    return;
             }
         }
         return moveFocus(0, k == K_UP ? -1 : 1);
     case K_OK:
-        if (focused)
+        if (focused && !lv_obj_has_state(focused, LV_STATE_DISABLED))
             lv_obj_send_event(focused, LV_EVENT_CLICKED, nullptr);
         return;
     case K_BACK:
@@ -446,6 +492,14 @@ void Dashboard::key(Key k)
         } else if (page == P_PKTS) {
             pkFirst = k == K_PGDN ? pkFirst + kPkRows : pkFirst > (size_t)kPkRows ? pkFirst - kPkRows : 0;
             pkRows(); // (it keeps the first row in range)
+        } else if (page == P_MSGS) {
+            if (focused && focused == mBox)
+                msgScroll(k == K_PGUP ? 6 : -6);
+            else
+                chatScroll(k == K_PGDN ? kChatRows : -kChatRows);
+        } else if (page == P_TEAM) {
+            tFirst = std::max(0, tFirst + (k == K_PGDN ? kTeamRows : -kTeamRows)); // (renderTeam keeps it in range)
+            renderTeam(true);
         }
         return;
     case K_PAGE1: return show(P_DECK);
@@ -534,6 +588,11 @@ void Dashboard::mouseWheel(int clicks)
         tFirst = std::max(0, tFirst - clicks);
         return renderTeam(true);
     }
+    if (page == P_MSGS && clicks && mBox) { // over the conversation: its lines; over the chats: them
+        lv_area_t a;
+        lv_obj_get_coords(mBox, &a);
+        return ptX >= a.x1 ? msgScroll(clicks * 2) : chatScroll(-clicks * 2);
+    }
     if (page != P_NODES || !clicks)
         return;
     nFirst = std::max(0, std::min(std::max(0, nTotal - kRows), nFirst - clicks * 3));
@@ -581,7 +640,9 @@ void Dashboard::show(int p, bool remember)
             focus(first);
     }
     const uint32_t now = (uint32_t)time(nullptr);
-    if (p == P_NODES) {
+    if (p == P_DECK) {
+        fillDeck(now);
+    } else if (p == P_NODES) {
         nodesShownVer = ~0u;
         renderNodes(now);
     } else if (p == P_NODE) {
@@ -618,6 +679,7 @@ void Dashboard::openNodePage(const std::string &key)
     if (key.empty())
         return;
     nodeShown = key, ndPick = -1;
+    setTxt(ndNote, ""); // what an action on the node before said
     show(P_NODE);
 }
 
@@ -777,6 +839,7 @@ void Dashboard::applyRateMode()
             continue;
         lv_chart_set_type(ch, rateStyle ? LV_CHART_TYPE_LINE : LV_CHART_TYPE_BAR);
         lv_chart_set_point_count(ch, rateRange ? 24 : 60);
+        setTxt(ui.rateAx[w].from, rateRange ? "24 h ago" : "1 h ago");
         lv_obj_set_style_pad_column(ch, rateRange ? px(4) : px(2), 0);
         lv_obj_set_style_radius(ch, px(2), LV_PART_ITEMS);
         lv_obj_set_style_line_width(ch, px(2), LV_PART_ITEMS);
@@ -939,6 +1002,7 @@ void Dashboard::buildNodes()
     lv_obj_set_pos(nFoot, px(14), px(136 + kRows * 23 + 4));
     lv_obj_set_width(nFoot, px(930));
     lv_label_set_long_mode(nFoot, LV_LABEL_LONG_DOT);
+    dashLines(nFoot);
 }
 
 void Dashboard::renderNodes(uint32_t now)
@@ -1077,6 +1141,12 @@ void Dashboard::buildNode()
     lv_chart_set_point_count(ndChart, 96);
     lv_chart_set_range(ndChart, LV_CHART_AXIS_PRIMARY_Y, -130, -40);
     lv_chart_set_range(ndChart, LV_CHART_AXIS_SECONDARY_Y, -80, 60); // SNR * 4: -20 to +15 dB
+    const Axes ax = axes(ndChart, 28, 24, "-40", "-130", "24 h ago");
+    for (lv_obj_t *l : {ax.hi, ax.lo}) { // and the SNR's own scale, on the right
+        lv_obj_t *r = mkLabel(sc, fSmall, AMBER, l == ax.hi ? "+15" : "-20");
+        lv_obj_set_pos(r, px(584 - 20), lv_obj_get_style_y(l, LV_PART_MAIN));
+        lv_obj_set_style_text_color(l, CYAN, 0);
+    }
     lv_obj_set_style_line_width(ndChart, px(2), LV_PART_ITEMS);
     lv_obj_set_style_size(ndChart, px(3), px(3), LV_PART_INDICATOR);
     ndRssi = lv_chart_add_series(ndChart, CYAN, LV_CHART_AXIS_PRIMARY_Y);
@@ -1114,6 +1184,7 @@ void Dashboard::buildNode()
         lv_obj_set_pos(ndBarLbl[i], 0, px(y));
         lv_obj_set_width(ndBarLbl[i], px(210));
         lv_label_set_long_mode(ndBarLbl[i], LV_LABEL_LONG_DOT);
+        dashLines(ndBarLbl[i]);
         ndBar[i] = lv_bar_create(rc);
         lv_obj_set_size(ndBar[i], px(250), px(10));
         lv_obj_set_pos(ndBar[i], px(220), px(y + 6));
@@ -1139,6 +1210,7 @@ void Dashboard::buildNode()
         ndVal[i] = mkLabel(dc, fBody, TEXT, "");
         lv_obj_set_width(ndVal[i], px(200));
         lv_label_set_long_mode(ndVal[i], LV_LABEL_LONG_DOT);
+        dashLines(ndVal[i]);
         lv_obj_set_style_text_align(ndVal[i], LV_TEXT_ALIGN_RIGHT, 0);
         lv_obj_align(ndVal[i], LV_ALIGN_TOP_RIGHT, 0, px(y));
     }
@@ -1226,10 +1298,11 @@ void Dashboard::renderNode(uint32_t now)
         return;
     nodeSig = sig;
     const uint32_t slot0 = now / 900 - 95;
+    constexpr int16_t kNone = INT16_MIN; // not -1: that can be a real average
     int16_t rv[96], sv[96];
     int lo = 0, hi = -200, cnt = 0;
     for (int i = 0; i < 96; i++) {
-        rv[i] = sv[i] = (int16_t)LV_CHART_POINT_NONE;
+        rv[i] = sv[i] = kNone;
         if (!n || n->ring < 0)
             continue;
         const SigSlot &s = rings[(size_t)n->ring][(slot0 + (uint32_t)i) % 96];
@@ -1240,8 +1313,8 @@ void Dashboard::renderNode(uint32_t now)
         lo = std::min<int>(lo, rv[i]), hi = std::max<int>(hi, rv[i]), cnt++;
     }
     for (int i = 0; i < 96; i++) {
-        lv_chart_set_value_by_id(ndChart, ndRssi, (uint32_t)i, rv[i] == (int16_t)LV_CHART_POINT_NONE ? LV_CHART_POINT_NONE : rv[i]);
-        lv_chart_set_value_by_id(ndChart, ndSnr, (uint32_t)i, sv[i] == (int16_t)LV_CHART_POINT_NONE ? LV_CHART_POINT_NONE : sv[i]);
+        lv_chart_set_value_by_id(ndChart, ndRssi, (uint32_t)i, rv[i] == kNone ? LV_CHART_POINT_NONE : rv[i]);
+        lv_chart_set_value_by_id(ndChart, ndSnr, (uint32_t)i, sv[i] == kNone ? LV_CHART_POINT_NONE : sv[i]);
     }
     lv_chart_refresh(ndChart);
     if (ndPick >= 0 && ndPick < 96) {
@@ -1252,7 +1325,7 @@ void Dashboard::renderNode(uint32_t now)
         const time_t t = (time_t)(slot0 + (uint32_t)ndPick) * 900;
         tm g;
         localtime_r(&t, &g);
-        if (rv[ndPick] != (int16_t)LV_CHART_POINT_NONE)
+        if (rv[ndPick] != kNone)
             snprintf(b, sizeof(b), "%02d:%02d  %d dBm  %+.1f dB", g.tm_hour, g.tm_min, rv[ndPick], sv[ndPick] / 4.0);
         else
             snprintf(b, sizeof(b), "%02d:%02d  not heard", g.tm_hour, g.tm_min);
@@ -1276,8 +1349,8 @@ void Dashboard::renderNode(uint32_t now)
         const char *w[4] = {"Direct", "1 hop", "2 hops", "3 or more hops"};
         for (int i = 0; i < 4; i++)
             bars.push_back({w[i], n->hopHist[(size_t)i]});
-        setTxt(ndReachTitle, "HOW IT REACHES YOU   (hops: Meshtastic carries no route)");
-        setTxt(ndReachNote, "Traceroute names each hop: it comes to the TV in the next update.");
+        setTxt(ndReachTitle, "HOW IT REACHES YOU, SINCE START   (hops)");
+        setTxt(ndReachNote, "Meshtastic packets say how many hops they took, not which nodes passed them on.");
     } else if (n) {
         bars.push_back({"Direct", n->direct});
         auto via = n->via;
@@ -1298,7 +1371,7 @@ void Dashboard::renderNode(uint32_t now)
         std::sort(named.begin(), named.end(), [](auto &a, auto &d) { return a.second > d.second; });
         for (size_t i = 0; i < named.size() && bars.size() < 5; i++)
             bars.push_back(named[i]);
-        setTxt(ndReachTitle, "HOW IT REACHES YOU   (direct, or the last repeater)");
+        setTxt(ndReachTitle, "HOW IT REACHES YOU, SINCE START   (direct, or the last repeater)");
         setTxt(ndReachNote, known && c.pathLen >= 0 ? (c.pathLen == 0 ? "Messages to it go direct." : "Messages to it follow a learned path.")
                                                    : "No learned path yet: the next message to it floods.");
     }
@@ -1332,11 +1405,11 @@ void Dashboard::renderNode(uint32_t now)
     d.push_back({"Its packets, 24 h", n ? num("%.0f", n->own24(now)) : "0"});
     if (n && n->relayed)
         d.push_back({"Relayed to you, 24 h", num("%.0f", n->relay24(now))});
-    d.push_back({"First heard", n ? clockText(n->first) + "  (" + agoText(now, n->first) + ")" : "-"});
+    d.push_back({"First heard", n ? dateText(n->first) + "  (" + agoText(now, n->first) + ")" : "-"});
     d.push_back({"Last signal", n && n->lastRssi ? num("%.0f dBm", n->lastRssi) + num("  %+.1f dB", n->lastSnr4 / 4.0)
                                 : n && n->hops > 0 ? "only via repeaters" : "-"});
-    d.push_back({"Average RSSI", n && n->rssiN ? num("%.0f dBm", (double)(n->rssiSum / (int64_t)n->rssiN)) : "-"});
-    d.push_back({"Best SNR", n && n->bestSnr4 > -128 ? num("%+.1f dB", n->bestSnr4 / 4.0) : "-"});
+    d.push_back({"Average RSSI since start", n && n->rssiN ? num("%.0f dBm", (double)(n->rssiSum / (int64_t)n->rssiN)) : "-"});
+    d.push_back({"Best SNR since start", n && n->bestSnr4 > -128 ? num("%+.1f dB", n->bestSnr4 / 4.0) : "-"});
     d.push_back({"Last packet", n && !n->lastType.empty() ? n->lastType : "-"});
     if (mt) {
         d.push_back({"Hops, last packet", n && n->hops >= 0 ? num("%.0f", n->hops) : "-"});
@@ -1398,7 +1471,7 @@ void Dashboard::openMessages(int pr)
 {
     mHave = false;
     if (chats) {
-        const auto v = chats(64);
+        const auto v = chats(kChatsMax);
         const ChatItem *pick = nullptr;
         for (const ChatItem &c : v) // the newest with something unread (of that protocol, when asked)
             if (c.unread && (pr < 0 || c.mt == (pr == MT))) {
@@ -1412,6 +1485,10 @@ void Dashboard::openMessages(int pr)
             pick = &v[0];
         if (pick)
             mShown = pick->key, mHave = true;
+        mFirst = mBack = 0;
+        for (size_t i = 0; pick && i < v.size(); i++) // its row in view
+            if (&v[i] == pick && i >= (size_t)kChatRows)
+                mFirst = (int)i - kChatRows + 1;
     }
     if (page == P_MSGS)
         renderMsgs(true);
@@ -1442,6 +1519,7 @@ void Dashboard::buildMsgs()
 
     // the chats, newest first: a click shows one
     lv_obj_t *lc = card(pg, 12, 84, 300, 444, "CHATS", CYAN);
+    mChatsT = lv_obj_get_child(lc, 1);
     const int rowH = (444 - 34) / kChatRows;
     for (int i = 0; i < kChatRows; i++) {
         lv_obj_t *l = mkLabel(lc, fList, TEXT, "");
@@ -1452,10 +1530,11 @@ void Dashboard::buildMsgs()
         lv_obj_set_style_radius(l, px(5), 0);
         lv_obj_set_style_border_width(l, 1, LV_STATE_CHECKED);
         lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+        dashLines(l);
         lv_obj_add_style(l, &stOn, LV_STATE_CHECKED);
         act(l, P, [this, i] {
-            if ((size_t)i < mChats.size()) {
-                mShown = mChats[(size_t)i].key, mHave = true;
+            if ((size_t)(mFirst + i) < mChats.size()) {
+                mShown = mChats[(size_t)(mFirst + i)].key, mHave = true, mBack = 0;
                 renderMsgs(true);
             }
         });
@@ -1463,12 +1542,19 @@ void Dashboard::buildMsgs()
         mRow[(size_t)i] = l;
     }
 
-    // the chosen chat: its newest lines, the newest at the bottom (older ones go off the top)
-    lv_obj_t *rc = card(pg, 324, 84, 624, 444, nullptr, VIOLET);
+    // the chosen chat: its lines, the newest at the bottom (older ones go off the top). The wheel, or the arrows with the
+    // highlight on it, scroll it
+    lv_obj_t *rc = mBox = card(pg, 324, 84, 624, 444, nullptr, VIOLET);
+    lv_obj_add_flag(rc, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_style(rc, &stFocus, LV_STATE_FOCUSED);
+    focusable[P].push_back(rc);
     mTitle = mkLabel(rc, fBody, TEXT, "");
-    lv_obj_set_width(mTitle, px(600));
+    lv_obj_set_width(mTitle, px(440));
     lv_label_set_long_mode(mTitle, LV_LABEL_LONG_DOT);
-    lv_obj_t *box = lv_obj_create(rc);
+    dashLines(mTitle);
+    mNewer = mkLabel(rc, fSmall, CYAN, "");
+    lv_obj_align(mNewer, LV_ALIGN_TOP_RIGHT, 0, px(2));
+    lv_obj_t *box = mLines = lv_obj_create(rc);
     lv_obj_remove_style_all(box);
     lv_obj_set_pos(box, 0, px(32));
     lv_obj_set_size(box, px(608), px(444 - 16 - 32));
@@ -1492,14 +1578,30 @@ void Dashboard::renderMsgs(bool force)
 {
     if (!mTitle)
         return;
-    mChats = chats ? chats(kChatRows) : std::vector<ChatItem>();
+    mChats = chats ? chats(kChatsMax) : std::vector<ChatItem>();
+    mFirst = std::max(0, std::min(mFirst, (int)mChats.size() - kChatRows));
     if (!mHave && !mChats.empty())
         mShown = mChats[0].key, mHave = true;
     std::vector<ChatLine> lines;
-    if (mHave && !(chatLines && chatLines(mShown, kMsgLines, true, lines)))
+    if (mHave && !(chatLines && chatLines(mShown, kLinesMax, mBack == 0, lines))) // (scrolled back: the newest aren't read yet)
         mHave = false; // gone (cleared on the Zero)
+    auto lineSig = [](const ChatLine &l) { return std::to_string(l.t) + l.from + "|" + l.text; };
+    if (mBack && !mAnchor.empty()) // new lines since: the ones in view stay where they are
+        for (size_t i = lines.size(); i-- > 0;)
+            if (lineSig(lines[i]) == mAnchor) {
+                mBack = (int)(lines.size() - 1 - i);
+                break;
+            }
+    mBack = std::max(0, std::min(mBack, (int)lines.size() - 1));
+    const int newer = mBack;
+    mAtOldest = lines.size() - (size_t)mBack <= (size_t)kMsgLines;
+    lines.resize(lines.size() - (size_t)mBack);
+    if (lines.size() > (size_t)kMsgLines)
+        lines.erase(lines.begin(), lines.end() - kMsgLines);
+    mAnchor = lines.empty() ? std::string() : lineSig(lines.back());
     // drawn again only when something changed
-    std::string sig;
+    const uint32_t now = (uint32_t)time(nullptr);
+    std::string sig = std::to_string(now / 60) + "|" + std::to_string(mFirst) + "|" + std::to_string(newer) + "|"; // the ages move on every minute
     unsigned unreadAll = 0;
     for (const ChatItem &c : mChats) {
         keySig(sig, c.key);
@@ -1509,7 +1611,7 @@ void Dashboard::renderMsgs(bool force)
     if (mHave)
         keySig(sig, mShown);
     for (const ChatLine &l : lines)
-        sig += std::to_string(l.t) + l.from + "|" + l.text + "\n";
+        sig += lineSig(l) + "\n";
     if (!force && sig == mSig)
         return;
     mSig.swap(sig);
@@ -1518,14 +1620,19 @@ void Dashboard::renderMsgs(bool force)
     snprintf(b, sizeof(b), "%zu chat%s%s", mChats.size(), mChats.size() == 1 ? "" : "s",
              unreadAll ? (", " + std::to_string(unreadAll) + " unread").c_str() : "");
     setTxt(mSub, b);
-    const uint32_t now = (uint32_t)time(nullptr);
+    const size_t shown = std::min(mChats.size(), (size_t)(mFirst + kChatRows));
+    snprintf(b, sizeof(b), mChats.size() > (size_t)kChatRows ? "CHATS   %d-%zu OF %zu" : "CHATS", mFirst + 1, shown, mChats.size());
+    setTxt(mChatsT, b);
+    snprintf(b, sizeof(b), newer ? LV_SYMBOL_DOWN "  %d newer" : "", newer);
+    setTxt(mNewer, b);
     for (size_t i = 0; i < mRow.size(); i++) {
         lv_obj_t *l = mRow[i];
-        if (i >= mChats.size()) {
+        const size_t at = (size_t)mFirst + i;
+        if (at >= mChats.size()) {
             lv_obj_add_flag(l, LV_OBJ_FLAG_HIDDEN);
             continue;
         }
-        const ChatItem &c = mChats[i];
+        const ChatItem &c = mChats[at];
         std::string t = c.unread ? std::to_string(c.unread) + " new  " : std::string();
         t += screenText(c.title, 40) + "   " + agoText(now, c.last);
         setTxt(l, t.c_str());
@@ -1554,15 +1661,7 @@ void Dashboard::renderMsgs(bool force)
         }
         const ChatLine &m = lines[i];
         // today's lines by the clock; older ones with their date too (a 21:05 from yesterday isn't today's)
-        std::string when = clockText(m.t);
-        if (m.t && m.t < now && now - m.t > 18 * 3600) {
-            tm g;
-            const time_t tt = m.t;
-            char d[16];
-            localtime_r(&tt, &g);
-            strftime(d, sizeof(d), "%b %d ", &g);
-            when = d + when;
-        }
+        const std::string when = m.t && m.t < now && now - m.t > 18 * 3600 ? dateText(m.t) : clockText(m.t);
         const std::string t = when + "   " + (m.mine ? std::string("You") : screenText(m.from, 32)) + ":  " +
                               screenText(m.text, 300);
         setTxt(l, t.c_str());
@@ -1573,6 +1672,32 @@ void Dashboard::renderMsgs(bool force)
         lv_obj_remove_flag(mEmpty, LV_OBJ_FLAG_HIDDEN);
     else
         lv_obj_add_flag(mEmpty, LV_OBJ_FLAG_HIDDEN);
+}
+
+void Dashboard::msgScroll(int older)
+{
+    if (!mLines)
+        return;
+    for (; older > 0; older--) { // up to the oldest line whole in view (they wrap, so only the layout knows)
+        const int was = mBack;
+        lv_obj_update_layout(mLines);
+        if (mAtOldest && lv_obj_get_y(mLine[0]) >= 0)
+            return;
+        mBack++, mAnchor.clear();
+        renderMsgs(true);
+        if (mBack == was)
+            return;
+    }
+    if (older < 0 && mBack) {
+        mBack = std::max(0, mBack + older), mAnchor.clear();
+        renderMsgs(true);
+    }
+}
+
+void Dashboard::chatScroll(int down)
+{
+    mFirst = std::max(0, mFirst + down); // (renderMsgs keeps it in range)
+    renderMsgs(true);
 }
 
 } // namespace hz

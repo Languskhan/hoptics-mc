@@ -26,7 +26,7 @@ namespace
 // Hoptics Midnight / Glass
 const lv_color_t BG = lv_color_hex(0x0A0F14), BAR = lv_color_hex(0x0E151C), CARD = lv_color_hex(0x131B24),
                  LINE = lv_color_hex(0x243141), TEXT = lv_color_hex(0xE6EDF3), MUTED = lv_color_hex(0x8695A5),
-                 DIM = lv_color_hex(0x55636F), CYAN = lv_color_hex(0x22D3EE), GREEN = lv_color_hex(0x34D399),
+                 CYAN = lv_color_hex(0x22D3EE), GREEN = lv_color_hex(0x34D399),
                  AMBER = lv_color_hex(0xFBBF24), RED = lv_color_hex(0xF87171), BLUE = lv_color_hex(0x60A5FA),
                  VIOLET = lv_color_hex(0xA78BFA), MINT = lv_color_hex(0x6EE7B7);
 
@@ -47,6 +47,21 @@ void setText(lv_obj_t *l, const char *t) // only when it changed: no redraw for 
     const std::string v = ins::tvText(t, lv_obj_get_style_text_font(l, LV_PART_MAIN));
     if (strcmp(lv_label_get_text(l), v.c_str()) != 0)
         lv_label_set_text(l, v.c_str());
+}
+
+// the first of these that fits the label's width (else the last one)
+void setFit(lv_obj_t *l, std::initializer_list<std::string> v)
+{
+    if (!l)
+        return;
+    const lv_font_t *f = lv_obj_get_style_text_font(l, LV_PART_MAIN);
+    const int32_t room = lv_obj_get_style_width(l, LV_PART_MAIN);
+    for (const std::string &s : v) {
+        lv_point_t sz;
+        lv_text_get_size(&sz, ins::tvText(s.c_str(), f).c_str(), f, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+        if (sz.x <= room || &s == v.end() - 1)
+            return setText(l, s.c_str());
+    }
 }
 
 std::string ago(uint32_t now, uint32_t t)
@@ -179,7 +194,7 @@ Dashboard::Tile Dashboard::tile(lv_obj_t *parent, int x, int y, int w, int h, co
     Tile t;
     t.val = label(c, h >= 80 ? fValue : fValueS, valColor, "-");
     lv_obj_set_pos(t.val, 0, px(16));
-    t.sub = label(c, fSmall, DIM, "");
+    t.sub = label(c, fSmall, MUTED, "");
     lv_obj_set_width(t.sub, px(w - 16));
     lv_label_set_long_mode(t.sub, LV_LABEL_LONG_CLIP);
     lv_obj_align(t.sub, LV_ALIGN_BOTTOM_LEFT, 0, px(2));
@@ -217,6 +232,30 @@ lv_obj_t *Dashboard::chart(lv_obj_t *c, int w, int h, lv_chart_type_t type)
     lv_obj_set_style_pad_all(ch, 0, 0);
     lv_chart_set_div_line_count(ch, 3, 0);
     return ch;
+}
+
+// the scale round a chart: its top and bottom values on the left, its time under it. The chart makes room
+Dashboard::Axes Dashboard::axes(lv_obj_t *ch, int left, int right, const char *hi, const char *lo, const char *from)
+{
+    lv_obj_t *c = lv_obj_get_parent(ch);
+    const int x = px(left), y = px(22), w = (int)lv_obj_get_style_width(ch, LV_PART_MAIN) - x - px(right),
+              h = (int)lv_obj_get_style_height(ch, LV_PART_MAIN) - px(12), lh = lv_font_get_line_height(fSmall);
+    lv_obj_set_pos(ch, x, y);
+    lv_obj_set_size(ch, w, h);
+    auto put = [&](const char *t, int lx, int ly, int lw, lv_text_align_t al) {
+        lv_obj_t *l = label(c, fSmall, MUTED, t);
+        lv_obj_set_pos(l, lx, ly);
+        lv_obj_set_size(l, lw, lh);
+        lv_label_set_long_mode(l, LV_LABEL_LONG_CLIP);
+        lv_obj_set_style_text_align(l, al, 0);
+        return l;
+    };
+    Axes a;
+    a.hi = put(hi, 0, y - px(1), x - px(4), LV_TEXT_ALIGN_RIGHT);
+    a.lo = put(lo, 0, y + h - lh + px(1), x - px(4), LV_TEXT_ALIGN_RIGHT);
+    a.from = put(from, x, y + h + 1, w / 2, LV_TEXT_ALIGN_LEFT);
+    put("now", x + w / 2, y + h + 1, w - w / 2, LV_TEXT_ALIGN_RIGHT);
+    return a;
 }
 
 void Dashboard::sizeFor(int w, int h, int &dw, int &dh)
@@ -279,12 +318,12 @@ void Dashboard::build(bool split)
         } else {
             lv_obj_t *c2 = card(pg, 24 + cw, 156, cw, 168, "NOISE FLOOR, LAST 24 HOURS (dBm)", AMBER);
             ui.noiseChart = chart(c2, cw, 168, LV_CHART_TYPE_LINE);
-            ui.noiseNote = label(c2, fSmall, DIM, "");
+            ui.noiseNote = label(c2, fSmall, MUTED, "");
             lv_obj_align(ui.noiseNote, LV_ALIGN_TOP_RIGHT, 0, px(1));
         }
         const int lw = (960 - 48) / 3;
         ui.mcMost = list(pg, 12, 336, lw + 60, 192, "MOST HEARD, 24H", GREEN, 8);
-        ui.mcHops = list(pg, 24 + lw + 60, 336, lw - 60, 192, "HEARD THROUGH (LAST HOP)", BLUE, 8);
+        ui.mcHops = list(pg, 24 + lw + 60, 336, lw - 60, 192, "HEARD THROUGH, SINCE START", BLUE, 8);
         ui.mcLive = list(pg, 36 + 2 * lw, 336, lw, 192, "LIVE", VIOLET, 8);
     } else { // MeshCore on the left, Meshtastic on the right
         const int colW = (960 - 36) / 2, x0 = 12, x1 = 24 + colW;
@@ -311,7 +350,7 @@ void Dashboard::build(bool split)
         } else {
             lv_obj_t *c1 = card(pg, x0, 222, rw, 112, "PER MINUTE, LAST HOUR", CYAN);
             ui.mcRate = chart(c1, rw, 112, LV_CHART_TYPE_BAR);
-            lv_obj_t *c2 = card(pg, x0 + rw + 8, 222, nw, 112, "NOISE 24H", AMBER);
+            lv_obj_t *c2 = card(pg, x0 + rw + 8, 222, nw, 112, "NOISE 24H, dBm", AMBER);
             ui.noiseChart = chart(c2, nw, 112, LV_CHART_TYPE_LINE);
         }
         lv_obj_t *c3 = card(pg, x1, 222, colW, 112, "PER MINUTE, LAST HOUR", GREEN);
@@ -319,7 +358,7 @@ void Dashboard::build(bool split)
         // lists, three each
         const int lw = (colW - 16) / 3;
         ui.mcMost = list(pg, x0, 342, lw + 20, 186, "MOST HEARD", CYAN, 8);
-        ui.mcHops = list(pg, x0 + lw + 28, 342, lw - 30, 186, "LAST HOP", BLUE, 8);
+        ui.mcHops = list(pg, x0 + lw + 28, 342, lw - 30, 186, "VIA, SINCE START", BLUE, 8);
         ui.mcLive = list(pg, x0 + 2 * lw + 6, 342, lw + 10, 186, "LIVE", VIOLET, 8);
         ui.mtMost = list(pg, x1, 342, lw + 20, 186, "MOST HEARD", GREEN, 8);
         ui.mtTypes = list(pg, x1 + lw + 28, 342, lw - 30, 186, "TYPES 24H", AMBER, 8);
@@ -333,6 +372,10 @@ void Dashboard::build(bool split)
         lv_obj_set_style_pad_column(ch, px(2), 0);
         lv_obj_set_style_radius(ch, px(2), LV_PART_ITEMS);
     }
+    lv_obj_t *rates[2] = {ui.mcRate, ui.mtRate};
+    for (int w = 0; w < 2; w++)
+        if (rates[w])
+            ui.rateAx[w] = axes(rates[w], 26, 0, "", "0", "");
     if (ui.mcRate)
         ui.serMc = lv_chart_add_series(ui.mcRate, CYAN, LV_CHART_AXIS_PRIMARY_Y);
     if (ui.mtRate)
@@ -340,6 +383,7 @@ void Dashboard::build(bool split)
     if (ui.noiseChart) {
         lv_chart_set_point_count(ui.noiseChart, 288);
         lv_chart_set_range(ui.noiseChart, LV_CHART_AXIS_PRIMARY_Y, -125, -60);
+        axes(ui.noiseChart, 26, 0, "-60", "-125", "24 h ago");
         lv_obj_set_style_size(ui.noiseChart, 0, 0, LV_PART_INDICATOR);
         lv_obj_set_style_line_width(ui.noiseChart, px(2), LV_PART_ITEMS);
         ui.serNoise = lv_chart_add_series(ui.noiseChart, AMBER, LV_CHART_AXIS_PRIMARY_Y);
@@ -370,7 +414,7 @@ void Dashboard::waterfallCard(int x, int y, int w, int h)
     char t[64];
     snprintf(t, sizeof(t), "WATERFALL  %.3f MHz  %d kHz WIDE", sdrCenter, sdrRate / 1000);
     lv_obj_t *c = card(pageObj[P_DECK], x, y, w, h, t, MINT);
-    ui.wfNote = label(c, fSmall, DIM, "RTL-SDR");
+    ui.wfNote = label(c, fSmall, MUTED, "RTL-SDR");
     lv_obj_align(ui.wfNote, LV_ALIGN_TOP_RIGHT, 0, px(1));
     const int top = px(22), axis = px(14), cw = px(w) - 2 * px(8), ch = px(h) - 2 * px(8) - top - axis;
     wf.create(c, cw, ch);
@@ -381,7 +425,7 @@ void Dashboard::waterfallCard(int x, int y, int w, int h)
     const lv_align_t al[3] = {LV_ALIGN_BOTTOM_LEFT, LV_ALIGN_BOTTOM_MID, LV_ALIGN_BOTTOM_RIGHT};
     for (int i = 0; i < 3; i++) {
         snprintf(t, sizeof(t), "%.3f", fs[i]);
-        lv_obj_t *l = label(c, fSmall, i == 1 ? MINT : DIM, t);
+        lv_obj_t *l = label(c, fSmall, i == 1 ? MINT : MUTED, t);
         lv_obj_align(l, al[i], 0, px(4));
     }
 }
@@ -473,6 +517,17 @@ void Dashboard::begin(lv_display_t *d, const std::string &dataDir)
         lv_indev_set_read_cb(ptr, readPointer);
         lv_indev_set_user_data(ptr, this);
         lv_indev_set_display(ptr, d);
+        // LVGL 9.6 looks for what a released pointer is over on the default display, not on the pointer's own. So the TV
+        // is the default while its mouse is read; what a click then does (act()) has the Zero's screen as default again
+        lv_timer_set_cb(lv_indev_get_read_timer(ptr), [](lv_timer_t *t) {
+            lv_indev_t *in = (lv_indev_t *)lv_timer_get_user_data(t);
+            Dashboard *self = (Dashboard *)lv_indev_get_user_data(in);
+            self->homeDisp = lv_display_get_default();
+            lv_display_set_default(self->disp);
+            lv_indev_read(in);
+            lv_display_set_default(self->homeDisp);
+            self->homeDisp = nullptr;
+        });
         cursor = lv_image_create(lv_display_get_layer_sys(d));
         lv_image_set_src(cursor, &cursorImg);
         lv_obj_remove_flag(cursor, LV_OBJ_FLAG_CLICKABLE);
@@ -628,7 +683,7 @@ void Dashboard::add(uint32_t t, const std::string &type, const std::string &from
         const std::string key = nodeKey(from, &mtHops);
         if (pr == MT)
             hops = mtHops;
-        if (!key.empty() && (nodes.size() < 3000 || nodes.count(key))) {
+        if (!key.empty() && (nodes.size() < kNodes || nodes.count(key))) {
             Node &nd = nodes[key];
             const bool newest = t >= nd.last;
             nd.name = key;
@@ -657,23 +712,30 @@ void Dashboard::add(uint32_t t, const std::string &type, const std::string &from
                     it->second++;
                 else if (nd.via.size() < 8)
                     nd.via.push_back({lastHop, 1});
+                else { // full: the new one takes the quietest one's place and count, so a hop that is busy now always shows
+                    auto lo = std::min_element(nd.via.begin(), nd.via.end(), [](auto &a, auto &b) { return a.second < b.second; });
+                    lo->first = lastHop;
+                    lo->second++;
+                }
             }
             nodesVer++;
         }
     }
-    if (pr == MC && !lastHop.empty() && (lastHops.size() < 500 || lastHops.count(lastHop)))
-        lastHops[lastHop]++;
+    if (pr == MC && !lastHop.empty() && (lastHops.size() < kHops || lastHops.count(lastHop))) {
+        LastHop &h = lastHops[lastHop];
+        h.n++, h.last = std::max(h.last, t);
+    }
     // a flood: what we heard was the last repeater sending it on, so that repeater was heard, with this signal
     if (pr == MC && hops > 0 && !lastHop.empty()) {
         auto hn = hopName.find(lastHop);
         if (hn != hopName.end()) {
             auto it = nodes.find(hn->second);
-            if (it != nodes.end() || nodes.size() < 3000) {
+            if (it != nodes.end() || nodes.size() < kNodes) {
                 Node &rp = nodes[hn->second];
                 rp.name = hn->second;
                 relay(rp, t, rssi, snr4);
             }
-        } else if (hopRaw.size() < 500 || hopRaw.count(lastHop)) {
+        } else if (hopRaw.size() < kHops || hopRaw.count(lastHop)) {
             relay(hopRaw[lastHop], t, rssi, snr4);
         }
         nodesVer++;
@@ -712,6 +774,40 @@ uint32_t Dashboard::Node::relay24(uint32_t now) const
     return s;
 }
 
+int Dashboard::newRing()
+{
+    if (!freeRings.empty()) {
+        const int r = freeRings.back();
+        freeRings.pop_back();
+        rings[(size_t)r] = SigRing();
+        return r;
+    }
+    if (rings.size() >= kRings)
+        return -1;
+    rings.emplace_back();
+    return (int)rings.size() - 1;
+}
+
+void Dashboard::dropQuiet(uint32_t now)
+{
+    auto sweep = [&](std::map<std::string, Node> &m) {
+        for (auto it = m.begin(); it != m.end();) {
+            if ((it->second.last + 86400 > now && it->second.last < now + 86400) || it->first == nodeShown) { // (ahead: a clock set wrong)
+                ++it;
+                continue;
+            }
+            if (it->second.ring >= 0)
+                freeRings.push_back(it->second.ring);
+            it = m.erase(it);
+            nodesVer++;
+        }
+    };
+    sweep(nodes);
+    sweep(hopRaw);
+    for (auto it = lastHops.begin(); it != lastHops.end();)
+        it = it->second.last + 86400 <= now ? lastHops.erase(it) : std::next(it);
+}
+
 void Dashboard::signal(Node &nd, uint32_t t, int rssi, int snr4)
 {
     if (!rssi)
@@ -722,10 +818,8 @@ void Dashboard::signal(Node &nd, uint32_t t, int rssi, int snr4)
     nd.rssiSum += rssi;
     nd.rssiN++;
     // 24 h of signal, in 15-minute slots
-    if (nd.ring < 0 && rings.size() < kRings) {
-        nd.ring = (int)rings.size();
-        rings.emplace_back();
-    }
+    if (nd.ring < 0)
+        nd.ring = newRing();
     if (nd.ring >= 0) {
         SigSlot &sl = rings[(size_t)nd.ring][(t / 900) % 96];
         if (sl.slot != t / 900) {
@@ -843,7 +937,7 @@ void Dashboard::mergeHops()
     for (auto it = hopRaw.begin(); it != hopRaw.end();) {
         bool sure = false;
         const std::string who = repeaterName(it->first, &sure);
-        if (!sure || (nodes.size() >= 3000 && !nodes.count(who))) {
+        if (!sure || (nodes.size() >= kNodes && !nodes.count(who))) {
             ++it;
             continue;
         }
@@ -878,6 +972,7 @@ void Dashboard::mergeHops()
                     else if (src[i].slot == dst[i].slot && (uint32_t)dst[i].n + src[i].n <= 0xFFFF)
                         dst[i].n = (uint16_t)(dst[i].n + src[i].n), dst[i].rssiSum += src[i].rssiSum, dst[i].snr4Sum += src[i].snr4Sum;
                 }
+                freeRings.push_back(h.ring);
             }
         }
         hopName[it->first] = who;
@@ -1129,6 +1224,8 @@ void Dashboard::render()
     const uint32_t now = (uint32_t)time(nullptr);
     char b[160];
     mergeHops();
+    if (quietHour != now / 3600)
+        quietHour = now / 3600, dropQuiet(now);
     setText(hdrLinks, systemLine().c_str());
     tm lt;
     const time_t tt = now;
@@ -1180,6 +1277,11 @@ void Dashboard::render()
                 lv_chart_set_range(ui.mcRate, LV_CHART_AXIS_PRIMARY_Y, 0, (int32_t)mxMc);
             if (ui.mtRate)
                 lv_chart_set_range(ui.mtRate, LV_CHART_AXIS_PRIMARY_Y, 0, (int32_t)mxMt);
+            for (int w = 0; w < 2; w++) {
+                const uint32_t mx = w ? mxMt : mxMc;
+                snprintf(b, sizeof(b), mx < 10000 ? "%u" : "%uk", (unsigned)(mx < 10000 ? mx : mx / 1000));
+                setText(ui.rateAx[w].hi, b);
+            }
             for (int i = 0; i < n; i++) {
                 const auto &d = rateData[(size_t)i];
                 if (ui.mcRate)
@@ -1223,10 +1325,9 @@ void Dashboard::render()
             }
         }
     }
-    fillMc(now);
-    if (ui.split)
-        fillMt(now);
-    if (page == P_NODES)
+    if (page == P_DECK)
+        fillDeck(now);
+    else if (page == P_NODES)
         renderNodes(now);
     else if (page == P_NODE)
         renderNode(now);
@@ -1236,6 +1337,13 @@ void Dashboard::render()
         renderInsights(false);
     else if (page == P_PKTS)
         pkCheck();
+}
+
+void Dashboard::fillDeck(uint32_t now)
+{
+    fillMc(now);
+    if (ui.split)
+        fillMt(now);
 }
 
 void Dashboard::fillMc(uint32_t now)
@@ -1250,9 +1358,8 @@ void Dashboard::fillMc(uint32_t now)
     uint32_t tot = sum24(hourCount[MC], hour) + (ui.split ? 0 : sum24(hourCount[MT], hour));
     snprintf(b, sizeof(b), "%u", (unsigned)tot);
     setText(ui.mcPackets.val, b);
-    snprintf(b, sizeof(b), "%u adv  %u msg  %u ack", typeSum(MC, "ADVERT"), typeSum(MC, "TEXT") + typeSum(MC, "GROUP_TEXT"),
-             typeSum(MC, "ACK"));
-    setText(ui.mcPackets.sub, b);
+    snprintf(b, sizeof(b), "%u adv  %u msg", typeSum(MC, "ADVERT"), typeSum(MC, "TEXT") + typeSum(MC, "GROUP_TEXT"));
+    setFit(ui.mcPackets.sub, {std::string(b) + "  " + std::to_string(typeSum(MC, "ACK")) + " ack", b});
     // nodes heard (and repeaters among them)
     unsigned heard = 0, mtN = 0, rep = 0;
     char selfName[16] = "";
@@ -1272,24 +1379,28 @@ void Dashboard::fillMc(uint32_t now)
         rep += isRepeater(n->name);
     snprintf(b, sizeof(b), "%u", ui.split ? heard - mtN : heard);
     setText(ui.mcNodes.val, b);
-    if (ui.split)
-        snprintf(b, sizeof(b), "%u repeaters heard", rep);
-    else
-        snprintf(b, sizeof(b), "%u MeshCore  %u Meshtastic  %u rptrs", heard - mtN, mtN, rep);
-    setText(ui.mcNodes.sub, b);
+    if (ui.split) {
+        setFit(ui.mcNodes.sub, {std::to_string(rep) + " repeaters heard", std::to_string(rep) + " repeaters"});
+    } else {
+        const std::string m = std::to_string(heard - mtN), t = std::to_string(mtN), r = std::to_string(rep);
+        setFit(ui.mcNodes.sub, {m + " MeshCore  " + t + " Meshtastic  " + r + " rptrs", m + " MC  " + t + " MT  " + r + " repeaters", m + " MC  " + t + " MT"});
+    }
     // radio
     const hx::Stats st = model.stats();
     snprintf(b, sizeof(b), st.noiseFloor ? "%d dBm" : "-", st.noiseFloor);
     setText(ui.mcNoise.val, b);
-    lv_obj_set_style_text_color(ui.mcNoise.val, st.noiseFloor > -95 ? RED : st.noiseFloor > -105 ? AMBER : GREEN, 0);
-    setText(ui.mcNoise.sub, st.noiseFloor > -95 ? "high: interference nearby" : st.noiseFloor ? "the cap's receiver" : "waiting");
+    // 0: no reading yet, not a very loud one
+    lv_obj_set_style_text_color(ui.mcNoise.val, !st.noiseFloor ? MUTED : st.noiseFloor > -95 ? RED : st.noiseFloor > -105 ? AMBER : GREEN, 0);
+    setFit(ui.mcNoise.sub, {!st.noiseFloor ? "waiting for the radio" : st.noiseFloor > -95 ? "high: interference nearby" : "the cap's receiver",
+                            !st.noiseFloor ? "waiting" : st.noiseFloor > -95 ? "high: interference" : "the cap"});
     snprintf(b, sizeof(b), st.lastRssi ? "%d dBm" : "-", st.lastRssi);
     setText(ui.mcSignal.val, b);
     if (st.lastRssi)
-        snprintf(b, sizeof(b), "SNR %+.1f dB  rx %u  tx %u", st.lastSnr4 / 4.0, (unsigned)st.rx, (unsigned)st.tx);
+        snprintf(b, sizeof(b), "SNR %+.1f dB", st.lastSnr4 / 4.0);
     else
-        snprintf(b, sizeof(b), "nothing heard yet  tx %u", (unsigned)st.tx);
-    setText(ui.mcSignal.sub, b);
+        snprintf(b, sizeof(b), "nothing heard yet");
+    const std::string tx = "  tx " + std::to_string(st.tx);
+    setFit(ui.mcSignal.sub, {b + (st.lastRssi ? "  rx " + std::to_string(st.rx) : "") + tx, b + tx, b});
     if (st.airtimeTxMs != 0xFFFFFFFFu)
         snprintf(b, sizeof(b), "%u s", (unsigned)(st.airtimeTxMs / 1000));
     else
@@ -1341,9 +1452,9 @@ void Dashboard::fillMc(uint32_t now)
             const std::string who = repeaterName(kv.first);
             auto it = who.empty() ? v.end() : std::find_if(v.begin(), v.end(), [&](const Via &x) { return x.who == who; });
             if (it == v.end()) {
-                v.push_back({who, kv.first, kv.second});
+                v.push_back({who, kv.first, kv.second.n});
             } else {
-                it->n += kv.second;
+                it->n += kv.second.n;
                 if (it->hashes.size() < 12)
                     it->hashes += " " + kv.first;
             }
@@ -1401,8 +1512,8 @@ void Dashboard::fillMt(uint32_t now)
     };
     snprintf(b, sizeof(b), "%u", (unsigned)sum24(hourCount[MT], hour));
     setText(ui.mtPackets.val, b);
-    snprintf(b, sizeof(b), "%u text  %u pos  %u telem", typeSum("TEXT"), typeSum("POSITION"), typeSum("TELEMETRY"));
-    setText(ui.mtPackets.sub, b);
+    snprintf(b, sizeof(b), "%u text  %u pos", typeSum("TEXT"), typeSum("POSITION"));
+    setFit(ui.mtPackets.sub, {std::string(b) + "  " + std::to_string(typeSum("TELEMETRY")) + " telem", b});
     char selfName[16] = "";
     if (model.meshtasticSelf())
         snprintf(selfName, sizeof(selfName), "MT !%08x", (unsigned)model.meshtasticSelf());
@@ -1423,18 +1534,18 @@ void Dashboard::fillMt(uint32_t now)
         snprintf(b, sizeof(b), "-");
     setText(ui.mtUtil.val, b);
     lv_obj_set_style_text_color(ui.mtUtil.val, s.chUtil > 40 ? RED : s.chUtil > 25 ? AMBER : GREEN, 0);
+    snprintf(b, sizeof(b), "its own TX %.1f%%", s.airTx);
     if (s.airTx >= 0)
-        snprintf(b, sizeof(b), "its own TX %.1f%% of airtime", s.airTx);
+        setFit(ui.mtUtil.sub, {std::string(b) + " of airtime", b});
     else
-        snprintf(b, sizeof(b), "from the node's telemetry");
-    setText(ui.mtUtil.sub, b);
+        setFit(ui.mtUtil.sub, {"from the node's telemetry", "from its telemetry"});
     snprintf(b, sizeof(b), s.noise ? "%d dBm" : "-", s.noise);
     setText(ui.mtNoise.val, b);
     if (s.local)
-        snprintf(b, sizeof(b), "rx %u  bad %u  dupes %u", (unsigned)s.pktRx, (unsigned)s.pktRxBad, (unsigned)s.rxDupe);
+        snprintf(b, sizeof(b), "rx %u  bad %u", (unsigned)s.pktRx, (unsigned)s.pktRxBad);
     else
         snprintf(b, sizeof(b), "waiting for its stats");
-    setText(ui.mtNoise.sub, b);
+    setFit(ui.mtNoise.sub, {b + (s.local ? "  dupes " + std::to_string(s.rxDupe) : ""), b});
     if (s.battery > 100)
         snprintf(b, sizeof(b), "USB");
     else if (s.battery >= 0)

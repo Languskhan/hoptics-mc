@@ -807,8 +807,12 @@ int main(int argc, char **argv)
     // the mirror on a TV: the same screens, scaled up whole (6x on 1080p for the LCD's 320x170)
     if (!hdmiDev.empty()) {
         std::string dev = hdmiDev;
-        if (dev.rfind("/dev/", 0) != 0 && dev != "auto") { // tests: a 1920x1080 file
-            if (!fbOpenFile(dev, 1920, 1080, gHdmi))
+        if (dev.rfind("/dev/", 0) != 0 && dev != "auto") { // tests: a file, 1920x1080 unless HZ_TEST_TV says another size
+            int tw = 1920, th = 1080;
+            const char *e = getenv("HZ_TEST_TV");
+            if (e && (sscanf(e, "%dx%d", &tw, &th) != 2 || tw < 640 || th < 360 || tw > 1920 || th > 1080))
+                tw = 1920, th = 1080;
+            if (!fbOpenFile(dev, tw, th, gHdmi))
                 gHdmi.fd = -1;
         } else if (dev == "auto")
             for (int i = 0; i < 4 && dev == "auto"; i++) {
@@ -1020,14 +1024,14 @@ int main(int argc, char **argv)
         }
         readKeys(app, model);
         // tests on a PC: keys from stdin (1-6 tabs, u d l r arrows, f z x c the letters, e enter, b back, a advert, p snapshot; the TV: T keys
-        // to the TV and back, x tab, P its snapshot, @X,Y; points there, [ ] press and release, + - the wheel)
+        // to the TV and back, x tab, < > page up and down, P its snapshot, @X,Y; points there, [ ] press and release, + - the wheel)
         if (fileFb)
             for (char c; read(0, &c, 1) == 1;) {
                 using namespace hx;
-                if (gDash && gDash->keysOn() && strchr("udlrebx", c)) {
+                if (gDash && gDash->keysOn() && strchr("udlrebx<>", c)) {
                     using K = hz::Dashboard;
                     gDash->key(c == 'u' ? K::K_UP : c == 'd' ? K::K_DOWN : c == 'l' ? K::K_LEFT : c == 'r' ? K::K_RIGHT
-                               : c == 'e' ? K::K_OK : c == 'b' ? K::K_BACK : K::K_TAB);
+                               : c == 'e' ? K::K_OK : c == 'b' ? K::K_BACK : c == '<' ? K::K_PGUP : c == '>' ? K::K_PGDN : K::K_TAB);
                     continue;
                 }
                 static bool typed = false; // after '~': the next one as typed, not as a test key ('{', '}': H down, up)

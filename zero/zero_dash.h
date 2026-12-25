@@ -27,7 +27,8 @@
 namespace hz
 {
 class ZeroModel;
-void initDashStyles(int ring); // the controls' shared styles (key highlight, hover, press, chosen), once
+void initDashStyles(int ring); // the controls' shared styles (key highlight, hover, press, chosen, disabled), once
+void dashLines(lv_obj_t *l, int n = 1); // a label exactly n lines tall: a longer text ends in "..." instead of covering what's below
 
 class Dashboard
 {
@@ -121,6 +122,10 @@ class Dashboard
     int insightsViewShown() const { return insViewNow; }
     // for tests only: a node's record to fill with hostile numbers (made empty when new)
     auto &nodeForTest(const std::string &key) { return nodes[key]; }
+    size_t nodesHeld() const { return nodes.size(); }
+    size_t ringsHeld() const { return rings.size() - freeRings.size(); }
+    // nodes and repeaters not heard for a day make room for new ones (once an hour; never the node whose page is open)
+    void dropQuiet(uint32_t now);
     // ---- the packets behind every chart (zero_dash_packets.cpp) ----
     // Every packet of the last 24 hours, read back from the log at start and then as heard, oldest first, at most
     // kPkMax: a chart's part opens the Packets page on just its packets, and each packet opens down to its bytes
@@ -217,6 +222,9 @@ class Dashboard
         std::vector<lv_obj_t *> r;
         std::vector<std::string> to; // the node each row opens ("" = none)
     };
+    struct Axes { // a chart's scale: its top and bottom values, and when it starts
+        lv_obj_t *hi = nullptr, *lo = nullptr, *from = nullptr;
+    };
     // the widgets of one layout (built again when the layout changes)
     struct Ui {
         bool split = false;
@@ -230,6 +238,7 @@ class Dashboard
         lv_obj_t *wfNote = nullptr; // the waterfall's last decoded packet
         lv_obj_t *rateNote[2] = {};  // a chart's readout: the point clicked or picked with the arrows
         lv_obj_t *rateTitle[2] = {};
+        Axes rateAx[2];
     };
     enum { MC = 0, MT = 1 };
 
@@ -251,6 +260,7 @@ class Dashboard
     mutable size_t repIndexCount = 0;
     mutable uint32_t repIndexAt = 0;
     void render();
+    void fillDeck(uint32_t now); // its tiles and lists, while it shows
     void fillMc(uint32_t now);
     void fillMt(uint32_t now);
     void fillList(Rows &rows, const std::vector<std::string> &lines, const std::vector<lv_color_t> &colors,
@@ -260,6 +270,7 @@ class Dashboard
     Tile tile(lv_obj_t *parent, int x, int y, int w, int h, const char *title, lv_color_t accent, lv_color_t valColor);
     Rows list(lv_obj_t *parent, int x, int y, int w, int h, const char *title, lv_color_t accent, int rows);
     lv_obj_t *chart(lv_obj_t *card, int w, int h, lv_chart_type_t type);
+    Axes axes(lv_obj_t *chart, int left, int right, const char *hi, const char *lo, const char *from);
     lv_obj_t *pill(lv_obj_t *parent, lv_color_t c);
     void section(int x, int y, int w, const char *title, lv_color_t c, int pr);
     void notices(uint32_t now);
@@ -335,9 +346,16 @@ class Dashboard
     lv_obj_t *ndOpen = nullptr, *ndChat = nullptr, *ndReset = nullptr, *ndNote = nullptr, *ndPkts = nullptr;
     uint32_t nodeSig = 0;
     int ndPick = -1; // the signal chart's picked quarter hour
-    // the Messages page: the chats down the left, the chosen one's newest lines on the right
+    // the Messages page: the chats down the left, the chosen one's lines on the right. Both scroll
     static constexpr int kChatRows = 12, kMsgLines = 14;
-    std::vector<ChatItem> mChats;
+    static constexpr size_t kChatsMax = 200, kLinesMax = 200;
+    std::vector<ChatItem> mChats;  // all of them, newest first
+    int mFirst = 0, mBack = 0;     // the first chat listed; how many of the newest lines are below the view
+    bool mAtOldest = false;        // the oldest line is among those shown
+    std::string mAnchor;           // the lowest line in view, so it stays put when a new one comes in
+    lv_obj_t *mBox = nullptr, *mLines = nullptr, *mChatsT = nullptr, *mNewer = nullptr;
+    void msgScroll(int older);     // by lines: older ones above 0, newer below
+    void chatScroll(int down);
     hx::ConvKey mShown;
     bool mHave = false;
     std::array<lv_obj_t *, kChatRows> mRow{};
@@ -400,10 +418,13 @@ class Dashboard
     std::deque<AirSample> airSamples;
     AirSample airFirst; // the first reading since the readings last started (Hoptics' start, a restart, a gap)
     std::vector<SigRing> rings;
-    static constexpr size_t kRings = 800; // nodes with a signal history (the busiest stay: first come, first kept)
+    std::vector<int> freeRings; // given back by nodes that went quiet
+    static constexpr size_t kRings = 800, kNodes = 3000, kHops = 500; // first come, first kept, until quiet for a day
+    int newRing();              // -1: none left
+    uint32_t quietHour = 0;     // when dropQuiet() last ran
 
     ZeroModel &model;
-    lv_display_t *disp = nullptr;
+    lv_display_t *disp = nullptr, *homeDisp = nullptr; // homeDisp: LVGL's default, set only while the mouse is read
     int W = 960, H = 540;
     const lv_font_t *fSmall = nullptr, *fBody = nullptr, *fList = nullptr, *fHead = nullptr, *fValue = nullptr,
                     *fValueS = nullptr;
@@ -429,7 +450,10 @@ class Dashboard
     std::array<std::map<std::string, std::array<uint32_t, 24>>, 2> types; // packets by type
     std::map<uint32_t, std::pair<uint32_t, uint32_t>> perMin;            // minute -> (MeshCore, Meshtastic)
     std::map<std::string, Node> nodes;                                   // by name ("MT ..." for Meshtastic)
-    std::map<std::string, uint32_t> lastHops;                            // MeshCore: the repeater a flood came through
+    struct LastHop {
+        uint32_t n = 0, last = 0;
+    };
+    std::map<std::string, LastHop> lastHops;                             // MeshCore: the repeater a flood came through
     std::map<std::string, Node> hopRaw;                                  // relays by hash, not yet put to a repeater
     std::map<std::string, std::string> hopName;                          // hash -> the repeater it was put to
     size_t hopContacts = 0;                                              // contacts known when hashes were last tried

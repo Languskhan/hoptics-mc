@@ -34,7 +34,7 @@ namespace
 {
 // the dashboard's palette (as in zero_dash.cpp and zero_dash_pages.cpp)
 const lv_color_t BG = lv_color_hex(0x0A0F14), CARD = lv_color_hex(0x131B24), LINE = lv_color_hex(0x243141),
-                 TEXT = lv_color_hex(0xE6EDF3), MUTED = lv_color_hex(0x8695A5), DIM = lv_color_hex(0x55636F),
+                 TEXT = lv_color_hex(0xE6EDF3), MUTED = lv_color_hex(0x8695A5),
                  CYAN = lv_color_hex(0x22D3EE), GREEN = lv_color_hex(0x34D399), AMBER = lv_color_hex(0xFBBF24),
                  RED = lv_color_hex(0xF87171), BLUE = lv_color_hex(0x60A5FA), VIOLET = lv_color_hex(0xA78BFA);
 
@@ -94,7 +94,8 @@ std::string Dashboard::insightsSelf() const
 // Who reaches us and through which repeater. Only MeshCore: a Meshtastic packet carries no route.
 // The counts are the node's direct and via tallies, kept since Hoptics started (the 24 h read back from the log at start
 // included) and never aged out, so the card says "since start", not "24 h". A node keeps the first 8 different last
-// hops it was heard through (zero_dash.cpp add()); floods through a ninth aren't counted, so the flow never overstates.
+// hops it was heard through (zero_dash.cpp add()); past that a new one takes the quietest one's place and its count, so a
+// node's total stays right and only its quiet hops can read a little high.
 ins::Flow Dashboard::insightsFlow(std::vector<std::string> *senderKeys) const
 {
     struct Src {
@@ -740,23 +741,29 @@ void Dashboard::buildInsights()
     st.cyan = CYAN, st.green = GREEN, st.blue = BLUE, st.violet = VIOLET, st.amber = AMBER, st.red = RED;
     st.scale = std::max(1, px(1));
 
-    // a card with its chart under the title, and a note on the right of the title
+    // a card with its chart under the title, and a note in the room right of the title. A small screen's letters are
+    // bigger for its size: the title is the short one there
     const int topU = 22; // the title's room
-    auto chartIn = [&](int view, int x, int y, int w, int h, const char *title, lv_color_t accent, int which,
+    auto chartIn = [&](int view, int x, int y, int w, int h, const char *title, const char *shortTitle, lv_color_t accent, int which,
                        auto &chart) {
-        lv_obj_t *c = card(insViewObj[view], x, y, w, h, title, accent);
-        insNote[which] = insLabel(c, fSmall, DIM, "");
-        lv_obj_align(insNote[which], LV_ALIGN_TOP_RIGHT, 0, px(1));
+        lv_obj_t *c = card(insViewObj[view], x, y, w, h, H < 900 ? shortTitle : title, accent);
+        lv_obj_t *tl = lv_obj_get_child(c, 1), *nl = insNote[which] = insLabel(c, fSmall, MUTED, "");
+        lv_obj_update_layout(tl);
+        lv_label_set_long_mode(nl, LV_LABEL_LONG_DOT);
+        lv_obj_set_width(nl, std::max(px(20), px(w - 16) - (int)lv_obj_get_width(tl) - px(10)));
+        dashLines(nl);
+        lv_obj_set_style_text_align(nl, LV_TEXT_ALIGN_RIGHT, 0);
+        lv_obj_align(nl, LV_ALIGN_TOP_RIGHT, 0, px(1));
         if (lv_obj_t *o = chart.create(c, px(w) - 2 * px(8), px(h) - 2 * px(8) - px(topU), st))
             lv_obj_set_pos(o, 0, px(topU));
     };
     chartIn(0, 12, 84, 936, 226, "RELAY FLOW: WHO REACHES YOU, AND THE REPEATER THAT CARRIED THEM (MESHCORE, SINCE START)",
-            CYAN, 0, insFlow);
-    chartIn(0, 12, 320, 536, 208, "ACTIVITY, 24 H: PACKETS PER HOUR", AMBER, 1, insHeat);
-    chartIn(0, 560, 320, 388, 208, "LINK QUALITY (SIGNAL SINCE START)", GREEN, 2, insQuality);
-    chartIn(1, 12, 84, 420, 444, "WHERE THEY ARE (FROM THEIR ADVERTS)", CYAN, 3, insRadar);
-    chartIn(1, 444, 84, 504, 194, "TRAFFIC, 24 H: HOW PACKETS REACHED YOU", BLUE, 4, insTraffic);
-    chartIn(1, 444, 290, 504, 238, "PACKET MIX AND YOUR RADIO", VIOLET, 5, insMix);
+            "RELAY FLOW: WHO REACHES YOU, SINCE START", CYAN, 0, insFlow);
+    chartIn(0, 12, 320, 536, 208, "ACTIVITY, 24 H: PACKETS PER HOUR", "PACKETS PER HOUR, 24 H", AMBER, 1, insHeat);
+    chartIn(0, 560, 320, 388, 208, "LINK QUALITY (SIGNAL SINCE START)", "LINK QUALITY", GREEN, 2, insQuality);
+    chartIn(1, 12, 84, 420, 444, "WHERE THEY ARE (FROM THEIR ADVERTS)", "WHERE THEY ARE", CYAN, 3, insRadar);
+    chartIn(1, 444, 84, 504, 194, "TRAFFIC, 24 H: HOW PACKETS REACHED YOU", "TRAFFIC, 24 H", BLUE, 4, insTraffic);
+    chartIn(1, 444, 290, 504, 238, "PACKET MIX AND YOUR RADIO", "PACKET MIX", VIOLET, 5, insMix);
     // every chart opens the packets behind it: the part clicked (the mouse), or all of them (OK from the keys)
     lv_obj_t *charts[6] = {insFlow.obj(), insHeat.obj(), insQuality.obj(), insRadar.obj(), insTraffic.obj(), insMix.obj()};
     for (int i = 0; i < 6; i++)

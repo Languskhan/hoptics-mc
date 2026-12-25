@@ -470,6 +470,7 @@ void Dashboard::buildPackets()
     lv_obj_set_pos(pkSub, 0, px(1));
     lv_obj_set_width(pkSub, px(540));
     lv_label_set_long_mode(pkSub, LV_LABEL_LONG_DOT);
+    dashLines(pkSub);
     const int rowH = 25;
     for (int i = 0; i < kPkRows; i++) {
         lv_obj_t *r = pkLabel(lc, fSmall, TEXT, "");
@@ -503,6 +504,7 @@ void Dashboard::buildPackets()
         lv_obj_set_pos(v, px(84), px(22 + i * 17));
         lv_obj_set_width(v, px(268));
         lv_label_set_long_mode(v, LV_LABEL_LONG_DOT);
+        dashLines(v);
         pkKey[(size_t)i] = k, pkVal[(size_t)i] = v;
     }
     pkRaw = pkLabel(dc, fSmall, CYAN, "");
@@ -715,10 +717,24 @@ void Dashboard::pkDetail()
     } else {
         raw = "Pick a packet on the left.";
     }
-    for (int i = 0; i < kPkFields; i++) {
+    int y = px(22);
+    for (int i = 0; i < kPkFields; i++) { // a line each, but the path: up to three
         const bool on = (size_t)i < f.size();
-        pkText(pkKey[(size_t)i], on ? f[(size_t)i].first : std::string());
-        pkText(pkVal[(size_t)i], on ? f[(size_t)i].second : std::string());
+        lv_obj_t *k = pkKey[(size_t)i], *v = pkVal[(size_t)i];
+        pkText(k, on ? f[(size_t)i].first : std::string());
+        pkText(v, on ? f[(size_t)i].second : std::string());
+        int lines = 1;
+        if (on && v && f[(size_t)i].first == "Path") {
+            const lv_font_t *font = lv_obj_get_style_text_font(v, LV_PART_MAIN);
+            lv_point_t s;
+            lv_text_get_size(&s, ins::tvText(f[(size_t)i].second.c_str(), font).c_str(), font, 0, 0, px(268), LV_TEXT_FLAG_NONE);
+            lines = std::max(1, std::min(3, (int)(s.y / std::max<int32_t>(1, lv_font_get_line_height(font)))));
+        }
+        if (k && v) {
+            dashLines(v, lines);
+            lv_obj_set_y(k, y), lv_obj_set_y(v, y);
+            y += std::max(px(17), (int)lv_obj_get_style_height(v, LV_PART_MAIN) + px(2));
+        }
     }
     pkText(pkRaw, raw);
     // the buttons that need something from this packet
