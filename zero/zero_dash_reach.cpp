@@ -297,7 +297,7 @@ void Dashboard::buildReach()
         lv_obj_center(lv_obj_get_child(o, 0));
     }
     // what an action came to, across the map for a few seconds
-    rNote = mk(rBody, fBody, TEXT, px(13), px(82), px(646));
+    rNote = mk(rBody, fBody, TEXT, px(20), px(82), px(588)); // (clear of the zoom buttons)
     lv_obj_set_style_text_align(rNote, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_set_style_bg_color(rNote, lv_color_hex(0x16222E), 0);
     lv_obj_set_style_bg_opa(rNote, LV_OPA_COVER, 0);

@@ -299,6 +299,31 @@ int main() {
                     printf("packets: chart %d's OK didn't open all its packets\n", which);
                     fails++;
                 }
+                // the same with the keys: OK goes into the chart, the arrows step over its parts, ESC lets go, and OK opens
+                // the packets of the part it is on (the radar has none here: OK opens them all)
+                d.openInsightsForTest(), d.insightsViewForTest(view), lv_refr_now(nullptr);
+                d.focusForTest(which);
+                d.key(hz::Dashboard::K_OK);
+                if (which != 3) {
+                    std::set<std::string> seen;
+                    for (int k = 0; k < 60; k++) {
+                        seen.insert(d.insPartForTest());
+                        d.key(k % 6 < 3 ? hz::Dashboard::K_DOWN : k % 6 == 3 ? hz::Dashboard::K_LEFT : k % 6 == 4 ? hz::Dashboard::K_RIGHT : hz::Dashboard::K_UP);
+                    }
+                    const std::string part = d.insPartForTest();
+                    d.key(hz::Dashboard::K_BACK);
+                    const bool out = d.pageShown() == 4 && d.insPartForTest().empty();
+                    d.key(hz::Dashboard::K_OK), d.key(hz::Dashboard::K_RIGHT), d.key(hz::Dashboard::K_OK);
+                    const auto &g = d.packetsFilterForTest();
+                    if (seen.size() < (which == 5 ? 2u : 3u) || part.empty() || !out || d.pageShown() != 5 ||
+                        (g.node.empty() && g.nodeNot.empty() && g.carrier.empty() && g.kind.empty() && !g.t0 && g.hops == -2 && which)) {
+                        printf("keys in chart %d: %zu parts, out %d, page %d\n", which, seen.size(), out, d.pageShown());
+                        fails++;
+                    }
+                } else if (d.pageShown() != 5) {
+                    printf("keys: OK on a chart with no parts opened nothing\n");
+                    fails++;
+                }
                 // the page itself: paged, wheeled, keyed through, with every packet opened in turn
                 for (int k = 0; k < 40; k++) {
                     d.key(k % 3 == 0 ? hz::Dashboard::K_PGDN : k % 3 == 1 ? hz::Dashboard::K_DOWN : hz::Dashboard::K_OK);

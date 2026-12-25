@@ -57,6 +57,9 @@ void insText(lv_obj_t *l, const char *t) // only when it changed: no redraw for 
         lv_label_set_text(l, v.c_str());
 }
 
+// (a node stays the same part when the chart's rows change places)
+bool samePart(const ins::Pick &a, const ins::Pick &b) { return a.kind == b.kind && (a.index == b.index || !a.key.empty()) && a.hour == b.hour && a.layer == b.layer && a.key == b.key; }
+
 uint32_t clamp32(uint64_t v) { return v > UINT32_MAX ? UINT32_MAX : (uint32_t)v; }
 
 bool isMt(const std::string &key) { return key.rfind("MT ", 0) == 0; }
@@ -677,6 +680,7 @@ void Dashboard::insView(int v)
 {
     v = v ? 1 : 0;
     insViewNow = v;
+    insLeave();
     for (int i = 0; i < 2; i++) {
         if (insViewObj[i])
             lv_obj_set_hidden(insViewObj[i], i != v);
@@ -703,6 +707,7 @@ void Dashboard::buildInsights()
     insAt = 0;
     for (auto &n : insNote)
         n = nullptr;
+    insMark = nullptr;
     insViewObj[0] = insViewObj[1] = insViewBtn[0] = insViewBtn[1] = insSub = nullptr;
     if (!pg)
         return;
@@ -764,19 +769,30 @@ void Dashboard::buildInsights()
     chartIn(1, 12, 84, 420, 444, "WHERE THEY ARE (FROM THEIR ADVERTS)", "WHERE THEY ARE", CYAN, 3, insRadar);
     chartIn(1, 444, 84, 504, 194, "TRAFFIC, 24 H: HOW PACKETS REACHED YOU", "TRAFFIC, 24 H", BLUE, 4, insTraffic);
     chartIn(1, 444, 290, 504, 238, "PACKET MIX AND YOUR RADIO", "PACKET MIX", VIOLET, 5, insMix);
-    // every chart opens the packets behind it: the part clicked (the mouse), or all of them (OK from the keys)
-    lv_obj_t *charts[6] = {insFlow.obj(), insHeat.obj(), insQuality.obj(), insRadar.obj(), insTraffic.obj(), insMix.obj()};
+    // every chart opens the packets behind it: the part clicked, or stepped to with the keys (insKey()); all of them when it
+    // has no parts
+    const auto charts = insCharts();
     for (int i = 0; i < 6; i++)
-        if (charts[i])
-            act(charts[i], P, [this, i] {
+        if (charts[(size_t)i])
+            act(charts[(size_t)i], P, [this, i] {
                 lv_indev_t *in = lv_indev_active(); // null: sent by the keys' OK, not a click
                 insClick(i, in ? ptX : -1, in ? ptY : -1);
             });
+    insIn = -1;
+    insMark = lv_obj_create(pg); // round the part the keys are on
+    lv_obj_remove_style_all(insMark);
+    lv_obj_set_style_border_width(insMark, std::max(2, px(2)), 0);
+    lv_obj_set_style_border_color(insMark, TEXT, 0);
+    lv_obj_set_style_radius(insMark, px(4), 0);
+    lv_obj_set_clickable(insMark, false);
+    lv_obj_set_hidden(insMark, true);
     insView(insViewNow); // the view shown before a rebuild stays shown
 }
 
 void Dashboard::renderInsights(bool force)
 {
+    if (insIn >= 0)
+        insMove(0, 0); // its data may have moved the part under the mark
     const uint32_t t = lv_tick_get();
     if (!force && (int32_t)(t - insAt) < 5000) // signed: right across the tick counter's wrap
         return;
@@ -857,6 +873,122 @@ void Dashboard::renderInsights(bool force)
         insQuality.setSf(sf);
     if (insQuality.obj())
         insQuality.set(q);
+}
+
+// ---- the keys inside a chart ----
+
+std::array<lv_obj_t *, 6> Dashboard::insCharts() const
+{
+    return {insFlow.obj(), insHeat.obj(), insQuality.obj(), insRadar.obj(), insTraffic.obj(), insMix.obj()};
+}
+
+std::vector<Dashboard::InsPart> Dashboard::insParts(int which) const
+{
+    std::vector<InsPart> v;
+    lv_obj_t *o = which >= 0 && which < 6 ? insCharts()[(size_t)which] : nullptr;
+    if (!o)
+        return v;
+    lv_area_t a;
+    lv_obj_get_coords(o, &a);
+    const int d = std::max(2, px(3));
+    std::vector<int> n; // how many points each piece has
+    for (int y = a.y1 + d / 2; y <= a.y2; y += d)
+        for (int x = a.x1 + d / 2; x <= a.x2; x += d) {
+            const ins::Pick p = insightsPickForTest(which, x, y);
+            if (p.kind == ins::Pick::NONE)
+                continue;
+            size_t i = 0; // the same part's piece this point touches
+            for (; i < v.size(); i++)
+                if (samePart(v[i].p, p) && x >= v[i].box.x1 - 2 * d && x <= v[i].box.x2 + 2 * d && y <= v[i].box.y2 + 2 * d)
+                    break;
+            if (i == v.size())
+                v.push_back({p, {x, y, x, y}, x, y}), n.push_back(0);
+            lv_area_t &b = v[i].box;
+            b.x1 = std::min(b.x1, x), b.x2 = std::max(b.x2, x), b.y2 = std::max(b.y2, y);
+            n[i]++;
+            if (std::abs(x - (b.x1 + b.x2) / 2) + std::abs(y - (b.y1 + b.y2) / 2) < std::abs(v[i].x - (b.x1 + b.x2) / 2) + std::abs(v[i].y - (b.y1 + b.y2) / 2))
+                v[i].x = x, v[i].y = y;
+        }
+    // a part in two pieces (a slice of the ring, and its line in the list): the wide, box-like one stands for it
+    auto full = [&](size_t i) { return (double)n[i] * d * d / (v[i].box.y2 - v[i].box.y1 + d); };
+    std::vector<InsPart> r;
+    for (size_t i = 0; i < v.size(); i++) {
+        bool best = true;
+        for (size_t k = 0; k < v.size() && best; k++)
+            best = k == i || !samePart(v[i].p, v[k].p) || full(i) > full(k) || (full(i) == full(k) && i < k);
+        if (best)
+            r.push_back(v[i]);
+    }
+    for (InsPart &p : r)
+        p.box = {p.box.x1 - d, p.box.y1 - d, p.box.x2 + d, p.box.y2 + d};
+    return r;
+}
+
+// to the next part that way (0, 0: the same one, where it is now)
+void Dashboard::insMove(int dx, int dy)
+{
+    const auto v = insParts(insIn);
+    if (v.empty())
+        return insLeave();
+    int at = -1;
+    size_t near = 0; // gone: the one now nearest to where it was
+    auto off = [&](const InsPart &p) { return std::labs((long)p.x - insPart.x) + std::labs((long)p.y - insPart.y); };
+    for (size_t i = 0; i < v.size(); i++) {
+        if (samePart(v[i].p, insPart.p))
+            at = (int)i;
+        if (off(v[i]) < off(v[near]))
+            near = i;
+    }
+    insPart = v[at >= 0 ? (size_t)at : near];
+    if (dx || dy) {
+        std::vector<lv_area_t> boxes;
+        for (const InsPart &p : v)
+            boxes.push_back(p.box);
+        if (const int to = towards(boxes, insPart.box, dx, dy); to >= 0)
+            insPart = v[(size_t)to];
+    }
+    lv_obj_set_pos(insMark, insPart.box.x1, insPart.box.y1);
+    lv_obj_set_size(insMark, lv_area_get_width(&insPart.box), lv_area_get_height(&insPart.box));
+    lv_obj_set_hidden(insMark, false);
+    insText(insSub, "Arrows pick a part, OK opens its packets, ESC lets go.");
+}
+
+void Dashboard::insLeave()
+{
+    if (insIn < 0)
+        return;
+    insIn = -1;
+    lv_obj_set_hidden(insMark, true);
+    insText(insSub, kViewSub[insViewNow]);
+}
+
+bool Dashboard::insKey(Key k)
+{
+    const auto charts = insCharts();
+    if (insIn >= 0 && (!focused || focused != charts[(size_t)insIn])) // the highlight went elsewhere: so do the keys
+        insLeave();
+    if (insIn < 0) {
+        const auto it = std::find(charts.begin(), charts.end(), focused);
+        if (k != K_OK || !focused || it == charts.end() || insParts((int)(it - charts.begin())).empty())
+            return false; // (nothing in it to step over: OK opens the page as it does anywhere)
+        insIn = (int)(it - charts.begin()), insPart = InsPart();
+        insMove(0, 0);
+        return true;
+    }
+    switch (k) {
+    case K_LEFT: insMove(-1, 0); return true;
+    case K_RIGHT: insMove(1, 0); return true;
+    case K_UP: insMove(0, -1); return true;
+    case K_DOWN: insMove(0, 1); return true;
+    case K_OK: {
+        const int which = insIn;
+        insMove(0, 0);
+        insClick(which, insPart.x, insPart.y);
+        return true;
+    }
+    case K_BACK: insLeave(); return true;
+    default: return false;
+    }
 }
 
 // ---- a click on a chart: the packets behind the part clicked ----

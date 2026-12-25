@@ -185,6 +185,11 @@ class Dashboard
     const PkFilter &packetsFilterForTest() const { return pkF; }
     size_t packetsListedForTest() const { return pkList.size(); }
     void insightsClickForTest(int which, int x, int y) { insClick(which, x, y); }
+    void focusForTest(int which) { focus(insCharts()[(size_t)which]); }
+    std::string insPartForTest() const // the part the keys are on, "" when they aren't in a chart
+    {
+        return insIn < 0 ? "" : std::to_string(insPart.p.kind) + "/" + std::to_string(insPart.p.index) + "/" + std::to_string(insPart.p.hour) + "/" + std::to_string(insPart.p.layer) + "/" + insPart.p.key;
+    }
     ins::Pick insightsPickForTest(int which, int x, int y) const;
 
     // for tests only: open Insights, and whether its three charts each hold an object on the screen being shown
@@ -307,6 +312,8 @@ class Dashboard
     void focus(lv_obj_t *o);
     void moveFocus(int dx, int dy);
     void stepFocus(int dir);
+    // of boxes, the nearest one from the box at in a direction (moveFocus()'s way of choosing); -1 none
+    static int towards(const std::vector<lv_area_t> &v, const lv_area_t &from, int dx, int dy);
     // a list longer than its rows scrolls under a highlight kept on its first or last one: -1 up, 1 down, 0 neither
     int listEdge(Key k, const lv_obj_t *top, const lv_obj_t *bottom, int first, int rows, int total) const;
     std::vector<lv_obj_t *> candidates() const;
@@ -453,6 +460,21 @@ class Dashboard
     int insViewNow = 0;
     lv_obj_t *insViewObj[2] = {}, *insViewBtn[2] = {}, *insSub = nullptr;
     void insClick(int which, int x, int y); // a chart clicked at x, y (-1: OK from the keys): its packets
+    // the keys inside a chart: OK on it enters, the arrows step over its parts (a mark round the one picked), OK opens
+    // that part's packets, ESC leaves. The parts are found by asking the chart's pick() all over it
+    struct InsPart {
+        ins::Pick p;
+        lv_area_t box;
+        int x = 0, y = 0; // a point on it
+    };
+    std::vector<InsPart> insParts(int which) const;
+    bool insKey(Key k);
+    void insMove(int dx, int dy);
+    void insLeave();
+    std::array<lv_obj_t *, 6> insCharts() const;
+    int insIn = -1; // the chart the keys are in
+    InsPart insPart;
+    lv_obj_t *insMark = nullptr;
     std::vector<std::string> insFlowKeys;   // the flow's senders as node keys ("" for Others), as last handed in
     ins::Flow insFlowData;                  // and the flow itself
     ins::RadarChart insRadar;

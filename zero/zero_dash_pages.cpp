@@ -342,6 +342,22 @@ std::vector<lv_obj_t *> Dashboard::candidates() const
     return v;
 }
 
+int Dashboard::towards(const std::vector<lv_area_t> &v, const lv_area_t &f, int dx, int dy)
+{
+    const int fx = (f.x1 + f.x2) / 2, fy = (f.y1 + f.y2) / 2;
+    int best = -1;
+    long bestScore = LONG_MAX;
+    for (size_t i = 0; i < v.size(); i++) {
+        const lv_area_t &a = v[i];
+        const int cx = (a.x1 + a.x2) / 2, cy = (a.y1 + a.y2) / 2;
+        const bool overlap = dx ? a.y1 <= f.y2 && a.y2 >= f.y1 : a.x1 <= f.x2 && a.x2 >= f.x1;
+        const long along = dx ? (long)(cx - fx) * dx : (long)(cy - fy) * dy, side = overlap ? 0 : std::labs((long)(dx ? cy - fy : cx - fx));
+        if (along > 0 && along + 2 * side < bestScore)
+            bestScore = along + 2 * side, best = (int)i;
+    }
+    return best;
+}
+
 // the nearest control in the direction pressed: along that way counts once, off to the side twice (overlapping
 // columns or rows count as straight ahead), so rows of a list and tiles in a grid move the way the eye expects
 void Dashboard::moveFocus(int dx, int dy)
@@ -357,33 +373,12 @@ void Dashboard::moveFocus(int dx, int dy)
     }
     lv_area_t f;
     lv_obj_get_coords(focused, &f);
-    const int fx = (f.x1 + f.x2) / 2, fy = (f.y1 + f.y2) / 2;
-    lv_obj_t *best = nullptr;
-    long bestScore = LONG_MAX;
-    for (lv_obj_t *o : v) {
-        if (o == focused)
-            continue;
-        lv_area_t a;
-        lv_obj_get_coords(o, &a);
-        const int cx = (a.x1 + a.x2) / 2, cy = (a.y1 + a.y2) / 2;
-        long along, side;
-        if (dx) {
-            along = (long)(cx - fx) * dx;
-            const bool overlap = a.y1 <= f.y2 && a.y2 >= f.y1;
-            side = overlap ? 0 : std::labs((long)(cy - fy));
-        } else {
-            along = (long)(cy - fy) * dy;
-            const bool overlap = a.x1 <= f.x2 && a.x2 >= f.x1;
-            side = overlap ? 0 : std::labs((long)(cx - fx));
-        }
-        if (along <= 0)
-            continue;
-        const long score = along + 2 * side;
-        if (score < bestScore)
-            bestScore = score, best = o;
-    }
-    if (best)
-        focus(best);
+    std::vector<lv_area_t> at(v.size());
+    for (size_t i = 0; i < v.size(); i++)
+        lv_obj_get_coords(v[i], &at[i]);
+    const int best = towards(at, f, dx, dy); // (never the one it is on: that is no way along)
+    if (best >= 0)
+        focus(v[(size_t)best]);
 }
 
 void Dashboard::stepFocus(int dir) // TAB: reading order, top to bottom, left to right
@@ -428,7 +423,7 @@ int Dashboard::listEdge(Key k, const lv_obj_t *top, const lv_obj_t *bottom, int 
 
 void Dashboard::key(Key k)
 {
-    if (!scr || (page == P_TEAM && teamKey(k)) || (page == P_REACH && reachKey(k)))
+    if (!scr || (page == P_TEAM && teamKey(k)) || (page == P_REACH && reachKey(k)) || (page == P_INSIGHTS && insKey(k)))
         return;
     const bool onChart = focused && (focused == ui.mcRate || focused == ui.mtRate || focused == ndChart);
     const int which = focused == ui.mcRate ? 0 : focused == ui.mtRate ? 1 : 2;
@@ -613,6 +608,7 @@ void Dashboard::show(int p, bool remember)
         chartNote(0), chartNote(1);
     }
     page = p;
+    insLeave();
     for (int i = 0; i < P_COUNT; i++)
         if (pageObj[i]) {
             if (i == p)
@@ -1425,7 +1421,7 @@ void Dashboard::renderNode(uint32_t now)
         }
     } else {
         d.push_back({"Hops, last packet", n && n->hops >= 0 ? (n->hops ? num("%.0f", n->hops) : std::string("direct")) : "-"});
-        d.push_back({"Message route", known ? (c.pathLen < 0 ? "none yet (flood)" : c.pathLen == 0 ? "direct" : num("%.0f hops", c.pathLen)) : "-"});
+        d.push_back({"Message route", known ? (c.pathLen < 0 ? "none yet (flood)" : c.pathLen == 0 ? "direct" : num(c.pathLen == 1 ? "%.0f hop" : "%.0f hops", c.pathLen)) : "-"});
         if (known) {
             snprintf(b, sizeof(b), "%02x%02x%02x%02x%02x%02x", c.key[0], c.key[1], c.key[2], c.key[3], c.key[4], c.key[5]);
             d.push_back({"Key", b});
@@ -1536,6 +1532,7 @@ void Dashboard::buildMsgs()
         lv_obj_set_style_border_width(l, 1, LV_STATE_CHECKED);
         lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
         dashLines(l);
+        lv_obj_set_height(l, lv_obj_get_style_height(l, LV_PART_MAIN) + 2); // the chosen one has a border
         lv_obj_add_style(l, &stOn, LV_STATE_CHECKED);
         act(l, P, [this, i] {
             if ((size_t)(mFirst + i) < mChats.size()) {
@@ -1638,8 +1635,15 @@ void Dashboard::renderMsgs(bool force)
             continue;
         }
         const ChatItem &c = mChats[at];
-        std::string t = c.unread ? std::to_string(c.unread) + " new  " : std::string();
-        t += screenText(c.title, 40) + "   " + agoText(now, c.last);
+        const std::string head = c.unread ? std::to_string(c.unread) + " new  " : std::string(), age = "   " + agoText(now, c.last);
+        std::string t;
+        lv_point_t sz;
+        for (size_t max = 40; max >= 8; max -= 2) { // a long name is cut, so its age always shows
+            t = head + screenText(c.title, max) + age;
+            lv_text_get_size(&sz, ins::tvText(t.c_str(), fList).c_str(), fList, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+            if (sz.x <= px(290 - 8))
+                break;
+        }
         setTxt(l, t.c_str());
         lv_obj_set_style_text_color(l, c.unread ? AMBER : c.mt ? GREEN : CYAN, 0);
         setOn(l, mHave && sameChat(c.key, mShown));
