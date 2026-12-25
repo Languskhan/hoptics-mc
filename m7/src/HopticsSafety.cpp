@@ -127,8 +127,8 @@ void schedLoad() {
   Preferences p;
   if (!p.begin("hxsched", true)) return;
   const int d = p.getChar("day", -1), h = p.getChar("hour", 0);
-  hxp::TzPlan tz;
-  const bool has_tz = p.getBytesLength("tz") == sizeof(tz) && p.getBytes("tz", &tz, sizeof(tz)) == sizeof(tz);
+  hxp::TzPlan tz;   // "tz1": the plan's layout version is in the key name, so a changed layout is never misread
+  const bool has_tz = p.isKey("tz1") && p.getBytesLength("tz1") == sizeof(tz) && p.getBytes("tz1", &tz, sizeof(tz)) == sizeof(tz);
   p.end();
   if (d >= 0 && d <= 6 && h >= 0 && h <= 23) { sched_day = d; sched_hour = h; }
   if (has_tz && tz.n <= hxp::kTzChanges) { sched_tz = tz; sched_local = true; }   // tzOffsetAt bounds the rest
@@ -144,8 +144,8 @@ bool schedSet(int day, int hour, const char* tz) {
   if (!p.begin("hxsched", false)) return false;
   p.putChar("day", (int8_t)day);
   p.putChar("hour", (int8_t)hour);
-  if (local) p.putBytes("tz", &plan, sizeof(plan));
-  else p.remove("tz");
+  if (local) p.putBytes("tz1", &plan, sizeof(plan));
+  else if (p.isKey("tz1")) p.remove("tz1");
   p.end();
   sched_day = day;
   sched_hour = hour;

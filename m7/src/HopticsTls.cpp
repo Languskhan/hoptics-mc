@@ -156,6 +156,7 @@ struct Sess {
   uint32_t at;           // last time anything moved
   bool hdr_done;         // the current reply's header has gone to the browser
   bool keep;             // ... and it lets the browser's connection stay open
+  uint32_t owe;          // body bytes of the current reply still to come (keep-alive replies: from Content-Length)
   uint16_t hlen;
   char hdr[kHdrMax];     // the current reply's header, gathered until it ends
   mbedtls_ssl_context ssl;
@@ -219,7 +220,17 @@ bool sendAll(Sess& s, const uint8_t* b, size_t n) {   // to the browser
   return true;
 }
 
-void newReply(Sess& s) { s.hdr_done = false; s.keep = false; s.hlen = 0; }
+void newReply(Sess& s) { s.hdr_done = false; s.keep = false; s.owe = 0; s.hlen = 0; }
+
+// body bytes of a keep-alive reply: counted against its Content-Length; more than promised drops the connection
+bool body(Sess& s, const uint8_t* b, size_t n) {
+  if (!n) return true;
+  if (s.keep) {
+    if (n > s.owe) return false;
+    s.owe -= (uint32_t)n;
+  }
+  return sendAll(s, b, n);
+}
 
 // a piece of the web server's reply: the header is gathered and rewritten, the rest passes straight on
 bool toBrowser(Sess& s, const uint8_t* b, size_t n) {
@@ -247,13 +258,13 @@ bool toBrowser(Sess& s, const uint8_t* b, size_t n) {
       continue;
     }
     static char out[kHdrMax + 64];
-    const size_t ol = hxp::rewriteHeader(s.hdr, end, out, sizeof(out), &s.keep);
-    if (!ol) s.keep = false;
+    const size_t ol = hxp::rewriteHeader(s.hdr, end, out, sizeof(out), &s.keep, &s.owe);
+    if (!ol) { s.keep = false; s.owe = 0; }
     if (!(ol ? sendAll(s, (const uint8_t*)out, ol) : sendAll(s, (const uint8_t*)s.hdr, end))) return false;
     s.hdr_done = true;
-    if (rest && !sendAll(s, (const uint8_t*)s.hdr + end, rest)) return false;
+    if (!body(s, (const uint8_t*)s.hdr + end, rest)) return false;
   }
-  return !n || sendAll(s, b, n);
+  return body(s, b, n);
 }
 
 // moves what's waiting each way; false when the connection is finished
@@ -264,8 +275,9 @@ bool pump(Sess& s) {
     const int r = mbedtls_ssl_read(&s.ssl, buf, sizeof(buf));
     if (r == MBEDTLS_ERR_SSL_WANT_READ || r == MBEDTLS_ERR_SSL_WANT_WRITE) break;
     if (r <= 0) return false;      // closed, or an error
-    // the browser's next request: browsers don't pipeline, so the last reply is complete and its connection done
-    if (s.up >= 0 && s.hdr_done && s.keep) { lwip_close(s.up); s.up = -1; }
+    // a keep-alive reply still owed bytes and the browser sent more: out of step (or an early reply to a request
+    // whose body is still coming), so drop the connection rather than pass those bytes on as a new request
+    if (s.up >= 0 && s.hdr_done && s.keep) return false;
     if (s.up < 0) {
       s.up = openUpstream();
       if (s.up < 0) { fail("couldn't reach the web page", 0); return false; }
@@ -284,17 +296,17 @@ bool pump(Sess& s) {
   for (int i = 0; i < 8 && s.up >= 0; i++) {   // node -> browser
     const int r = lwip_recv(s.up, buf, sizeof(buf), 0);
     if (r < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) break;
-    if (r == 0) {   // the web server finished this reply
-      if (!s.hdr_done) return false;   // cut off inside the header (it's passed on only once whole): drop
-      lwip_close(s.up);
-      s.up = -1;
-      s.at = millis();
-      if (!s.keep) return false;   // a reply of unknown length ends when the connection does
-      break;
+    if (r == 0) {   // the web server closed before the reply was complete (or a reply of unknown length ended)
+      return false;   // cut off: closing tells the browser at once instead of leaving it waiting
     }
     if (r < 0) return false;
     if (!toBrowser(s, buf, (size_t)r)) return false;
     moved = true;
+    if (s.hdr_done && s.keep && !s.owe) {   // the whole reply has gone: the next browser bytes are a new request
+      lwip_close(s.up);
+      s.up = -1;
+      break;
+    }
   }
   if (moved) s.at = millis();
   return millis() - s.at < (s.up < 0 ? kKeepMs : kIdleMs);
@@ -359,6 +371,7 @@ void task(void*) {
       for (int i = 0; i < kSess; i++) {
         const Sess& c = sess[i];
         if (!c.used || !c.ready || c.up >= 0) continue;
+        if (FD_ISSET(c.fd, &rd) || mbedtls_ssl_get_bytes_avail(&c.ssl)) continue;   // its next request is already here
         const uint32_t age = millis() - c.at;
         if (v < 0 || age > oldest) { v = i; oldest = age; }
       }

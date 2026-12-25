@@ -336,12 +336,17 @@ inline bool hasWord(const char* l, size_t n, const char* w) {   // case-insensit
 }
 
 // h[0, n) is a whole reply header (status line to the blank line). Writes it to out without its Connection and
-// Keep-Alive lines, adding keep-alive when the reply's end can be found (Content-Length or chunked) and close when
-// not. Returns the length written, 0 if it doesn't fit (the caller then passes the original on and closes).
-inline size_t rewriteHeader(const char* h, size_t n, char* out, size_t cap, bool* keep) {
+// Keep-Alive lines, adding keep-alive when the reply has one valid Content-Length (its end can then be counted:
+// *clen) and close when not (no length, chunked, two lengths, a bad number). Returns the length written, 0 if it
+// doesn't fit or isn't a whole header (the caller then passes the original on and closes). A 101 isn't rewritten:
+// it returns 0 so the caller passes it on as it is.
+inline size_t rewriteHeader(const char* h, size_t n, char* out, size_t cap, bool* keep, uint32_t* clen) {
   size_t o = 0, a = 0;
-  bool framed = false, first = true, upgrade = false;
+  bool first = true, bad = false;
+  int lengths = 0;
+  uint32_t cl = 0;
   *keep = false;
+  *clen = 0;
   while (a < n) {
     size_t b = a;
     while (b + 1 < n && !(h[b] == '\r' && h[b + 1] == '\n')) b++;
@@ -351,14 +356,22 @@ inline size_t rewriteHeader(const char* h, size_t n, char* out, size_t cap, bool
     const char* l = h + a;
     bool drop = false;
     if (first) {
-      if (len >= 12 && hasPrefix(l, len, "http/1.") && l[9] == '1' && l[10] == '0' && l[11] == '1') upgrade = true;
+      if (len < 12 || !hasPrefix(l, len, "http/1.")) return 0;
+      if (l[9] == '1' && l[10] == '0' && l[11] == '1') return 0;   // 101: leave it alone
       first = false;
     } else if (hasPrefix(l, len, "connection:") || hasPrefix(l, len, "keep-alive:")) {
       drop = true;
     } else if (hasPrefix(l, len, "content-length:")) {
-      framed = true;
-    } else if (hasPrefix(l, len, "transfer-encoding:") && hasWord(l, len, "chunked")) {
-      framed = true;
+      lengths++;
+      size_t k = 15, digits = 0;
+      uint64_t v = 0;
+      while (k < len && (l[k] == ' ' || l[k] == '\t')) k++;
+      while (k < len && l[k] >= '0' && l[k] <= '9' && digits < 11) { v = v * 10 + (uint64_t)(l[k] - '0'); k++; digits++; }
+      while (k < len && (l[k] == ' ' || l[k] == '\t')) k++;
+      if (!digits || k != len || v > 0xFFFFFFFFULL) bad = true;
+      else cl = (uint32_t)v;
+    } else if (hasPrefix(l, len, "transfer-encoding:")) {
+      bad = true;   // chunked or anything else: the end can't be counted here, so close after it
     }
     if (!drop) {
       if (o + len + 2 > cap) return 0;
@@ -369,9 +382,12 @@ inline size_t rewriteHeader(const char* h, size_t n, char* out, size_t cap, bool
     }
     a = b + 2;
   }
-  *keep = framed && !upgrade;
-  static const char ka[] = "Connection: keep-alive\r\nKeep-Alive: timeout=15\r\n\r\n", cl[] = "Connection: close\r\n\r\n";
-  const char* tail = *keep ? ka : cl;
+  if (first) return 0;   // no status line
+  *keep = lengths == 1 && !bad;
+  *clen = *keep ? cl : 0;
+  // the node closes a waiting connection after 15 s; tell the browser 10 so it never reuses one being closed
+  static const char ka[] = "Connection: keep-alive\r\nKeep-Alive: timeout=10\r\n\r\n", cs[] = "Connection: close\r\n\r\n";
+  const char* tail = *keep ? ka : cs;
   const size_t tl = strlen(tail);
   if (o + tl > cap) return 0;
   memcpy(out + o, tail, tl);

@@ -1,7 +1,7 @@
 Hoptics M7 0.6.8: incremental history and DM polling, Leaflet served from the node, local-time weekly restart, tidy node names
 
 diff --git a/src/helpers/esp32/WebConfigServer.cpp b/src/helpers/esp32/WebConfigServer.cpp
-index 08607b2..a3aa103 100644
+index 08607b2..c34cfb2 100644
 --- a/src/helpers/esp32/WebConfigServer.cpp
 +++ b/src/helpers/esp32/WebConfigServer.cpp
 @@ -793,6 +793,9 @@ void WebConfigServer::registerRoutes() {
@@ -9,8 +9,8 @@ index 08607b2..a3aa103 100644
    _server->on("/api/portal/exit", HTTP_POST, [](AsyncWebServerRequest* r) { dispatchRequest(r, &WebConfigServer::handlePortalExit); });
  #ifdef HOPTICS_M7
 +  // before "/hoptics": a handler for /x also takes /x/anything
-+  _server->on("/hoptics/leaflet.js", HTTP_GET, [](AsyncWebServerRequest* r) { dispatchRequest(r, &WebConfigServer::handleHxLeafletJs); });
-+  _server->on("/hoptics/leaflet.css", HTTP_GET, [](AsyncWebServerRequest* r) { dispatchRequest(r, &WebConfigServer::handleHxLeafletCss); });
++  _server->on("/hoptics/leaflet-1.9.4.js", HTTP_GET, [](AsyncWebServerRequest* r) { dispatchRequest(r, &WebConfigServer::handleHxLeafletJs); });
++  _server->on("/hoptics/leaflet-1.9.4.css", HTTP_GET, [](AsyncWebServerRequest* r) { dispatchRequest(r, &WebConfigServer::handleHxLeafletCss); });
    _server->on("/hoptics", HTTP_GET, [](AsyncWebServerRequest* r) { dispatchRequest(r, &WebConfigServer::handleHxPage); });
    _server->on("/api/hx", HTTP_GET, [](AsyncWebServerRequest* r) { dispatchRequest(r, &WebConfigServer::handleHxData); });
    _server->on("/metrics", HTTP_GET, [](AsyncWebServerRequest* r) { dispatchRequest(r, &WebConfigServer::handleHxMetrics); });
@@ -37,7 +37,7 @@ index 08607b2..a3aa103 100644
 +static void hxSendAsset(AsyncWebServerRequest* req, const char* type, const uint8_t* gz, size_t len) {
 +  AsyncWebServerResponse* res = req->beginResponse(200, type, gz, len);
 +  res->addHeader("Content-Encoding", "gzip");
-+  res->addHeader("Cache-Control", "public, max-age=604800, immutable");
++  res->addHeader("Cache-Control", "public, max-age=604800, immutable");   // the version is in the URL
 +  hxSecurityHeaders(res);
 +  req->send(res);
 +}

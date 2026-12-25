@@ -7,7 +7,7 @@
 <title>Hoptics</title>
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https://raw.githubusercontent.com; form-action 'self'; base-uri 'none'; object-src 'none'">
 <meta name="referrer" content="no-referrer">
-<link rel="stylesheet" href="/hoptics/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="anonymous">
+<link rel="stylesheet" href="/hoptics/leaflet-1.9.4.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="anonymous">
 <style>
 :root{--text:#eef3f8;--dim:#9aa7b4;--faint:rgba(255,255,255,.08);--glass:rgba(16,24,34,.52);--glass2:rgba(24,34,46,.62);--edge:rgba(255,255,255,.12);
 --cyan:#3fd6e0;--green:#46e08a;--violet:#a78bfa;--blue:#5b9dff;--amber:#f4b740;--orange:#f0883e;--red:#ff6b6b;--pink:#f778ba;
@@ -591,7 +591,7 @@ background:rgba(30,42,54,.85);color:var(--text);cursor:pointer;opacity:0;transit
       <label>Only packets heard within <select id="lkhops"><option value="0" selected>0 hops (direct)</option><option value="1">1 hop</option><option value="2">2 hops</option><option value="3">3 hops</option></select></label></div>
     <p class="dim" style="font-size:12px;margin:4px 0 8px">The share is time this node may spend putting link traffic on the air, over the last hour. Remember every repeater that hears it repeats it, so the mesh as a whole carries several times this.</p>
     <div class="row"><b>Carry</b><label><input type="checkbox" id="lkt5" checked> Channel messages</label><label><input type="checkbox" id="lkt2"> Direct messages (with their acks and paths)</label><label><input type="checkbox" id="lkt4"> Adverts</label></div>
-    <div class="row"><input id="lkkey" type="password" maxlength="64" spellcheck="false" placeholder="Link key: 64 hex characters, the same on both ends (blank keeps the saved one)" style="flex:1" class="mono" autocomplete="off"><button class="b" id="lkshow" type="button">Show</button><button class="b" id="lkgen">Make a key</button></div>
+    <div class="row"><input id="lkkey" type="password" maxlength="64" spellcheck="false" autocomplete="new-password" placeholder="Link key: 64 hex characters, the same on both ends (blank keeps the saved one)" style="flex:1" class="mono"><button class="b" id="lkshow" type="button">Show</button><button class="b" id="lkgen">Make a key</button></div>
     <div class="row"><button class="b" id="lkon">Turn on… (for 24 hours)</button><button class="b" id="lkoff">Turn off</button><button class="b" id="lkrepair" title="Forget the paired node, so the next one with the key can link">Pair again</button><span id="lkmsg" class="dim" style="font-size:13px"></span></div></div>
   <div class="card glass"><h3>Regional feed</h3>
     <div class="row"><span class="dim" id="fdnote">What every observer in your area uploaded, from your regional analyzer.</span><span class="sp"></span><label><input type="checkbox" id="fdmine"> Only packets this node also heard</label></div>
@@ -703,7 +703,7 @@ background:rgba(30,42,54,.85);color:var(--text);cursor:pointer;opacity:0;transit
 </main>
 </div>
 <div id="modal"><div id="mbox" class="glass"><button class="b" id="mclose">Close</button><div id="mbody2"></div></div></div>
-<script src="/hoptics/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"></script>
+<script src="/hoptics/leaflet-1.9.4.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"></script>
 <script src="hx-shared.js"></script>
 <script>
 "use strict";
@@ -826,7 +826,7 @@ const TYPES=["Request","Response","Direct message","Ack","Advert","Channel messa
 const TCOL=["#a78bfa","#a78bfa","#5b9dff","#b8c2cc","#46e08a","#3fd6e0","#3fd6e0","#f0883e","#f4b740","#f778ba","#9aa7b4","#f0883e","#999","#999","#999","#999"];
 const ADV=["Node","Companion","Repeater","Room","Sensor"];
 const ROUTE=["Flood (scoped)","Flood","Direct","Direct (scoped)"];
-const S={stats:null,self:null,nodes:[],nbrs:[],hist:[],pk:[],seq:0,upAt:0,paused:false,repeat:null,region:[],regionInfo:null};
+const S={gen:0,stats:null,self:null,nodes:[],nbrs:[],hist:[],pk:[],seq:0,upAt:0,paused:false,repeat:null,region:[],regionInfo:null};
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const nowEpoch=()=>Math.floor(Date.now()/1000);
@@ -911,7 +911,7 @@ function tickFill(){const st=S.stats;if(!st)return null;const air=airLastHour(),
         tr.style.transform=`translate3d(${TK.x.toFixed(1)}px,0,0)`}}
     requestAnimationFrame(frame)}requestAnimationFrame(frame)})();
 setInterval(()=>{$("clock").textContent=new Date().toLocaleTimeString([],{hour:"2-digit",minute:"2-digit",second:"2-digit"})},1000);
-function fromNode(p){if(!p[7]||p[3]===5||p[3]===6)return null;if(ownPacket(p)){const me=selfKeys(),k=me.find(n=>n.id.startsWith(pfx(p[7])));if(k||me[0])return k||me[0]}return nodeByPrefix(pfx(p[7]))}
+function fromNode(p){if(!p[7]||p[3]===5||p[3]===6)return null;if(ownPacket(p)){const k=selfKeys().find(n=>n.id.startsWith(pfx(p[7])));if(k)return k}return nodeByPrefix(pfx(p[7]))}
 function fromText(p){if(!p[7])return"";if(p[3]===5||p[3]===6)return chanName(p[7]);const n=fromNode(p);return n&&n.name?n.name:pfx(p[7]).toUpperCase()}
 // new packets: lamps, the background mesh, and the ticker (adverts, sent floods and anything unusual; channel messages come from the chat)
 function onPackets(list){list.forEach(p=>{if(p[2])flash("tx");else{flash("rx");if(p[3]===4)flash("adv")}});
@@ -1045,9 +1045,9 @@ let schedRead=false;async function readSched(){if(schedRead)return;schedRead=tru
   if(j.day<0){$("sday").value="-1";$("smsg").textContent="Off.";return}
   let day=j.day,hour=j.hour;
   if(!j.local){const u=new Date();u.setUTCHours(j.hour,0,0,0);u.setUTCDate(u.getUTCDate()+((j.day-u.getUTCDay()+7)%7));day=u.getDay();hour=u.getHours();
-    if(!S.viewer)await saveSched(day,hour)}   // saved by an older version in UTC: keep the same local time, now with the plan
-  else if(!S.viewer&&j.until&&j.until<Date.now()/1000+60*86400)await saveSched(day,hour);   // plan running out: renew it
-  $("sday").value=String(day);$("shour").value=String(hour);$("smsg").textContent="Restarts every "+$("sday").selectedOptions[0].text+" at "+$("shour").selectedOptions[0].text+", your local time (daylight saving included)."}catch(e){schedRead=false}}
+    if(!S.viewer&&!(await saveSched(day,hour)||{error:1}).error)j.local=true}   // saved by an older version in UTC: keep the same local time, now with the plan
+  else if(!S.viewer&&j.until&&j.until<Date.now()/1000+60*86400)await saveSched(day,hour);   // plan running out: renew it (in this browser's zone)
+  $("sday").value=String(day);$("shour").value=String(hour);$("smsg").textContent="Restarts every "+$("sday").selectedOptions[0].text+" at "+$("shour").selectedOptions[0].text+(j.local?", local time in this browser's zone (daylight saving included). Save it from a browser in the node's own time zone.":" (UTC, as saved by an older version: press Save to switch to local time).")}catch(e){schedRead=false}}
 $("ssave").onclick=async()=>{const day=+$("sday").value,hour=+$("shour").value;const e=await saveSched(day,hour);if(!e)return;
   $("smsg").textContent=!e.error?(day<0?"Off.":"Saved: every "+$("sday").selectedOptions[0].text+" at "+$("shour").selectedOptions[0].text+", your local time."):"Not saved: "+e.error};
 // viewer password (admin)
@@ -1108,7 +1108,7 @@ function selfKeys(){const a=[];if(S.self&&S.self.id)a.push({id:S.self.id.toLower
   if(S.dm&&S.dm.on&&S.dm.pub)a.push({id:S.dm.pub.toLowerCase(),name:S.dm.name||"Chat identity",type:1,self:1});return a}
 let nbpCache=new Map(),nbpKey="";
 function nodeByPrefix(h,mode){h=String(h||"").toLowerCase();if(!h)return undefined;
-  const key=S.nodes.length+"|"+S.region.length+"|"+S.nbrs.length+"|"+(S.self&&S.self.id)+"|"+(S.dm&&S.dm.on&&S.dm.pub)+"|"+(S.nodes[0]&&S.nodes[0].seen);
+  const key=S.gen+"|"+(S.dm&&S.dm.on&&S.dm.pub);
   if(key!==nbpKey){nbpCache=new Map();nbpKey=key}const ck=h+"|"+(mode||"");if(nbpCache.has(ck))return nbpCache.get(ck);
   const pick=(list,why)=>{if(!list.length)return null;const n=list[0];return list.length>1||why?{...n,name:n.name?n.name+" ?":n.name,guess:why||"shared",also:list.length-1}:n};
   let r=null;const me=selfKeys().filter(n=>n.id.startsWith(h));
@@ -1120,15 +1120,16 @@ function nodeByPrefix(h,mode){h=String(h||"").toLowerCase();if(!h)return undefin
   if(!r&&me.length)r=me[0];
   if(!r)r=pick(S.region.filter(n=>n.id.startsWith(h)).sort((a,b)=>(b.type===2)-(a.type===2)||b.relays-a.relays),"region");
   r=r||undefined;nbpCache.set(ck,r);return r}
-// the sender of a packet this node sent, or heard back after sending: this node (or its chat identity)
-function ownPacket(p){return p[2]||S.txh&&S.txh.has(p[10])}
+// a packet that started at this node (sent with no hops yet: repeats of others' floods carry hops), or a copy of one
+// heard back; the sender is then this node's key that matches the packet's source byte
+function ownPacket(p){return p[2]&&p[5]===0||!!(S.txh&&S.txh.has(p[10]))}
 const pfx=b=>b.toString(16).padStart(2,"0");
 async function pollStats(){try{const j=await api("/api/stats");if(j.uptime_s!==undefined){const ok=(j.slots||[]).reduce((a,x)=>a+(x.ok||0),0),er=(j.slots||[]).reduce((a,x)=>a+(x.err||0),0);
     if(S.stats){if(ok>S.mqOk)flash("mq");if(er>S.mqErr){flash("al");tick("MQTT","An upload to an MQTT server failed","#ff5b5b")}}S.mqOk=ok;S.mqErr=er;S.stats=j;S.okAt=Date.now()}}catch(e){}}
-async function pollSelf(){try{S.self=await api("/api/hx?k=self");brandUI()}catch(e){}}
+async function pollSelf(){try{S.self=await api("/api/hx?k=self");S.gen++;brandUI()}catch(e){}}
 async function pollNodes(){try{const j=await api("/api/hx?k=nodes");
   if(S.nodeIds){for(const n of j.nodes)if(!S.nodeIds.has(n.id)){flash("adv");tick("NEW NODE",`${n.name||n.id.slice(0,8)} · ${TYPE_NAME[n.type]||"node"} · ${n.hops?n.hops+" hops":"direct"}`,"#a78bfa")}}
-  S.nodeIds=new Set(j.nodes.map(n=>n.id));S.nodes=j.nodes;S.nbrs=j.nbrs}catch(e){}}
+  S.nodeIds=new Set(j.nodes.map(n=>n.id));S.nodes=j.nodes;S.nbrs=j.nbrs;S.gen++}catch(e){}}
 // Areas from the regional analyzer: each region node goes to the nearest area centre (within 150 km), and the map
 // shows only the areas ticked. Remembered in this browser.
 S.areas=[];let areaOff=new Set();try{areaOff=new Set(JSON.parse(localStorage.getItem("hx.areaoff")||"[]").filter(x=>typeof x==="string"&&/^[A-Z0-9?]{1,4}$/.test(x)))}catch(e){}
@@ -1143,7 +1144,7 @@ function saveAreas(){try{localStorage.setItem("hx.areaoff",JSON.stringify([...ar
 $("areas").onchange=e=>{const c=e.target.dataset&&e.target.dataset.area;if(!c)return;if(e.target.checked)areaOff.delete(c);else areaOff.add(c);saveAreas();renderMapNodes(false)};
 async function pollRegion(){try{let all=[],from=0,info=null,areas=null;for(let n=0;n<15;n++){const j=await api("/api/hx?k=region&from="+from);info=j;if(!from)areas=j.areas||[];
     all.push(...j.nodes.map(r=>({id:r[0],type:r[1],lat:r[2],lon:r[3],seen:r[4],relays:r[5],name:r[6],region:1})));from+=j.nodes.length;if(!j.nodes.length||from>=j.count)break}
-  setAreas(areas||[],all);S.region=all;S.regionInfo=info&&{count:info.count,age:info.age,err:info.err,src:info.src||""};if(mapReady)renderMapNodes(false)}catch(e){}}
+  setAreas(areas||[],all);S.region=all;S.gen++;S.regionInfo=info&&{count:info.count,age:info.age,err:info.err,src:info.src||""};if(mapReady)renderMapNodes(false)}catch(e){}}
 // History: all of it once, then only the newer samples (the node can hold 30 days, ~300 KB: fetching that every
 // minute kept the node busy). Starts over if the node's history was cleared; drops what the node trimmed.
 async function pollHist(){try{const H=S.hist,last=H.length?H[H.length-1][0]:0;
@@ -1155,7 +1156,7 @@ async function pollHist(){try{const H=S.hist,last=H.length?H[H.length-1][0]:0;
   let all=[],from=0;for(let n=0;n<40;n++){const j=await api("/api/hx?k=history&from="+from);all.push(...j.s);from+=j.s.length;if(!j.s.length||from>=j.count)break}S.hist=all;S.rows=deltas(all)}catch(e){}}
 async function pollPk(){if(S.paused)return;
   try{for(let n=0;n<8;n++){const j=await api("/api/hx?k=packets&since="+S.seq);if(j.seq<S.seq){S.pk=[];S.seq=0;continue}
-    {const est=Date.now()/1000-j.now;S.upAt=!S.upAt||Math.abs(est-S.upAt)>30?est:Math.min(S.upAt,est)}S.txh=S.txh||new Set();for(const q of j.p)if(q[2]&&q[10]){S.txh.add(q[10]);if(S.txh.size>500)S.txh.delete(S.txh.values().next().value)}S.pk.push(...j.p);if(S.seq&&j.p.length)safe(()=>onPackets(j.p));S.seq=j.p.length?j.p[j.p.length-1][0]:j.seq;
+    {const est=Date.now()/1000-j.now;S.upAt=!S.upAt||Math.abs(est-S.upAt)>30?est:Math.min(S.upAt,est)}S.txh=S.txh||new Set();for(const q of j.p)if(q[2]&&q[10]&&q[5]===0){S.txh.add(q[10]);if(S.txh.size>500)S.txh.delete(S.txh.values().next().value)}S.pk.push(...j.p);if(S.seq&&j.p.length)safe(()=>onPackets(j.p));S.seq=j.p.length?j.p[j.p.length-1][0]:j.seq;
     if(S.pk.length>3000)S.pk.splice(0,S.pk.length-3000);if(j.p.length&&mapReady&&n===0)addMapLines(j.p);if(S.seq>=j.seq)break}}catch(e){}}
 
 // ================================================================ numbers per 5-minute interval, and health
@@ -1215,8 +1216,10 @@ const scoreCol=s=>tc(s==null?"#7d8a97":s>=80?"#46e08a":s>=60?"#f4b740":"#ff6b6b"
 // Round tick values for an axis from a to b (about n steps): 0, 5, 10 rather than 0, 3.7, 7.4
 function niceTicks(a,b,n){const raw=(b-a)/(n||4),mag=Math.pow(10,Math.floor(Math.log10(raw||1))),f=raw/mag,step=(f<=1?1:f<=2?2:f<=2.5?2.5:f<=5?5:10)*mag;
   const out=[];for(let v=Math.ceil(a/step-1e-9)*step;v<=b+1e-9;v+=step)out.push(+v.toFixed(10));return{step,out}}
-function axisRange(pts,mn,mx){let y0=mn!=null?mn:Math.min(...pts.map(p=>p[1])),y1=mx!=null?mx:Math.max(...pts.map(p=>p[1]));if(y1-y0<1e-9){y1=y0+1;if(mn==null)y0-=1}
-  if(mn==null||mx==null){const t=niceTicks(y0,y1,4);if(mn==null)y0=Math.floor(y0/t.step)*t.step;if(mx==null)y1=Math.ceil(y1/t.step)*t.step}return[y0,y1]}
+function niceStep(a,b,int){const t=niceTicks(a,b,4);return int&&t.step<1?{step:1,out:niceTicks(a,b,Math.max(1,Math.ceil(b-a))).out.filter(v=>Number.isInteger(v))}:t}
+// an axis range with round ends and half a step of headroom where the data sets the end
+function axisRange(pts,mn,mx,int){let y0=mn!=null?mn:Math.min(...pts.map(p=>p[1])),y1=mx!=null?mx:Math.max(...pts.map(p=>p[1]));if(y1-y0<1e-9){y1=y0+1;if(mn==null)y0-=1}
+  const st=niceStep(y0,y1,int).step;if(mn==null)y0=Math.floor((y0-st/2)/st)*st;if(mx==null)y1=Math.ceil((y1+st/2)/st)*st;return[y0,y1]}
 // opt: min/max (left axis), x0/x1 (the time range shown, so a range with missing data still spans it), gap (seconds
 // between points that breaks the line: the node was off), dp, unit. A series with ax:2 uses its own axis on the right.
 function chart(cv,series,opt){series=series.map(s=>({...s,c:tc(s.c)}));
@@ -1227,13 +1230,13 @@ function chart(cv,series,opt){series=series.map(s=>({...s,c:tc(s.c)}));
   if(!pts.length){c.fillStyle=tc("#9aa7b4");c.font="13px -apple-system,Segoe UI,sans-serif";c.fillText("No data yet: a point is added every 5 minutes.",12,24);cv.onmousemove=cv.onclick=null;return}
   const p1=series.filter(s=>s.ax!==2).flatMap(s=>s.d.filter(p=>p[1]!=null)),p2=series.filter(s=>s.ax===2).flatMap(s=>s.d.filter(p=>p[1]!=null));
   const x0=opt.x0!=null?Math.min(opt.x0,...pts.map(p=>p[0])):Math.min(...pts.map(p=>p[0])),x1=opt.x1!=null?Math.max(opt.x1,...pts.map(p=>p[0])):Math.max(...pts.map(p=>p[0]));
-  const [y0,y1]=axisRange(p1.length?p1:pts,opt.min,opt.max),[z0,z1]=p2.length?axisRange(p2,opt.min2,opt.max2):[0,1];
+  const [y0,y1]=axisRange(p1.length?p1:pts,opt.min,opt.max,opt.int),[z0,z1]=p2.length?axisRange(p2,opt.min2,opt.max2):[0,1];
   const L=46,R=p2.length?44:12,T=24,B=24,X=v=>L+(x1>x0?(v-x0)/(x1-x0):.5)*(w-L-R),Y=v=>h-B-(v-y0)/(y1-y0)*(h-T-B),Z=v=>h-B-(v-z0)/(z1-z0)*(h-T-B);
   c.font="11px -apple-system,Segoe UI,sans-serif";c.lineWidth=1;
-  const tk=niceTicks(y0,y1,4),fmt=(v,st)=>st<1?v.toFixed(st<.1?2:1):String(Math.round(v));
+  const tk=niceStep(y0,y1,opt.int),fmt=(v,st)=>st<1?v.toFixed(st<.1?2:1):String(Math.round(v));
   tk.out.forEach(v=>{const y=Math.round(Y(v))+.5;c.strokeStyle=cssv("--hc-grid");c.beginPath();c.moveTo(L,y);c.lineTo(w-R,y);c.stroke();c.fillStyle=tc("#9aa7b4");c.fillText(fmt(v,tk.step),6,y+4)});
   if(p2.length){const s2=series.find(s=>s.ax===2),t2=niceTicks(z0,z1,4);c.fillStyle=s2.c;t2.out.forEach(v=>{const s=fmt(v,t2.step);c.fillText(s,w-R+6,Math.round(Z(v))+4)})}
-  const span=x1-x0;for(let i=0;i<=4&&span>0;i++){const t=x0+span*i/4,d=new Date(t*1000);const s=span>172800?d.toLocaleDateString([],{month:"short",day:"numeric"}):d.toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"});
+  const span=x1-x0,nx=w<420?2:4;for(let i=0;i<=nx&&span>0;i++){const t=x0+span*i/nx,d=new Date(t*1000);const s=span>172800?d.toLocaleDateString([],{month:"short",day:"numeric"}):d.toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"});
     c.fillStyle=tc("#9aa7b4");c.fillText(s,Math.min(w-R-c.measureText(s).width,Math.max(L,X(t)-c.measureText(s).width/2)),h-7)}
   const gap=opt.gap||900;
   series.forEach(s=>{const d=s.d.filter(p=>p[1]!=null);if(!d.length)return;const YY=s.ax===2?Z:Y;
@@ -1242,7 +1245,8 @@ function chart(cv,series,opt){series=series.map(s=>({...s,c:tc(s.c)}));
     c.strokeStyle=s.c;c.lineWidth=2;c.lineJoin="round";c.beginPath();runs.forEach(r=>r.forEach((p,i)=>i?c.lineTo(X(p[0]),YY(p[1])):c.moveTo(X(p[0]),YY(p[1]))));c.stroke();
     runs.forEach(r=>{if(r.length===1||d.length<40)r.forEach(p=>{c.fillStyle=s.c;c.beginPath();c.arc(X(p[0]),YY(p[1]),2.6,0,6.283);c.fill()})})});
   // the node was off (or not recording): shade the gaps so they don't read as data
-  {const ts=[...new Set(pts.map(p=>p[0]))].sort((a,b)=>a-b);c.fillStyle="rgba(255,255,255,.035)";const edge=(a,b)=>{if(b-a>gap)c.fillRect(X(a),T,Math.max(1,X(b)-X(a)),h-T-B)};
+  {const ts=[...new Set(pts.map(p=>p[0]))].sort((a,b)=>a-b);c.fillStyle="rgba(255,255,255,.06)";const edge=(a,b)=>{if(b-a>gap){const xa=X(a),xb=X(b);c.fillRect(xa,T,Math.max(1,xb-xa),h-T-B);
+      if(xb-xa>60){c.save();c.fillStyle=tc("#7d8a97");const lab="no data";c.fillText(lab,(xa+xb-c.measureText(lab).width)/2,T+14);c.restore()}}};
     edge(x0,ts[0]);for(let i=1;i<ts.length;i++)edge(ts[i-1],ts[i]);edge(ts[ts.length-1],x1)}
   let lx=L;series.forEach(s=>{c.fillStyle=s.c;c.beginPath();c.arc(lx+5,11,4,0,6.283);c.fill();c.fillStyle=tc("#dfe7ee");const lab=s.n+(s.ax===2&&p1.length?" (right)":"");c.fillText(lab,lx+13,15);lx+=c.measureText(lab).width+30});
   const xs=[...new Set(pts.map(p=>p[0]))].sort((a,b)=>a-b);
@@ -1263,7 +1267,7 @@ function drawGraphs(){
   chart($("g-air"),[{n:"transmit",c:"#f0883e",fill:1,d:P("tx")},{n:"receive",c:"#5b9dff",d:P("rx")}],{...X,min:0,unit:" %"});
   chart($("g-pk"),[{n:"flood heard",c:"#a78bfa",d:P("rf")},{n:"direct heard",c:"#46e08a",d:P("rd")},{n:"sent",c:"#f0883e",d:P("sent")}],{...X,min:0,dp:0});
   chart($("g-dup"),[{n:"copies per flood",c:"#f4b740",fill:1,d:P("copies")}],{...X,min:0});
-  chart($("g-nb"),[{n:"repeaters heard well",c:"#46e08a",d:P("nb"),dp:0},{n:"their avg SNR",c:"#5b9dff",d:P("nbsnr"),ax:2,unit:" dB"}],{...X,min:0});
+  chart($("g-nb"),[{n:"repeaters heard well",c:"#46e08a",d:P("nb"),dp:0},{n:"their avg SNR",c:"#5b9dff",d:P("nbsnr"),ax:2,unit:" dB"}],{...X,min:0,int:1});
   chart($("g-mq"),[{n:"uploads",c:"#3fd6e0",d:P("mok")},{n:"errors",c:"#ff6b6b",d:P("merr")}],{...X,min:0,dp:0});
   refreshStyled("graphs");
 }
@@ -1484,7 +1488,8 @@ function initMap(){
   // the scroll wheel scrolls the page until the map is clicked (or Ctrl is held), so scrolling past it doesn't zoom it
   map=L.map("map",{zoomControl:true,scrollWheelZoom:false});
   map.on("click focus",()=>map.scrollWheelZoom.enable());map.on("mouseout blur",()=>map.scrollWheelZoom.disable());
-  map.getContainer().addEventListener("wheel",e=>{if(e.ctrlKey&&!map.scrollWheelZoom.enabled()){e.preventDefault();map.setZoom(map.getZoom()+(e.deltaY<0?1:-1))}},{passive:false});
+  {let acc=0;map.getContainer().addEventListener("wheel",e=>{if(!e.ctrlKey||map.scrollWheelZoom.enabled())return;e.preventDefault();acc+=e.deltaY*(e.deltaMode===1?33:1);
+    if(Math.abs(acc)>=100){const st=acc<0?1:-1;acc=0;map.setZoomAround(map.mouseEventToLatLng(e),map.getZoom()+st)}},{passive:false})}
   $("mapsel").innerHTML=MAPS.map(m=>`<option value="${m.id}">${esc(m.name)}</option>`).join("");let pick="dark";try{pick=localStorage.getItem("hx.map")||"dark"}catch(e){}
   setBase(pick);$("mapsel").onchange=()=>{setBase($("mapsel").value);try{localStorage.setItem("hx.map",$("mapsel").value)}catch(e){}};
   nodeLayer=L.layerGroup().addTo(map);lineLayer=L.layerGroup().addTo(map);mapReady=true;
@@ -1511,7 +1516,7 @@ function renderMapNodes(fit){if(!mapReady)return;nodeLayer.clearLayers();const p
     L.circleMarker([n.lat,n.lon],{radius:n.type===2?7:5,color:col,weight:2,fillColor:col,fillOpacity:.55}).bindTooltip(`<b>${esc(n.name||n.id)}</b><br>${ADV[n.type]||""} · ${n.hops} hops · ${(+n.snr).toFixed(1)} dB${distTo(n)!=null?" · "+fmtKm(distTo(n)):""}`).addTo(nodeLayer);pts.push([n.lat,n.lon])});
   if(hasLoc()){L.circleMarker([S.self.lat,S.self.lon],{radius:10,color:"#3fd6e0",weight:3,fillColor:"#3fd6e0",fillOpacity:.9}).bindTooltip("<b>This node</b>").addTo(nodeLayer);pts.push([S.self.lat,S.self.lon])}
   const ri=S.regionInfo;$("mapnote").textContent=(hasLoc()?"":"Set this node's location to draw packet lines. ")+pts.length+" heard nodes with a location (bright)"+
-    (ri?(ri.count?`, ${ri.count} region nodes from ${esc(regName())} (faint, updated ${ago(ri.age)} ago)`:ri.err?`; region list unavailable (${esc(ri.err)})`:regSrc()?"; region list loading":"; set your area's CoreScope on the System tab to add region nodes"):"")+". Lines show packets arriving. Click the map, or hold Ctrl, to zoom with the scroll wheel.";
+    (ri?(ri.count?`, ${ri.count} region nodes from ${regName()} (faint, updated ${ago(ri.age)} ago)`:ri.err?`; region list unavailable (${ri.err})`:regSrc()?"; region list loading":"; set your area's CoreScope on the System tab to add region nodes"):"")+". Lines show packets arriving. Click the map, or hold Ctrl, to zoom with the scroll wheel.";
   if(fit&&pts.length)map.fitBounds(fitPts(pts),{padding:[40,40],maxZoom:12});else if(fit)map.setView([20,0],2)}
 // the area to open the map on: the nodes around this one (a few far-off or misplaced positions shouldn't zoom it out
 // to a whole coast): within 60 km of this node if it has a location and enough are there, else the closest 90 %
@@ -1543,7 +1548,7 @@ function renderAdm(){const D=S.dm,A=S.adm;$("admoff").hidden=!!D.on;$("admon").h
   const q=$("admfind").value.trim().toLowerCase(),now=Date.now()/1000,sel=$("admsel"),cur=sel.value||A.pub;
   const list=D.contacts.filter(c=>(c[5]===2||c[5]===3)&&(!q||(c[1]||"").toLowerCase().includes(q)||c[0].startsWith(q)||c[0]===cur)).sort((a,b)=>b[2]-a[2]);
   const opts=list.map(c=>`<option value="${esc(c[0])}">${esc(c[1]||c[0].slice(0,8))} (${esc(c[0].slice(0,2).toUpperCase())}) · ${c[5]===3?"room":"repeater"} · ${c[2]?ago(now-c[2])+" ago":"saved"}${c[3]>=0?" · "+c[3]+" hops":""}</option>`).join("");
-  if(sel.dataset.o!==opts){sel.innerHTML=opts||'<option value="">No repeaters heard yet</option>';sel.dataset.o=opts;if(cur&&list.some(c=>c[0]===cur))sel.value=cur}
+  if(sel.dataset.o!==opts){sel.innerHTML=opts||(q?'<option value="">No match</option>':'<option value="">No repeaters heard yet</option>');sel.dataset.o=opts;if(cur&&list.some(c=>c[0]===cur))sel.value=cur;else if(list.length)sel.value=list[0][0]}
   const on=A.state===2&&A.admin;$("admcmd").disabled=$("admsend").disabled=!on;$("admquick").innerHTML=on?ADMQ.map(q=>`<button class="b" data-q="${esc(q)}">${esc(q)}</button>`).join(""):"";
   $("admstat").textContent=A.state===1?"Signing in to "+(A.name||"the node")+"…":A.state===2?(A.admin?"Signed in to "+(A.name||"the node")+" as admin.":"Signed in as guest; commands need the admin password."):A.state===3?"Not signed in. See the log below.":"Pick a repeater or room this node has heard. The password goes out in one sign-in packet and is not kept anywhere.";
   const log=$("admlog"),atEnd=log.scrollTop+log.clientHeight>=log.scrollHeight-20;
@@ -1780,8 +1785,8 @@ async function loadAdvisor(){
   S.repeat=cur.rep;
   const nb=strongNbrs().length,rec=recTiming(nb),want={txdelay:rec.tx,"direct.txdelay":rec.dtx,rxdelay:rec.rx},hrs=recentHours(),ready=hrs>=23,air=airLastHour(),hn=healthNow();
   let h=`<p>${ready?"Based on the last 24 hours at this spot.":`<b>Learning:</b> ${hrs.toFixed(1)} of the last 24 hours recorded. Suggestions are shown now but get more reliable after a full day.`}</p>
-  ${cur.rep?"":`<div class="msg info"><b>Repeat is off</b><div class="why">This node doesn't resend floods, so the timings below only matter if you turn repeat on.</div></div>`}
   <div class="bar" style="margin-bottom:12px"><i style="width:${Math.min(100,hrs/24*100)}%"></i></div>
+  ${cur.rep?"":`<div class="msg info"><b>Repeat is off</b><div class="why">This node doesn't resend floods, so the timings below only matter if you turn repeat on.</div></div>`}
   ${kv([["Repeaters heard well",`${nb} (SNR 0 dB or better, last 24 h). That puts this spot in the "${rec.tier}" group.`],["Airtime last hour",air==null?"-":air.toFixed(1)+" %"],["Repeat",cur.rep?"on":"off"],hn&&["Health, last hour",`${hn.score} / 100`]])}`;
   for(const k of ["txdelay","direct.txdelay","rxdelay"]){const now=cur[k],w=want[k],same=Math.abs(now-w)<.05,E=EXPLAIN[k];
     const helps=E.helps.map(c=>`${HNAME[c]}${hn&&hn.c[c]!=null?" ("+Math.round(hn.c[c])+")":""}`).join(", ");
@@ -1798,13 +1803,15 @@ async function loadAdvisor(){
 // ================================================================ system
 function renderSystem(){const st=S.stats,sf=S.self;if(!st||!sf)return;
   $("chkver").textContent="This node runs v"+sf.version+". The channel picked here ("+(CHAN==="beta"?"Beta":"Stable")+") is kept in this browser.";
-  const tidy=String(sf.name||"").replace(/\s+/g," ").trim(),messy=!S.viewer&&tidy&&tidy!==sf.name;
-  $("sysinfo").innerHTML=kv([["Version","Hoptics M7 "+esc(sf.version)],["Name",esc(sf.name)+(messy?` <span class="pill mid">extra spaces</span> <button class="b" data-fixname="1" style="padding:3px 9px">Tidy to "${esc(tidy)}"</button>`:"")],["Uptime",dur(st.uptime_s)],["Network",esc(st.network_medium)+" "+esc(st.ip)],
-    ["Free memory",Math.round(st.heap_free/1024)+" KB (lowest "+Math.round(st.heap_min/1024)+" KB)"+(st.heap_min<30720?' <span class="pill mid" title="Below about 30 KB the web page and HTTPS can start failing">low point was tight</span>':"")],["Free PSRAM",Math.round(sf.psram/1024)+" KB"],["Public key",`<code style="word-break:break-all">${esc(sf.id)}</code>`]])}
+  const tidy=String(sf.name||"").replace(/\s+/g," ").trim(),messy=!S.viewer&&tidy&&tidy!==sf.name,nf=S.nameFix;
+  const fix=nf?` <span class="dim">${esc(nf)}</span>`:messy?(tidy.length>31?` <span class="pill mid">extra spaces</span> <span class="dim">(tidy it on the Settings page: it's longer than 31 characters)</span>`:` <span class="pill mid">extra spaces</span> <button class="b" data-fixname="1" style="padding:3px 9px">Tidy to "${esc(tidy)}"</button>`):"";
+  const sih=kv([["Version","Hoptics M7 "+esc(sf.version)],["Name",esc(sf.name)+fix],["Uptime",dur(st.uptime_s)],["Network",esc(st.network_medium)+" "+esc(st.ip)],
+    ["Free memory",Math.round(st.heap_free/1024)+" KB (lowest "+Math.round(st.heap_min/1024)+" KB)"+(st.heap_min<30720?' <span class="pill mid" title="Below about 30 KB the web page and HTTPS can start failing">low point was tight</span>':"")],["Free PSRAM",Math.round(sf.psram/1024)+" KB"],["Public key",`<code style="word-break:break-all">${esc(sf.id)}</code>`]]);if($("sysinfo").dataset.h!==sih){$("sysinfo").innerHTML=sih;$("sysinfo").dataset.h=sih}}
 // a name with doubled or trailing spaces looks the same here but goes to the mesh and MQTT as typed
-$("sysinfo").addEventListener("click",async e=>{const b=e.target.closest("[data-fixname]");if(!b||!S.self)return;const tidy=String(S.self.name||"").replace(/\s+/g," ").trim();
-  if(!tidy||tidy.length>31)return;b.disabled=true;b.textContent="Saving...";
-  try{const r=await cli(["set name "+tidy]);if(/^ok/i.test(val(r[0]))){S.self.name=tidy;b.textContent="Saved. The next advert carries it."}else b.textContent="Not saved: "+val(r[0]).slice(0,40)}catch(err){b.textContent="Not saved"}});
+$("sysinfo").addEventListener("click",async e=>{const b=e.target.closest("[data-fixname]");if(!b||!S.self||S.nameFix)return;const tidy=String(S.self.name||"").replace(/\s+/g," ").trim();
+  if(!tidy||tidy.length>31)return;S.nameFix="Saving...";renderSystem();
+  try{const r=await cli(["set name "+tidy]);if(/^ok/i.test(val(r[0]))){S.self.name=tidy;S.nameFix="Saved. The next advert carries it."}else S.nameFix="Not saved: "+val(r[0]).slice(0,40)}catch(err){S.nameFix="Not saved"}
+  renderSystem();setTimeout(()=>{S.nameFix=null;renderSystem()},8000)});
 $("upgo").onclick=()=>{const f=$("upfile").files[0];if(!f){$("upmsg").textContent="Choose a file first.";return}
   if(!/\.bin$/i.test(f.name)||f.size<500000||f.size>BRD().maxBin){$("upmsg").textContent="That doesn't look like a firmware .update.bin file.";return}
   if(/factory/i.test(f.name)){$("upmsg").textContent="Use the .update.bin file, not the factory one.";return}
@@ -2122,7 +2129,7 @@ function render(){safe(renderOverview);if(tab==="system"){safe(renderRegSrc);rea
   if(tab==="mqtt"&&!S.viewer){safe(mqFill);if(!S.lkRead){S.lkRead=1;readLink()}}if(tab==="graphs")safe(drawPt)}
 // true when a poll should run: always while the page is on screen; in a background tab, once every `ms`
 const lastPoll={};function due(k,ms){if(!document.hidden)return true;const n=Date.now();if(n-(lastPoll[k]||0)<ms)return false;lastPoll[k]=n;return true}
-{let slim=false;addEventListener("scroll",()=>{const y=scrollY,want=slim?y>20:y>90;if(want!==slim){slim=want;document.body.classList.toggle("slim",slim)}},{passive:true})}
+{let slim=false;addEventListener("scroll",()=>{const hd=document.querySelector("header"),y=scrollY,want=hd&&getComputedStyle(hd).position==="sticky"&&(slim?y>20:y>90);if(want!==slim){slim=want;document.body.classList.toggle("slim",slim)}},{passive:true})}
 let started=false;
 async function start(){if(started)return;started=true;
   await Promise.all([pollStats(),pollSelf(),pollNodes(),pollHist(),pollPk()]);

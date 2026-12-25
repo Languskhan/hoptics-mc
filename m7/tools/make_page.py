@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Gzip m7/web/hoptics.html into a C header for the firmware (HX_PAGE_GZ, HX_PAGE_GZ_LEN), with Leaflet beside it
-(HX_LEAFLET_JS_GZ, HX_LEAFLET_CSS_GZ, from m7/web/vendor/leaflet), which the node serves at /hoptics/leaflet.js|css.
+(HX_LEAFLET_JS_GZ, HX_LEAFLET_CSS_GZ, from m7/web/vendor/leaflet), which the node serves at /hoptics/leaflet-1.9.4.js|css.
 
 The page's <script src="hx-shared.js"></script> line is replaced by the shared themes and charts
 (hoptics/web/themes.js and charts.js, also used by the Hoptics-MC companion page), inlined, so the
@@ -44,7 +44,8 @@ def lock_scripts(html):
     return html.replace(csp[0], csp[0].replace("script-src 'self' 'unsafe-inline';", "script-src 'self' " + hashes + ';'), 1)
 
 
-LEAFLET = '/hoptics/leaflet.'   # the node serves Leaflet itself (m7/web/vendor/leaflet)
+LEAFLET = '/hoptics/leaflet-1.9.4.'   # the node serves Leaflet itself (m7/web/vendor/leaflet); the version is in
+# the URL so a browser's cached copy (kept a week) never meets a newer page's SRI hash
 VENDOR = ROOT / 'm7' / 'web' / 'vendor' / 'leaflet'
 DEMO_CSP = ("default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
             "font-src 'self' data:; connect-src 'self'; form-action 'none'; base-uri 'none'; object-src 'none'")

@@ -165,28 +165,43 @@ int main() {
   {
     char out[1100];
     bool keep = false;
+    uint32_t clen = 0;
     const char* h1 = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 12\r\nConnection: close\r\n\r\n";
     size_t n1 = strlen(h1);
     CHECK(hxp::headerEnd(h1, n1) == n1);
-    size_t o = hxp::rewriteHeader(h1, n1, out, sizeof(out), &keep);
+    size_t o = hxp::rewriteHeader(h1, n1, out, sizeof(out), &keep, &clen);
     std::string r1(out, o);
     CHECK(o && keep && r1.find("Connection: close") == std::string::npos && r1.find("Connection: keep-alive\r\n") != std::string::npos &&
           r1.compare(r1.size() - 4, 4, "\r\n\r\n") == 0 && r1.find("Content-Length: 12\r\n") != std::string::npos);
-    const char* h2 = "HTTP/1.1 200 OK\r\ntransfer-encoding: Chunked\r\nCONNECTION: Close\r\n\r\n";
-    o = hxp::rewriteHeader(h2, strlen(h2), out, sizeof(out), &keep);
-    CHECK(o && keep && std::string(out, o).find("CONNECTION") == std::string::npos);
+    CHECK(clen == 12);
+    const char* h2 = "HTTP/1.1 200 OK\r\ntransfer-encoding: Chunked\r\nCONNECTION: Close\r\n\r\n";   // chunked: close
+    o = hxp::rewriteHeader(h2, strlen(h2), out, sizeof(out), &keep, &clen);
+    CHECK(o && !keep && clen == 0 && std::string(out, o).find("CONNECTION") == std::string::npos);
+    const char* h7 = "HTTP/1.1 200 OK\r\nContent-Length: 5\r\nContent-Length: 9\r\n\r\n";   // two lengths: close
+    o = hxp::rewriteHeader(h7, strlen(h7), out, sizeof(out), &keep, &clen);
+    CHECK(o && !keep);
+    const char* h8 = "HTTP/1.1 200 OK\r\nContent-Length: 5x\r\n\r\n";
+    o = hxp::rewriteHeader(h8, strlen(h8), out, sizeof(out), &keep, &clen);
+    CHECK(o && !keep);
+    const char* h9 = "HTTP/1.1 200 OK\r\nContent-Length: 99999999999\r\n\r\n";
+    o = hxp::rewriteHeader(h9, strlen(h9), out, sizeof(out), &keep, &clen);
+    CHECK(o && !keep);
+    const char* h10 = "HTTP/1.1 204 No Content\r\nContent-Length:0\r\n\r\n";
+    o = hxp::rewriteHeader(h10, strlen(h10), out, sizeof(out), &keep, &clen);
+    CHECK(o && keep && clen == 0 && std::string(out, o).find("timeout=10") != std::string::npos);
+    CHECK(hxp::rewriteHeader("garbage\r\n\r\n", 11, out, sizeof(out), &keep, &clen) == 0);
     const char* h3 = "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\n";   // no length: must close
-    o = hxp::rewriteHeader(h3, strlen(h3), out, sizeof(out), &keep);
+    o = hxp::rewriteHeader(h3, strlen(h3), out, sizeof(out), &keep, &clen);
     CHECK(o && !keep && std::string(out, o).find("Connection: close\r\n\r\n") != std::string::npos);
     const char* h4 = "HTTP/1.1 101 Switching Protocols\r\nContent-Length: 0\r\nUpgrade: websocket\r\n\r\n";
-    o = hxp::rewriteHeader(h4, strlen(h4), out, sizeof(out), &keep);
-    CHECK(o && !keep);
+    o = hxp::rewriteHeader(h4, strlen(h4), out, sizeof(out), &keep, &clen);
+    CHECK(o == 0 && !keep);   // 101 passed on unchanged by the caller
     const char* h5 = "HTTP/1.1 200 OK\r\nContent-Length: 5";   // not whole
     CHECK(hxp::headerEnd(h5, strlen(h5)) == 0);
-    CHECK(hxp::rewriteHeader(h5, strlen(h5), out, sizeof(out), &keep) == 0 && !keep);
-    CHECK(hxp::rewriteHeader(h1, n1, out, 20, &keep) == 0);   // doesn't fit
+    CHECK(hxp::rewriteHeader(h5, strlen(h5), out, sizeof(out), &keep, &clen) == 0 && !keep);
+    CHECK(hxp::rewriteHeader(h1, n1, out, 20, &keep, &clen) == 0);   // doesn't fit
     const char* h6 = "HTTP/1.1 308 Permanent Redirect\r\nLocation: https://x/\r\nContent-Length: 11\r\nKeep-Alive: timeout=5\r\n\r\n";
-    o = hxp::rewriteHeader(h6, strlen(h6), out, sizeof(out), &keep);
+    o = hxp::rewriteHeader(h6, strlen(h6), out, sizeof(out), &keep, &clen);
     CHECK(o && keep && std::string(out, o).find("timeout=5") == std::string::npos);
     CHECK(hxp::headerEnd("\r\n\r\n", 4) == 4 && hxp::headerEnd("ab", 2) == 0 && hxp::headerEnd("", 0) == 0);
   }
@@ -214,9 +229,10 @@ int main() {
       if (rng() % 3 == 0 && hh.size() > 4) hh.replace(hh.size() - 4, 4, "\r\n\r\n");
       char ob[200];
       bool kk;
+      uint32_t cl2;
       const size_t he = hxp::headerEnd(hh.data(), hh.size());
       if (he > hh.size()) fails++;
-      const size_t ol = hxp::rewriteHeader(hh.data(), he ? he : hh.size(), ob, sizeof(ob), &kk);
+      const size_t ol = hxp::rewriteHeader(hh.data(), he ? he : hh.size(), ob, sizeof(ob), &kk, &cl2);
       if (ol > sizeof(ob)) fails++;
     }
     {
