@@ -100,6 +100,9 @@ uint32_t reachAsk(const char* kind, const char* arg, int days, char* err, size_t
 int reachTake(uint32_t id, char** body, size_t* len, char* err, size_t err_len);   // 0 working, 1 done (free body), -1 failed
 void reachTick();    // from the region task only
 void regionWake();   // run the region task's next pass now
+// the region task's one connection to the region's server: GET base+path, kept open between requests (HopticsReach.cpp)
+bool regionGet(const char* base, const char* path, size_t cap, uint32_t wait_ms, char** out, size_t* len, char* err, size_t err_len);
+void regionClose();  // before anything else on that task opens a connection
 bool alertsWanted(uint8_t kind);
 void alert(uint8_t kind, const char* text);
 void alertName(char* dst, size_t n, const char* name);  // a node name made safe for Discord
