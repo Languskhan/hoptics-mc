@@ -804,6 +804,12 @@ int main(int argc, char **argv)
     }
     // the TV switch (ctrl+D) may have given the TV to the Pi desktop: then it, and the USB keyboards, are left alone
     gTvDesktop = !fileFb && hz::tvDesktop("/run/hoptics-tv/owner");
+    // ctrl+D gave the TV to Hoptics (the desktop is stopped): open it even when the settings have no --hdmi, or the
+    // TV stays black (the settings a fresh install writes have none)
+    if (!fileFb && !gTvDesktop && hdmiDev.empty() && hz::tvHoptics("/run/hoptics-tv/owner")) {
+        fprintf(stderr, "[zero] TV: handed to Hoptics (ctrl+D), opening it\n");
+        hdmiDev = "auto";
+    }
     const bool tvAuto = hdmiDev == "auto" && !gTvDesktop;
     if (gTvDesktop && !hdmiDev.empty()) {
         fprintf(stderr, "[zero] TV: the Pi desktop has it (ctrl+D gives it to Hoptics)\n");

@@ -6181,20 +6181,32 @@ void App::goBack(void)
 const lv_image_dsc_t *App::wallpaper(void)
 {
     const int pic = m.uiPref("wall", 0) - 1, theme = m.uiPref("theme", 0);
-    int32_t w = 0, h = 0;
-    const uint8_t *src = pic >= 0 ? bootArt(pic, w, h) : nullptr;
-    if (!src || w != W() || h != H())
+    int32_t sw = 0, sh = 0;
+    const uint8_t *src = pic >= 0 ? bootArt(pic, sw, sh) : nullptr;
+    const int32_t w = W(), h = H();
+    // the picture fills the screen whatever its size (the Zero's 320x170 from the 320x240 set): scaled to cover it,
+    // centred, the overflow cut off. Sizes are checked so no index can leave either buffer
+    if (!src || sw <= 0 || sh <= 0 || sw > 4096 || sh > 4096 || w <= 0 || h <= 0 || w > 4096 || h > 4096)
         return nullptr; // its buffer is freed where nothing shows it any more (the setting's change)
     if (wpBuf && wpPic == pic && wpTheme == theme)
         return &wpDsc;
     if (!wpBuf && !(wpBuf = (uint16_t *)malloc((size_t)w * h * 2)))
         return nullptr;
+    // cover: the larger of the two scales, as source pixels per screen pixel in 16.16 (the smaller ratio)
+    const int64_t kx = ((int64_t)sw << 16) / w, ky = ((int64_t)sh << 16) / h, k = kx < ky ? kx : ky;
+    const int64_t ox = (((int64_t)sw << 16) - k * w) / 2, oy = (((int64_t)sh << 16) - k * h) / 2;
     const uint16_t bg = lv_color_to_u16(C_BG);
     const int bR = bg >> 11, bG = (bg >> 5) & 63, bB = bg & 31;
-    for (int32_t i = 0; i < w * h; i++) {
-        const uint16_t c = (uint16_t)(src[2 * i] | src[2 * i + 1] << 8); // LVGL's RGB565, byte by byte (flash may be unaligned)
-        const int r = ((c >> 11) * 75 + bR * 25) / 100, g = (((c >> 5) & 63) * 75 + bG * 25) / 100, b = ((c & 31) * 75 + bB * 25) / 100;
-        wpBuf[i] = (uint16_t)(r << 11 | g << 5 | b);
+    for (int32_t y = 0; y < h; y++) {
+        int64_t syy = (oy + k * y + k / 2) >> 16;
+        const int32_t sy = (int32_t)(syy < 0 ? 0 : syy >= sh ? sh - 1 : syy);
+        for (int32_t x = 0; x < w; x++) {
+            int64_t sxx = (ox + k * x + k / 2) >> 16;
+            const size_t si = (size_t)sy * (size_t)sw + (size_t)(sxx < 0 ? 0 : sxx >= sw ? sw - 1 : sxx);
+            const uint16_t c = (uint16_t)(src[2 * si] | src[2 * si + 1] << 8); // LVGL's RGB565, byte by byte (flash may be unaligned)
+            const int r = ((c >> 11) * 75 + bR * 25) / 100, g = (((c >> 5) & 63) * 75 + bG * 25) / 100, b = ((c & 31) * 75 + bB * 25) / 100;
+            wpBuf[(size_t)y * (size_t)w + (size_t)x] = (uint16_t)(r << 11 | g << 5 | b);
+        }
     }
     lv_image_cache_drop(&wpDsc); // same address, new pixels
     wpDsc = {};
