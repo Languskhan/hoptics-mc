@@ -95,7 +95,8 @@ function keyColor(key) {
 }
 function initials(name) {
   const w = String(name || "?").replace(/[^\p{L}\p{N} ]/gu, "").trim().split(/\s+/);
-  return ((w[0] || "?")[0] + (w.length > 1 ? w[1][0] : (w[0] || "")[1] || "")).toUpperCase();
+  const a = [...(w[0] || "?")]; // by character: some letters take two units
+  return (a[0] + (w.length > 1 ? [...w[1]][0] : a[1] || "")).toUpperCase();
 }
 function avatar(key, name) {
   const a = el("span", "av", initials(name));
