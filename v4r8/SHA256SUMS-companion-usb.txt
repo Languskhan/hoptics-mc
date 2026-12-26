@@ -1,0 +1,2 @@
+8e517dc685b9e828fbfd1b4fedc9bc304347f9b85b13e96e2a1afbb12002cc1c  companion-usb.factory.bin
+fa63a1833ff3c86d3a2825902c366468b92253bee0c1e663468d2bdae493d5e1  companion-usb.update.bin
