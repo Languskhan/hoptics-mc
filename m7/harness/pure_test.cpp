@@ -243,6 +243,36 @@ int main() {
     }
     hxp::dutyLimitPermille((float)(rng() % 2000000) / 1000.0f, (float)(rng() % 3000) / 10.0f);
   }
+  {  // Reach: only the known lookups, and nothing from the page reaches the address unchecked
+    char p[hxp::kReachPath];
+    const char* H = "8F31c02a77de41b9";
+    const std::string K(64, 'a');
+    CHECK(hxp::reachPath("packet", H, 0, p, sizeof(p)) && !strcmp(p, "/api/packets?hash=8F31c02a77de41b9&limit=1"));
+    CHECK(hxp::reachPath("traces", H, 0, p, sizeof(p)) && !strcmp(p, "/api/traces/8F31c02a77de41b9"));
+    CHECK(hxp::reachPath("links", K.c_str(), 3, p, sizeof(p)) && std::string(p) == "/api/nodes/" + K + "/reach?days=3");
+    CHECK(hxp::reachPath("adverts", K.c_str(), 0, p, sizeof(p)));
+    CHECK(hxp::reachPath("observers", "", 0, p, sizeof(p)));
+    CHECK(hxp::reachPath("hops", "A4,7C21,0A1b2C", 0, p, sizeof(p)) && !strcmp(p, "/api/resolve-hops?hops=A4,7C21,0A1b2C"));
+    CHECK(hxp::reachPath("find", "Bob's G2/../&x=1", 0, p, sizeof(p)) && !strcmp(p, "/api/nodes/search?q=Bob%27s%20G2%2F%2E%2E%2F%26x%3D1"));
+    for (const char* bad : {"", "8F31", "8F31c02a77de41b9a", "8F31c02a77de41bg", "../../../../../e", "8F31c02a77de41b?"}) CHECK(!hxp::reachPath("traces", bad, 0, p, sizeof(p)) && !p[0]);
+    for (const char* bad : {"", ",", "A4,", ",A4", "A", "A4A", "A4A4A4A4", "A4 ,B5", "A4,,B5", "A4&x"}) CHECK(!hxp::reachPath("hops", bad, 0, p, sizeof(p)) && !p[0]);
+    for (int d : {-1, 0, 8, 300}) CHECK(!hxp::reachPath("links", K.c_str(), d, p, sizeof(p)));
+    for (const char* bad : {"", "a", "a\nb", "a\x7f"}) CHECK(!hxp::reachPath("find", bad, 0, p, sizeof(p)));
+    CHECK(!hxp::reachPath("find", std::string(65, 'x').c_str(), 0, p, sizeof(p)));
+    CHECK(hxp::reachPath("find", std::string(64, '\xff').c_str(), 0, p, sizeof(p)));
+    CHECK(!hxp::reachPath("stats", "", 0, p, sizeof(p)) && !hxp::reachPath("", "", 0, p, sizeof(p)) && !hxp::reachPath("packet", H, 0, p, 100));
+    std::string many = "A1B2C3", more;
+    for (int i = 1; i < 60; i++) many += ",A1B2C3";
+    CHECK(hxp::reachPath("hops", many.c_str(), 0, p, sizeof(p)));
+    CHECK(!hxp::reachPath("hops", (many + ",A1").c_str(), 0, p, sizeof(p)));
+    const char* kinds[] = {"packet", "traces", "adverts", "observers", "links", "hops", "find"};
+    for (int it = 0; it < 200000; it++) {
+      std::string a(rng() % 90, ' ');
+      for (auto& ch : a) ch = "0123456789abcdefABCDEF,,%/?&.g\n\xc3"[rng() % 32];
+      if (hxp::reachPath(kinds[rng() % 7], a.c_str(), (int)(rng() % 10), p, sizeof(p)))
+        if (strncmp(p, "/api/", 5) || strlen(p) >= sizeof(p) || strpbrk(p, " \n#") || strstr(p, "..")) fails++;
+    }
+  }
   printf("pure_test: %d checks, %d failed\n", checks, fails);
   return fails ? 1 : 0;
 }

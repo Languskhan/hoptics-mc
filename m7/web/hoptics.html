@@ -60,7 +60,7 @@ select option{background:var(--opt)}
 .pill.ok{background:rgba(70,224,138,.18);color:#8ff0b8}.pill.bad{background:rgba(255,107,107,.18);color:#ffaaa5}.pill.mid{background:rgba(244,183,64,.18);color:#ffd57e}
 #cout .cc{color:#9eeaf0}#cout .ce{color:#ff8a8a}#cout .cr{color:#dfe7ee;margin-bottom:4px}
 pre{background:rgba(0,0,0,.35);border:1px solid var(--faint);border-radius:12px;padding:12px;max-height:440px;overflow:auto;white-space:pre-wrap;margin:0;font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
-code,.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12.5px}
+code,.mono{overflow-wrap:anywhere;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12.5px}
 #login{max-width:380px;margin:16vh auto;padding:28px;text-align:center}#login input{width:100%;margin:14px 0}
 .dim{color:var(--dim)}a{color:var(--cyan);text-decoration:none}a:hover{text-decoration:underline}
 .bar{height:8px;background:rgba(255,255,255,.08);border-radius:5px;overflow:hidden}.bar i{display:block;height:100%;background:linear-gradient(90deg,var(--cyan),var(--green))}
@@ -518,6 +518,7 @@ background:rgba(30,42,54,.85);color:var(--text);cursor:pointer;opacity:0;transit
   </div>
   <div class="card glass"><div class="scroll"><table><thead><tr><th>Time</th><th>Dir</th><th>Type</th><th>Route</th><th>Hops</th><th>Path</th><th>From / channel</th><th>SNR</th><th>RSSI</th><th>Len</th><th>Copies</th></tr></thead><tbody id="pbody"></tbody></table></div></div>
 </section>
+<section id="t-reach"></section>
 <section id="t-chat">
   <div class="card glass"><div class="row"><select id="chsel"></select><span class="dim">Channels you can read: Public, plus hashtags added in Insights.</span></div>
     <div class="meshbox"><canvas id="chatsky" aria-hidden="true"></canvas>
@@ -563,7 +564,7 @@ background:rgba(30,42,54,.85);color:var(--text);cursor:pointer;opacity:0;transit
     <div class="row"><input id="chin" placeholder="#channel"><button class="b" id="chadd">Add</button><span id="chlist"></span></div></div>
 </section>
 <section id="t-mqtt">
-  <div class="card glass"><h3>Servers this node uploads to</h3><table><thead><tr><th>Slot</th><th>Server</th><th>State</th><th>Uploads</th><th>Errors</th><th>Success</th></tr></thead><tbody id="mbody"></tbody></table>
+  <div class="card glass"><h3>Servers this node uploads to</h3><div style="overflow-x:auto"><table><thead><tr><th>Slot</th><th>Server</th><th>State</th><th>Uploads</th><th>Errors</th><th>Success</th></tr></thead><tbody id="mbody"></tbody></table></div>
   <p class="dim">Add or change servers on the <a href="/">Settings</a> page (up to 6).</p></div>
   <div class="card glass admin-only"><h3>Per-server options</h3>
     <p class="dim" style="margin-top:0">Pick which kinds of packet each server receives (an analyzer usually wants them all; your own Home Assistant may want only adverts), how often this node posts its status, and the area code analyzers file it under.</p>
@@ -580,7 +581,7 @@ background:rgba(30,42,54,.85);color:var(--text);cursor:pointer;opacity:0;transit
     <div id="lkwarn"></div>
     <div id="lkstats" class="dim mono" style="font-size:12px;margin:6px 0;white-space:pre-wrap"></div>
     <b>Private server</b>
-    <div style="display:grid;grid-template-columns:2fr 90px 1fr 1fr;gap:8px;margin:6px 0 4px">
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin:6px 0 4px">
       <input id="lkhost" maxlength="63" placeholder="mqtt.your-domain.org" autocomplete="off" class="mono">
       <input id="lkport" type="number" min="1" max="65535" value="8883">
       <input id="lkuser" maxlength="48" placeholder="Username" autocomplete="off">
@@ -1091,10 +1092,11 @@ $("bkfile").onchange=async e=>{const f=e.target.files[0];e.target.value="";if(!f
     m.textContent=bad.length?"Restored, except: "+bad.join(", ")+". Restart to use the new settings.":"Restored "+keys.length+" settings. Restart the node (button below) to use them."}catch(x){m.textContent="Restore stopped: "+x.message}};
 
 // ================================================================ tabs
-const TABS=[["overview","Overview"],["graphs","Graphs"],["map","Live map"],["nbrs","Neighbours"],["packets","Packets"],["chat","Chat"],["insights","Insights"],["mqtt","MQTT"],["advisor","Advisor"],["console","Console"],["system","System"]];
+const TABS=[["overview","Overview"],["graphs","Graphs"],["map","Live map"],["nbrs","Neighbours"],["packets","Packets"],["reach","Reach"],["chat","Chat"],["insights","Insights"],["mqtt","MQTT"],["advisor","Advisor"],["console","Console"],["system","System"]];
 let tab="overview";
 TABS.forEach(([id,label])=>{const b=document.createElement("button");b.textContent=label;b.onclick=()=>setTab(id);b.id="b-"+id;$("tabs").appendChild(b)});
 function setTab(id){if(!TABS.some(t=>t[0]===id)||(S.viewer&&!VIEW_TABS.includes(id)))id="overview";tab=id;TABS.forEach(([t])=>{$("t-"+t).classList.toggle("on",t===id);$("b-"+t).classList.toggle("on",t===id)});
+  if(!S.viewer){const R=reachPage();id==="reach"?R.show():R.hide()}
   if(id==="map"){initMap();if(mapReady)setTimeout(()=>{map.invalidateSize();renderMapNodes(!S.mapFit);S.mapFit=1},60)}if(id==="advisor")loadAdvisor();history.replaceState(null,"","#"+id);if(id==="chat")["msg","dm","al"].forEach(l=>latch(l,false));render()}
 TYPES.forEach((t,i)=>{if(t&&!/unknown/.test(t)){const o=document.createElement("option");o.value=i;o.textContent=t;$("pf").appendChild(o)}});
 
@@ -1173,18 +1175,20 @@ $("hcsv").onclick=()=>{const rows=S.rows||[];if(!rows.length)return;
 function deltas(h){const out=[];
   for(let i=1;i<h.length;i++){const a=h[i-1],b=h[i],dt=b[1]-a[1];if(dt<=0||dt>3600)continue;
     const uniq=b[12]-a[12],dup=b[13]-a[13],recv=b[5]-a[5],err=b[11]-a[11],ok=b[16]-a[16],me=b[17]-a[17];
-    const r={t:b[0],dt,noise:b[2],tx:(b[3]-a[3])/(dt*10),rx:(b[4]-a[4])/(dt*10),recv,sent:b[6]-a[6],rf:b[7]-a[7],rd:b[8]-a[8],sf:b[9]-a[9],sd:b[10]-a[10],
+    const r={t:b[0],up:b[1],dt,noise:b[2],tx:(b[3]-a[3])/(dt*10),rx:(b[4]-a[4])/(dt*10),recv,sent:b[6]-a[6],rf:b[7]-a[7],rd:b[8]-a[8],sf:b[9]-a[9],sd:b[10]-a[10],
       err,uniq,dup,copies:uniq>0?(uniq+dup)/uniq:null,nb:b[14],nbsnr:b[15]/4,mok:ok,merr:me,heap:b[18],temp:b[19]};
     r.h=health(r);out.push(r)}
   return out}
 const lin=(v,good,bad)=>Math.max(0,Math.min(100,100*(bad-v)/(bad-good)));
+const NBWAIT=6*3600;   // seconds after a restart before "no neighbours" counts against health
 function health(r){
   const c={};
   c.air=(r.tx+r.rx)<=10?100:lin(r.tx+r.rx,10,50);
   c.noise=r.noise>=0?null:lin(r.noise,-112,-90);
   c.copies=r.copies==null||r.uniq<3?null:lin(r.copies,2,8);
   c.errors=(r.recv+r.err)<5?null:lin(r.err/(r.recv+r.err),.05,.4);
-  c.links=r.nb===0?30:r.nb<=6?100:Math.max(50,100-(r.nb-6)*5);
+  // the node keeps its neighbour list in memory only, so none in the first hours after a restart says nothing about the spot
+  c.links=r.nb===0?(r.up<NBWAIT?null:30):r.nb<=6?100:Math.max(50,100-(r.nb-6)*5);
   c.uplink=(r.mok+r.merr)===0?null:lin(r.merr/(r.mok+r.merr),0,.5);
   const W={air:.25,copies:.2,noise:.15,links:.2,errors:.1,uplink:.1};let s=0,w=0;
   for(const k in W)if(c[k]!=null){s+=c[k]*W[k];w+=W[k]}
@@ -1201,6 +1205,8 @@ function avg(a){a=a.filter(v=>v!=null&&isFinite(v));return a.length?a.reduce((s,
 function healthNow(){const w=windowRows(3600);if(!w.length)return null;const c={};for(const k in HNAME)c[k]=avg(w.map(r=>r.h.c[k]));return{score:Math.round(avg(w.map(r=>r.h.score))),c}}
 function airLastHour(){const w=windowRows(3900);return w.length?avg(w.map(r=>r.tx+r.rx)):null}
 function copiesNow(){const w=windowRows(3600*3);const u=w.reduce((s,r)=>s+r.uniq,0),d=w.reduce((s,r)=>s+r.dup,0);return u>=10?{per:(u+d)/u,uniq:u}:null}
+// what the neighbour count covers: a day, or less if the node restarted since
+function nbSpan(){const u=S.stats&&S.stats.uptime_s;return u>=86400||u==null?"last 24 h":"since the restart "+(u>=3600?Math.floor(u/3600)+" h":Math.max(1,Math.floor(u/60))+" min")+" ago"}
 function strongNbrs(){const now=nowEpoch();return S.nbrs.filter(n=>n.snr>=0&&(now-n.heard)<86400)}
 function km(a,b,c,d){const R=6371,r=x=>x*Math.PI/180;const h=Math.sin(r(c-a)/2)**2+Math.cos(r(a))*Math.cos(r(c))*Math.sin(r(d-b)/2)**2;return 2*R*Math.asin(Math.sqrt(h))}
 const hasLoc=()=>S.self&&(S.self.lat||S.self.lon);
@@ -1386,7 +1392,7 @@ async function openPacket(p){
     d&&d.src!=null&&["From → to",`${who(d.src)} → ${who(d.dst)}`],
     d&&d.trace&&["Trace route",d.trace.join(" → ").toUpperCase()]]);
   if(copies.length>1)html+=`<h3 style="margin-top:16px">Heard ${copies.length} times</h3><p class="dim">Each copy came through a different route. More copies mean more repeaters resent this packet near you.</p>
-    <table><thead><tr><th>Time</th><th>SNR</th><th>RSSI</th><th>Hops</th><th>Last relays</th></tr></thead><tbody>${copies.map(q=>`<tr><td>${new Date((S.upAt+q[1])*1000).toLocaleTimeString()}</td><td>${(q[8]/4).toFixed(1)}</td><td>${q[9]}</td><td>${q[5]}</td><td>${(q[11].match(/../g)||[]).map((x,i,a)=>{const n=nodeByPrefix(x,i===a.length-1?"relay":"");return n&&n.name?esc(n.name):x.toUpperCase()}).join(" → ")}</td></tr>`).join("")}</tbody></table>`;
+    <div style="overflow-x:auto"><table><thead><tr><th>Time</th><th>SNR</th><th>RSSI</th><th>Hops</th><th>Last relays</th></tr></thead><tbody>${copies.map(q=>`<tr><td>${new Date((S.upAt+q[1])*1000).toLocaleTimeString()}</td><td>${(q[8]/4).toFixed(1)}</td><td>${q[9]}</td><td>${q[5]}</td><td style="white-space:normal;min-width:220px">${(q[11].match(/../g)||[]).map((x,i,a)=>{const n=nodeByPrefix(x,i===a.length-1?"relay":"");return n&&n.name?esc(n.name):x.toUpperCase()}).join(" → ")}</td></tr>`).join("")}</tbody></table></div>`;
   if(d){html+=`<h3 style="margin-top:16px">Bytes</h3><div class="hex mono">`+d.fields.map(f=>`<span style="background:${f.col}26;border-bottom:2px solid ${f.col}" title="${esc(f.name)}">${hex(raw.subarray(f.a,f.z)).toUpperCase()}</span>`).join(" ")+`</div>
     <table style="margin-top:10px"><thead><tr><th>Field</th><th>Bytes</th><th>Meaning</th></tr></thead><tbody>${d.fields.map(f=>`<tr><td><span style="color:${f.col}">●</span> ${esc(f.name)}</td><td>${f.a}-${f.z-1}</td><td style="white-space:normal">${esc(f.txt)}</td></tr>`).join("")}</tbody></table>`;
     if(d.path.length&&hasLoc())html+=`<p><button class="b" id="showpath">Show path on map</button></p>`}
@@ -1428,7 +1434,7 @@ function renderOverview(){safe(renderLinks);
     tile("Airtime, last hour",air==null?"-":air.toFixed(1)+" %","transmit + receive",air==null?"":air<10?"#46e08a":air<25?"#f4b740":"#ff6b6b",sp(r=>r.tx+r.rx,"#f4b740"))+
     tile("Packets heard",st.recv.toLocaleString(),`since start · ${st.recv_flood} flood · ${st.recv_direct} direct`,"",sp(r=>r.recv,"#3fd6e0"))+
     tile("Packets sent",st.sent.toLocaleString(),`since start · ${st.sent_flood} flood · ${st.sent_direct} direct`,"",sp(r=>r.sent,"#a78bfa"))+
-    tile("Repeaters heard well",nb,"SNR 0 dB or better, last 24 h","",sp(r=>r.nb,"#46e08a"))+
+    tile("Repeaters heard well",nb,"SNR 0 dB or better, "+nbSpan(),"",sp(r=>r.nb,"#46e08a"))+
     tile("Copies per flood",cp?cp.per.toFixed(1):"-",cp?"last 3 h, "+cp.uniq+" floods":"needs more data","",sp(r=>r.copies,"#f778ba"))+
     tile("MQTT servers",okSlots+" / "+(st.slots||[]).length,"connected",okSlots===(st.slots||[]).length?"#46e08a":"#f4b740",sp(r=>r.mok,"#46e08a"))+
     tile("Last packet",st.snr.toFixed(1)+" dB",st.rssi+" dBm RSSI");
@@ -1585,6 +1591,31 @@ async function trace(){const p=trPath();if(!p){$("trout").textContent="List 1 to
       $("trout").innerHTML=`<table><thead><tr><th>From</th><th></th><th>To</th><th>Heard at</th><th>Signal</th></tr></thead><tbody>${rows}</tbody></table>`;$("trgo").disabled=false}
     else if(!t.busy||Date.now()-t0>32000){$("trout").textContent="No answer. A repeater on the path may be out of range, or an ID is wrong.";$("trgo").disabled=false}
     else setTimeout(poll,1500)};setTimeout(poll,1500)}
+// ================================================================ Reach (hoptics/web/reach.js, shared with the other dashboards)
+let reachUi=null;
+const flip=h=>(h||"").match(/../g)?.reverse().join("")||"";   // the node prints the hash's first 4 bytes as a number
+function reachPage(){if(reachUi)return reachUi;
+  const why=async r=>{if(r.status===401){showLogin();throw new Error("Sign in again.")}const j=await r.json().catch(()=>({}));return j.error||String(r.status)};
+  const srv=()=>{const s=S.regionInfo&&S.regionInfo.src||"";try{return s?new URL(s).host:""}catch(e){return""}};
+  const post=(u,o)=>fetch(u,{method:"POST",headers:{"X-Hoptics":"1"},body:new URLSearchParams(o)});
+  cli(["get radio"]).then(r=>{const f=val(r[0]).split(",");S.sf=+f[2]||0}).catch(()=>{});
+  return reachUi=HxReach.mount($("t-reach"),{card:"card glass",
+    me:()=>({name:S.self&&S.self.name,key:S.self&&S.self.id,lat:hasLoc()?S.self.lat:null,lon:hasLoc()?S.self.lon:null,sf:S.sf}),
+    nodes:()=>{const own=S.nodes.map(n=>({key:n.id,name:n.name,lat:n.lat,lon:n.lon,repeater:n.type===2||n.type===3,heard:true})),had=new Set(own.map(n=>n.key));
+      return own.concat((S.region||[]).filter(n=>!had.has(n.id)).map(n=>({key:n.id,name:n.name,lat:n.lat,lon:n.lon,repeater:n.type===2||n.type===3})))},
+    packets:()=>S.pk.map(p=>({seq:p[0],at:S.upAt+p[1],tx:!!p[2],type:p[3],flood:(p[4]===0||p[4]===1)&&p[3]!==9,snr:p[8]/4,hash8:flip(p[10])})),
+    raw:async q=>{const j=await api("/api/hx?k=raw&seq="+q);return j.raw?unhex(j.raw):null},
+    sha256:b=>SHA.sha256(b),server:srv,
+    setServer:async h=>{const r=await post("/api/hx/region-src",{url:"https://"+h});if(!r.ok)throw new Error("Not saved: "+await why(r));S.regionInfo={count:0,age:-1,err:"",src:"https://"+h};regShown=null;setTimeout(pollRegion,40000)},
+    ask:async(k,a,d)=>{let r;for(let i=0;;i++){r=await post("/api/hx/reach",{k,a,d:d||0});if(r.status!==429||i>9)break;await sleep(1500)}
+      if(!r.ok)throw new Error(await why(r)+".");const id=(await r.json()).id;
+      for(const t0=Date.now();Date.now()-t0<90000;){await sleep(k==="links"?1200:350);const g=await fetch("/api/hx/reach?id="+id,{cache:"no-store"});if(g.status===202)continue;
+        if(g.ok)try{return await g.json()}catch(e){throw new Error("Its reply wasn't understood.")}
+        const w=await why(g);if(w==="not found")return null;throw new Error(w[0].toUpperCase()+w.slice(1)+".")}
+      throw new Error("It took too long.")},
+    advert:async()=>{const r=await cli(["advert"]);if(!/ok|sent/i.test(r[0]||""))throw new Error("the radio said: "+val(r[0]).slice(0,40))},
+    trace:async ids=>{const r=await post("/api/hx/trace",{path:ids.join("")});if(!r.ok)throw new Error(await why(r)+".");
+      for(const t0=Date.now();Date.now()-t0<32000;){await sleep(1500);const t=await api("/api/hx?k=trace");if(t.done)return{snr:t.snr,back:t.back};if(!t.busy)break}return null}})}
 $("trgo").onclick=trace;$("trpath").onkeydown=e=>{if(e.key==="Enter")trace()};
 $("nbfilter").oninput=$("nbsig").onchange=()=>safe(renderNbrs);
 $("nbody").onclick=e=>{const b=e.target.closest("[data-tr]");if(!b)return;$("trpath").value=b.dataset.tr;trace()};
@@ -1790,7 +1821,7 @@ async function loadAdvisor(){
   let h=`<p>${ready?"Based on the last 24 hours at this spot.":`<b>Learning:</b> ${hrs.toFixed(1)} of the last 24 hours recorded. Suggestions are shown now but get more reliable after a full day.`}</p>
   <div class="bar" style="margin-bottom:12px"><i style="width:${Math.min(100,hrs/24*100)}%"></i></div>
   ${cur.rep?"":`<div class="msg info"><b>Repeat is off</b><div class="why">This node doesn't resend floods, so the timings below only matter if you turn repeat on.</div></div>`}
-  ${kv([["Repeaters heard well",`${nb} (SNR 0 dB or better, last 24 h). That puts this spot in the "${rec.tier}" group.`],["Airtime last hour",air==null?"-":air.toFixed(1)+" %"],["Repeat",cur.rep?"on":"off"],hn&&["Health, last hour",`${hn.score} / 100`]])}`;
+  ${kv([["Repeaters heard well",`${nb} (SNR 0 dB or better, ${nbSpan()}). That puts this spot in the "${rec.tier}" group.`],["Airtime last hour",air==null?"-":air.toFixed(1)+" %"],["Repeat",cur.rep?"on":"off"],hn&&["Health, last hour",`${hn.score} / 100`]])}`;
   for(const k of ["txdelay","direct.txdelay","rxdelay"]){const now=cur[k],w=want[k],same=Math.abs(now-w)<.05,E=EXPLAIN[k];
     const helps=E.helps.map(c=>`${HNAME[c]}${hn&&hn.c[c]!=null?" ("+Math.round(hn.c[c])+")":""}`).join(", ");
     h+=`<div class="card glass" style="margin-top:12px;background:var(--glass2)"><div class="row" style="margin:0"><b style="font-size:15px">${k}</b><span class="dim">now ${isNaN(now)?"?":now}</span><span>suggested <b>${w}</b></span><span class="sp"></span>
@@ -1819,18 +1850,21 @@ $("upgo").onclick=()=>{const f=$("upfile").files[0];if(!f){$("upmsg").textConten
   if(!/\.bin$/i.test(f.name)||f.size<500000||f.size>BRD().maxBin){$("upmsg").textContent="That doesn't look like a firmware .update.bin file.";return}
   if(/factory/i.test(f.name)){$("upmsg").textContent="Use the .update.bin file, not the factory one.";return}
   sendFirmware(f,f.name)};
-function sendFirmware(blob,name){
+function sendFirmware(blob,name,again){
   const fd=new FormData();fd.append("firmware",blob,name);const x=new XMLHttpRequest();x.open("POST","/api/hx/update");x.setRequestHeader("X-Hoptics","1");
-  $("upgo").disabled=true;$("upmsg").textContent="Uploading...";
-  let waiting=false;
+  S.upl=1;$("upgo").disabled=true;$("upmsg").textContent=again?"The connection dropped. Trying once more...":"Uploading...";
+  let waiting=false,sent=false;
+  const stop=t=>{S.upl=0;$("upmsg").textContent=t;$("upgo").disabled=false};
   const comeBack=()=>{if(waiting)return;waiting=true;$("upmsg").textContent="Checking and installing, then restarting...";const t0=Date.now();
     const poll=async()=>{await sleep(4000);try{const r=await fetch("/hoptics",{cache:"no-store"});if(r.ok&&Date.now()-t0>8000){$("upmsg").textContent="Done. Reloading...";location.reload();return}}catch(e){}
-      if(Date.now()-t0<120000)poll();else $("upmsg").textContent="The node hasn't come back yet. Check its power and network, then reload this page."};poll()};
-  x.upload.onprogress=e=>{if(e.lengthComputable){$("upbar").style.width=(e.loaded/e.total*100)+"%";$("upmsg").textContent="Uploading "+Math.round(e.loaded/e.total*100)+" %";if(e.loaded>=e.total)setTimeout(comeBack,15000)}};
+      if(Date.now()-t0<120000)poll();else stop("The node hasn't come back yet. Check its power and network, then reload this page.")};poll()};
+  x.upload.onprogress=e=>{if(e.lengthComputable){$("upbar").style.width=(e.loaded/e.total*100)+"%";$("upmsg").textContent="Uploading "+Math.round(e.loaded/e.total*100)+" %";if(e.loaded>=e.total){sent=true;setTimeout(()=>{if(S.upl)comeBack()},15000)}}};
   x.onload=()=>{let j={};try{j=JSON.parse(x.responseText)}catch(e){}
     if(x.status===200)comeBack();
-    else{$("upmsg").textContent="Update failed: "+(j.error||x.status);$("upgo").disabled=false}};
-  x.onerror=()=>{$("upmsg").textContent="Upload interrupted. Check the connection and try again.";$("upgo").disabled=false};x.send(fd)}
+    else stop("Update failed: "+(j.error||x.status))};
+  // cut off before the whole file was sent: the node threw away what it had, so it's safe to start over, once (after that it may already be restarting)
+  x.onerror=()=>{if(waiting)return;if(sent){comeBack();return}if(!again){setTimeout(()=>sendFirmware(blob,name,true),4000);return}
+    stop("Upload interrupted. Nothing was installed. Reload this page and try again.")};x.send(fd)}
 
 // ---- builds on GitHub: the browser downloads them over HTTPS, checks the SHA-256 against the published list,
 // then hands them to the node, which checks the image again before switching to it.
@@ -2116,7 +2150,7 @@ $("lkon").onclick=async()=>{const host=$("lkhost").value.trim().toLowerCase(),po
   if(confirm!=="I understand this can flood the mesh")return say("Not turned on: the confirmation didn't match.");
   const e=await hxPost("/api/hx/link",{on:1,host,port,user,pass,key,types,hops,share,confirm});say(e?"Not turned on: "+e:"Turned on for 24 hours. Watch the numbers here for the first hour.");
   if(!e){$("lkkey").value="";$("lkpass").value=""}readLink()};
-setInterval(()=>{if(tab==="mqtt"&&!S.viewer)readLink()},10000);
+setInterval(()=>{if(tab==="mqtt"&&!S.viewer&&!S.upl)readLink()},10000);
 
 // ---- packet types over time, from the packets this page has seen
 const PTON=new Set([4,5,2,3]);
@@ -2130,8 +2164,8 @@ function drawPt(){const bin=+$("ptbin").value||300,cnt=new Map();let lo=Infinity
 function safe(f){try{f()}catch(e){console.error("Hoptics:",e)}}
 function render(){safe(renderOverview);if(tab==="system"){safe(renderRegSrc);readPhm();readSched();renderHa()}if(tab==="graphs")safe(drawGraphs);if(tab==="nbrs"){safe(renderNbrs);safe(renderAdm)}if(tab==="packets")safe(renderPk);if(tab==="chat"){safe(renderChat);safe(renderDm);safe(renderRoom)}if(tab==="insights")safe(renderInsights);if(tab==="mqtt"){safe(renderMqtt);safe(renderFeed)};if(tab==="system"){safe(renderSystem);if(!S.roleDrawn){safe(renderRole);renderAlerts();renderStats();rgRead();readFwd();readHl();readTls();S.roleDrawn=1}}
   if(tab==="mqtt"&&!S.viewer){safe(mqFill);if(!S.lkRead){S.lkRead=1;readLink()}}if(tab==="graphs")safe(drawPt)}
-// true when a poll should run: always while the page is on screen; in a background tab, once every `ms`
-const lastPoll={};function due(k,ms){if(!document.hidden)return true;const n=Date.now();if(n-(lastPoll[k]||0)<ms)return false;lastPoll[k]=n;return true}
+// true when a poll should run: never during a firmware upload (the node has 3 HTTPS connections); always while the page is on screen; in a background tab, once every `ms`
+const lastPoll={};function due(k,ms){if(S.upl)return false;if(!document.hidden)return true;const n=Date.now();if(n-(lastPoll[k]||0)<ms)return false;lastPoll[k]=n;return true}
 {let slim=false;addEventListener("scroll",()=>{const hd=document.querySelector("header"),y=scrollY,want=hd&&getComputedStyle(hd).position==="sticky"&&(slim?y>20:y>90);if(want!==slim){slim=want;document.body.classList.toggle("slim",slim)}},{passive:true})}
 let started=false;
 async function start(){if(started)return;started=true;
