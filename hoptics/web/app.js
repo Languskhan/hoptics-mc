@@ -338,6 +338,13 @@ const Feed = {
   },
 };
 
+// a map's full-screen button; null where the browser has no full screen for a page (iPhone)
+function fullBtn(host) {
+  if (!document.fullscreenEnabled) return null;
+  const b = el("button", "btn", "⛶"); b.type = "button"; b.title = "Full screen"; b.setAttribute("aria-label", "Full screen");
+  b.onclick = () => (document.fullscreenElement === host ? document.exitFullscreen() : host.requestFullscreen()).catch(() => {});
+  return b;
+}
 // ------------------------------------------------------------------ the map (OpenStreetMap tiles, canvas on top)
 class SlippyMap {
   constructor(host, o) {
@@ -742,7 +749,7 @@ V.map = {
     fit.append(svgIcon("M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5")); mine.append(svgIcon("M12 2v3m0 14v3M2 12h3m14 0h3M12 8a4 4 0 1 1 0 8 4 4 0 0 1 0-8z"));
     zin.onclick = () => { const [w, h] = this.m.size(); this.m.zoomAt(1, w / 2, h / 2); }; zout.onclick = () => { const [w, h] = this.m.size(); this.m.zoomAt(-1, w / 2, h / 2); };
     fit.onclick = () => this.fit(); mine.onclick = () => { const p = myPos(); if (p) this.m.view(p.lat, p.lon, Math.max(this.m.z, 12)); else toast("This node has no position yet"); };
-    ctl.append(zin, zout, fit, mine);
+    ctl.append(zin, zout, fit, mine); const full = fullBtn(host); if (full) ctl.append(full);
     const lay = el("details", "layers"), sum = el("summary", "", "Layers");
     lay.open = innerWidth > 720; lay.append(sum);
     for (const [k, n, c] of [["rep", "Repeaters", "--green"], ["comp", "Companions", "--blue"], ["room", "Rooms and sensors", "--violet"], ["beams", "Live beams", "--cyan"], ["labels", "Names", "--muted"]]) {
@@ -1025,6 +1032,12 @@ V.los = {
     mc.append(mh);
     this.m = new SlippyMap(mh, { z: 10, onDraw: (g, m) => this.drawMap(g, m), onClick: (x, y) => this.mapClick(x, y) });
     mh.style.minHeight = "0";
+    const ctl = el("div", "mapctl"), both = () => [this.pt(this.a), this.pt(this.b)].filter(Boolean), full = fullBtn(mh);
+    for (const [t, n, f] of [["+", "Zoom in", () => { const [w, h] = this.m.size(); this.m.zoomAt(1, w / 2, h / 2); }], ["−", "Zoom out", () => { const [w, h] = this.m.size(); this.m.zoomAt(-1, w / 2, h / 2); }], ["Fit", "Fit both points", () => this.m.fit(both(), 15)]]) {
+      const b = el("button", "btn", t); b.type = "button"; b.title = n; b.setAttribute("aria-label", n); if (t === "Fit") b.style.fontSize = "13px"; b.onclick = f; ctl.append(b);
+    }
+    if (full) ctl.append(full);
+    mh.append(ctl);
     const pc = card("Terrain profile", "", el("span", "dim", "earth curvature included (k = 4/3)"));
     this.prof = el("div", "chart"); this.pcv = el("canvas"); this.ptip = el("div", "tip"); this.ptip.style.opacity = 0; this.prof.append(this.pcv, this.ptip); pc.append(this.prof);
     const lg = el("div", "legend");

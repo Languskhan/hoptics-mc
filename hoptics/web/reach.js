@@ -20,6 +20,21 @@ const HxReach = (() => {
     return (Math.atan2(y, Math.cos(a.lat * RAD) * Math.sin(b.lat * RAD) - Math.sin(a.lat * RAD) * Math.cos(b.lat * RAD) * Math.cos((b.lon - a.lon) * RAD)) / RAD + 360) % 360;
   }
 
+  // Web Mercator, in degrees of longitude at the equator: what the street map's tiles are drawn in.
+  const mercY = (lat) => Math.log(Math.tan(Math.PI / 4 + (Math.max(-85, Math.min(85, lat)) * RAD) / 2)) / RAD;
+  // The tiles that cover a W x H box centred on cx, cy (degrees, mercY) at z pixels a degree: [{ k, src, x, y, w, h }].
+  // The addresses are made of whole numbers only, on one fixed host.
+  function tilesFor(W, H, cx, cy, z) {
+    if (![W, H, cx, cy, z].every(isFinite) || W < 1 || H < 1 || z <= 0) return [];
+    const lv = Math.max(0, Math.min(17, Math.round(Math.log2((360 * z) / 256)))), n = 2 ** lv, S = (360 * z) / n;
+    const ox = (cx + 180) * z - W / 2, oy = (180 - cy) * z - H / 2, out = [];
+    for (let ty = Math.max(0, Math.floor(oy / S)); ty <= Math.min(n - 1, Math.floor((oy + H) / S)); ty++) for (let tx = Math.floor(ox / S); tx <= Math.floor((ox + W) / S) && out.length < 200; tx++) {
+      const x = Math.round(tx * S - ox), y = Math.round(ty * S - oy);
+      out.push({ k: `${lv}/${tx}/${ty}`, src: `https://tile.openstreetmap.org/${lv}/${((tx % n) + n) % n}/${ty}.png`, x, y, w: Math.round((tx + 1) * S - ox) - x, h: Math.round((ty + 1) * S - oy) - y });
+    }
+    return out;
+  }
+
   // Which repeater a path code means. `list` is [{name, lat, lon}] of the ones it could be; with more than one, the
   // nearest to where the packet just was is taken and marked as a guess.
   function choose(list, sure, near) {
@@ -186,7 +201,10 @@ const HxReach = (() => {
 .hxr select option{color:#0b1420;background:#fff}.hxr button.go{background:var(--btn,var(--c1));color:var(--onbtn,#02161a);border-color:transparent;font-weight:650}.hxr button[aria-selected=true],.hxr button[aria-pressed=true]{border-color:var(--c1);color:var(--c1);font-weight:650}
 .hxr .rw{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.hxr .top{margin-bottom:12px;justify-content:space-between}.hxr .g{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:12px}.hxr .h{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
 .hxr .st{position:relative;height:440px;border-radius:14px;overflow:hidden;border:1px solid var(--ln);background:rgba(4,14,20,.55);margin:10px 0}.hxr .st canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:pan-y;cursor:grab}
-.hxr .nm{position:absolute;left:14px;top:10px;pointer-events:none;display:grid;gap:4px;font-variant-numeric:tabular-nums}.hxr .nm b{display:block;font-size:26px;line-height:1}.hxr .nm span{font-size:12.5px;color:var(--mu)}.hxr .zm{position:absolute;right:10px;top:10px;display:grid;gap:6px}.hxr .zm button{width:42px;padding:0;background:rgba(10,24,32,.8);color:#e8eef5}
+.hxr .tl{position:absolute;inset:0;filter:invert(1) hue-rotate(180deg) brightness(.8) contrast(.92) saturate(.55)}.hxr .tl img{position:absolute;left:0;top:0;max-width:none;opacity:0;transition:opacity .25s}.hxr .tl img.ok{opacity:1}
+.hxr .at{position:absolute;left:8px;bottom:8px;padding:2px 7px;border-radius:7px;font-size:11.5px;background:rgba(10,24,32,.8);color:#e8eef5}.hxr .at a{color:inherit}.hxr .st.mp .nm{padding:8px 10px;margin:-6px 0 0 -8px;border-radius:10px;background:rgba(10,24,32,.72);color:#e8eef5}.hxr .st.mp .nm span{color:#b9c6d2}
+.hxr .fl:fullscreen{display:flex;flex-direction:column;padding:10px;background:var(--bg,#08131a);overflow:auto}.hxr .fl:fullscreen .st{flex:1 1 auto;height:auto;min-height:240px;margin:0 0 8px}.hxr .fl:fullscreen canvas{touch-action:none}
+.hxr .nm{position:absolute;left:14px;top:10px;pointer-events:none;display:grid;gap:4px;font-variant-numeric:tabular-nums}.hxr .nm b{display:block;font-size:26px;line-height:1}.hxr .nm span{font-size:12.5px;color:var(--mu)}.hxr .zm{position:absolute;right:10px;top:10px;display:grid;gap:6px}.hxr .zm button{width:42px;padding:0;background:rgba(10,24,32,.8);color:#e8eef5}.hxr .zm button[aria-pressed=true]{color:var(--c1)}
 .hxr input[type=range]{flex:1;accent-color:var(--c1);height:38px;padding:0;margin:0}.hxr ol{display:flex;flex-wrap:wrap;gap:6px;list-style:none;margin:8px 0 0;padding:0}.hxr ol li{background:var(--in);border:1px solid var(--ln);border-radius:9px;padding:4px 9px;font-size:13px}.hxr ol li.me{border-color:var(--c1)}.hxr ol li.q{border-style:dashed}.hxr ol li.end{border-color:var(--ht)}.hxr ol small{display:block;color:var(--mu)}
 .hxr .ls{display:grid;gap:6px;margin-top:8px;max-height:470px;overflow:auto}.hxr .ls button{display:grid;grid-template-columns:1fr auto;gap:0 8px;text-align:left;padding:8px 11px}.hxr .ls b,.hxr .ls span{white-space:nowrap}.hxr .ls small{grid-column:1/-1;color:var(--mu)}
 .hxr .ok{color:var(--ob)}.hxr .wn{color:var(--ht)}.hxr .no{color:var(--bd)}.hxr .vd{font-size:26px;line-height:1.15;font-weight:700;margin:4px 0 8px}.hxr .cm{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:10px 0}.hxr .cm div{background:var(--in);border-radius:11px;padding:9px}.hxr .cm b{display:block;font-size:21px;line-height:1.1}.hxr .cm span{display:block;font-size:12.5px;color:var(--mu)}
@@ -302,30 +320,81 @@ const HxReach = (() => {
       return f;
     }
 
+    // -------------------------------------------- a map to draw on
+    // Moved and zoomed by hand, with streets under it when the owner turns them on (off at first: OpenStreetMap's server
+    // then sees which area is looked at) and a full-screen button where the browser has one.
+    //   o  { label, points() to fit, paint(F) draws on F.g, tap(x, y), nums: element at the top left, streets: 'pick' or 'on' }
+    function field(o) {
+      const cv = el('canvas', { role: 'img', 'aria-label': o.label }), g = cv.getContext('2d'), tl = el('div', { class: 'tl' }), imgs = new Map(), wide = () => innerWidth > 620; // as the style sheet places the buttons and numbers
+      const at = el('div', { class: 'at' }, '© ', el('a', { href: 'https://www.openstreetmap.org/copyright', target: '_blank', rel: 'noopener noreferrer', text: 'OpenStreetMap' }), ' contributors');
+      let cx = 0, cy = 0, dead = false, drag = null, used = [];
+      const F = { W: 0, H: 0, z: 1, g, on: o.streets === 'on' || store.get('hx.reach.streets', false) === true,
+        P: (n) => [(n.lon - cx) * F.z + F.W / 2, (cy - mercY(n.lat)) * F.z + F.H / 2],
+        keep: (x, y, w, h) => used.push([x, y, w, h]),
+        // a name beside a point, where it covers no other name, number or button
+        name(t, p, c) {
+          const { W, H } = F, w = g.measureText(t).width;
+          for (const [a, b] of [[9, 4], [-w - 9, 4], [-w / 2, -11], [-w / 2, 20]]) {
+            const r = [p[0] + a, p[1] + b - 11, w, 14];
+            if (r[0] < 3 || r[0] + w > W - 3 || r[1] < 2 || r[1] > H - 14 || (wide() ? (o.nums && r[0] < 130 && r[1] < 190) || (r[0] + w > W - 58 && r[1] < 233) : (o.nums && r[1] < 58) || (r[0] + w > W - 58 && r[1] > H - 238)) || (F.on && r[0] < 215 && r[1] > H - 44) || used.some((q) => r[0] < q[0] + q[2] && q[0] < r[0] + w && r[1] < q[1] + 14 && q[1] < r[1] + 14)) continue;
+            used.push(r); F.text(t, p[0] + a, p[1] + b, c); return;
+          }
+        },
+        text(t, x, y, c) { if (F.on) { g.strokeStyle = 'rgba(4,14,20,.85)'; g.lineWidth = 3.5; g.lineJoin = 'round'; g.strokeText(t, x, y); } g.fillStyle = c; g.fillText(t, x, y); },
+        draw() { if (!F.W || dead) return; used = []; g.clearRect(0, 0, F.W, F.H); g.font = '13px system-ui,sans-serif'; o.paint(F); },
+        stop() { dead = true; ro.disconnect(); if (document.fullscreenElement === F.box) document.exitFullscreen().catch(() => {}); tl.replaceChildren(); imgs.clear(); },
+      };
+      function streets() {
+        const want = F.on && F.W ? tilesFor(F.W, F.H, cx, cy, F.z) : [], keys = new Set(want.map((t) => t.k));
+        for (const t of want) {
+          let im = imgs.get(t.k);
+          if (!im) { im = el('img', { alt: '', decoding: 'async', draggable: false, referrerPolicy: 'strict-origin-when-cross-origin' }); im.onload = () => im.classList.add('ok'); im.src = t.src; imgs.set(t.k, im); tl.append(im); }
+          im.style.width = `${t.w}px`; im.style.height = `${t.h}px`; im.style.transform = `translate(${t.x}px,${t.y}px)`;
+        }
+        for (const [k, im] of imgs) if (!keys.has(k)) { im.remove(); imgs.delete(k); }
+      }
+      const view = () => { streets(); F.draw(); };
+      function fit() {
+        const s = o.points().filter(placed); if (!s.length) return;
+        const { W, H } = F, a = s.map((n) => n.lon), b = s.map((n) => mercY(n.lat)), big = wide(), l = big && o.nums ? 120 : 0, tp = big || !o.nums ? 0 : 66;
+        F.z = Math.min(9e4, (W - l - (big ? 150 : 90)) / Math.max(0.03, Math.max(...a) - Math.min(...a)), (H - 100 - tp) / Math.max(0.03, Math.max(...b) - Math.min(...b)));
+        F.z = Math.max(0.5, F.z);
+        cx = (Math.max(...a) + Math.min(...a)) / 2 - l / 2 / F.z; cy = (Math.max(...b) + Math.min(...b)) / 2 + tp / 2 / F.z;
+      }
+      // k times closer, keeping the point at x, y (from the middle) where it is
+      const zoom = (k, x = 0, y = 0) => { const was = F.z; F.z = Math.max(0.5, Math.min(9e4, was * k)); const d = 1 / was - 1 / F.z; cx += x * d; cy -= y * d; view(); };
+      const btn = (text, label, onclick, more) => el('button', { type: 'button', text, 'aria-label': label, title: label, onclick, ...more });
+      const mapBtn = btn('Map', 'Street map (from OpenStreetMap, which then sees the area you look at)', () => { F.on = !F.on; store.set('hx.reach.streets', F.on); show(); view(); });
+      const show = () => { mapBtn.setAttribute('aria-pressed', F.on); at.hidden = !F.on; F.st.classList.toggle('mp', F.on); };
+      const full = document.fullscreenEnabled ? btn('⛶', 'Full screen', () => { (document.fullscreenElement === F.box ? document.exitFullscreen() : F.box.requestFullscreen()).catch(() => {}); }) : null;
+      F.st = el('div', { class: 'st' }, tl, cv, o.nums, el('div', { class: 'zm' }, btn('+', 'Zoom in', () => zoom(1.4)), btn('−', 'Zoom out', () => zoom(1 / 1.4)), btn('Fit', 'Fit everything', () => { fit(); view(); }), o.streets === 'pick' ? mapBtn : null, full), at);
+      F.box = el('div', { class: 'fl' }, F.st);
+      cv.addEventListener('pointerdown', (e) => { drag = [e.clientX, e.clientY, 0]; cv.setPointerCapture(e.pointerId); });
+      cv.addEventListener('pointermove', (e) => { if (!drag) return; const a = e.clientX - drag[0], b = e.clientY - drag[1]; drag = [e.clientX, e.clientY, drag[2] + Math.abs(a) + Math.abs(b)]; cx -= a / F.z; cy += b / F.z; view(); });
+      cv.addEventListener('pointercancel', () => { drag = null; });
+      cv.addEventListener('pointerup', (e) => { if (drag && drag[2] < 6) { const r = cv.getBoundingClientRect(); o.tap?.(e.clientX - r.left, e.clientY - r.top); } drag = null; });
+      // the wheel scrolls the page, except with Ctrl held or on the full screen
+      cv.addEventListener('wheel', (e) => { if (!e.ctrlKey && document.fullscreenElement !== F.box) return; e.preventDefault(); const r = cv.getBoundingClientRect(); zoom(e.deltaY < 0 ? 1.2 : 1 / 1.2, e.clientX - r.left - F.W / 2, e.clientY - r.top - F.H / 2); }, { passive: false });
+      const ro = new ResizeObserver(() => { const d = Math.min(2, devicePixelRatio || 1), W = cv.clientWidth, H = cv.clientHeight; if (!W || dead) return; F.W = W; F.H = H; cv.width = W * d; cv.height = H * d; g.setTransform(d, 0, 0, d, 0, 0); fit(); view(); });
+      ro.observe(F.st); show();
+      return F;
+    }
+
     // -------------------------------------------- the replay map
     function stage(f, ref) {
       map?.stop();
-      const cv = el('canvas', { role: 'img', 'aria-label': `Map of the packet: ${f.hops.length} repeaters, ${f.observers.length} observers` }), nums = el('div', { class: 'nm' }), g = cv.getContext('2d');
+      const nums = el('div', { class: 'nm' });
       const play = el('button', { class: 'go', type: 'button', text: 'Replay', onclick: () => (on ? ((on = false), draw()) : start()) }), range = el('input', { type: 'range', min: 0, max: 1000, value: 1000, 'aria-label': 'Replay position', oninput: () => { on = false; const v = range.value; time = (v / 1000) * last; draw(); range.value = v; } });
       const last = Math.max(1, f.depth, ...f.observers.map((o) => (o.via || o.path).length + 1)), still = matchMedia('(prefers-reduced-motion:reduce)').matches;
-      let W = 0, H = 0, z = 1, cx = 0, cy = 0, time = last, on = false, prev = 0, sel = null, dead = false;
+      let time = last, on = false, prev = 0, sel = null, dead = false;
       const cs = getComputedStyle(box), col = (v, d) => cs.getPropertyValue(v).trim() || d, C = { c1: col('--cyan', '#22d3ee'), ob: col('--green', '#34d399'), ht: col('--amber', '#fbbf24'), ink: '#e8eef5', mu: '#9fb0bf', ring: 'rgba(120,190,215,.17)' };
-      const k0 = Math.cos((ref.lat || 0) * RAD) || 1, X = (l) => l * k0, P = (n) => [(X(n.lon) - cx) * z + W / 2, (cy - n.lat) * z + H / 2];
       const start0 = placed(f.origin) ? f.origin : null, upOf = (n) => { for (let x = n, i = 0; x && i < 64; x = x.up, i++) if (placed(x)) return x; return start0; };
-      function fit() {
-        const s = [ref, f.origin, ...f.hops, ...f.observers].filter(placed); if (!s.length) return;
-        const a = s.map((n) => X(n.lon)), b = s.map((n) => n.lat), wide = W > 620, l = wide ? 120 : 0, tp = wide ? 0 : 66;
-        z = Math.min((W - l - (wide ? 150 : 90)) / Math.max(0.03, Math.max(...a) - Math.min(...a)), (H - 100 - tp) / Math.max(0.03, Math.max(...b) - Math.min(...b)));
-        cx = (Math.max(...a) + Math.min(...a)) / 2 - l / 2 / z; cy = (Math.max(...b) + Math.min(...b)) / 2 + tp / 2 / z;
-      }
-      function draw() {
-        if (!W || dead) return;
-        const used = [], line2 = (A1, B1, c, w, al, dash) => { g.beginPath(); g.moveTo(...A1); g.lineTo(...B1); g.setLineDash(dash || []); g.strokeStyle = c; g.lineWidth = w; g.globalAlpha = al; g.stroke(); g.globalAlpha = 1; g.setLineDash([]); };
-        g.clearRect(0, 0, W, H); g.font = '13px system-ui,sans-serif';
-        const lab = (t, p, c) => { const w = g.measureText(t).width; for (const [a, b] of [[9, 4], [-w - 9, 4], [-w / 2, -11], [-w / 2, 20]]) { const r = [p[0] + a, p[1] + b - 11, w, 14]; if (r[0] < 3 || r[0] + w > W - 3 || r[1] < 2 || r[1] > H - 14 || (W > 620 ? (r[0] < 130 && r[1] < 190) || (r[0] + w > W - 58 && r[1] < 145) : r[1] < 58 || (r[0] + w > W - 58 && r[1] > H - 150)) || used.some((q) => r[0] < q[0] + q[2] && q[0] < r[0] + w && r[1] < q[1] + 14 && q[1] < r[1] + 14)) continue; used.push(r); g.fillStyle = c; g.fillText(t, p[0] + a, p[1] + b); return; } };
+      const F = field({ label: `Map of the packet: ${f.hops.length} repeaters, ${f.observers.length} observers`, nums, streets: 'pick', points: () => [ref, f.origin, ...f.hops, ...f.observers], paint, tap: (x, y) => { const q = f.observers.filter(placed).map((o) => { const p = F.P(o); return [Math.hypot(p[0] - x, p[1] - y), o]; }).sort((a, b) => a[0] - b[0])[0]; if (q && q[0] < 24) pick(q[1]); } }), { g, P, name: lab } = F, draw = () => F.draw();
+      function paint() {
+        const { W, H, z } = F, line2 = (A1, B1, c, w, al, dash) => { g.beginPath(); g.moveTo(...A1); g.lineTo(...B1); g.setLineDash(dash || []); g.strokeStyle = c; g.lineWidth = w; g.globalAlpha = al; g.stroke(); g.globalAlpha = 1; g.setLineDash([]); };
         if (placed(ref)) {
-          const m = P(ref), u = mi ? 1.609344 : 1, kpx = z / 111.2, st = [1, 2, 5, 10, 20, 50, 100, 200, 500].find((s) => s * u * kpx > 62) || 1000;
-          for (let i = 1; i < 7; i++) { const r = i * st * u * kpx; if (r > W + H) break; used.push([m[0] + 5, m[1] + r - 16, 46, 14]); g.beginPath(); g.arc(m[0], m[1], r, 0, 7); g.strokeStyle = C.ring; g.lineWidth = 1; g.stroke(); g.fillStyle = C.mu; g.fillText(`${i * st} ${mi ? 'mi' : 'km'}`, m[0] + 5, m[1] + r - 5); }
+          const m = P(ref), u = mi ? 1.609344 : 1, kpx = z / (111.2 * Math.cos(ref.lat * RAD)), st = [1, 2, 5, 10, 20, 50, 100, 200, 500].find((s) => s * u * kpx > 62) || 1000;
+          for (let i = 1; i < 7; i++) { const r = i * st * u * kpx; if (r > W + H) break; F.keep(m[0] + 5, m[1] + r - 16, 46, 14); g.beginPath(); g.arc(m[0], m[1], r, 0, 7); g.strokeStyle = F.on ? 'rgba(150,210,235,.34)' : C.ring; g.lineWidth = 1; g.stroke(); F.text(`${i * st} ${mi ? 'mi' : 'km'}`, m[0] + 5, m[1] + r - 5, C.mu); }
         }
         const hot = sel ? sel.via || sel.path : null;
         for (const n of f.hops) {
@@ -347,14 +416,6 @@ const HxReach = (() => {
       }
       const tick = (t) => { if (!on || dead) return; time = Math.min(last, time + Math.min(0.05, (t - prev) / 1000) * Math.max(1.15, last / 14)); prev = t; if (time >= last) on = false; draw(); if (on) requestAnimationFrame(tick); };
       const start = () => { if (time >= last) time = 0; if (still) { time = last; draw(); return; } on = true; prev = performance.now(); requestAnimationFrame(tick); };
-      const zoom = (k) => { z *= k; draw(); };
-      const wrap = el('div', { class: 'st' }, cv, nums, el('div', { class: 'zm' }, el('button', { type: 'button', text: '+', 'aria-label': 'Zoom in', onclick: () => zoom(1.4) }), el('button', { type: 'button', text: '−', 'aria-label': 'Zoom out', onclick: () => zoom(1 / 1.4) }), el('button', { type: 'button', text: 'Fit', 'aria-label': 'Fit the whole trip', onclick: () => { fit(); draw(); } })));
-      let drag = null;
-      cv.addEventListener('pointerdown', (e) => { drag = [e.clientX, e.clientY, 0]; cv.setPointerCapture(e.pointerId); });
-      cv.addEventListener('pointermove', (e) => { if (!drag) return; const a = e.clientX - drag[0], b = e.clientY - drag[1]; drag = [e.clientX, e.clientY, drag[2] + Math.abs(a) + Math.abs(b)]; cx -= a / z; cy += b / z; draw(); });
-      cv.addEventListener('pointercancel', () => { drag = null; });
-      cv.addEventListener('pointerup', (e) => { if (drag && drag[2] < 6) { const r = cv.getBoundingClientRect(), q = f.observers.filter(placed).map((o) => { const p = P(o); return [Math.hypot(p[0] - e.clientX + r.left, p[1] - e.clientY + r.top), o]; }).sort((a, b) => a[0] - b[0])[0]; if (q && q[0] < 24) pick(q[1]); } drag = null; });
-      cv.addEventListener('wheel', (e) => { if (!e.ctrlKey) return; e.preventDefault(); zoom(e.deltaY < 0 ? 1.2 : 1 / 1.2); }, { passive: false });
       const sorted = [...f.observers].sort((a, b) => (b.km ?? -1) - (a.km ?? -1)), said = el('p'), chain = el('ol'), who = el('select', { 'aria-label': 'Route to', onchange: () => pick(sorted[who.selectedIndex]) }, sorted.map((o) => el('option', { text: `${o.name}, ${dist(o.km)}` })));
       function pick(o) {
         sel = o; who.selectedIndex = sorted.indexOf(o);
@@ -364,12 +425,11 @@ const HxReach = (() => {
         chain.replaceChildren(...p.map((c) => { const n = f.by.get(c) || { name: c, guess: true }, d = kmBetween(was, n); was = placed(n) ? n : null; return el('li', { class: `${n.me ? 'me' : ''} ${n.guess ? 'q' : ''}` }, (n.me ? ME().name : n.name || c) + (n.guess ? ' ?' : ''), el('small', { text: d == null ? c : `${c}, ${dist(d)}` })); }), el('li', { class: 'end' }, o.name, el('small', { text: 'observer' })));
         draw();
       }
-      const ro = new ResizeObserver(() => { const r = wrap.getBoundingClientRect(), d = Math.min(2, devicePixelRatio || 1); if (!r.width) return; W = r.width; H = r.height; cv.width = W * d; cv.height = H * d; g.setTransform(d, 0, 0, d, 0, 0); fit(); draw(); });
-      ro.observe(wrap);
-      map = { stop() { dead = true; on = false; ro.disconnect(); } };
+      map = { stop() { dead = true; on = false; F.stop(); } };
       if (sorted.length) pick(sorted.find((o) => o.via) || sorted[0]);
       const any = [ref, f.origin, ...f.hops, ...f.observers].some(placed);
-      return el('div', null, any ? wrap : el('p', { class: 'mu', text: 'Nobody on this route has shared a location, so there is no map to draw.' }), any && f.hops.length + f.observers.length ? el('div', { class: 'rw' }, play, range) : null, sorted.length ? el('div', null, el('label', { class: 'rw mu' }, 'Route to', who), said, chain) : null);
+      if (any && f.hops.length + f.observers.length) F.box.append(el('div', { class: 'rw' }, play, range));
+      return el('div', null, any ? F.box : el('p', { class: 'mu', text: 'Nobody on this route has shared a location, so there is no map to draw.' }), sorted.length ? el('div', null, el('label', { class: 'rw mu' }, 'Route to', who), said, chain) : null);
     }
 
     // -------------------------------------------- follow a packet
@@ -508,9 +568,25 @@ const HxReach = (() => {
         } catch (e) { if (ok()) msg.textContent = `That didn't work: ${e.message}`; }
       };
       function paint(L, t, days) {
+        map?.stop(); map = null;
         const mx = Math.max(1, ...L.links.map((l) => Math.max(l.we, l.they))), tb = el('tbody'), said = el('p', { class: 'mu' }), NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg'); svg.setAttribute('class', 'cp'); svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', 'Links by direction and distance');
         const near = L.links.filter((l) => placed(l) && placed(t)), far = Math.max(1, ...near.map((l) => kmBetween(t, l))); let sel = 0;
         const S = (n, a, tx) => { const e = document.createElementNS(NS, n); for (const [k, v] of Object.entries(a)) e.setAttribute(k, v); if (tx != null) e.textContent = tx; svg.append(e); return e; };
+        // the same links on the ground: solid when it hears this node, dashed when it doesn't, as on the compass
+        let F = null;
+        const ground = () => field({ label: 'Links on a street map', streets: 'on', points: () => [t, ...near],
+          tap: (x, y) => { const q = near.map((l) => { const p = F.P(l); return [Math.hypot(p[0] - x, p[1] - y), l]; }).sort((a, b) => a[0] - b[0])[0]; if (q && q[0] < 24) { sel = L.links.indexOf(q[1]); mark2(); } },
+          paint({ g, P, name }) {
+            const cs = getComputedStyle(box), col = (v, d) => cs.getPropertyValue(v).trim() || d, c1 = col('--cyan', '#22d3ee'), ht = col('--amber', '#fbbf24'), me = P(t), top = [...near].sort((a) => (a === L.links[sel] ? 1 : -1));
+            for (const l of top) { const on = l === L.links[sel]; g.beginPath(); g.moveTo(...me); g.lineTo(...P(l)); g.setLineDash(l.they ? [] : [4, 5]); g.strokeStyle = on ? ht : c1; g.lineWidth = on ? 4 : 1.5 + (2.5 * l.they) / mx; g.stroke(); }
+            g.setLineDash([]);
+            for (const l of top) { g.beginPath(); g.arc(...P(l), l === L.links[sel] ? 8 : 6, 0, 7); g.fillStyle = l === L.links[sel] ? ht : c1; g.fill(); }
+            g.beginPath(); g.arc(...me, 6, 0, 7); g.fillStyle = '#e8eef5'; g.fill(); g.beginPath(); g.arc(...me, 12, 0, 7); g.strokeStyle = '#e8eef5'; g.lineWidth = 1.6; g.stroke();
+            for (const l of top.reverse()) name(l.name || l.key, P(l), l === L.links[sel] ? ht : '#e8eef5');
+            name(t.name, [me[0] + 5, me[1]], '#e8eef5');
+          } });
+        const seen = el('div'), kinds = ['Compass', 'Map'].map((k, i) => el('button', { type: 'button', text: k, title: i ? 'Street map (from OpenStreetMap, which then sees the area you look at)' : '', onclick: () => { store.set('hx.reach.streets', !!i); draw(); } }));
+        const draw = () => { const on = store.get('hx.reach.streets', false) === true; map?.stop(); map = F = on ? ground() : null; kinds.forEach((b, i) => b.setAttribute('aria-pressed', !!i === on)); seen.replaceChildren(on ? F.box : svg); if (!on) compass(); };
         const compass = () => {
           svg.replaceChildren(); const w = svg.clientWidth, h = svg.clientHeight, R = Math.min(w, h) / 2 - 24; if (R < 20) return;
           const at = (b, k) => [w / 2 + Math.sin(b * RAD) * k, h / 2 - Math.cos(b * RAD) * k]; svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
@@ -518,10 +594,10 @@ const HxReach = (() => {
           ['N', 'E', 'S', 'W'].forEach((c, i) => { const p = at(i * 90, R + 14); S('text', { x: p[0], y: p[1] + 5, 'text-anchor': 'middle', 'font-size': 13, fill: 'currentColor' }, c); });
           for (const l of [...near].sort((a) => (a === L.links[sel] ? 1 : -1))) { const on = l === L.links[sel], p = at(bearing(t, l), (kmBetween(t, l) / far) * R), c = on ? 'var(--ht)' : 'var(--c1)'; const ln = S('line', { x1: w / 2, y1: h / 2, x2: p[0], y2: p[1], 'stroke-width': on ? 4 : 1.5 + (2.5 * l.they) / mx, ...(l.they ? {} : { 'stroke-dasharray': '4 5' }) }); ln.style.stroke = c; const d = S('circle', { cx: p[0], cy: p[1], r: on ? 8 : 6 }); d.style.fill = c; d.style.cursor = 'pointer'; d.addEventListener('click', () => { sel = L.links.indexOf(l); mark2(); }); if (on) S('text', { x: Math.max(50, Math.min(w - 50, p[0])), y: Math.max(14, p[1] - 13), 'text-anchor': 'middle', 'font-size': 13, 'font-weight': 650, fill: 'currentColor' }, l.name); }
         };
-        const mark2 = () => { [...tb.children].forEach((r, i) => r.classList.toggle('on', i === sel)); const l = L.links[sel], n = l.name || l.key; said.textContent = `${n}: heard ${t.name} ${l.they} times, and was heard ${l.we} times.${!l.they ? ' It hears nothing back, so this link is one-way.' : !l.we ? ' It isn\'t heard here. It may only listen.' : ''}`; compass(); };
+        const mark2 = () => { [...tb.children].forEach((r, i) => r.classList.toggle('on', i === sel)); const l = L.links[sel], n = l.name || l.key; said.textContent = `${n}: heard ${t.name} ${l.they} times, and was heard ${l.we} times.${!l.they ? ' It hears nothing back, so this link is one-way.' : !l.we ? ' It isn\'t heard here. It may only listen.' : ''}`; if (F) F.draw(); else compass(); };
         tb.append(...L.links.map((l, i) => el('tr', { onclick: () => { sel = i; mark2(); } }, el('td', { text: l.name || l.key }), el('td', null, el('span', { class: 'pr' }, el('i', { style: `width:${(l.they / mx) * 100}%` }), el('i', { style: `width:${(l.we / mx) * 100}%` }))), el('td', { class: 'n', text: String(l.they) }), el('td', { class: 'n', text: String(l.we) }), el('td', { class: 'n', text: dist(kmBetween(t, l)) }))));
-        out.replaceChildren(el('div', { class: card + ' hxc' }, el('h3', { text: `Who hears ${t.name}` }), el('p', { class: 'mu', text: `Last ${days === 1 ? 'day' : `${days} days`}, as this server's observers saw it.${L.more ? ` ${L.more} weaker links not shown.` : ''}${L.partial ? ' The server cut its answer short.' : ''}` }), el('table', { class: 'lk' }, el('thead', null, el('tr', null, ['Node', 'Both ways', 'Heard it', 'Was heard', 'Distance'].map((x, i) => el('th', { class: i > 1 ? 'n' : '', text: x })))), tb)), el('div', { class: card + ' hxc' }, el('h3', { text: 'How far it gets, each way' }), said, near.length ? svg : el('p', { class: 'mu', text: 'Set this node\'s location to see the compass.' })));
-        mark2(); new ResizeObserver(compass).observe(svg);
+        out.replaceChildren(el('div', { class: card + ' hxc' }, el('h3', { text: `Who hears ${t.name}` }), el('p', { class: 'mu', text: `Last ${days === 1 ? 'day' : `${days} days`}, as this server's observers saw it.${L.more ? ` ${L.more} weaker links not shown.` : ''}${L.partial ? ' The server cut its answer short.' : ''}` }), el('table', { class: 'lk' }, el('thead', null, el('tr', null, ['Node', 'Both ways', 'Heard it', 'Was heard', 'Distance'].map((x, i) => el('th', { class: i > 1 ? 'n' : '', text: x })))), tb)), el('div', { class: card + ' hxc' }, el('h3', { text: 'How far it gets, each way' }), near.length ? el('div', { class: 'rw', style: 'margin:8px 0' }, kinds) : null, said, near.length ? seen : el('p', { class: 'mu', text: 'Set this node\'s location to see the compass.' })));
+        if (near.length) draw(); mark2(); new ResizeObserver(compass).observe(svg);
       }
       const go = () => load(q.value.trim().length >= 2 ? q.value.trim() : '');
       q.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
@@ -578,6 +654,6 @@ const HxReach = (() => {
     }
     return { show() { if (open) return; open = true; paint(); }, hide() { open = false; token++; map?.stop(); }, follow(hash) { if (HASH.test(hash)) { picked = hash; tab = 'follow'; if (open) paint(); } } };
   }
-  return { mount, follow, lastHops, testVerdict, testLine, kmBetween, bearing, choose, SNR_LIMIT, SERVERS, readPacket, parsePath, parseReports, parsePlaces, parsePacket, parseAdverts, parseLinks, parseObservers, parseNode };
+  return { mount, follow, lastHops, mercY, tilesFor, testVerdict, testLine, kmBetween, bearing, choose, SNR_LIMIT, SERVERS, readPacket, parsePath, parseReports, parsePlaces, parsePacket, parseAdverts, parseLinks, parseObservers, parseNode };
 })();
 if (typeof module !== 'undefined') module.exports = HxReach;

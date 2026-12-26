@@ -44,4 +44,17 @@ eq(near.map((x) => [x.key, x.name, !!x.guess]), [['0bd7aa', 'A', false], ['94ee'
 eq(R.lastHops(new Map(), []), []);
 const G3 = [{ key: '94d1f4', name: 'G3' }, { key: '94ee', name: 'H' }], hop = (o) => R.lastHops(new Map(o), G3).map((x) => [x.key, !!x.guess]);
 eq(hop([['94', 9], ['94D1', 2], ['94D1F4', 1]]), [['94d1f4', false]]); eq(hop([['94', 9], ['94D1', 1], ['94EE', 2]]), [['94ee', false], ['94d1f4', false]]);
+// the street map: Mercator's own numbers, tiles that cover the box with no gaps, one fixed host, whole numbers only
+ok(Math.abs(R.mercY(0)) < 1e-9); eq(R.mercY(89), R.mercY(85)); ok(Math.abs(R.mercY(45) - 50.4990) < 0.001);
+{
+  const W = 700, H1 = 440, t = R.tilesFor(W, H1, -121.18, R.mercY(38.65), 700);
+  ok(t.length > 4 && t.length < 40); ok(t.every((x) => /^https:\/\/tile\.openstreetmap\.org\/\d+\/\d+\/\d+\.png$/.test(x.src)));
+  ok(Math.min(...t.map((x) => x.x)) <= 0 && Math.max(...t.map((x) => x.x + x.w)) >= W && Math.min(...t.map((x) => x.y)) <= 0 && Math.max(...t.map((x) => x.y + x.h)) >= H1);
+  eq(t.reduce((a, x) => a + x.w * x.h, 0), (Math.max(...t.map((x) => x.x + x.w)) - Math.min(...t.map((x) => x.x))) * (Math.max(...t.map((x) => x.y + x.h)) - Math.min(...t.map((x) => x.y))));
+  // Folsom, zoom 10: the tile every slippy map gives for it
+  const z = (256 * 2 ** 10) / 360; ok(R.tilesFor(2, 2, -121.18, R.mercY(38.68), z).some((x) => x.k === '10/167/392'));
+  ok(R.tilesFor(700, 440, 179.9, 0, 700).every((x) => { const [, a, b] = x.src.match(/org\/(\d+)\/(\d+)/); return +b < 2 ** +a; }));
+  for (const bad of [[0, 440, 0, 0, 1], [700, 440, NaN, 0, 1], [700, 440, 0, 0, 0], [700, 440, 0, 0, Infinity]]) eq(R.tilesFor(...bad), []);
+  ok(R.tilesFor(1e5, 1e5, 0, 0, 9e4).length <= 200);
+}
 console.log(`reach_test: ${n} checks passed`);

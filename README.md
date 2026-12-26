@@ -43,7 +43,9 @@ build by channel (Stable, Beta, Testing) and checks each file before it installs
   one advert and a plain answer, see who hears you and which links are one-way, and trace a route step by step. On the
   web page's Reach tab (every board), and on the screen under More → Reach (T-Deck Plus, ThinkNode M9, Heltec V4 kits).
   It uses the server you set for the live feed, which steps aside while a lookup runs; with none set it shows only what
-  this radio heard. Nothing is sent or asked until you open it.
+  this radio heard. Nothing is sent or asked until you open it. On the web page, **Map** puts streets under a packet's
+  route or under who hears you, and ⛶ fills the screen. Map is off at first: once on, your browser fetches the streets from
+  OpenStreetMap, which then sees the area you look at.
 - **Web page** (optional, off by default): over Wi-Fi the radio serves a dashboard to phones and computers on the
   same network, signed in with a 6-digit PIN shown on the radio. Live traffic, a street map with live routes,
   channel messages, charts (traffic, signal, packet types, hops, busiest repeaters, noise, battery, memory), a
