@@ -44,6 +44,10 @@ eq(near.map((x) => [x.key, x.name, !!x.guess]), [['0bd7aa', 'A', false], ['94ee'
 eq(R.lastHops(new Map(), []), []);
 const G3 = [{ key: '94d1f4', name: 'G3' }, { key: '94ee', name: 'H' }], hop = (o) => R.lastHops(new Map(o), G3).map((x) => [x.key, !!x.guess]);
 eq(hop([['94', 9], ['94D1', 2], ['94D1F4', 1]]), [['94d1f4', false]]); eq(hop([['94', 9], ['94D1', 1], ['94EE', 2]]), [['94ee', false], ['94d1f4', false]]);
+// the kept observer list: the same places come back, junk doesn't
+{ const o = R.parseObservers({ observers: [{ id: key, lat: 45, lon: -93, iata: 'smf' }, { id: 'cd'.repeat(32) }] }), l = JSON.parse(JSON.stringify(R.packObservers(o)));
+  eq(l.length, 1); eq(R.unpackObservers(l).get('ABABABABABAB'), { lat: 45, lon: -93, region: 'SMF' });
+  for (const bad of [null, 'x', {}, [1, null, {}], [['zz', 1, 2, 'SMF']]]) eq(R.unpackObservers(bad).size, 0); eq(R.unpackObservers([[key, 'a', 999, '<b>']]).get('ABABABABABAB'), { lat: null, lon: null, region: '' }); }
 // the street map: Mercator's own numbers, tiles that cover the box with no gaps, one fixed host, whole numbers only
 ok(Math.abs(R.mercY(0)) < 1e-9); eq(R.mercY(89), R.mercY(85)); ok(Math.abs(R.mercY(45) - 50.4990) < 0.001);
 {

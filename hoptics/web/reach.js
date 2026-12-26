@@ -172,6 +172,11 @@ const HxReach = (() => {
   }
   const parseObservers = (j) => { const m = new Map(); for (const o of rows(isObj(j) ? j.observers : j, 5000)) { const k = obsKey(o.id); if (k) m.set(k, { ...spot(o), region: typeof o.iata === 'string' && /^[A-Z0-9]{2,4}$/i.test(o.iata) ? o.iata.toUpperCase() : '' }); } return m; };
 
+  // the observers with a place or a region, as short rows for the browser to keep, and back through the same checks
+  const OBS = 'hx.reach.observers';
+  const packObservers = (m) => [...m].filter(([, o]) => placed(o) || o.region).map(([k, o]) => [k, o.lat, o.lon, o.region]);
+  const unpackObservers = (l) => parseObservers((Array.isArray(l) ? l : []).filter(Array.isArray).map(([id, lat, lon, iata]) => ({ id, lat, lon, iata })));
+
   // ---------------------------------------------------------------- a packet's own bytes
   const hex = (b) => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
   // MeshCore's wire format: header, transport codes (routes 0 and 3), path length (count in the low 6 bits, code size in
@@ -289,8 +294,10 @@ const HxReach = (() => {
     }
     const knowObservers = () => observers && observersFor === A.server();
     async function learnObservers(ok) {   // without it the observers only lack a place: the next packet tries again
-      const s = A.server();
-      try { observers = parseObservers(await askIf(ok, 'observers', '')); observersFor = s; } catch (e) { if (!ok()) throw e; }
+      const s = A.server(), kept = store.get(OBS, null);
+      // the list is long and the radio slow to fetch it: this browser keeps the places for a day, checked again on the way in
+      if (isObj(kept) && kept.s === s && Date.now() - kept.t >= 0 && Date.now() - kept.t < 864e5) { const m = unpackObservers(kept.l); if (m.size) { observers = m; observersFor = s; return; } }
+      try { observers = parseObservers(await askIf(ok, 'observers', '')); observersFor = s; if (observers.size) store.set(OBS, { s, t: Date.now(), l: packObservers(observers) }); } catch (e) { if (!ok()) throw e; }
     }
     // everything the server knows about one packet; null when it hasn't seen it. ok: still wanted; early(pk): it can be
     // drawn, though its observers have no place yet
@@ -654,6 +661,6 @@ const HxReach = (() => {
     }
     return { show() { if (open) return; open = true; paint(); }, hide() { open = false; token++; map?.stop(); }, follow(hash) { if (HASH.test(hash)) { picked = hash; tab = 'follow'; if (open) paint(); } } };
   }
-  return { mount, follow, lastHops, mercY, tilesFor, testVerdict, testLine, kmBetween, bearing, choose, SNR_LIMIT, SERVERS, readPacket, parsePath, parseReports, parsePlaces, parsePacket, parseAdverts, parseLinks, parseObservers, parseNode };
+  return { mount, follow, lastHops, mercY, tilesFor, testVerdict, testLine, kmBetween, bearing, choose, SNR_LIMIT, SERVERS, readPacket, parsePath, parseReports, parsePlaces, parsePacket, parseAdverts, parseLinks, parseObservers, packObservers, unpackObservers, parseNode };
 })();
 if (typeof module !== 'undefined') module.exports = HxReach;
