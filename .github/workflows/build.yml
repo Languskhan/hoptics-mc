@@ -124,6 +124,14 @@ jobs:
       - name: The .deb
         run: bash zero/deb/build.sh
 
+      - name: The Store edition, with the CardputerZero Store's own checks
+        run: |
+          bash zero/store/build.sh
+          bash zero/store/check.sh
+
+      - name: The Store edition, installed and used (PC build, simulated radio)
+        run: sudo bash zero/test/store_live.sh /tmp/store_live
+
       - uses: actions/upload-artifact@v4
         with:
           name: hoptics-zero
@@ -133,6 +141,12 @@ jobs:
             zero/out/version.txt
             zero/out/hoptics-zero.deb
             zero/out/SHA256SUMS-deb.txt
+          retention-days: 14
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hoptics-store
+          path: zero/out/hoptics_*_arm64.deb
           retention-days: 14
 
       - name: Attach to release (Hoptics Zero rides along with each Hoptics-MC release)

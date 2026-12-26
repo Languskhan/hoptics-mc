@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=Hoptics
+Exec=/usr/bin/hoptics
+Terminal=false
+Icon=share/images/hoptics_100.png
+Type=Application
