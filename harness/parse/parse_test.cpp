@@ -122,6 +122,20 @@ int main()
         OK(parse("hx feed on", a) == FEED_ON && !a[0]);
         OK(parse("hx feed off", a) == FEED_OFF && !a[0]);
         OK(parse("hx feed server scope.sacmesh.org", a) == FEED_SERVER && !strcmp(a, "scope.sacmesh.org"));
+        OK(parse("hx feed region SMF", a) == FEED_REGION && !strcmp(a, "SMF"));
+        {
+            char r[hxregion::TEXT_MAX];
+            OK(feedRegion("smf", r) && !strcmp(r, "SMF"));
+            OK(feedRegion(" smf, rno,,SFO ", r) && !strcmp(r, "SMF,RNO,SFO"));
+            OK(feedRegion("all", r) && !r[0]);
+            OK(feedRegion("AAA,BBB,CCC,DDD,EEE,FFF,GGG,HHH", r) && strlen(r) == 31); // 8 fill it
+            for (const char *bad : {"", " ", ",", "S", "SM", "SMFX", "SMF,R", "S-F", "SMF;RNO", "SMF\"", "\xc3\x89MF", "AAA,BBB,CCC,DDD,EEE,FFF,GGG,HHH,III"})
+                OK(!feedRegion(bad, r) && !r[0]);
+            OK(!feedRegion(nullptr, r) && !r[0]);
+            OK(hxregion::clean("", r) && !r[0]);
+            OK(hxregion::has("SMF,RNO", "rno") && hxregion::has("SMF", "SMF") && !hxregion::has("SMF,RNO", "SFO"));
+            OK(!hxregion::has("SMF,RNO", "") && !hxregion::has("SMF,RNO", "SMF,RNO") && !hxregion::has("", "SMF") && !hxregion::has("SMF,RNO", "F,R"));
+        }
         OK(parse("hx feed", a) == UNKNOWN && parse("hx feed onx", a) == UNKNOWN && parse("hx feed on now", a) == UNKNOWN);
         OK(parse("hx feed server", a) == FEED_SERVER && !okFeedServer(a));
         OK(okFeedServer("scope.sacmesh.org") && okFeedServer("wss://scope.example.net:8443/ws"));
@@ -404,6 +418,13 @@ int main()
         OK(!sb("{\"feedServer\":\"\",\"feedServer\":\"b\"}") && !sb("{\"feedServer\":\"a b\"}") && !sb("{\"feedServer\":\"a\\\"b\"}"));
         OK(!sb("{\"feedServer\":\"a\\u000ab\"}") && !sb("{\"feedServer\":\"a\\\\b\"}") && !sb("{\"feedServer\":\"caf\xc3\xa9.org\"}"));
         OK(!sb("{\"feedServer\":\"a.org\",\"name\":\"x\"}") && !sb("{\"hash\":1,\"feedServer\":\"a.org\"}") && !st.hasServer && st.hash < 0);
+        // the feed's region: alone, with the server or with feed; "" for all
+        OK(sb("{\"feedRegion\":\"smf\"}") && st.hasRegion && !strcmp(st.region, "SMF") && !st.hasServer && st.feed < 0);
+        OK(sb("{\"feedServer\":\"a.org\",\"feedRegion\":\"SMF, RNO\",\"feed\":true}") && st.hasServer && !strcmp(st.region, "SMF,RNO") && st.feed == 1);
+        OK(sb("{\"feedRegion\":\"\"}") && st.hasRegion && !st.region[0]);
+        OK(!sb("{\"feedRegion\":1}") && !sb("{\"feedRegion\":null}") && !sb("{\"feedRegion\":\"SM\"}") && !sb("{\"feedRegion\":\"SMF\\\"\"}"));
+        OK(!sb("{\"feedRegion\":\"\",\"feedRegion\":\"SMF\"}") && !sb("{\"feedRegion\":\"SMF\",\"name\":\"x\"}") && !st.hasRegion && !st.region[0]);
+        OK(!sb((std::string("{\"feedRegion\":\"") + std::string(200, ' ') + "SMF\"}").c_str()));
         OK(sb("{\"hash\":2,\"other\":[1,{\"x\":2}]}") && st.hash == 2); // unknown top-level fields are left alone
         OK(sb("{\"radio\":{\"freq\":869.618,\"bw\":62.50,\"sf\":8,\"cr\":8,\"tx\":-9}}") && st.tx == -9);
         OK(sb("{\"radio\":{\"freq\":2400,\"bw\":812.5,\"sf\":8,\"cr\":5,\"tx\":10}}") == false);       // not a bandwidth we take

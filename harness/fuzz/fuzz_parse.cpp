@@ -62,7 +62,10 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
             for (const char *c = st.server; *c; c++) // it goes into the page's policy header and JSON: plain characters only
                 if ((unsigned char)*c <= 0x20 || (unsigned char)*c >= 0x7f || *c == '"' || *c == '\\')
                     __builtin_trap();
-            if (st.hash > 2 || (!st.hasName && !st.hasRadio && !st.hasServer && st.hash < 0 && st.feed < 0))
+            for (const char *c = st.region; *c; c++) // into JSON as it is
+                if (!((*c >= 'A' && *c <= 'Z') || (*c >= '0' && *c <= '9') || *c == ','))
+                    __builtin_trap();
+            if (st.hash > 2 || (!st.hasName && !st.hasRadio && !st.hasServer && !st.hasRegion && st.hash < 0 && st.feed < 0))
                 __builtin_trap();
         }
         hxparse::sendBody(p, end, ch, room, key, small, sizeof(small), tooLong);

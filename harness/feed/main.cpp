@@ -5,7 +5,7 @@
 #include <thread>
 #include <chrono>
 int main(int argc, char **argv) {
-  hxfeed::start(argv[1], "HopticsMC/test");
+  hxfeed::start(argv[1], "HopticsMC/test", argc > 3 ? argv[3] : "");
   int secs = atoi(argv[2]);
   hxfeed::State last = hxfeed::State::OFF;
   for (int t = 0; t < secs * 10; t++) {
@@ -16,6 +16,7 @@ int main(int argc, char **argv) {
     if (hxfeed::state() != last) { last = hxfeed::state(); printf("STATE %d err='%s'\n", (int)last, hxfeed::lastError()); }
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
   }
+  printf("OBSERVERS %d\n", hxfeed::observers());
   printf("PACKETS %u\n", hxfeed::packets());
   fflush(stdout); _exit(0);
 }

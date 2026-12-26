@@ -5,6 +5,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
+#include "hx_region.h"
 
 namespace hxlitecmd
 {
@@ -44,7 +45,7 @@ struct Line {
     }
 };
 
-enum Cmd : uint8_t { NONE, HELP, STATUS, SSID, PASS, WEB_ON, WEB_OFF, NEWPIN, TZ, FEED_ON, FEED_OFF, FEED_SERVER, UNKNOWN };
+enum Cmd : uint8_t { NONE, HELP, STATUS, SSID, PASS, WEB_ON, WEB_OFF, NEWPIN, TZ, FEED_ON, FEED_OFF, FEED_SERVER, FEED_REGION, UNKNOWN };
 
 // which command a line is, and where its text starts (SSID, PASS: everything after the one space, spaces included).
 // NONE: not ours (no "hx" in front), to be ignored without an answer. UNKNOWN: ours, but no such command
@@ -63,6 +64,7 @@ inline Cmd parse(const char *line, const char *&arg)
     } all[] = {{"help", HELP, false},     {"status", STATUS, false},   {"ssid", SSID, true},      {"pass", PASS, true},
                {"web on", WEB_ON, false}, {"web off", WEB_OFF, false}, {"newpin", NEWPIN, false}, {"tz", TZ, true},
                {"feed on", FEED_ON, false}, {"feed off", FEED_OFF, false}, {"feed server", FEED_SERVER, true},
+               {"feed region", FEED_REGION, true},
                {"", HELP, false}};
     for (const auto &c : all) {
         const size_t n = strlen(c.word);
@@ -119,6 +121,16 @@ inline bool okFeedServer(const char *s)
         if ((unsigned char)*s <= 0x20 || (unsigned char)*s >= 0x7f)
             return false;
     return true;
+}
+// "hx feed region SMF" or "SMF,RNO": out as it is saved. "all" is every region (out empty). False: neither
+inline bool feedRegion(const char *s, char out[hxregion::TEXT_MAX])
+{
+    out[0] = 0;
+    if (!s || !*s)
+        return false;
+    if (!strcmp(s, "all") || !strcmp(s, "ALL")) // ALL is also an airport (Albenga): here it means every region
+        return true;
+    return hxregion::clean(s, out) && out[0];
 }
 inline bool okSsid(const char *s) { return s && s[0] && strlen(s) <= 32 && printable(s); }
 // WPA passwords are 8 to 63 characters; none at all is an open network

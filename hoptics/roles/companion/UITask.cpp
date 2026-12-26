@@ -4,6 +4,7 @@
 #include "UITask.h"
 #include "MyMesh.h"
 #include "hx_feed.h"
+#include "hx_region.h"
 #include "hx_web.h"
 #include "hx_tls.h"
 #include "hx_ota.h"
@@ -335,7 +336,7 @@ void UITask::loop()
             hx::Radio r;
             r.freq = wq.freq, r.bw = wq.bw, r.sf = wq.sf, r.cr = wq.cr, r.txPower = wq.tx;
             body = app->webSettings(wq.hasName ? wq.text : nullptr, wq.hasRadio ? &r : nullptr, wq.hash, wq.feed,
-                                     wq.hasServer ? wq.text : nullptr);
+                                     wq.hasServer ? wq.text : nullptr, wq.hasRegion ? wq.region : nullptr);
         }
         else if (wq.kind == hxweb::Query::REMOTE) {
             body = app->webRemote(wq.action, wq.key, wq.text);
@@ -1712,7 +1713,9 @@ void UITask::feedStart(void)
     hxweb::setFeed(url);
     char ua[48];
     snprintf(ua, sizeof(ua), "HopticsMC/%s (%s)", HOPTICS_VERSION, hxhal::boardName());
-    hxfeed::start(url, ua);
+    char area[hxregion::TEXT_MAX] = "";
+    feedRegion(area, sizeof(area));
+    hxfeed::start(url, ua, area);
     feedOn = true;
 }
 
@@ -1720,6 +1723,32 @@ void UITask::feedServer(char *url, size_t n) const
 {
     if (!nvsOpen || !nvs.isKey("feed_url") || nvs.getString("feed_url", url, n) == 0)
         url[0] = 0;
+}
+
+void UITask::feedRegion(char *r, size_t n) const
+{
+    if (!nvsOpen || !nvs.isKey("feed_region") || nvs.getString("feed_region", r, n) == 0)
+        r[0] = 0;
+}
+
+bool UITask::setFeedRegion(const char *typed)
+{
+    char now[hxregion::TEXT_MAX] = "", r[hxregion::TEXT_MAX];
+    if (!hxregion::clean(typed, r))
+        return false;
+    openNvs();
+    if (!nvsOpen)
+        return false;
+    feedRegion(now, sizeof(now));
+    if (!strcmp(now, r))
+        return true;
+    if (!r[0])
+        nvs.remove("feed_region");
+    else if (nvs.putString("feed_region", r) == 0)
+        return false;
+    if (feedOn)
+        feedStart(); // over again, with the new observers only
+    return true;
 }
 
 void UITask::setFeed(bool on)
@@ -1768,6 +1797,8 @@ hx::FeedStatus UITask::feed() const
 {
     hx::FeedStatus f;
     feedServer(f.server, sizeof(f.server));
+    feedRegion(f.region, sizeof(f.region));
+    f.observers = f.region[0] ? hxfeed::observers() : 0;
     static const hx::FeedStatus::State map[] = {hx::FeedStatus::OFF, hx::FeedStatus::NO_WIFI, hx::FeedStatus::CONNECTING,
                                                 hx::FeedStatus::LIVE, hx::FeedStatus::FAILED};
     f.state = map[(int)hxfeed::state()];
@@ -2857,6 +2888,18 @@ void UITask::webExtras(std::string &o, uint32_t histHave) const
         if (*p > ' ' && *p != '"' && *p != '\\' && *p < 0x7f)
             o += *p;
     o += "\"";
+    if (f.region[0]) { // letters, digits and commas only (hxregion::clean). obs: the start of each observer's key, 12 hex
+        // digits each, run together: the page's own connection filters by them (the server's list is closed to it)
+        o += ",\"region\":\"";
+        o += f.region;
+        o += "\",\"obs\":\"";
+        uint8_t k[6];
+        for (int i = 0; feedOn && hxfeed::observer(i, k); i++) {
+            snprintf(b, sizeof(b), "%02x%02x%02x%02x%02x%02x", k[0], k[1], k[2], k[3], k[4], k[5]);
+            o += b;
+        }
+        o += "\"";
+    }
     if (f.state == hx::FeedStatus::FAILED) { // why the node's own feed is not connected
         o += ",\"error\":\"";
         for (const char *p = f.error; *p; p++)
