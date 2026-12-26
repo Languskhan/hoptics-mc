@@ -288,15 +288,28 @@ void Blob::reset(void)
 }
 
 // ------------------------------------------------------------------ UI-task API
+// In internal RAM on the radios, where `new` means PSRAM (hx_psram_new.cpp): the object holds the flags the screen and the
+// worker share (std::atomic), and the ESP32-S3's compare-and-swap can't be relied on in PSRAM: ESP-IDF works around it,
+// but only in versions newer than this Arduino core's. Its big buffers are separate and stay in PSRAM.
+TileMap *TileMap::make(void)
+{
+#if defined(ARDUINO_ARCH_ESP32)
+    void *p = heap_caps_malloc(sizeof(TileMap), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    if (p)
+        return new (p) TileMap();
+#endif
+    return new TileMap();
+}
+
 TileMap &TileMap::get(void)
 {
-    static TileMap *inst = new TileMap();
+    static TileMap *inst = make();
     return *inst;
 }
 
 TileMap &TileMap::second(void)
 {
-    static TileMap *inst = new TileMap();
+    static TileMap *inst = make();
     return *inst;
 }
 
