@@ -192,14 +192,24 @@ void Tools::startScan()
     if (scanStage)
         return;
     panel("Scan a QR code");
-    lv_label_set_text(body, "Hold the MeshCore QR code in front of the camera...\n\nESC: cancel");
+    lv_label_set_text(body, "Hold the MeshCore QR code in front of the camera, about 2 inches (5 cm) away...\n\nESC: cancel");
+    scanTries = 12;
+    mode = SCAN;
+    if (!scanShot(true))
+        note("Scan a QR code", "The camera program (rpicam-still) isn't installed.\nsudo apt install rpicam-apps zbar-tools");
+}
+
+// one picture; the next ones need less time to settle on the light
+bool Tools::scanShot(bool first)
+{
     const std::string img = dir + "/qr-scan.jpg";
     unlink(img.c_str());
     // one shell-free pipeline: rpicam-still writes the picture, then zbarimg reads it (see poll)
-    if (!spawn(scanChild, {"rpicam-still", "-n", "-t", "1500", "--width", "1280", "--height", "960", "-o", img}, 4096))
-        return scanStage = 0, note("Scan a QR code", "The camera program (rpicam-still) isn't installed.\nsudo apt install rpicam-apps zbar-tools");
+    if (!spawn(scanChild, {"rpicam-still", "-n", "-t", first ? "1500" : "700", "--width", "1280", "--height", "960", "-o", img}, 4096))
+        return false;
+    scanTries--;
     scanStage = 1;
-    mode = SCAN;
+    return true;
 }
 
 // ---- field flasher ----
@@ -509,6 +519,8 @@ void Tools::poll(uint32_t ms)
                                       kind == "contact" ? types[type] : "Channel", kind == "contact" ? "  key " : "  secret ",
                                       hex.c_str());
                 mode = CONFIRM_ADD;
+            } else if (scanChild.out.empty() && scanTries > 0 && scanShot(false)) {
+                lv_label_set_text(body, "Still looking. Move the code slowly nearer and further, and tilt it if it shines...\n\nESC: cancel");
             } else {
                 note("Scan a QR code", scanChild.out.empty() ? "No QR code found in the picture. Try again closer, in good light."
                                                              : "That QR code isn't a MeshCore contact or channel.");

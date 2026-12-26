@@ -38,7 +38,7 @@ struct Radio {
     int ls = -1, c = -1, port = 0;
     std::string in;
     uint8_t slot[8][48] = {};
-    std::vector<std::string> sets;
+    std::vector<std::string> sets, places;
     std::string person; // the one contact: key 32, type, flags, path length, path 64, name 32, last advert, lat, lon, last change
     std::vector<std::string> updates;
     bool refuseUpdate = false;
@@ -89,6 +89,8 @@ struct Radio {
             const uint8_t cmd = (uint8_t)f[0];
             if (cmd == 31 && (uint8_t)f[1] < 8)
                 say(std::string("\x12", 1) + f[1] + std::string((char *)slot[(uint8_t)f[1]], 48));
+            else if (cmd == 14)
+                places.push_back(f), say(std::string("\0", 1));
             else if (cmd == 32) {
                 sets.push_back(f);
                 if (mode == SILENT)
@@ -240,6 +242,18 @@ int main()
         CHECK(t.m.removeChannel(1) && t.empty(1));
         t.run(6000);
         CHECK(t.has(1, "smf"));
+    }
+    { // a position chosen by hand: sent to the radio, checked, kept, and let go
+        Rig t;
+        int32_t la = 0, lo = 0;
+        CHECK(!t.m.pinnedPosition(la, lo));
+        CHECK(!t.m.pinPosition(0, 0) && !t.m.pinPosition(90000001, 5) && !t.m.pinPosition(5, -180000001) && t.r.places.empty());
+        CHECK(t.m.pinPosition(38581600, -121494400));
+        t.run(300);
+        CHECK(t.r.places.size() == 1 && t.r.places[0] == std::string("\x0e\x60\xb5\x4c\x02\x80\x24\xc2\xf8", 9));
+        CHECK(t.m.pinnedPosition(la, lo) && la == 38581600 && lo == -121494400);
+        t.m.unpinPosition();
+        CHECK(!t.m.pinnedPosition(la, lo));
     }
     printf(fails ? "channel tests: %d FAILED\n" : "channel tests: ok\n", fails);
     return fails ? 1 : 0;

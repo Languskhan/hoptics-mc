@@ -38,7 +38,7 @@ class TeamPage
     TeamMap map;
     lv_obj_t *root = nullptr, *top = nullptr, *topR = nullptr, *line1 = nullptr, *line1R = nullptr, *line2 = nullptr,
              *panel = nullptr, *hold = nullptr, *holdBar = nullptr;
-    int W = 320, H = 170, mapH = 104;
+    int W = 320, H = 170;
     Mode mode = MAP;
     std::vector<page::Item> items;
     int at = 0;

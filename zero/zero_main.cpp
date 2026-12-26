@@ -1246,6 +1246,7 @@ int main(int argc, char **argv)
         }
     }
     fprintf(stderr, "[zero] stopping\n");
+    app.flush();
     for (auto &k : gKbds) {
         if (gGrab)
             ioctl(k.fd, EVIOCGRAB, 0);

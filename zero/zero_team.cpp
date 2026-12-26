@@ -13,6 +13,7 @@ using namespace page;
 namespace
 {
 constexpr int32_t kHoldMs = 1500;
+constexpr lv_opa_t kBarOpa = LV_OPA_50; // streets show through, the words still read
 } // namespace
 
 void TeamPage::open()
@@ -24,18 +25,20 @@ void TeamPage::open()
         app.selectTab(hx::App::T_HOME); // the page behind it draws nothing, and the Map tab lets go of the tiles
         W = lv_display_get_horizontal_resolution(lv_obj_get_display(app.root()));
         H = lv_display_get_vertical_resolution(lv_obj_get_display(app.root()));
-        mapH = H - kTop - kFoot;
         root = box(app.root(), 0, 0, W, H, BG);
         lv_obj_add_flag(root, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_add_event_cb( // it goes with the screens when they are built again (another theme)
             root, [](lv_event_t *e) { ((TeamPage *)lv_event_get_user_data(e))->root = nullptr; }, LV_EVENT_DELETE, this);
+        // the map is the whole screen; what the bars say lies over it
+        TeamMap::Look k;
+        k.name = F10, k.small = F10, k.r = 5, k.hint = "zoom: I in, U out", k.top = kTop, k.foot = kFoot;
+        map.create(root, &app, W, H, k);
         lv_obj_t *t = box(root, 0, 0, W, kTop, BAR);
+        lv_obj_set_style_bg_opa(t, kBarOpa, 0);
         top = words(t, F12, TEXT, 8, 4, W / 2, "");
         topR = words(t, F12, MUTED, W / 2, 4, W / 2 - 8, "", true);
-        TeamMap::Look k;
-        k.name = F10, k.small = F10, k.r = 5, k.hint = "zoom: I in, U out";
-        lv_obj_set_pos(map.create(root, &app, W, mapH, k), 0, kTop);
         lv_obj_t *f = box(root, 0, H - kFoot, W, kFoot, BAR);
+        lv_obj_set_style_bg_opa(f, kBarOpa, 0);
         lv_obj_set_style_border_side(f, LV_BORDER_SIDE_TOP, 0);
         lv_obj_set_style_border_width(f, 1, 0);
         lv_obj_set_style_border_color(f, LINE, 0);
@@ -370,7 +373,7 @@ bool TeamPage::key(uint32_t k)
         }
         return true;
     }
-    const int step = std::max(12, mapH / 5);
+    const int step = std::max(12, (H - kTop - kFoot) / 5);
     char err[96];
     switch (k) {
     case K_UP: map.pan(0, -step); break;

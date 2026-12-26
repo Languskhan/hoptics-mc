@@ -12,7 +12,7 @@
 #include <string>
 #include <vector>
 
-#define HZ_VERSION "0.16.5-beta" // the one place the version is set (build.sh reads it for the Download page)
+#define HZ_VERSION "0.16.6-beta" // the one place the version is set (build.sh reads it for the Download page)
 
 namespace hz
 {
@@ -93,6 +93,10 @@ class ZeroModel : public hx::Model
     bool channelTeamCode(uint8_t index, char out[34]) const override;
     int chasquiLevel() const override { return 2; }   // Chasqui: markers, teammates on the map
     bool chasquiPost() const override { return true; } // and the Zero can be the team's command post
+    bool canPinPosition() const override { return true; }
+    bool pinnedPosition(int32_t &lat, int32_t &lon) const override { return uiPref("pos_pin", 0) && selfPosition(lat, lon); }
+    bool pinPosition(int32_t lat, int32_t lon) override;
+    void unpinPosition() override;
     bool fixedPosition(int32_t &lat, int32_t &lon) const override { return selfPosition(lat, lon); }
     void teamLog(const char *who, const char *text) override;
     bool channelRemovable(uint8_t index) const override { return index < 40; } // not the Meshtastic chat
@@ -327,6 +331,7 @@ class ZeroModel : public hx::Model
     std::deque<std::vector<uint8_t>> appBox;
     void appKeep(const uint8_t *p, size_t n);
     void appFetch();   // the app's "next message", answered from appBox
+    void appAnswered(); // the app wrote in a chat: it has been read
     void appChanged(); // the app changed something on the radio: read it back
     void again(Kind k, std::vector<uint8_t> f, uint32_t id = 0); // queued, unless the same is waiting already
 };

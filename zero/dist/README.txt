@@ -34,6 +34,8 @@ As a package (.deb): put hoptics-zero.deb on the Zero, then in its folder
 Keys (the Cardputer Zero's printed legends)
   fn + F / X / Z / C   up, down, left, right       OK (Enter)   select / send
   ESC                  back                         TAB          next item
+  My position: More > Location > Pick my position on the map (or type it): the GPS won't change it, and a spot nearby
+  keeps your exact one to yourself. Use the GPS again lets go of it. A Chasqui team still gets the real one.
   F / X / Z / C        on any map, without fn: move it up, down, left, right (hold to keep moving)
   I / U                on any map: zoom in / out (sym and + / - too)
   fn + 1..6 (F1-F6)    Home, Map, Live, Nodes, Chats, More

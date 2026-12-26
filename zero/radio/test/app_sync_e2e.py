@@ -99,6 +99,15 @@ def main():
         check([text(f) for f in sync(a)[0]] == ["Bravo: on the new channel", "Bravo: phone asleep"], "which the app gets when it asks again")
         check(sync(a) == ([], True), "nothing comes twice")
         a.close()
+        zero.stdin.write(b"p"), zero.stdin.flush()  # #one has something unread...
+        time.sleep(1)
+        a = Client(15402)
+        a.ask(bytes([22, 3]), {13}), app_start(a)
+        check(say(a, 1, "answered on the phone") is not None, "the app answers on #one")
+        time.sleep(2)
+        zero.stdin.write(b"p"), zero.stdin.flush()  # ...and now it hasn't
+        time.sleep(1)
+        a.close()
         # an older app (before protocol 3): the older frames, while the Zero goes on reading the new ones
         time.sleep(1)
         say(b, 1, "for the old app")

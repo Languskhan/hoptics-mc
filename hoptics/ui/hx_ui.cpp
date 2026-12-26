@@ -3180,6 +3180,17 @@ void App::joinFromFields(void)
     toast(((was ? "Already in " : LV_SYMBOL_OK " Joined ") + convTitle(k)).c_str());
 }
 
+void App::onAnsweredElsewhere(const ConvKey &k)
+{
+    for (Conv &c : convs)
+        if (c.key == k && c.unread) {
+            c.unread = 0;
+            chatsChanged();
+            dirtyChats = true;
+            refreshStatus();
+        }
+}
+
 // ================================================================= more (settings)
 void App::buildMore(lv_obj_t *p)
 {
@@ -3521,6 +3532,8 @@ void App::buildMore(lv_obj_t *p)
     }
     addSetting(cg, "adv_loc", LV_SYMBOL_UPLOAD " Share my position", nullptr, nullptr, 0,
                "Your adverts carry it, which puts you on other people's maps. Off keeps your location to yourself.");
+    if (m.canPinPosition())
+        buildPin(cg);
 
     lv_obj_t *cbk = card(moreSec[M_MESSAGES], "BLOCKED SENDERS");
     lv_obj_t *bkh = label(cbk, F10, C_DIM, "Their messages are dropped here: no line, sound or notice. Block someone from a message's menu.");
@@ -3961,6 +3974,7 @@ void App::openMore(int s)
 {
     busy = "settings page";
     chqRefreshMore(); // a team joined or left from elsewhere
+    refreshPin();
     chanArm = -1;
     chanSig.clear(); // built anew: a Leave pressed once and left alone is not waiting any more
     refreshChannels();
@@ -4741,6 +4755,8 @@ void App::selectTab(int t)
     busy = "tab";
     if (t < 0 || t >= T_COUNT)
         return;
+    if (mapPick && t != T_MAP)
+        pinPickEnd(false);
     if (dmDel)
         dmDelMode(false); // left half way: the list is the usual one again
     lv_obj_add_flag(msgBox, LV_OBJ_FLAG_HIDDEN);
@@ -5101,6 +5117,16 @@ void App::buildMap(lv_obj_t *p)
     lv_obj_set_style_pad_hor(mapStrip, 6, 0);
     lv_obj_set_style_pad_ver(mapStrip, 3, 0);
     lv_obj_align(mapStrip, LV_ALIGN_BOTTOM_MID, 0, 0);
+    mapPick = false;
+    if (m.canPinPosition()) {
+        mapPickBtn = button(p, LV_SYMBOL_OK " Set here", C_CYAN, 104, 28);
+        lv_obj_align(mapPickBtn, LV_ALIGN_TOP_LEFT, 28, 6);
+        lv_obj_set_style_bg_color(mapPickBtn, C_CARD, 0);
+        lv_obj_set_style_bg_opa(mapPickBtn, LV_OPA_COVER, 0);
+        lv_obj_add_flag(mapPickBtn, LV_OBJ_FLAG_HIDDEN);
+        stop(mapPickBtn);
+        lv_obj_add_event_cb(mapPickBtn, [](lv_event_t *) { self->pinPickEnd(true); }, LV_EVENT_CLICKED, nullptr);
+    }
     mapEmpty = label(p, F12, C_MUTED,
                      "No positions yet.\nNodes appear here when their adverts carry a location. Set yours in the phone app, or let "
                      "the GPS find it.");
@@ -5264,6 +5290,131 @@ void App::mapPan(int dx, int dy)
     lv_obj_invalidate(mapObj);
 }
 
+// ---- my position, chosen by hand (hx_model.h: canPinPosition)
+void App::buildPin(lv_obj_t *c)
+{
+    pinInfo = label(c, F12, C_TEXT, "");
+    wrap(pinInfo);
+    lv_obj_t *b = button(c, LV_SYMBOL_GPS " Pick my position on the map", C_CYAN, LV_PCT(100), 30);
+    lv_obj_add_event_cb(b, [](lv_event_t *) { self->pinOnMap(); }, LV_EVENT_CLICKED, nullptr);
+    lv_obj_t *r = fieldRow(c, "Or type it: latitude, longitude");
+    pinText = lv_textarea_create(r);
+    lv_textarea_set_one_line(pinText, true);
+    lv_textarea_set_max_length(pinText, 32);
+    lv_textarea_set_accepted_chars(pinText, "0123456789.,- ");
+    lv_textarea_set_placeholder_text(pinText, "38.58, -121.49");
+    lv_obj_set_width(pinText, LV_PCT(100));
+    styleInput(pinText);
+    textHooks(pinText);
+    stop(pinText);
+    b = button(c, LV_SYMBOL_OK " Set this position", C_CYAN, LV_PCT(100), 30);
+    lv_obj_add_event_cb(b, [](lv_event_t *) { self->pinTyped(); }, LV_EVENT_CLICKED, nullptr);
+    pinBack = button(c, "Use the GPS again", C_AMBER, LV_PCT(100), 30);
+    lv_obj_add_event_cb(
+        pinBack,
+        [](lv_event_t *) {
+            self->m.unpinPosition();
+            self->refreshPin();
+            self->refocus();
+            self->toast(LV_SYMBOL_GPS " The GPS sets your position again, from its next fix");
+        },
+        LV_EVENT_CLICKED, nullptr);
+    lv_obj_t *l = label(c, F10, C_DIM, "Pick a spot nearby if you don't want to give away exactly where you are. It is what your adverts and your answers "
+                                       "tell others. A Chasqui team still gets your real position.");
+    wrap(l);
+    refreshPin();
+}
+
+void App::refreshPin(void)
+{
+    if (!pinInfo || !m.canPinPosition())
+        return;
+    int32_t la, lo;
+    char b[96];
+    const bool pin = m.pinnedPosition(la, lo);
+    if (pin)
+        snprintf(b, sizeof(b), "Chosen by you: %.5f, %.5f", la / 1e6, lo / 1e6);
+    else
+        snprintf(b, sizeof(b), "From the GPS");
+    setText(pinInfo, b);
+    lv_obj_set_flag(pinBack, LV_OBJ_FLAG_HIDDEN, !pin);
+}
+
+bool App::pinSet(int32_t lat, int32_t lon)
+{
+    if (!m.pinPosition(lat, lon)) {
+        toast("Couldn't set it: the radio isn't answering, try again");
+        return false;
+    }
+    refreshPin();
+    int32_t on = 0;
+    toast(m.getSetting("adv_loc", on) && !on ? LV_SYMBOL_OK " Position set. Turn on Share my position to send it in adverts." : LV_SYMBOL_OK " Position set. The GPS won't change it.");
+    return true;
+}
+
+void App::pinTyped(void)
+{
+    const char *t = lv_textarea_get_text(pinText);
+    char *e = nullptr;
+    const double la = strtod(t, &e);
+    bool ok = e != t;
+    while (*e == ' ' || *e == ',')
+        e++;
+    const char *at = e;
+    const double lo = strtod(at, &e);
+    ok = ok && e != at;
+    while (*e == ' ')
+        e++;
+    if (!ok || *e || !(la >= -90 && la <= 90) || !(lo >= -180 && lo <= 180) || (la == 0 && lo == 0))
+        return toast("Type it as latitude, longitude: 38.58, -121.49");
+    if (pinSet((int32_t)lround(la * 1e6), (int32_t)lround(lo * 1e6))) {
+        lv_textarea_set_text(pinText, "");
+        kbHide();
+    }
+}
+
+void App::pinOnMap(void)
+{
+    int32_t la, lo;
+    const bool have = m.pinnedPosition(la, lo) || m.gpsFix(la, lo) || m.fixedPosition(la, lo);
+    if (have)
+        mapShowAt(la, lo);
+    else {
+        selectTab(T_MAP);
+        if (!mapFitted)
+            mapFit();
+        if (!mapFitted) { // no one is on the map yet: from far out
+            mapZ = MAP_MIN_Z;
+            geoToWorld(30, -40, mapZ, mapCX, mapCY);
+            mapScaleChanged();
+            mapFitted = true;
+        }
+    }
+    mapPick = true;
+    lv_obj_remove_flag(mapPickBtn, LV_OBJ_FLAG_HIDDEN);
+    refreshMapStrip();
+    refocus(mapPickBtn);
+    lv_obj_invalidate(mapObj);
+}
+
+void App::pinPickEnd(bool set)
+{
+    if (!mapPick)
+        return;
+    if (set) {
+        const double world = 256.0 * (double)(1u << mapZ);
+        const double la = worldToLat(mapCY, mapZ), lo = mapCX / world * 360.0 - 180.0;
+        if (!(la >= -90 && la <= 90) || !(lo >= -180 && lo <= 180) || !pinSet((int32_t)lround(la * 1e6), (int32_t)lround(lo * 1e6)))
+            return; // still picking
+    }
+    mapPick = false;
+    lv_obj_add_flag(mapPickBtn, LV_OBJ_FLAG_HIDDEN);
+    refreshMapStrip();
+    lv_obj_invalidate(mapObj);
+    if (set)
+        refocus();
+}
+
 // a heard (or sent) packet: learn its links, and send a flight along its route
 void App::mapPacket(const Packet &pk)
 {
@@ -5388,9 +5539,9 @@ void App::refreshMapStrip(void)
     char b[160];
     snprintf(b, sizeof(b), "%u/min  -  %u repeater%s active  -  %s", (unsigned)perMin[29], active, active == 1 ? "" : "s",
              mapLast.empty() ? "waiting for a packet" : mapLast.c_str());
-    setText(mapStrip, b);
+    setText(mapStrip, mapPick ? "The cross is the spot.  Enter: set   Back: cancel" : b);
     // nothing to place yet?
-    bool any = false;
+    bool any = mapPick;
     int32_t la, lo;
     if (m.gpsFix(la, lo))
         any = true;
@@ -5406,6 +5557,8 @@ void App::refreshMapStrip(void)
 
 void App::mapTap(lv_point_t pt)
 {
+    if (mapPick)
+        return; // a tap while choosing a spot opens nothing
     lv_area_t a;
     lv_obj_get_coords(mapObj, &a);
     int32_t best = 18 * 18;
@@ -5646,6 +5799,22 @@ void App::mapDraw(lv_event_t *e)
         dot(layer, ox + mx, oy + my, 5, lv_color_white(), LV_OPA_COVER);
         dot(layer, ox + mx, oy + my, 4, C_CYAN, LV_OPA_COVER);
         text(layer, "you", ox + mx + 8, oy + my + 2, F10, C_CYAN, LV_OPA_COVER);
+    }
+
+    if (m.canPinPosition()) { // what the others are told, when it was chosen by hand
+        int32_t pla, plo, px, py;
+        if (!mapPick && m.pinnedPosition(pla, plo) && mapXY(pla, plo, px, py)) {
+            dot(layer, ox + px, oy + py, 5, lv_color_white(), LV_OPA_COVER);
+            dot(layer, ox + px, oy + py, 4, C_AMBER, LV_OPA_COVER);
+            text(layer, "shared", ox + px + 8, oy + py - 12, F10, C_AMBER, LV_OPA_COVER);
+        }
+        if (mapPick) {
+            const int32_t X = ox + w / 2, Y = oy + h / 2;
+            line(layer, X - 9, Y, X + 9, Y, 4, lv_color_black(), LV_OPA_COVER);
+            line(layer, X, Y - 9, X, Y + 9, 4, lv_color_black(), LV_OPA_COVER);
+            line(layer, X - 8, Y, X + 8, Y, 2, C_AMBER, LV_OPA_COVER);
+            line(layer, X, Y - 8, X, Y + 8, 2, C_AMBER, LV_OPA_COVER);
+        }
     }
 
     // north and the scale bar
@@ -6323,7 +6492,11 @@ void App::goBack(void)
         closeFind();
     else if (dmDel)
         dmDelMode(false);
-    else if (tab != T_HOME)
+    else if (mapPick) {
+        pinPickEnd(false);
+        selectTab(T_MORE);
+        openMore(M_LOCATION);
+    } else if (tab != T_HOME)
         selectTab(T_HOME);
 }
 

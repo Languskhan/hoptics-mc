@@ -43,6 +43,8 @@ class App : public Ui
     void onDelivered(uint32_t id, bool ok) override;
     void onPacket(const Packet &p) override;
     void onContactsChanged() override { dirtyContacts = true; }
+    void onAnsweredElsewhere(const ConvKey &k) override;
+    void flush(void) { if (chatsChangedAt) saveChats(); } // on the way out: what the 30 s between saves still holds
     void onChannelChanged(uint8_t slot, bool gone) override
     {
         if (gone)
@@ -496,6 +498,15 @@ class App : public Ui
     void mapCentre(void);
     void mapZoom(float factor);
     void mapPan(int dx, int dy);
+    // Settings > Location: my position picked on the map (the cross in its middle) or typed, instead of the GPS's
+    bool mapPick = false;
+    lv_obj_t *mapPickBtn = nullptr, *pinInfo = nullptr, *pinText = nullptr, *pinBack = nullptr;
+    void buildPin(lv_obj_t *card);
+    void refreshPin(void);
+    void pinOnMap(void);
+    void pinPickEnd(bool set);
+    void pinTyped(void);
+    bool pinSet(int32_t lat, int32_t lon);
     void mapPacket(const Packet &pk);
     void mapDraw(lv_event_t *e);
     void mapTap(lv_point_t pt);

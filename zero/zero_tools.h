@@ -90,6 +90,8 @@ class Tools
     lv_obj_t *box = nullptr, *glass = nullptr, *body = nullptr; // backdrop, card, its text
     int gw = 0, gh = 0;                                          // the card's size
     Child scanChild, flashChild, alertChild;
+    int scanTries = 0; // pictures left to take in this scan
+    bool scanShot(bool first);
     int scanStage = 0; // 1: the camera is taking the picture, 2: zbarimg is reading it
     std::string pendKind, pendName, pendHex;
     int pendType = 1;

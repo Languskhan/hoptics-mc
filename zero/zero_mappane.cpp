@@ -150,16 +150,16 @@ void MapPane::fitTo(const Bounds &b, int maxZoom)
     if (!have)
         return redraw();
     for (z = std::min(maxZoom, kZoomMax); z > kZoomMin; z--)
-        if (fabs(worldX(b.lo2, z) - worldX(b.lo1, z)) < w * 0.78 && fabs(worldY(b.la1, z) - worldY(b.la2, z)) < h * 0.72)
+        if (fabs(worldX(b.lo2, z) - worldX(b.lo1, z)) < w * 0.78 && fabs(worldY(b.la1, z) - worldY(b.la2, z)) < (h - look.top - look.foot) * 0.72)
             break;
-    cx = (worldX(b.lo1, z) + worldX(b.lo2, z)) / 2, cy = (worldY(b.la1, z) + worldY(b.la2, z)) / 2;
+    cx = (worldX(b.lo1, z) + worldX(b.lo2, z)) / 2, cy = (worldY(b.la1, z) + worldY(b.la2, z)) / 2 - off();
     redraw();
 }
 
 void MapPane::centre(double la, double lo, int minZoom)
 {
     z = std::max(z, std::min(minZoom, kZoomMax));
-    cx = worldX(lo, z), cy = worldY(la, z);
+    cx = worldX(lo, z), cy = worldY(la, z) - off();
     have = true;
     redraw();
 }
@@ -196,7 +196,7 @@ void MapPane::zoom(int step, int atX, int atY)
     if (!have || nz == z)
         return;
     if (atX < 0)
-        atX = w / 2, atY = h / 2;
+        atX = w / 2, atY = h / 2 + off();
     const double f = pow(2.0, nz - z), px = cx - w / 2.0 + atX, py = cy - h / 2.0 + atY;
     cx = px * f - atX + w / 2.0, cy = py * f - atY + h / 2.0;
     z = nz;
@@ -265,7 +265,7 @@ void MapPane::rings(lv_layer_t *l, const lv_area_t &a, double la, double lo) con
 void MapPane::tags(lv_layer_t *l, const lv_area_t &a, std::vector<Tag> &v, std::vector<lv_area_t> &taken) const
 {
     if (look.hint)
-        taken.push_back({w - sizeOf(look.small, look.hint).x - 9, 0, w, 16});
+        taken.push_back({w - sizeOf(look.small, look.hint).x - 9, look.top, w, look.top + 16});
     const size_t dots = taken.size(); // what is in it before the names
     std::stable_sort(v.begin(), v.end(), [](const Tag &p, const Tag &q) { return p.must > q.must; });
     for (const Tag &t : v) {
@@ -277,7 +277,7 @@ void MapPane::tags(lv_layer_t *l, const lv_area_t &a, std::vector<Tag> &v, std::
         for (int pass = 0; pass < (t.must ? 2 : 1) && pick < 0; pass++) // one that must show may cover a dot, never another name
             for (int k = 0; k < 4 && pick < 0; k++) {
                 const lv_area_t b = {cand[k][0], cand[k][1], cand[k][0] + W, cand[k][1] + H};
-                if (b.x1 >= 0 && b.y1 >= 0 && b.x2 < w && b.y2 < h &&
+                if (b.x1 >= 0 && b.y1 >= look.top && b.x2 < w && b.y2 < h - look.foot &&
                     std::none_of(taken.begin() + (pass ? (long)dots : 0), taken.end(), [&](const lv_area_t &q) { return over(b, q); }))
                     pick = k;
             }
@@ -296,7 +296,7 @@ void MapPane::tags(lv_layer_t *l, const lv_area_t &a, std::vector<Tag> &v, std::
 }
 void MapPane::crossHair(lv_layer_t *l, const lv_area_t &a) const
 {
-    const int X = a.x1 + w / 2, Y = a.y1 + h / 2, n = look.r + 1;
+    const int X = a.x1 + w / 2, Y = a.y1 + h / 2 + off(), n = look.r + 1;
     seg(l, X - n, Y, X + n, Y, 3, DARK, LV_OPA_COVER), seg(l, X, Y - n, X, Y + n, 3, DARK, LV_OPA_COVER);
     seg(l, X - n, Y, X + n, Y, 1, TEXT, LV_OPA_COVER), seg(l, X, Y - n, X, Y + n, 1, TEXT, LV_OPA_COVER);
 }
@@ -312,7 +312,7 @@ void MapPane::furniture(lv_layer_t *l, const lv_area_t &a, bool streets) const
     if (most > 0 && std::isfinite(most)) {
         double n = pow(10, floor(log10(most)));
         n *= most / n >= 5 ? 5 : most / n >= 2 ? 2 : 1;
-        const int px = (int)(n * unit / kmPx), x = look.big ? 16 : 5, y = h - (look.big ? 14 : 5), t = look.big ? 6 : 3, wd = look.big ? 2 : 1;
+        const int px = (int)(n * unit / kmPx), x = look.big ? 16 : 5, y = h - look.foot - (look.big ? 14 : 5), t = look.big ? 6 : 3, wd = look.big ? 2 : 1;
         char b[24];
         snprintf(b, sizeof(b), "%g %s", n, miles ? "mi" : "km");
         for (int pass = 0; pass < 2; pass++) { // dark round it, so it reads on any street
@@ -329,14 +329,14 @@ void MapPane::furniture(lv_layer_t *l, const lv_area_t &a, bool streets) const
         lv_draw_rect_dsc_t d;
         lv_draw_rect_dsc_init(&d);
         d.bg_color = DARK, d.bg_opa = LV_OPA_70, d.radius = 3;
-        const lv_area_t b = {a.x2 - s.x - 8, a.y1 + 2, a.x2 - 2, a.y1 + 4 + s.y};
+        const lv_area_t b = {a.x2 - s.x - 8, a.y1 + look.top + 2, a.x2 - 2, a.y1 + look.top + 4 + s.y};
         lv_draw_rect(l, &d, &b);
-        words(l, a, look.small, look.hint, w - s.x - 6, 3, HINT);
+        words(l, a, look.small, look.hint, w - s.x - 6, look.top + 3, HINT);
     }
     if (streets) { // the map's makers, as their licence asks
         const std::string t = "(c) OpenStreetMap";
         const lv_point_t s = sizeOf(look.small, t);
-        words(l, a, look.small, t, w - s.x - 5, h - s.y - 2, faint());
+        words(l, a, look.small, t, w - s.x - 5, h - look.foot - s.y - 2, faint());
     }
 }
 
