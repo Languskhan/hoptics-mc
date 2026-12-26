@@ -18,6 +18,31 @@ def accept():
     print("REQUEST:", req.decode().split("\r\n")[0], "|", [l for l in req.decode().split("\r\n") if l.startswith(("Host", "User-Agent", "Sec-WebSocket-Version"))])
     return conn, req
 conn, req = accept()
+if mode.startswith("region"):  # a region is set: the observer list comes first, on its own connection
+    assert b"GET /api/observers HTTP/1.1" in req, "the list must be asked for first"
+    if mode == "region-moved":
+        conn.sendall(b"HTTP/1.1 301 Moved Permanently\r\nLocation: http://127.0.0.1:8765/api/observers\r\n\r\n"); time.sleep(0.3); conn.close()
+        conn, req = accept()
+    who = [("A1B2C3D4E5F60011" + "0" * 48, "SMF"), ("0102030405060708" + "0" * 48, "SFO"), ("FFEE000000000000" + "0" * 48, "LAX"), ("9" * 64, "SMF")]
+    if mode == "region-none": who = who[1:3]
+    body = json.dumps({"observers": [{"id": k, "name": "Obs " + "n" * 300, "iata": r, "lat": None} for k, r in who]}).encode()
+    if mode == "region-chunked":
+        conn.sendall(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n")
+        for i in range(0, len(body), 37): conn.sendall(b"%x\r\n" % len(body[i:i + 37]) + body[i:i + 37] + b"\r\n")
+        conn.sendall(b"0\r\n\r\n")
+    elif mode == "region-close": conn.sendall(b"HTTP/1.1 200 OK\r\n\r\n" + body)
+    elif mode == "region-cut": conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n" % len(body) + body[:900])
+    elif mode == "region-404": conn.sendall(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n")
+    elif mode == "region-huge": conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 99999999\r\n\r\n" + body)
+    else: conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n" % len(body) + body)
+    time.sleep(0.2); conn.close()
+    if mode in ("region-none", "region-cut", "region-404", "region-huge"):  # no list: the feed must not be opened
+        s.settimeout(2.5)
+        try: accept(); print("OPENED: the feed was opened with no observer list")
+        except socket.timeout: print("not opened")
+        sys.exit()
+    conn, req = accept()
+    assert b"GET /ws HTTP/1.1" in req, "then the feed, at its own path"
 def moved(to):
     conn.sendall(b"HTTP/1.1 301 Moved Permanently\r\nLocation: " + to + b"\r\nContent-Length: 0\r\n\r\n"); time.sleep(0.3); conn.close()
 if mode == "moved":  # the old address forwards to the new one, as corescope.sacmesh.org does to scope.sacmesh.org

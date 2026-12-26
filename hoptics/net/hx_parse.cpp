@@ -1,5 +1,6 @@
 // Hoptics-MC text helpers (see hx_parse.h). MIT licence.
 #include "hx_parse.h"
+#include "hx_region.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -470,11 +471,19 @@ bool settingsBody(const char *p, const char *end, Settings &out)
             out.hasServer = true;
             for (const char *c = out.server; *c; c++)
                 bad |= (unsigned char)*c <= 0x20 || (unsigned char)*c >= 0x7f || *c == '"' || *c == '\\';
+        } else if (is(k, "feedRegion")) {
+            char typed[64] = "";
+            static_assert(sizeof(out.region) == hxregion::TEXT_MAX, "a region list must fit");
+            if (out.hasRegion || v.kind != 's' || (v.n && !text(v, typed, sizeof(typed))) || !hxregion::clean(typed, out.region)) {
+                bad = true;
+                return;
+            }
+            out.hasRegion = true;
         }
     });
-    if (out.hasServer && (out.hasName || out.hasRadio || out.hash >= 0))
+    if ((out.hasServer || out.hasRegion) && (out.hasName || out.hasRadio || out.hash >= 0))
         bad = true;
-    if (!parsed || bad || (!out.hasName && !out.hasRadio && !out.hasServer && out.hash < 0 && out.feed < 0)) {
+    if (!parsed || bad || (!out.hasName && !out.hasRadio && !out.hasServer && !out.hasRegion && out.hash < 0 && out.feed < 0)) {
         out = Settings();
         return false;
     }

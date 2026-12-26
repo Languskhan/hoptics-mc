@@ -232,6 +232,16 @@ function takeSnapshot(d) {
 const Feed = {
   ws: null, url: "", backoff: 3000, timer: 0, sim: null, fails: 0, opened: false,
   want() { return store("feed") !== "0"; },
+  // the region filter set on the node: only its observers' packets count. The node reads which observers those are
+  // (the server's list is closed to other sites' pages); until it has, with its own feed on, nothing gets in here
+  region: "", allow: new Set(), obsRaw: "",
+  filter(f) {
+    this.region = (f && f.region) || "";
+    const raw = (this.region && f.obs) || "";
+    if (raw === this.obsRaw) return;
+    this.obsRaw = raw; this.allow = new Set(String(raw).toLowerCase().match(/[0-9a-f]{12}/g) || []);
+  },
+  allows(oid) { return !this.region || this.allow.has(oid.slice(0, 12).toLowerCase()); },
   start(url) {
     if (!this.want() || !url) { this.stop(); return; }
     if (this.url === url) return; // already on it: connected, waiting to retry, or refused
@@ -267,6 +277,7 @@ const Feed = {
     const p = decodePacket(unhex(raw));
     if (!p) return;
     const obs = String(pick(j, "observer_name") || "").slice(0, 32), oid = String(pick(j, "observer_id") || "");
+    if (!this.allows(oid)) return;
     if (obs && oid.length >= 12) { S.observers.set(obs, { key: oid.slice(0, 12).toLowerCase() }); upsertNode(oid, { observer: true }); }
     const snr = pick(j, "snr");
     S.feedCount++;
@@ -1547,6 +1558,20 @@ V.device = {
       this.srvDirty = false; toast(u ? "Server saved" : "Server removed"); setTimeout(() => location.reload(), 900);
     };
     sr.append(this.srv, smf, ss); net.append(sr);
+    // a server can cover many regions: only the observers in these ones. Kept on the node, for its feed and this page's
+    const rr = el("div"); rr.style.cssText = sr.style.cssText;
+    this.reg = el("input", "search"); this.reg.maxLength = 31; this.reg.placeholder = "Every region (or SMF, or SMF,RNO)"; this.reg.setAttribute("aria-label", "Only these regions"); this.reg.autocapitalize = "characters"; this.reg.spellcheck = false; this.reg.style.flex = "1 1 220px";
+    this.reg.oninput = () => { this.regDirty = true; };
+    const rs = el("button", "btn sm primary", "Save region"); rs.onclick = async () => {
+      const r = this.reg.value.toUpperCase().split(/[ ,]+/).filter(Boolean);
+      if (r.length > 8 || r.some((c) => !/^[A-Z0-9]{3}$/.test(c))) { toast("Regions are 3-letter codes, like SMF or SMF,RNO"); return; }
+      if (DEMO) { toast("Not in the demo"); return; }
+      rs.disabled = true; const a = await API.settings({ feedRegion: r.join(",") }); rs.disabled = false;
+      if (!a.ok) { toast("Not saved: " + a.error); return; }
+      // loaded again, so what other regions already sent leaves the page
+      this.regDirty = false; toast(r.length ? "Only " + r.join(", ") + " from now on" : "Every region"); setTimeout(() => location.reload(), 900);
+    };
+    rr.append(this.reg, rs); net.append(rr);
     const fw = card("Firmware update", "c6", el("span", "dim", "over Wi-Fi, on trial"));
     this.fwInfo = fw.appendChild(el("div", "kvlist"));
     const note = el("p", "muted", "Choose the file ending in .update.bin for this board. The node checks it, then asks on its own screen before installing, so someone has to be at the node to tap Install (on a bare Heltec board: to click its button twice). It then restarts into the update and keeps it after a healthy minute; if it doesn't start properly, the node goes back to the build it has now by itself.");
@@ -1723,7 +1748,7 @@ V.device = {
     this.load.set([{ name: "Screen", color: "--violet", data: xy(h.lvgl, (v) => v) }]);
     this.net.replaceChildren();
     const box = el("div", "kvlist");
-    for (const [k, v] of [["Server", (d.feed && d.feed.url) || "none set: enter your region's below"], ["In this browser", !Feed.want() || !(d.feed && d.feed.url) ? "off" : S.feedState === "refused" ? "refused: the server doesn't accept browsers from other sites (turn it on on the node itself below)" : S.feedState], ["Packets this visit", String(S.feedCount)], ["On the node itself", d.feed && d.feed.device ? (d.feed.error ? "on, not connected: " + d.feed.error : "on") : "off (saves the node's processor)"]]) box.append(el("span", "", k), el("span", "", v));
+    for (const [k, v] of [["Server", (d.feed && d.feed.url) || "none set: enter your region's below"], ["Region", !(d.feed && d.feed.region) ? "all the server has" : d.feed.region + (d.feed.obs ? ": " + d.feed.obs.length / 12 + " observers" : d.feed.device ? ": reading the observer list" : ": turn the feed on on the node, which reads who is in it. Until then nothing is shown")], ["In this browser", !Feed.want() || !(d.feed && d.feed.url) ? "off" : S.feedState === "refused" ? "refused: the server doesn't accept browsers from other sites (turn it on on the node itself below)" : S.feedState], ["Packets this visit", String(S.feedCount)], ["On the node itself", d.feed && d.feed.device ? (d.feed.error ? "on, not connected: " + d.feed.error : "on") : "off (saves the node's processor)"]]) box.append(el("span", "", k), el("span", "", v));
     this.net.append(el("p", "muted", "The page connects your browser to the CoreScope server itself, so the internet feed costs the node nothing. Channel messages are decoded here with the channels the node shares with this page."), box);
     this.net.firstChild.style.cssText = "margin:0 0 10px;font-size:12.5px";
     this.feedBtn.textContent = Feed.want() ? "Turn the internet feed off here" : "Turn the internet feed on here";
@@ -1731,6 +1756,7 @@ V.device = {
     this.net.append(this.feedBtn.parentNode);
     this.feedBtn.disabled = this.nodeFeedBtn.disabled = !(d.feed && d.feed.url);
     if (!this.srvDirty && document.activeElement !== this.srv) this.srv.value = (d.feed && d.feed.url) || "";
+    if (!this.regDirty && document.activeElement !== this.reg) this.reg.value = (d.feed && d.feed.region) || "";
     this.fwHow(n.slot === "Launcher");
     kv(this.fwInfo, [["Running", (n.fw || "-") + (n.built ? ", built " + n.built : "")], ["App slot", n.slot],
       ["State", n.trial === undefined ? "" : n.trial ? "on trial: kept after a healthy minute" : "kept"]]);
@@ -2118,6 +2144,7 @@ const Poll = {
       takeSnapshot(d);
       S.polledAt = Date.now(); // (the Firmware update card waits for data fetched after its upload)
       if (first) showApp();
+      Feed.filter(d.feed); // before the feed starts, so nothing slips in unfiltered
       Feed.start(d.feed && d.feed.url); // no server set: stops
       UI.render();
     } catch (e) {

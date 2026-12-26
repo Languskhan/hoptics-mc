@@ -17,10 +17,10 @@ name: Build Heltec RC32 roles
 on:
   push:
     branches: [main]
-    paths: ['hoptics/**', 'patches/**', 'platformio.local.ini', 'MESHCORE_PIN', 'm7/**', '.github/workflows/rc32.yml']
+    paths: ['hoptics/**', 'patches/**', 'platformio.local.ini', 'MESHCORE_PIN', 'm7/**', '.github/workflows/rc32.yml', 'tools/cert_retry.py']
   pull_request:
     types: [opened, synchronize, reopened, labeled]
-    paths: ['.github/workflows/rc32.yml', 'm7/**', 'hoptics/**', 'platformio.local.ini']
+    paths: ['.github/workflows/rc32.yml', 'tools/cert_retry.py', 'm7/**', 'hoptics/**', 'platformio.local.ini']
   workflow_dispatch:
 
 permissions:
@@ -94,6 +94,9 @@ jobs:
         run: |
           printf '%s\n' '// added by the Hoptics RC32 build: which board this image is for (see m7/src/HopticsTag.h)' \
             'extern "C" __attribute__((used)) const char hxBoardTag[] = "HXBOARD:rc32;";' > mc/src/hx_board_tag.cpp
+
+      - name: Certificate download that tries again (tools/cert_retry.py)
+        run: python tools/cert_retry.py mc
 
       - uses: actions/cache@v4
         with:

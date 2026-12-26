@@ -2340,15 +2340,21 @@ std::string App::webJoin(const char *name)
     return b;
 }
 
-std::string App::webSettings(const char *name, const Radio *radio, int hash, int feed, const char *feedServer)
+std::string App::webSettings(const char *name, const Radio *radio, int hash, int feed, const char *feedServer, const char *feedRegion)
 {
-    if ((feed >= 0 || feedServer) && !m.feedSupported())
+    if ((feed >= 0 || feedServer || feedRegion) && !m.feedSupported())
         return "{\"error\":\"This node has no internet feed\"}";
     if (feedServer) { // never together with a name, radio or hash (hxparse::settingsBody)
         if (!m.setFeedServer(feedServer))
             return "{\"error\":\"That address can't be used\"}";
         if (feedUrl)
             lv_textarea_set_text(feedUrl, m.feed().server);
+    }
+    if (feedRegion) {
+        if (!m.setFeedRegion(feedRegion))
+            return "{\"error\":\"The region wasn't saved\"}";
+        if (feedArea)
+            lv_textarea_set_text(feedArea, m.feed().region);
     }
     if (feed == 1 && !m.feed().server[0])
         return "{\"error\":\"Set a CoreScope server first\"}";
@@ -3575,10 +3581,20 @@ void App::buildMore(lv_obj_t *p)
             stop(feedUrl);
             lv_obj_add_flag(feedUrl, F_SUBMIT);
             lv_obj_add_event_cb(feedUrl, [](lv_event_t *) { self->feedServerFromField(); }, LV_EVENT_READY, nullptr);
-            lv_obj_t *fs = button(cf, LV_SYMBOL_OK " Use this server", C_CYAN, LV_PCT(100), 30);
+            r = fieldRow(cf, "Only these regions (SMF or SMF,RNO; empty: all)");
+            feedArea = lv_textarea_create(r);
+            lv_textarea_set_one_line(feedArea, true);
+            lv_textarea_set_max_length(feedArea, 31);
+            lv_obj_set_width(feedArea, LV_PCT(100));
+            styleInput(feedArea);
+            stop(feedArea);
+            lv_obj_add_flag(feedArea, F_SUBMIT);
+            lv_obj_add_event_cb(feedArea, [](lv_event_t *) { self->feedServerFromField(); }, LV_EVENT_READY, nullptr);
+            lv_obj_t *fs = button(cf, LV_SYMBOL_OK " Save server and region", C_CYAN, LV_PCT(100), 30);
             lv_obj_add_event_cb(fs, [](lv_event_t *) { self->feedServerFromField(); }, LV_EVENT_CLICKED, nullptr);
             wrap(label(cf, F10, C_DIM,
-                       "Enter your region's CoreScope address (Sacramento Valley: scope.sacmesh.org). It shows what the "
+                       "Enter your region's CoreScope address (Sacramento Valley: scope.sacmesh.org). A server can cover "
+                       "more than one region: name yours to leave the others out. It shows what the "
                        "region's observers hear, from the server's live map. Your radio decodes it with its own "
                        "channel keys, so you see your channels even when you can't hear the mesh (marked " LV_SYMBOL_WIFI
                        " via internet), the map draws their routes, and your channel messages show how many observers heard "
@@ -4265,6 +4281,10 @@ static bool stepFreq(lv_obj_t *ta, bool up)
 void App::feedServerFromField(void)
 {
     std::string u = lv_textarea_get_text(feedUrl);
+    // the region first: if the address is then refused, the feed is never left showing more than was asked for
+    if (!m.setFeedRegion(lv_textarea_get_text(feedArea)))
+        return toast("Regions are 3-letter codes, like SMF or SMF,RNO");
+    lv_textarea_set_text(feedArea, m.feed().region);
     if (!m.setFeedServer(u.c_str()))
         return toast("That address doesn't look right (example: scope.sacmesh.org)");
     toast(u.empty() ? LV_SYMBOL_OK " Live feed server removed" : LV_SYMBOL_OK " Live feed server saved");
@@ -4499,6 +4519,8 @@ void App::refreshSettings(void)
         lv_obj_set_state(mapTilesSw, LV_STATE_CHECKED, mapTiles());
     if (feedUrl)
         lv_textarea_set_text(feedUrl, m.feed().server);
+    if (feedArea)
+        lv_textarea_set_text(feedArea, m.feed().region);
     lv_slider_set_value(setBright, m.uiPref("bright", 200), LV_ANIM_OFF);
     if (setVol)
         lv_slider_set_value(setVol, m.uiPref("vol", 60), LV_ANIM_OFF);

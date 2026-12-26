@@ -3,6 +3,7 @@
 // text messages in, pings answered, nothing else sent.
 #include "hx_log.h"
 #include "hx_feed.h"
+#include "hx_region.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -152,6 +153,13 @@ bool splitUrl(const char *url, bool &tls, char *host, size_t hostN, uint16_t &po
     return true;
 }
 
+bool listPath(const char *ws, char *out, size_t n)
+{
+    const size_t w = strlen(ws), base = w >= 3 && !strcmp(ws + w - 3, "/ws") ? w - 3 : 0;
+    const int k = snprintf(out, n, "%.*s/api/observers", (int)base, ws);
+    return k > 0 && (size_t)k < n;
+}
+
 } // namespace hxfeed
 
 #if defined(ARDUINO_ARCH_ESP32)
@@ -176,6 +184,13 @@ SemaphoreHandle_t lock = nullptr;
 Item *ring = nullptr;
 int head = 0, count = 0;
 char url[96] = "", ua[48] = "HopticsMC";
+char region[hxregion::TEXT_MAX] = ""; // "" for all of them
+constexpr uint32_t LIST_MS = 3 * 3600 * 1000; // how long an observer list is good for
+constexpr size_t LIST_MAX = 1024 * 1024;      // bytes; a bigger list is refused
+uint8_t (*obs)[hxregion::KEY_LEN] = nullptr;      // the region's observers: written by the task, under the lock
+int nObs = 0;
+bool listOk = false; // obs is for this server and region
+uint32_t listAt = 0;
 volatile bool want = false;
 volatile uint32_t gen = 0; // bumps on every start()/stop(): the task drops its connection and starts over
 volatile State st = State::OFF;
@@ -191,6 +206,7 @@ struct Busy {
     uint32_t t = micros();
     ~Busy() { busy += micros() - t; }
 };
+bool relist = false;       // the last session ended only to read the observer list again
 bool memWait = false;      // the last try waited for memory: try again soon, without backing off
 bool taskUp = false;       // the feed's task is running (start() and pop() only: the main loop)
 uint32_t upTried = 0;      // when bringUp() last ran
@@ -296,8 +312,14 @@ void base64(const uint8_t *in, int n, char *out)
     out[o] = 0;
 }
 
-// one connection, from the handshake until it drops or the settings change
-void session(uint32_t gen0, uint8_t *msg)
+struct Answer {
+    bool chunked = false, packed = false;
+    long len = -1; // Content-Length, -1 when not given
+};
+
+// connects, asks, and reads the answer's headers. list: the observer list, else the feed itself. nullptr when that
+// didn't work (err and st say why; a redirect it can take is left in moved)
+Client *request(uint32_t gen0, bool list, Answer &ans)
 {
     char u[96], host[64], path[64];
     xSemaphoreTake(lock, portMAX_DELAY);
@@ -305,16 +327,19 @@ void session(uint32_t gen0, uint8_t *msg)
     xSemaphoreGive(lock);
     bool tls;
     uint16_t port;
-    if (!splitUrl(u, tls, host, sizeof(host), port, path, sizeof(path))) {
+    char ask[80];
+    if (!splitUrl(u, tls, host, sizeof(host), port, path, sizeof(path)) || !listPath(path, ask, sizeof(ask))) {
         setErr("Server address not understood");
         st = State::FAILED;
-        return;
+        return nullptr;
     }
+    char wsPath[sizeof(path)];
+    strcpy(wsPath, path);
     if (heap_caps_get_free_size(MALLOC_CAP_INTERNAL) < 10 * 1024) { // Bluetooth and Wi-Fi come first
         setErr("Waiting for free memory");
         st = State::FAILED;
         memWait = true;
-        return;
+        return nullptr;
     }
     // the clients live on the heap: a TLS client is too big for this task's stack
     Client *c = tls ? (Client *)new WiFiClientSecure() : (Client *)new WiFiClient();
@@ -331,18 +356,22 @@ void session(uint32_t gen0, uint8_t *msg)
         setErr(e);
         st = State::FAILED;
         delete c;
-        return;
+        return nullptr;
     }
     uint8_t key[16];
-    char key64[28], req[320];
+    char key64[28], req[352];
     esp_fill_random(key, sizeof(key));
     base64(key, sizeof(key), key64);
-    int n = snprintf(req, sizeof(req),
+    int n = list ? snprintf(req, sizeof(req),
+                            "GET %s HTTP/1.1\r\nHost: %s\r\nAccept: application/json\r\nAccept-Encoding: identity\r\n"
+                            "Connection: close\r\nUser-Agent: %s\r\n\r\n",
+                            ask, host, ua)
+                 : snprintf(req, sizeof(req),
                      "GET %s HTTP/1.1\r\nHost: %s\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: %s\r\n"
                      "Sec-WebSocket-Version: 13\r\nUser-Agent: %s\r\n\r\n",
                      path, host, key64, ua);
     c->write((const uint8_t *)req, n);
-    // the answer's headers, up to the blank line; the first must be "HTTP/1.1 101" (switching to WebSocket)
+    // the answer's headers, up to the blank line; the first must be "HTTP/1.1 101" (switching to WebSocket), or 200 for the list
     char line[128];
     int ln = 0, lines = 0, code = 0;
     const char *noMove = nullptr; // why a redirect wasn't taken, when one wasn't
@@ -354,7 +383,7 @@ void session(uint32_t gen0, uint8_t *msg)
             st = State::FAILED;
             c->stop();
             delete c;
-            return;
+            return nullptr;
         }
         if (b == '\r')
             continue;
@@ -380,26 +409,162 @@ void session(uint32_t gen0, uint8_t *msg)
             else if (tls && !tls2)
                 noMove = "Server moved to an insecure address";
             else {
-                xSemaphoreTake(lock, portMAX_DELAY);
-                if (gen == gen0) // not if start() has set a new address meanwhile
-                    strcpy(moved, v); // the task tries there next
-                xSemaphoreGive(lock);
-                took = true;
+                char to[sizeof(moved)];
+                // the list's new address isn't the feed's: keep the server it names, with the feed's own path
+                const int k = list ? snprintf(to, sizeof(to), "%s://%s:%u%s", tls2 ? "wss" : "ws", host, (unsigned)port2, wsPath)
+                                   : snprintf(to, sizeof(to), "%s", v);
+                if (k < 0 || k >= (int)sizeof(to))
+                    noMove = "Server moved to an address it can't use";
+                else {
+                    xSemaphoreTake(lock, portMAX_DELAY);
+                    if (gen == gen0) // not if start() has set a new address meanwhile
+                        strcpy(moved, to); // the task tries there next
+                    xSemaphoreGive(lock);
+                    took = true;
+                }
             }
-        }
+        } else if (!strncasecmp(line, "Content-Length:", 15))
+            ans.len = strtol(line + 15, nullptr, 10);
+        else if (!strncasecmp(line, "Transfer-Encoding:", 18))
+            ans.chunked = true;
+        else if (!strncasecmp(line, "Content-Encoding:", 17))
+            ans.packed = !strcasestr(line + 17, "identity");
         if (!ln)
             break; // end of the headers
         ln = 0;
     }
-    if (code != 101) {
+    if (code != (list ? 200 : 101)) {
         char e[64];
         snprintf(e, sizeof(e), "Server said: %d", code);
         setErr(noMove && !took ? noMove : e);
         st = State::FAILED;
         c->stop();
         delete c;
-        return;
+        return nullptr;
     }
+    return c;
+}
+
+// the bytes of the list's answer into the scanner. False: cut off, too big, or not a list
+bool readList(Client &c, uint32_t gen0, const Answer &ans, hxregion::Scan &scan)
+{
+    uint8_t b[256];
+    size_t total = 0;
+    if (ans.packed || (!ans.chunked && ans.len > (long)LIST_MAX))
+        return false;
+    if (!ans.chunked) {
+        // no length given: a byte at a time, as there is no telling how many more will come
+        while (!scan.done()) {
+            size_t k = 1;
+            if (ans.len >= 0) {
+                k = (size_t)ans.len - total;
+                k = k < sizeof(b) ? k : sizeof(b);
+            }
+            if (!k || total + k > LIST_MAX || !readN(c, b, k, gen0))
+                return false;
+            total += k;
+            for (size_t i = 0; i < k; i++)
+                if (!scan.feed((char)b[i]))
+                    return false;
+        }
+        return true;
+    }
+    while (!scan.done()) { // chunks: a line with the size in hex, the bytes, an empty line
+        size_t len = 0;
+        int digits = 0;
+        bool ext = false; // past the size: anything up to the end of the line is skipped
+        for (int i = 0;; i++) {
+            uint8_t ch;
+            if (i > 128 || !readN(c, &ch, 1, gen0))
+                return false;
+            if (ch == '\n')
+                break;
+            const int h = ext ? -1 : hxregion::hexVal((char)ch);
+            if (h < 0)
+                ext = true;
+            else if (++digits > 6)
+                return false;
+            else
+                len = len << 4 | (size_t)h;
+        }
+        if (!digits || !len || total + len > LIST_MAX) // the last chunk (0) before the list closed: cut off
+            return false;
+        total += len;
+        while (len) {
+            const size_t k = len < sizeof(b) ? len : sizeof(b);
+            if (!readN(c, b, k, gen0))
+                return false;
+            for (size_t i = 0; i < k; i++)
+                if (!scan.feed((char)b[i]))
+                    return false;
+            len -= k;
+        }
+        if (!readN(c, b, 2, gen0) || b[0] != '\r' || b[1] != '\n')
+            return false;
+    }
+    return true;
+}
+
+// the region's observers, from the server's list. scratch: at least MAX_KEYS keys. False: err and st say why
+bool fetchList(uint32_t gen0, uint8_t *scratch)
+{
+    char want1[sizeof(region)];
+    xSemaphoreTake(lock, portMAX_DELAY);
+    strcpy(want1, region);
+    xSemaphoreGive(lock);
+    Answer ans;
+    Client *c = request(gen0, true, ans);
+    if (!c)
+        return false;
+    uint8_t(*keys)[hxregion::KEY_LEN] = (uint8_t(*)[hxregion::KEY_LEN])scratch;
+    hxregion::Scan scan(want1, keys, hxregion::MAX_KEYS);
+    const bool ok = readList(*c, gen0, ans, scan);
+    c->stop();
+    delete c;
+    if (ok && scan.count()) {
+        xSemaphoreTake(lock, portMAX_DELAY);
+        if (gen == gen0) { // not when the server or the region changed meanwhile
+            memcpy(obs, keys, (size_t)scan.count() * hxregion::KEY_LEN);
+            nObs = scan.count();
+            listOk = true;
+            listAt = millis();
+        }
+        xSemaphoreGive(lock);
+        hxlog::line("feed region: %d observers", scan.count());
+        return true;
+    }
+    if (ok) {
+        char e[64];
+        snprintf(e, sizeof(e), "No observers in %s on this server", want1);
+        setErr(e);
+    } else
+        setErr("Couldn't read the server's observer list");
+    st = State::FAILED;
+    return false;
+}
+
+// may this observer's packets through? (the task only: nobody else changes obs while it runs)
+bool picked(const uint8_t key[hxregion::KEY_LEN])
+{
+    for (int i = 0; i < nObs; i++)
+        if (!memcmp(obs[i], key, hxregion::KEY_LEN))
+            return true;
+    return false;
+}
+
+// one connection, from the handshake until it drops or the settings change
+void session(uint32_t gen0, uint8_t *msg)
+{
+    xSemaphoreTake(lock, portMAX_DELAY);
+    const bool some = region[0] != 0, fresh = listOk && millis() - listAt < LIST_MS;
+    xSemaphoreGive(lock);
+    // the list first, on a connection of its own that is closed again: there isn't room for two secure ones
+    if (some && !fresh && !fetchList(gen0, msg))
+        return; // nothing is shown rather than every region
+    Answer ans;
+    Client *c = request(gen0, false, ans);
+    if (!c)
+        return;
     setErr("");
     st = State::LIVE;
     hxlog::line("feed live, stack left %u, internal heap %u", (unsigned)uxTaskGetStackHighWaterMark(nullptr), // no address in the log
@@ -407,6 +572,10 @@ void session(uint32_t gen0, uint8_t *msg)
     size_t have = 0;
     bool skip = false; // the message being read is too big: drop it
     while (gen == gen0 && want) {
+        if (some && !have && millis() - listAt >= LIST_MS) { // observers come and go: read the list again
+            relist = true;
+            break;
+        }
         uint8_t h[2];
         if (!readN(*c, h, 2, gen0))
             break;
@@ -462,14 +631,14 @@ void session(uint32_t gen0, uint8_t *msg)
         if (fin && !skip) {
             static Item it; // the task's own scratch (one task)
             Busy b;
-            if (parse((const char *)msg, have, it))
+            if (parse((const char *)msg, have, it) && (!some || picked(it.obsKey)))
                 push(it);
             have = 0;
         }
     }
     c->stop();
     delete c;
-    if (gen == gen0 && want) {
+    if (gen == gen0 && want && !relist) {
         char code[24] = "";
         if (dropCode)
             snprintf(code, sizeof(code), ", error -0x%04x", (unsigned)-dropCode);
@@ -498,7 +667,13 @@ void task(void *)
             ring = r;
             xSemaphoreGive(lock);
         }
-        if (!msg || !ring) { // stay off and say why; try again in 30 s
+        if (!obs) {
+            uint8_t(*o)[hxregion::KEY_LEN] = (uint8_t(*)[hxregion::KEY_LEN])bigAlloc(hxregion::MAX_KEYS * hxregion::KEY_LEN);
+            xSemaphoreTake(lock, portMAX_DELAY);
+            obs = o;
+            xSemaphoreGive(lock);
+        }
+        if (!msg || !ring || !obs) { // stay off and say why; try again in 30 s
             setErr(NO_MEMORY);
             st = State::FAILED;
             const uint32_t gen0 = gen;
@@ -514,10 +689,10 @@ void task(void *)
         uint32_t gen0 = gen;
         uint32_t t0 = millis();
         const bool wasMoved = moved[0] != 0;
-        memWait = false;
+        memWait = relist = false;
         session(gen0, msg);
-        if (gen != gen0 || !want)
-            continue; // settings changed: go again right away
+        if (gen != gen0 || !want || relist)
+            continue; // settings changed, or the list is due: go again right away
         if (moved[0] && !wasMoved)
             continue; // the server moved: follow it once, right away
         if (memWait) {
@@ -555,12 +730,18 @@ void bringUp()
 }
 } // namespace
 
-void start(const char *u, const char *userAgent)
+void start(const char *u, const char *userAgent, const char *r)
 {
     if (!taskUp)
         bringUp();
     if (lock) // without one there is no task yet to share these with
         xSemaphoreTake(lock, portMAX_DELAY);
+    char clean[hxregion::TEXT_MAX];
+    if (!hxregion::clean(r, clean)) // never taken as "every region": 000 is no airport, so nothing gets through
+        strcpy(clean, "000");
+    if (strcmp(url, u) || strcmp(region, clean))
+        listOk = false, nObs = 0;
+    strcpy(region, clean);
     strncpy(url, u, sizeof(url) - 1);
     strncpy(ua, userAgent, sizeof(ua) - 1);
     moved[0] = 0;
@@ -598,6 +779,26 @@ bool pop(Item &out)
 State state() { return want ? st : State::OFF; }
 uint32_t packets() { return nPackets; }
 const char *lastError() { return err; }
+int observers()
+{
+    if (!lock)
+        return 0;
+    xSemaphoreTake(lock, portMAX_DELAY);
+    const int n = listOk ? nObs : 0;
+    xSemaphoreGive(lock);
+    return n;
+}
+bool observer(int i, uint8_t key[6])
+{
+    if (!lock)
+        return false;
+    xSemaphoreTake(lock, portMAX_DELAY);
+    const bool ok = listOk && obs && i >= 0 && i < nObs;
+    if (ok)
+        memcpy(key, obs[i], hxregion::KEY_LEN);
+    xSemaphoreGive(lock);
+    return ok;
+}
 uint32_t busyUs() { return busy; }
 
 } // namespace hxfeed
@@ -607,12 +808,14 @@ uint32_t busyUs() { return busy; }
 namespace hxfeed
 {
 static bool on = false;
-void start(const char *, const char *) { on = true; }
+void start(const char *, const char *, const char *) { on = true; }
 void stop() { on = false; }
 bool pop(Item &) { return false; }
 State state() { return on ? State::NO_WIFI : State::OFF; }
 uint32_t packets() { return 0; }
 const char *lastError() { return ""; }
+int observers() { return 0; }
+bool observer(int, uint8_t *) { return false; }
 uint32_t busyUs() { return 0; }
 } // namespace hxfeed
 
