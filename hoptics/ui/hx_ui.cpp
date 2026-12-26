@@ -119,6 +119,12 @@ bool T_GLASS = false;   // the Glass themes: Midnight's colours, rounder cards w
 bool T_RAINBOW = false; // Glass rainbow: each card's edge the next colour round the wheel
 int32_t T_RADIUS = 10;  // cards' corners
 lv_color_t C_EDGE;      // the Glass themes' card edge
+#ifdef HX_THEME_PACK // the Cardputer Zero's own themes: a palette, a font and a picture each
+bool T_MONO = false;     // one colour in shades: the badges too
+bool T_BRIGHT = false;   // Rainbow: full-strength edges
+extern "C" const lv_font_t hx_mono_12, hx_mono_14, hx_mono_16, hx_emoji_12, hx_emoji_14, hx_emoji_16, hx_text_28;
+constexpr int kPack = 10, kPackN = 7; // the first one's number, and how many
+#endif
 int rainbowAt = 0;
 // the edge for a card, tile or row; in Glass rainbow, a colour of the rainbow: the next one for cards and tiles (built
 // once), and by position for list rows (rebuilt as the list changes, so a row's colour stays put)
@@ -127,10 +133,16 @@ lv_color_t edgeColor(int at = -1)
     if (!T_RAINBOW)
         return C_EDGE;
     // red, orange, yellow, green, cyan, indigo, violet: each 60% over the card colour, so they glow without glaring
+#ifdef HX_THEME_PACK
+    static const uint32_t B[7] = {0xF0384C, 0xF58220, 0xE0B400, 0x22B455, 0x1296E8, 0x5562F0, 0xB044E8};
+    if (T_BRIGHT)
+        return lv_color_hex(B[(at >= 0 ? at : rainbowAt++) % 7]);
+#endif
     static const uint32_t R[7] = {0xB84A55, 0xA8653A, 0x9E8A2C, 0x2F8F62, 0x2591AD, 0x5F63B8, 0x8A58B0};
     return lv_color_hex(R[(at >= 0 ? at : rainbowAt++) % 7]);
 }
 
+void fonts(int t);
 void palette(int t)
 {
     T_BORDERS = false;
@@ -138,6 +150,7 @@ void palette(int t)
     T_RAINBOW = false;
     T_RADIUS = 10;
     rainbowAt = 0;
+    fonts(t);
     auto set = [](uint32_t bg, uint32_t bar, uint32_t card, uint32_t card2, uint32_t line, uint32_t text, uint32_t muted,
                   uint32_t dim, uint32_t cyan, uint32_t green, uint32_t amber, uint32_t red, uint32_t violet, uint32_t pink,
                   uint32_t blue, uint32_t me, uint32_t onMe, uint32_t meMeta, uint32_t onAccent) {
@@ -189,6 +202,44 @@ void palette(int t)
         T_RADIUS = 16;
         break;
     }
+#ifdef HX_THEME_PACK
+    case 10: // 8-Bit: four shades of pea green, square, a pixel font
+        set(0xAEBE62, 0x9DAE54, 0xBCCB74, 0xA3B45A, 0x4E6632, 0x1B2D16, 0x36502A, 0x44602F, 0x223A1B, 0x2A4420, 0x36502A,
+            0x14240F, 0x2F4A25, 0x36502A, 0x2A4420, 0x36502A, 0xC6D480, 0xA9BA60, 0xC6D480);
+        T_BORDERS = true, T_MONO = true, T_RADIUS = 0;
+        break;
+    case 11: // Containment: a sealed lab, white on black with one red
+        set(0x0B0C0E, 0x111215, 0x17191D, 0x23262C, 0x4A1218, 0xF2F3F5, 0xA9ADB5, 0x858A93, 0xFF3A47, 0xE6E8EB, 0xFFB3B8,
+            0xFF2433, 0xC9CDD4, 0xFF7A83, 0xDADDE2, 0x9E1420, 0xFFFFFF, 0xFFC2C6, 0x0B0C0E);
+        T_BORDERS = true, T_RADIUS = 3;
+        break;
+    case 12: // Terminal: a console at night
+        set(0x010503, 0x020A05, 0x04110A, 0x0A2013, 0x0E5A2C, 0x7DFFA8, 0x3FC873, 0x2F9A58, 0x00FF66, 0x9CFF57, 0xE8FF5A,
+            0xFF4D6A, 0xFF5CF0, 0xFF5CF0, 0x36E6FF, 0x0B4A25, 0xC8FFDB, 0x6FE79A, 0x010503);
+        T_BORDERS = true, T_RADIUS = 0;
+        break;
+    case 13: // Rainbow
+        set(0xEAF7FF, 0xFFFFFF, 0xFFFFFF, 0xF1ECFF, 0xE3D3FF, 0x2B1B4D, 0x5A4A80, 0x74669A, 0xC2188F, 0x0B8A3E, 0xB85A00,
+            0xD81E3A, 0x6D3BE0, 0xE0257F, 0x0B6FD0, 0x6D3BE0, 0xFFFFFF, 0xE6DBFF, 0xFFFFFF);
+        T_BORDERS = T_GLASS = T_RAINBOW = T_BRIGHT = true, T_RADIUS = 16;
+        break;
+    case 14: // Waifu: pastel, with the night-shift radio operator
+        set(0xF7E3F4, 0xFFF2FA, 0xFFF8FD, 0xF6E3F5, 0xE9A9D2, 0x47295A, 0x7A5690, 0x8E6CA3, 0xD03C8C, 0x2C8A74, 0xB0621A,
+            0xD12B52, 0x7A4FD6, 0xE0559E, 0x3B78C9, 0xD6549B, 0xFFFFFF, 0xFFE0F0, 0xFFFFFF);
+        C_EDGE = lv_color_hex(0xF09CCB);
+        T_BORDERS = T_GLASS = true, T_RADIUS = 16;
+        break;
+    case 15: // Field Ops: olive, sand and orange
+        set(0x1A1E13, 0x14180E, 0x272D1C, 0x363E27, 0x59603C, 0xE9E3C6, 0xB3AE8A, 0x939070, 0xE3C75A, 0x9CC46A, 0xF0A03C,
+            0xF26A3D, 0xC2B07A, 0xD99A6C, 0x8FB3A0, 0x56602F, 0xFFF8DC, 0xD6D0A0, 0x1A1E13);
+        T_BORDERS = true, T_RADIUS = 4;
+        break;
+    case 16: // Bunker: one green tube
+        set(0x04170A, 0x031107, 0x06210F, 0x0B3319, 0x1C7A3E, 0x52F58C, 0x38C06A, 0x2C9A54, 0x6BFFA0, 0x52F58C, 0x9CFFC0,
+            0xC6FFD9, 0x44D97A, 0x7DFFAE, 0x44D97A, 0x14582D, 0xB4FFCF, 0x5CE090, 0x04170A);
+        T_BORDERS = true, T_MONO = true, T_RADIUS = 2;
+        break;
+#endif
     default: // Midnight
         set(0x0A0F14, 0x0E151C, 0x131B24, 0x1B2531, 0x243141, 0xE6EDF3, 0x94A3B3, 0x768595, 0x22D3EE, 0x34D399, 0xFBBF24,
             0xF87171, 0xA78BFA, 0xF472B6, 0x60A5FA, 0x0E7490, 0xE6EDF3, 0xA5E9F5, 0x0A0F14);
@@ -200,6 +251,28 @@ void palette(int t)
 // messages, names and lists show 😀 👍 ❤️ instead of boxes
 const lv_font_t *F10 = &hx_text_10, *F12 = &hx_emoji_12, *F14 = &hx_emoji_14, *F16 = &hx_emoji_16, *F20 = &hx_text_20,
                 *F28 = &hx_text_28;
+
+// the theme's font. The words come from it, icons and emoji (what it hasn't got) from the usual one behind it
+void fonts(int t)
+{
+#ifdef HX_THEME_PACK
+    T_MONO = T_BRIGHT = false;
+    static lv_font_t a, b, c, d;
+    if (t == 10 || t == 12 || t == 16) {
+        const bool px = t == 10;
+        a = px ? lv_font_unscii_8 : hx_mono_12, b = px ? lv_font_unscii_8 : hx_mono_12, c = px ? lv_font_unscii_8 : hx_mono_14, d = px ? lv_font_unscii_16 : hx_mono_16;
+        a.fallback = &hx_text_10, b.fallback = &hx_emoji_12, c.fallback = &hx_emoji_14, d.fallback = &hx_emoji_16;
+        if (px) { // the small pixels stand on the usual lines, so icons beside them stay level
+            a.line_height = 12, a.base_line = 2, b.line_height = 14, b.base_line = 3, c.line_height = 16, c.base_line = 4;
+        }
+        F10 = &a, F12 = &b, F14 = &c, F16 = &d;
+        return;
+    }
+    F10 = &hx_text_10, F12 = &hx_emoji_12, F14 = &hx_emoji_14, F16 = &hx_emoji_16;
+#else
+    (void)t;
+#endif
+}
 
 int32_t W(void) { return lv_display_get_horizontal_resolution(lv_display_get_default()); }
 int32_t H(void) { return lv_display_get_vertical_resolution(lv_display_get_default()); }
@@ -290,7 +363,7 @@ lv_obj_t *pill(lv_obj_t *parent, const char *text, lv_color_t color)
     lv_obj_t *l = label(parent, F10, color, text);
     lv_obj_set_style_bg_color(l, color, 0);
     lv_obj_set_style_bg_opa(l, LV_OPA_20, 0);
-    lv_obj_set_style_radius(l, 4, 0);
+    lv_obj_set_style_radius(l, std::min<int32_t>(4, T_RADIUS), 0);
     lv_obj_set_style_pad_hor(l, 4, 0);
     lv_obj_set_style_pad_ver(l, 1, 0);
     return l;
@@ -306,7 +379,7 @@ lv_obj_t *button(lv_obj_t *parent, const char *text, lv_color_t color, int32_t w
     lv_obj_set_style_border_color(b, color, 0);
     lv_obj_set_style_border_width(b, 1, 0);
     lv_obj_set_style_border_opa(b, LV_OPA_60, 0);
-    lv_obj_set_style_radius(b, 8, 0);
+    lv_obj_set_style_radius(b, std::min<int32_t>(8, T_RADIUS), 0);
     lv_obj_t *l = label(b, F14, color, text);
     lv_obj_center(l);
     stop(b);
@@ -329,7 +402,7 @@ void styleInput(lv_obj_t *o)
     lv_obj_set_style_border_color(o, C_CYAN, LV_STATE_FOCUSED);
     lv_obj_set_style_text_color(o, C_TEXT, 0);
     lv_obj_set_style_text_font(o, F14, 0);
-    lv_obj_set_style_radius(o, 8, 0);
+    lv_obj_set_style_radius(o, std::min<int32_t>(8, T_RADIUS), 0);
     lv_obj_set_style_pad_ver(o, 6, 0);
     lv_obj_set_style_pad_hor(o, 8, 0);
 }
@@ -418,6 +491,10 @@ lv_color_t pktColor(PktType t)
 void badgeSet(lv_obj_t *b, const uint8_t *key, const char *name)
 {
     lv_color_t c = keyColor(key);
+#ifdef HX_THEME_PACK
+    if (T_MONO) // the theme has one colour: a shade of it, still each node's own
+        c = lv_color_mix(C_CYAN, C_CARD2, (uint8_t)(70 + (key[0] ^ key[1]) % 4 * 45));
+#endif
     if (!lv_color_eq(lv_obj_get_style_bg_color(b, LV_PART_MAIN), c))
         lv_obj_set_style_bg_color(b, c, 0);
     // initials: the first letter of the first two words ("Folsom Ridge" -> FR), or two letters of a single word
@@ -446,7 +523,7 @@ lv_obj_t *badge(lv_obj_t *parent, const uint8_t *key, const char *name, int32_t 
 {
     lv_obj_t *b = plain(parent);
     lv_obj_set_size(b, size, size);
-    lv_obj_set_style_radius(b, 8, 0);
+    lv_obj_set_style_radius(b, std::min<int32_t>(8, T_RADIUS), 0);
     lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
     lv_obj_center(label(b, F14, lv_color_white(), ""));
     badgeSet(b, key, name);
@@ -3672,7 +3749,11 @@ void App::buildMore(lv_obj_t *p)
 
     lv_obj_t *cs = card(moreSec[M_SCREEN], "SCREEN");
     r = fieldRow(cs, "Theme");
-    setTheme = dropdown(r, "Midnight\nDaylight\nNight red\nAmber\nGlass\nGlass violet\nGlass green\nGlass rose\nGlass gold\nGlass rainbow");
+    setTheme = dropdown(r, "Midnight\nDaylight\nNight red\nAmber\nGlass\nGlass violet\nGlass green\nGlass rose\nGlass gold\nGlass rainbow"
+#ifdef HX_THEME_PACK
+                           "\n8-Bit\nContainment\nTerminal\nRainbow\nWaifu\nField Ops\nBunker"
+#endif
+    );
     lv_obj_add_event_cb(
         setTheme,
         [](lv_event_t *) {
@@ -3935,9 +4016,11 @@ void App::refreshMoreHub(void)
     static const char *const WST[5] = {"Offline", "Joining...", "Online", "Network not found", "Couldn't join"};
     setText(moreSum[M_CONNECT][1], !m.bluetoothSupported() ? "Over Wi-Fi" : !m.wifiSupported() ? "Phone app" : w.state < 5 ? WST[w.state] : "");
     // Screen & sound: the theme, then the sound (or the screen timeout on a radio with no speaker)
-    static const char *const THEME[10] = {"Midnight", "Daylight", "Night red", "Amber", "Glass", "Glass violet", "Glass green", "Glass rose", "Glass gold", "Glass rainbow"};
+    static const char *const THEME[] = {"Midnight", "Daylight", "Night red", "Amber", "Glass", "Glass violet", "Glass green", "Glass rose", "Glass gold", "Glass rainbow",
+                                        "8-Bit", "Containment", "Terminal", "Rainbow", "Waifu", "Field Ops", "Bunker"};
+    constexpr int nTheme = sizeof(THEME) / sizeof(THEME[0]);
     const int th = m.uiPref("theme", 0);
-    snprintf(a, sizeof(a), "%s theme \xC2\xB7 %d%%", THEME[th >= 0 && th < 10 ? th : 0], (m.uiPref("bright", 200) * 100 + 127) / 255);
+    snprintf(a, sizeof(a), "%s theme \xC2\xB7 %d%%", THEME[th >= 0 && th < nTheme ? th : 0], (m.uiPref("bright", 200) * 100 + 127) / 255);
     setText(moreSum[M_SCREEN][0], a);
     if (m.hasSound()) {
         static const char *const TONE[4] = {"Off", "Chirp", "Chime", "Ping"};
@@ -5375,6 +5458,10 @@ void App::mapDraw(lv_event_t *e)
             static const hoptics::MapStyle styles[4] = {hoptics::MapStyle::Dark, hoptics::MapStyle::Light,
                                                         hoptics::MapStyle::Red, hoptics::MapStyle::Amber};
             v.style = th >= 0 && th < 4 ? styles[th] : hoptics::MapStyle::Dark;
+#ifdef HX_THEME_PACK
+            if (th == 10 || th == 13 || th == 14)
+                v.style = hoptics::MapStyle::Light;
+#endif
             v.bg = lv_color_to_u16(mapBg());
             tm.request(v); // nothing to do when the view is unchanged
             lv_draw_image_dsc_t d;
@@ -6244,7 +6331,7 @@ const lv_image_dsc_t *App::wallpaper(void)
     const int pic = m.uiPref("wall", 0) - 1, theme = m.uiPref("theme", 0);
     int32_t sw = 0, sh = 0;
     const int32_t w = W(), h = H();
-    if (wpBuf && wpPic == pic && wpTheme == theme && pic >= 0)
+    if (wpBuf && wpPic == pic && wpTheme == theme)
         return &wpDsc;
     std::vector<uint8_t> own;
     const uint8_t *src = pic >= 0 && pic < 3 ? bootArt(pic, sw, sh) : nullptr;
@@ -6252,6 +6339,10 @@ const lv_image_dsc_t *App::wallpaper(void)
         src = own.data();
     // the picture fills the screen whatever its size (the Zero's 320x170 from the 320x240 set): scaled to cover it,
     // centred, the overflow cut off. Sizes are checked so no index can leave either buffer
+#ifdef HX_THEME_PACK
+    if (pic < 0 && theme >= kPack && theme < kPack + kPackN) // no wallpaper chosen: the theme's own
+        src = themeArt(theme - kPack, sw, sh);
+#endif
     if (!src || sw <= 0 || sh <= 0 || sw > 4096 || sh > 4096 || w <= 0 || h <= 0 || w > 4096 || h > 4096)
         return nullptr; // its buffer is freed where nothing shows it any more (the setting's change)
     if (!wpBuf && !(wpBuf = (uint16_t *)malloc((size_t)w * h * 2)))
@@ -6296,7 +6387,21 @@ void App::lock(void)
     lv_obj_set_size(lockObj, W(), H());
     lv_obj_set_style_bg_color(lockObj, C_BG, 0);
     lv_obj_set_style_bg_opa(lockObj, LV_OPA_COVER, 0);
-    lv_obj_set_style_bg_image_src(lockObj, wallpaper(), 0); // none: plain (a gradient bands in 16-bit colour)
+    const lv_image_dsc_t *lockPic = wallpaper();
+#ifdef HX_THEME_PACK
+    static lv_image_dsc_t full; // the theme's own picture, at full strength: only the clock is on it
+    const int th = m.uiPref("theme", 0);
+    int32_t aw = 0, ah = 0;
+    if (const uint8_t *px = m.uiPref("wall", 0) == 0 && th >= kPack && th < kPack + kPackN ? themeArt(th - kPack, aw, ah) : nullptr; px && aw == W() && ah == H()) {
+        lv_image_cache_drop(&full);
+        full = {};
+        full.header.magic = LV_IMAGE_HEADER_MAGIC, full.header.cf = LV_COLOR_FORMAT_RGB565;
+        full.header.w = (uint32_t)aw, full.header.h = (uint32_t)ah, full.header.stride = (uint32_t)aw * 2;
+        full.data_size = (uint32_t)(aw * ah * 2), full.data = px;
+        lockPic = &full;
+    }
+#endif
+    lv_obj_set_style_bg_image_src(lockObj, lockPic, 0); // none: plain (a gradient bands in 16-bit colour)
     lv_obj_add_flag(lockObj, LV_OBJ_FLAG_CLICKABLE); // takes every tap: nothing behind it can be pressed
     lockTime = label(lockObj, &lv_font_montserrat_48, C_TEXT, "");
     lv_obj_align(lockTime, LV_ALIGN_CENTER, 0, -40);
@@ -6308,6 +6413,35 @@ void App::lock(void)
     lv_obj_align(lockInfo, LV_ALIGN_CENTER, 0, 34);
     lv_obj_t *hint = label(lockObj, F12, C_DIM, m.hasKeyboard() ? "Press a key or hold the screen to unlock" : "Hold the screen to unlock");
     lv_obj_align(hint, LV_ALIGN_BOTTOM_MID, 0, -10);
+#ifdef HX_THEME_PACK
+    if (lockPic && lockPic == &full) { // a quiet plate under the words, clear of what the picture is about
+        lv_obj_t *plate = plain(lockObj);
+        const int32_t dx = th == 14 ? -W() / 5 : th == 10 ? W() / 10 : 0; // (Waifu: she is on the right; 8-Bit: the mast is on the left)
+        lv_obj_set_size(plate, th == 14 ? 176 : th == 10 ? 200 : 216, 134);
+        lv_obj_align(plate, LV_ALIGN_CENTER, dx, 0);
+        lv_obj_set_style_bg_color(plate, C_BG, 0);
+        lv_obj_set_style_bg_opa(plate, th == 12 || th == 14 ? LV_OPA_60 : LV_OPA_80, 0);
+        lv_obj_set_style_radius(plate, T_RADIUS, 0);
+        lv_obj_set_style_border_width(plate, 1, 0);
+        lv_obj_set_style_border_color(plate, T_GLASS ? C_CYAN : C_LINE, 0);
+        lv_obj_move_to_index(plate, 0);
+        lv_obj_align(lockTime, LV_ALIGN_CENTER, dx, -36);
+        if (th == 10) { // the clock in big square pixels too
+            lv_obj_set_style_text_font(lockTime, F16, 0);
+            lv_obj_set_style_transform_pivot_x(lockTime, LV_PCT(50), 0), lv_obj_set_style_transform_pivot_y(lockTime, LV_PCT(50), 0);
+            lv_obj_set_style_transform_scale(lockTime, 512, 0);
+        }
+        lv_obj_set_style_text_font(lockDate, F14, 0);
+        lv_obj_set_style_text_color(lockDate, C_TEXT, 0);
+        lv_obj_align(lockDate, LV_ALIGN_CENTER, dx, 4);
+        lv_obj_set_width(lockInfo, lv_obj_get_style_width(plate, LV_PART_MAIN) - 12);
+        lv_obj_set_style_text_font(lockInfo, F12, 0);
+        lv_obj_align(lockInfo, LV_ALIGN_CENTER, dx, 28);
+        lv_label_set_text(hint, m.hasKeyboard() ? "Press a key" : "Hold to unlock");
+        lv_obj_set_style_text_color(hint, C_MUTED, 0);
+        lv_obj_align(hint, LV_ALIGN_CENTER, dx, 52);
+    }
+#endif
     lv_obj_add_event_cb(lockObj, [](lv_event_t *) { self->unlock(); }, LV_EVENT_LONG_PRESSED, nullptr);
     refreshLock();
 }

@@ -1,5 +1,6 @@
 // Hoptics Zero: QR codes, the field flasher and the #alerts bot. MIT licence, see LICENSE.
 #include "zero_tools.h"
+#include "zero_theme.h"
 #include "hx_link.h"
 #include "hx_ui.h"
 #include "hx_sdr.h"
@@ -24,9 +25,8 @@ namespace hz
 
 namespace
 {
-const lv_color_t BG = lv_color_hex(0x0A0F14), CARD = lv_color_hex(0x131B24), LINE = lv_color_hex(0x243141),
-                 TEXT = lv_color_hex(0xE6EDF3), MUTED = lv_color_hex(0x8695A5), CYAN = lv_color_hex(0x22D3EE),
-                 GREEN = lv_color_hex(0x34D399), RED = lv_color_hex(0xF87171), AMBER = lv_color_hex(0xFBBF24);
+const lv_color_t &BG = pal.bg, &CARD = pal.card, &LINE = pal.line, &TEXT = pal.text, &MUTED = pal.muted,
+                 &CYAN = pal.cyan, &GREEN = pal.green, &RED = pal.red, &AMBER = pal.amber;
 
 } // namespace
 

@@ -34,6 +34,7 @@
 #include "zero_reachpage.h"
 #include "zero_text.h"
 #include "zero_team.h"
+#include "zero_theme.h"
 #include "zero_tools.h"
 
 #include <algorithm>
@@ -1026,6 +1027,7 @@ int main(int argc, char **argv)
         dash.app = &app;
         dash.trails = &trails;
         dash.reach = &reach;
+        hz::setPalette(model.uiPref("theme", 0));
         dash.begin(tv, dataDir);
         gDash = &dash;
         dashOn = true;
@@ -1190,6 +1192,8 @@ int main(int argc, char **argv)
                 dash.setSdr(sdr.running(), sdr.center, sdr.rate);
         }
         app.loop(ms);
+        if (hz::setPalette(model.uiPref("theme", 0)) && dashOn) // the theme was changed on the Zero: the TV follows
+            dash.themeChanged();
         app.setKeyNote(gSymLock ? "SYM LOCK" : gSym || gSymOnce ? "SYM" : gCaps ? "CAPS" : "");
         if (tools.busy())
             app.stayAwake(); // flashing, or the waterfall being watched

@@ -48,6 +48,16 @@ class CappedStream : public Stream {
   size_t left_;
 };
 
+// Parsed replies go to PSRAM: a page of 100 nodes is hundreds of small strings, and malloc keeps every block under
+// 4 KB in internal RAM, which the MQTT, HTTPS and network connections need. The caps on a reply's size still apply.
+struct PsJson : ArduinoJson::Allocator {
+  static constexpr uint32_t kPs = MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT, kIn = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
+  void* allocate(size_t n) override { return heap_caps_malloc_prefer(n, 2, kPs, kIn); }
+  void deallocate(void* p) override { heap_caps_free(p); }
+  void* reallocate(void* p, size_t n) override { return heap_caps_realloc_prefer(p, n, 2, kPs, kIn); }
+};
+PsJson ps_json;
+
 // The analyzer's address, e.g. https://scope.example.org. Empty = off. Set from the System tab.
 portMUX_TYPE src_mux = portMUX_INITIALIZER_UNLOCKED;
 char src[96];
@@ -124,11 +134,11 @@ int fetchPage(const char* role, int offset, bool* more, char* err, size_t err_le
   const int code = http.GET();
   if (code != 200) { snprintf(err, err_len, "HTTP %d", code); http.end(); return -1; }
 
-  JsonDocument filter;
+  JsonDocument filter(&ps_json);
   JsonObject f = filter["nodes"][0].to<JsonObject>();
   for (const char* k : {"name", "public_key", "role", "lat", "lon", "last_seen", "relay_count_24h"}) f[k] = true;
   filter["has_more"] = true;
-  JsonDocument doc;
+  JsonDocument doc(&ps_json);
   CappedStream body(http.getStream(), 512 * 1024);  // a page of 100 nodes is far smaller
   DeserializationError e = deserializeJson(doc, body, DeserializationOption::Filter(filter),
                                            DeserializationOption::NestingLimit(12));
@@ -202,7 +212,7 @@ bool getJson(const char* path, JsonDocument& filter, JsonDocument& doc, size_t c
 void fetchAreas() {
   int n = 0;
   {
-    JsonDocument filter, doc;
+    JsonDocument filter(&ps_json), doc(&ps_json);
     filter.set(true);   // a small flat object: {"SMF":"Sacramento", ...}
     if (!getJson("/api/config/regions", filter, doc, 16 * 1024)) return;
     for (JsonPair kv : doc.as<JsonObject>()) {
@@ -215,7 +225,7 @@ void fetchAreas() {
   }
   if (!n) return;
   {
-    JsonDocument filter, doc;   // only the codes this analyzer uses, out of its whole airport table
+    JsonDocument filter(&ps_json), doc(&ps_json);   // only the codes this analyzer uses, out of its whole airport table
     for (int i = 0; i < n; i++) filter["coords"][areas_tmp[i].code] = true;
     if (!getJson("/api/iata-coords", filter, doc, 128 * 1024)) return;
     for (int i = 0; i < n; i++) {
@@ -243,7 +253,7 @@ struct FeedPkt {
 };
 constexpr int kFeed = 50;
 SemaphoreHandle_t feed_mu;
-FeedPkt* feed;
+FeedPkt* feed;                       // 2 x kFeed, in PSRAM: what the page reads, then the one being fetched
 int feed_n;
 volatile uint32_t feed_wanted_ms;   // last time the page asked
 uint32_t feed_at_ms;                // last good fetch
@@ -268,7 +278,7 @@ void fetchFeed() {
                                 ? (size_t)(rootca_crt_bundle_end - rootca_crt_bundle_start) : 0;
   char base[96], url[192];
   getSrc(base, sizeof(base));
-  if (!bundle_len || !base[0]) return;
+  if (!bundle_len || !base[0] || !feed) return;
   snprintf(url, sizeof(url), "%s/api/packets?limit=%d", base, kFeed);
   WiFiClientSecure tls;
 #if ESP_ARDUINO_VERSION_MAJOR >= 3
@@ -279,7 +289,7 @@ void fetchFeed() {
   tls.setTimeout(15);
   HTTPClient http;
   int got = -1;
-  static FeedPkt tmp[kFeed];   // this task only
+  FeedPkt* const tmp = feed + kFeed;   // the second half: this task only
   if (!http.begin(tls, url)) snprintf(err, sizeof(err), "connect");
   else {
     http.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);
@@ -289,11 +299,11 @@ void fetchFeed() {
     const int code = http.GET();
     if (code != 200) snprintf(err, sizeof(err), "HTTP %d", code);
     else {
-      JsonDocument filter;
+      JsonDocument filter(&ps_json);
       JsonObject f = filter["packets"][0].to<JsonObject>();
       for (const char* k : {"hash", "first_seen", "observer_name", "observer_iata", "payload_type", "route_type", "snr",
                             "rssi", "observation_count", "path_json"}) f[k] = true;
-      JsonDocument doc;
+      JsonDocument doc(&ps_json);
       CappedStream body(http.getStream(), 256 * 1024);
       DeserializationError e = deserializeJson(doc, body, DeserializationOption::Filter(filter),
                                                DeserializationOption::NestingLimit(12));
@@ -337,6 +347,7 @@ void task(void*) {
   const uint32_t t0 = millis();
   for (;;) {
     vTaskDelay(pdMS_TO_TICKS(5000));
+    alertsTick();   // alerts share this task's stack
     if (src_changed) {
       src_changed = false;
       regionClear();
@@ -371,6 +382,7 @@ void task(void*) {
         if (n < 0) { ok = false; break; }
         total += n;
         vTaskDelay(pdMS_TO_TICKS(300));  // be gentle with the server
+        alertsTick();                    // a long refresh doesn't hold an alert back
       }
       if (!ok) break;
     }
@@ -388,7 +400,7 @@ void startRegion() {
   if (started) return;
   started = true;
   feed_mu = xSemaphoreCreateMutex();
-  feed = (FeedPkt*)heap_caps_calloc(kFeed, sizeof(FeedPkt), MALLOC_CAP_SPIRAM);
+  feed = (FeedPkt*)heap_caps_calloc(2 * kFeed, sizeof(FeedPkt), MALLOC_CAP_SPIRAM);
   Preferences p;
   if (p.begin("hxregion", true)) { char b[96] = ""; p.getString("url", b, sizeof(b)); p.end(); portENTER_CRITICAL(&src_mux); strlcpy(src, b, sizeof(src)); portEXIT_CRITICAL(&src_mux); }
   xTaskCreatePinnedToCore(task, "hx_region", 16384, nullptr, 1, nullptr, 1);

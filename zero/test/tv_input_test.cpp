@@ -1,6 +1,7 @@
 // The TV with a real keyboard and mouse: the marker menu keeps its highlight, a click lands on what is seen there, a
 // marker can be taken away again, and messages are typed and sent from the TV. MIT licence, see LICENSE.
 #include "zero_dash.h"
+#include "zero_theme.h"
 #include "zero_model.h"
 #include <cstdio>
 #include <cstdlib>
@@ -336,6 +337,28 @@ static void nodeMap(Radio &r)
     CHECK(d->pageShown() == 8 && says("0 nodes with a position"));
 }
 
+// the Zero's theme changes under every page: the TV follows, a half-written message and the page stay
+static void themes()
+{
+    d->openMessages(), turn(1100);
+    CHECK(click("half!!") && d->typing()); // (what messages() left there)
+    keys(" a line");
+    for (int t : {10, 11, 12, 13, 14, 15, 16, 3, 14, 0}) {
+        CHECK(hz::setPalette(t));
+        d->themeChanged(), turn(1100);
+        CHECK(says("half!! a line") && says("Messages"));
+    }
+    d->setKeys(false);
+    for (int t : {10, 12, 13, 16, 0, 14}) {
+        hz::setPalette(t), d->themeChanged(), turn(40);
+        for (const char *p : {"Deck", "Nodes", "Messages", "Insights", "Team", "Reach"}) {
+            CHECK(click(p));
+            turn(1100), hz::setPalette(t == 10 ? 11 : 10), d->themeChanged(), hz::setPalette(t), d->themeChanged(), turn(40);
+        }
+    }
+    hz::setPalette(10), d->themeChanged(), turn(40); // the rest in the widest letters
+}
+
 int main(int argc, char **argv)
 {
     const int W = argc > 2 ? atoi(argv[1]) : 1920, H = argc > 2 ? atoi(argv[2]) : 1080;
@@ -373,6 +396,7 @@ int main(int argc, char **argv)
     markerMenu();
     markers(r);
     messages(r);
+    themes();
     mouse();
     nodeMap(r);
     printf(fails ? "TV keyboard and mouse %dx%d: %d FAILED\n" : "TV keyboard and mouse %dx%d: ok\n", W, H, fails);

@@ -3,6 +3,7 @@
 // (hoptics/ui/hx_chasqui.h), so what is sent, when, and how often is the same whichever screen asked. NEED HELP
 // always asks first here. MIT licence, see LICENSE.
 #include "zero_dash.h"
+#include "zero_theme.h"
 #include "zero_model.h"
 #include <algorithm>
 #include <cstdio>
@@ -13,9 +14,8 @@ namespace hz
 {
 namespace
 {
-const lv_color_t CARD = lv_color_hex(0x0A1219), LINE = lv_color_hex(0x243141), TEXT = lv_color_hex(0xE6EDF3),
-                 MUTED = lv_color_hex(0x8695A5), CYAN = lv_color_hex(0x22D3EE), GREEN = lv_color_hex(0x34D399),
-                 AMBER = lv_color_hex(0xFBBF24), RED = lv_color_hex(0xF87171), VIOLET = lv_color_hex(0xA78BFA);
+const lv_color_t &CARD = pal.panel, &LINE = pal.line, &TEXT = pal.text, &MUTED = pal.muted, &CYAN = pal.cyan,
+                 &GREEN = pal.green, &AMBER = pal.amber, &RED = pal.red, &VIOLET = pal.violet;
 
 void set(lv_obj_t *l, const std::string &t)
 {
@@ -156,8 +156,8 @@ void Dashboard::buildTeam()
     // a call for help, over the top of the map: the banner stays until someone deals with it
     tAlarm = panel(8, 8, 586, 48, RED);
     lv_obj_set_style_bg_color(tAlarm, lv_color_hex(0x7F1D1D), 0);
-    tAlarmT = mk(tAlarm, fBody, TEXT, 0, -px(3), px(330));
-    tAlarmS = mk(tAlarm, fSmall, TEXT, 0, px(16), px(330));
+    tAlarmT = mk(tAlarm, fBody, lv_color_white(), 0, -px(3), px(330));
+    tAlarmS = mk(tAlarm, fSmall, lv_color_white(), 0, px(16), px(330));
     lv_obj_t *ab = buttons(tAlarm, true);
     auto err = [] { static char e[96]; e[0] = 0; return e; }; // one page, one main loop
     tAlarmB[0] = button(ab, "Show", TEXT, P, [this] { teamSelect(tAlarmFor, true); });
@@ -284,7 +284,7 @@ void Dashboard::buildTeam()
     // what an action came to, over the actions for a few seconds
     tNote = mk(tBody, fBody, TEXT, px(12), px(466), px(648));
     lv_obj_set_style_text_align(tNote, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_set_style_bg_color(tNote, lv_color_hex(0x16222E), 0);
+    lv_obj_set_style_bg_color(tNote, pal.note, 0);
     lv_obj_set_style_bg_opa(tNote, LV_OPA_COVER, 0);
     lv_obj_set_style_pad_ver(tNote, px(3), 0);
     lv_obj_set_height(tNote, lv_font_get_line_height(fBody) + 2 * px(3));
@@ -458,7 +458,7 @@ void Dashboard::teamOpenPick(int what)
         else if (tPickWhat == TP_DEL && i == 0)
             t = teamMark() && teamMark()->mine ? "Remove" : "Hide here";
         set(lv_obj_get_child(tPickB[i], 0), t);
-        lv_obj_set_style_text_color(tPickB[i], tPickWhat == TP_HELP || tPickWhat == TP_DEL ? RED : tPickWhat == TP_STATUS && i < CHQ_LABELS ? teamColor(CHQ_LABEL_ST[i]) : TEXT, 0);
+        lv_obj_set_style_text_color(tPickB[i], tPickWhat == TP_HELP || tPickWhat == TP_DEL ? RED : tPickWhat == TP_STATUS && i < CHQ_LABELS ? ink(teamColor(CHQ_LABEL_ST[i])) : TEXT, 0);
         see(tPickB[i], t[0] != 0);
     }
     const bool inMenu = std::find(tPickB, tPickB + 9, focused) != tPickB + 9;
@@ -611,13 +611,13 @@ void Dashboard::renderTeam(bool force)
         const std::string role = hx::Chasqui::roleName(u.role);
         set(r.name, role.empty() ? std::string(u.name) : std::string(u.name) + "  " + role);
         set(r.st, std::string(c->stName(u.st)) + (post && c->rollSeq() && !u.post ? c->answered(u) ? " " LV_SYMBOL_OK : " ..." : ""));
-        colour(r.st, teamColor(u.st));
+        colour(r.st, ink(teamColor(u.st)));
         lv_obj_set_style_bg_color(r.dot, teamColor(u.st), 0);
         lv_obj_set_style_radius(r.dot, u.post ? 2 : LV_RADIUS_CIRCLE, 0);
         std::string s = u.note[0] ? std::string(u.note) : u.post ? "command post" : teamHops(u);
         const std::string wh = u.hasPos ? teamWhere(*app, u.lat, u.lon) : "no position";
         set(r.sub, s + (s.empty() || wh.empty() ? "" : "  ") + wh + "  " + teamAge(u.seenMs));
-        lv_obj_set_style_bg_color(r.row, lv_color_hex(0x4A171A), 0);
+        lv_obj_set_style_bg_color(r.row, pal.helpRow, 0);
         lv_obj_set_style_bg_opa(r.row, u.help ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
         const bool sel = tMap && tMap->selected() == u.name;
         if (lv_obj_has_state(r.row, LV_STATE_CHECKED) != sel)
@@ -691,7 +691,7 @@ void Dashboard::renderTeam(bool force)
             see(tCardB[i], false);
     } else if (u) {
         set(tCardT, std::string(u->name) + "   " + c->stName(u->st));
-        colour(tCardT, teamColor(u->st));
+        colour(tCardT, ink(teamColor(u->st)));
         const std::string wh = u->hasPos ? teamWhere(*app, u->lat, u->lon) : "no position", age = teamAge(u->seenMs);
         set(tCardS, (u->going ? "You're on the way   " : u->acked ? "Answered   " : "") + wh + (wh.empty() ? "" : "   ") + (age == "now" ? "heard now" : "heard " + age + " ago"));
         see(tCardB[0], u->help && !u->going), see(tCardB[1], u->help && post && !u->acked), see(tCardB[2], post);

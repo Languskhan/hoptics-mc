@@ -16,6 +16,7 @@
 //          Mix, limits x 444, y 290, 504 x 238 -> 976 x 400 px  (bottom right: the ring beside its three gauges, which
 //                                                               need about 400 px to show all three whole)
 #include "zero_dash.h"
+#include "zero_theme.h"
 #include "zero_model.h"
 #include <algorithm>
 #include <cctype>
@@ -33,10 +34,9 @@ namespace hz
 namespace
 {
 // the dashboard's palette (as in zero_dash.cpp and zero_dash_pages.cpp)
-const lv_color_t BG = lv_color_hex(0x0A0F14), CARD = lv_color_hex(0x131B24), LINE = lv_color_hex(0x243141),
-                 TEXT = lv_color_hex(0xE6EDF3), MUTED = lv_color_hex(0x8695A5),
-                 CYAN = lv_color_hex(0x22D3EE), GREEN = lv_color_hex(0x34D399), AMBER = lv_color_hex(0xFBBF24),
-                 RED = lv_color_hex(0xF87171), BLUE = lv_color_hex(0x60A5FA), VIOLET = lv_color_hex(0xA78BFA);
+const lv_color_t &BG = pal.bg, &CARD = pal.card, &LINE = pal.line, &TEXT = pal.text, &MUTED = pal.muted,
+                 &CYAN = pal.cyan, &GREEN = pal.green, &AMBER = pal.amber, &RED = pal.red, &BLUE = pal.blue,
+                 &VIOLET = pal.violet;
 
 lv_obj_t *insLabel(lv_obj_t *parent, const lv_font_t *f, lv_color_t c, const char *t)
 {
@@ -744,6 +744,11 @@ void Dashboard::buildInsights()
     st.small = fSmall, st.body = fBody, st.head = fHead;
     st.bg = BG, st.card = CARD, st.line = LINE, st.text = TEXT, st.muted = MUTED;
     st.cyan = CYAN, st.green = GREEN, st.blue = BLUE, st.violet = VIOLET, st.amber = AMBER, st.red = RED;
+    if (paletteTheme() >= kThemePack) { // the heat map from the card's colour up to the theme's
+        st.ramped = true;
+        for (int k = 0; k < 8; k++)
+            st.ramp[k] = k < 5 ? lv_color_mix(CYAN, pal.card2, (uint8_t)(k * 52)) : lv_color_mix(TEXT, CYAN, (uint8_t)((k - 5) * 60));
+    }
     st.scale = std::max(1, px(1));
 
     // a card with its chart under the title, and a note in the room right of the title. A small screen's letters are
@@ -855,7 +860,7 @@ void Dashboard::renderInsights(bool force)
     if (h.rows.empty())
         snprintf(b, sizeof(b), "nothing heard yet");
     else
-        snprintf(b, sizeof(b), "the busiest %zu, lighter = busier", h.rows.size());
+        snprintf(b, sizeof(b), "the busiest %zu, %s = busier", h.rows.size(), pal.light ? "darker" : "lighter");
     insText(insNote[1], b);
     if (insHeat.obj())
         insHeat.set(h);

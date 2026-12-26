@@ -30,7 +30,7 @@
 namespace hz
 {
 class ZeroModel;
-void initDashStyles(int ring); // the controls' shared styles (key highlight, hover, press, chosen, disabled), once
+void initDashStyles(int ring); // the controls' shared styles (key highlight, hover, press, chosen, disabled), in the theme's colours
 void dashLines(lv_obj_t *l, int n = 1); // a label exactly n lines tall: a longer text ends in "..." instead of covering what's below
 
 class Dashboard
@@ -50,6 +50,7 @@ class Dashboard
     // the size to draw at on a w x h screen: the screen's own size (crisp), up to 1920x1080, 16:9
     static void sizeFor(int w, int h, int &dw, int &dh);
     void begin(lv_display_t *disp, const std::string &dataDir); // builds the screen on that display, at its size
+    void themeChanged(); // after setPalette(): new colours, fonts and picture, the page and any draft kept
     // every packet any radio heard; raw: its bytes as heard (MeshCore; null when the radio doesn't hand them over)
     void onPacket(const hx::Packet &p, const char *via, const char *kind, const uint8_t *raw = nullptr, size_t rawLen = 0);
     void tick(uint32_t ms);                                        // refreshes the screen about once a second
@@ -544,7 +545,8 @@ class Dashboard
     int W = 960, H = 540;
     const lv_font_t *fSmall = nullptr, *fBody = nullptr, *fList = nullptr, *fHead = nullptr, *fValue = nullptr,
                     *fValueS = nullptr;
-    std::vector<uint8_t> bgPixels; // the aurora background, made once
+    void look();
+    std::vector<uint8_t> bgPixels; // what is behind the cards: the theme's picture, or the aurora
     lv_image_dsc_t bgImg{};
     lv_obj_t *scr = nullptr, *hdrName = nullptr, *hdrRight = nullptr, *hdrLinks = nullptr;
     Ui ui;

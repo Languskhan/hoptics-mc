@@ -2,6 +2,7 @@
 // highlight to the nearest control in the direction pressed. Everything clickable is reachable with the keys alone.
 // MIT licence, see LICENSE.
 #include "zero_dash.h"
+#include "zero_theme.h"
 #include "zero_model.h"
 #include <algorithm>
 #include <climits>
@@ -19,10 +20,8 @@ namespace hz
 
 namespace
 {
-const lv_color_t CARD = lv_color_hex(0x131B24), CARD2 = lv_color_hex(0x18222D), LINE = lv_color_hex(0x243141),
-                 TEXT = lv_color_hex(0xE6EDF3), MUTED = lv_color_hex(0x8695A5), CYAN = lv_color_hex(0x22D3EE),
-                 GREEN = lv_color_hex(0x34D399), AMBER = lv_color_hex(0xFBBF24), RED = lv_color_hex(0xF87171),
-                 VIOLET = lv_color_hex(0xA78BFA);
+const lv_color_t &CARD = pal.card, &CARD2 = pal.card2, &LINE = pal.line, &TEXT = pal.text, &MUTED = pal.muted,
+                 &CYAN = pal.cyan, &GREEN = pal.green, &AMBER = pal.amber, &RED = pal.red, &VIOLET = pal.violet;
 
 // shared styles (one copy for every control): the key highlight, the pointer's hover and a press
 lv_style_t stFocus, stHover, stPress, stOn, stOff;
@@ -31,30 +30,27 @@ int ringOut = 4; // how far the focus ring reaches outside a control
 
 void initDashStyles(int ring)
 {
-    static bool done = false;
-    if (done)
-        return;
-    done = true;
+    static bool made = false;
+    for (lv_style_t *s : {&stFocus, &stHover, &stPress, &stOn, &stOff}) // again when the theme changes
+        made ? lv_style_reset(s) : lv_style_init(s);
+    made = true;
     ringOut = 2 * ring + 1;
-    lv_style_init(&stFocus);
     lv_style_set_outline_width(&stFocus, ring);
     lv_style_set_outline_color(&stFocus, CYAN);
     lv_style_set_outline_opa(&stFocus, LV_OPA_COVER);
     lv_style_set_outline_pad(&stFocus, ring);
-    lv_style_init(&stHover);
-    lv_style_set_bg_color(&stHover, lv_color_hex(0x1E2A36));
+    lv_style_set_bg_color(&stHover, pal.hover);
     lv_style_set_bg_opa(&stHover, LV_OPA_90);
     lv_style_set_border_color(&stHover, lv_color_mix(CYAN, LINE, 150));
-    lv_style_init(&stPress);
-    lv_style_set_bg_color(&stPress, lv_color_hex(0x10303A));
+    lv_style_set_bg_color(&stPress, pal.press);
     lv_style_set_bg_opa(&stPress, LV_OPA_COVER);
-    lv_style_init(&stOn); // a chosen tab, filter or sort
-    lv_style_set_bg_color(&stOn, lv_color_hex(0x10303A));
+    // a chosen tab, filter or sort
+    lv_style_set_bg_color(&stOn, pal.press);
     lv_style_set_bg_opa(&stOn, LV_OPA_COVER);
     lv_style_set_border_color(&stOn, CYAN);
     lv_style_set_text_color(&stOn, CYAN);
-    lv_style_init(&stOff); // a button with nothing to do now
-    lv_style_set_bg_opa(&stOff, LV_OPA_30);
+    // a button with nothing to do now
+    lv_style_set_bg_opa(&stOff, paletteTheme() >= kThemePack ? LV_OPA_70 : LV_OPA_30);
     lv_style_set_text_opa(&stOff, LV_OPA_40);
 }
 
@@ -316,7 +312,7 @@ lv_obj_t *Dashboard::button(lv_obj_t *parent, const char *text, lv_color_t c, in
     lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
     lv_obj_set_style_border_width(b, 1, 0);
     lv_obj_set_style_border_color(b, LINE, 0);
-    lv_obj_set_style_radius(b, px(6), 0);
+    lv_obj_set_style_radius(b, px(std::min(6, pal.radius)), 0);
     lv_obj_set_style_pad_hor(b, px(9), 0);
     lv_obj_set_style_pad_ver(b, px(4), 0);
     lv_obj_set_style_text_color(b, c, 0);
@@ -809,7 +805,7 @@ void Dashboard::buildHeader()
     lv_obj_t *hdr = lv_obj_create(scr);
     lv_obj_remove_style_all(hdr);
     lv_obj_set_size(hdr, W, px(40));
-    lv_obj_set_style_bg_color(hdr, lv_color_hex(0x0E151C), 0);
+    lv_obj_set_style_bg_color(hdr, pal.bar, 0);
     lv_obj_set_style_bg_opa(hdr, LV_OPA_70, 0);
     lv_obj_set_style_border_side(hdr, LV_BORDER_SIDE_BOTTOM, 0);
     lv_obj_set_style_border_width(hdr, 1, 0);
@@ -1094,6 +1090,16 @@ void Dashboard::buildNodes()
     };
     static const Col cols[] = {{"", 6, 34},          {"NAME", 46, 300},       {"TYPE", 352, 96},  {"HEARD", 452, 84},
                                {"PACKETS", 540, 78}, {"LAST SIGNAL", 622, 142}, {"BEST SNR", 768, 76}, {"PATH", 848, 92}};
+    if (paletteTheme() >= kThemePack) { // over the theme's picture the headings need a ground too
+        lv_obj_t *g = lv_obj_create(pg);
+        lv_obj_remove_style_all(g);
+        lv_obj_set_pos(g, px(12), px(114));
+        lv_obj_set_size(g, px(936), px(20));
+        lv_obj_remove_flag(g, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_style_radius(g, px(4), 0);
+        lv_obj_set_style_bg_color(g, CARD, 0);
+        lv_obj_set_style_bg_opa(g, pal.cardOpa, 0);
+    }
     for (const Col &c : cols) {
         lv_obj_t *h = mkLabel(pg, fSmall, MUTED, c.t);
         lv_obj_set_pos(h, px(12 + c.x), px(116));
@@ -1107,7 +1113,7 @@ void Dashboard::buildNodes()
         lv_obj_set_size(r.row, px(936), px(21));
         lv_obj_set_style_radius(r.row, px(4), 0);
         lv_obj_set_style_bg_color(r.row, CARD, 0);
-        lv_obj_set_style_bg_opa(r.row, i % 2 ? LV_OPA_50 : LV_OPA_80, 0);
+        lv_obj_set_style_bg_opa(r.row, paletteTheme() >= kThemePack ? pal.cardOpa - i % 2 * 24 : i % 2 ? LV_OPA_50 : LV_OPA_80, 0);
         lv_obj_remove_flag(r.row, LV_OBJ_FLAG_SCROLLABLE);
         act(r.row, P, [this, i] {
             if (nFirst + i < (int)nOrder.size())
@@ -1127,6 +1133,7 @@ void Dashboard::buildNodes()
     lv_obj_set_width(nFoot, px(930));
     lv_label_set_long_mode(nFoot, LV_LABEL_LONG_DOT);
     dashLines(nFoot);
+    onPicture(nFoot);
 }
 
 void Dashboard::renderNodes(uint32_t now)
@@ -1232,6 +1239,7 @@ void Dashboard::nodeRows(uint32_t now)
         nMsgAt = 0;
     if (!nMsgAt)
         setTxt(nFoot, b);
+    lv_obj_set_style_opa(nFoot, *lv_label_get_text(nFoot) ? LV_OPA_COVER : LV_OPA_TRANSP, 0); // (no empty bar)
 }
 
 // ---- a node: 24 h of signal, how it reaches us, details and actions ----
@@ -1312,7 +1320,7 @@ void Dashboard::buildNode()
         ndBar[i] = lv_bar_create(rc);
         lv_obj_set_size(ndBar[i], px(250), px(10));
         lv_obj_set_pos(ndBar[i], px(220), px(y + 6));
-        lv_obj_set_style_bg_color(ndBar[i], lv_color_hex(0x0E151C), LV_PART_MAIN);
+        lv_obj_set_style_bg_color(ndBar[i], pal.bar, LV_PART_MAIN);
         lv_obj_set_style_bg_opa(ndBar[i], LV_OPA_COVER, LV_PART_MAIN);
         lv_obj_set_style_radius(ndBar[i], px(5), LV_PART_MAIN);
         lv_obj_set_style_radius(ndBar[i], px(5), LV_PART_INDICATOR);
@@ -1326,7 +1334,7 @@ void Dashboard::buildNode()
     lv_label_set_long_mode(ndReachNote, LV_LABEL_LONG_WRAP);
 
     // details
-    lv_obj_t *dc = card(pg, 624, 84, 324, 292, "DETAILS", lv_color_hex(0x60A5FA));
+    lv_obj_t *dc = card(pg, 624, 84, 324, 292, "DETAILS", pal.blue);
     for (size_t i = 0; i < ndKey.size(); i++) {
         const int y = 22 + (int)i * 22;
         ndKey[i] = mkLabel(dc, fSmall, MUTED, "");
@@ -1717,7 +1725,7 @@ void Dashboard::buildMsgs()
     lv_obj_set_style_bg_opa(in, LV_OPA_COVER, 0);
     lv_obj_set_style_border_width(in, 1, 0);
     lv_obj_set_style_border_color(in, LINE, 0);
-    lv_obj_set_style_radius(in, px(6), 0);
+    lv_obj_set_style_radius(in, px(std::min(6, pal.radius)), 0);
     lv_obj_set_style_pad_hor(in, px(9), 0);
     lv_obj_set_style_pad_ver(in, std::max(0, (px(30) - 2 - (int)lv_font_get_line_height(fBody)) / 2), 0);
     lv_obj_set_style_border_side(in, LV_BORDER_SIDE_LEFT, (lv_style_selector_t)LV_PART_CURSOR | (lv_style_selector_t)LV_STATE_FOCUSED);

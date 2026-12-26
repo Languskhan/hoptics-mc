@@ -2,6 +2,7 @@
 // from the Nodes page. Drag it, zoom with the wheel, click a node; the one chosen is beside it, with what can be done.
 // MIT licence, see LICENSE.
 #include "zero_dash.h"
+#include "zero_theme.h"
 #include "zero_model.h"
 #include <algorithm>
 #include <cstdlib>
@@ -11,7 +12,7 @@ namespace hz
 {
 namespace
 {
-const lv_color_t LINE = lv_color_hex(0x243141), TEXT = lv_color_hex(0xE6EDF3), MUTED = lv_color_hex(0x8695A5), CYAN = lv_color_hex(0x22D3EE);
+const lv_color_t &LINE = pal.line, &TEXT = pal.text, &MUTED = pal.muted, &CYAN = pal.cyan;
 
 void set(lv_obj_t *l, const std::string &t)
 {
@@ -159,6 +160,7 @@ void Dashboard::buildNodeMap()
     lv_obj_set_style_text_font(nmHint, fSmall, 0);
     lv_obj_set_style_text_color(nmHint, MUTED, 0);
     lv_label_set_text(nmHint, "");
+    onPicture(nmHint);
 }
 
 void Dashboard::openNodeMap(const std::string &key)

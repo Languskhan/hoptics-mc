@@ -9,6 +9,7 @@
 #include <HTTPClient.h>
 #include <WiFiClientSecure.h>
 #include <Preferences.h>
+#include <esp_heap_caps.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
 #include <freertos/task.h>
@@ -27,7 +28,7 @@ constexpr int kPerDay = 40;             // and 40 a day
 SemaphoreHandle_t amu;
 char url[200];                          // empty = off
 uint8_t flags;                          // ALERT_* below
-char queue[kQueue][kMsg];
+char (*queue)[kMsg];                    // kQueue of them, in PSRAM
 int q_head, q_count;
 int sent_today;
 uint32_t day_start_ms, last_send_ms;
@@ -136,33 +137,6 @@ bool post(const char* text, char* err, size_t err_len) {
   return true;
 }
 
-void task(void*) {
-  for (;;) {
-    vTaskDelay(pdMS_TO_TICKS(2000));
-    char msg[kMsg];
-    {
-      ALock l;
-      if (millis() - day_start_ms > 86400000UL) { day_start_ms = millis(); sent_today = 0; }
-      if (!q_count || !url[0] || sent_today >= kPerDay) continue;
-      if (last_send_ms && millis() - last_send_ms < kMinGapMs) continue;
-      strlcpy(msg, queue[q_head], sizeof(msg));
-    }
-    if (!activeNetworkLink().isConnected() || time(nullptr) < 1700000000) continue;
-    char err[48] = "";
-    const bool ok = post(msg, err, sizeof(err));
-    ALock l;
-    last_send_ms = millis();
-    if (ok) {
-      q_head = (q_head + 1) % kQueue;
-      q_count--;
-      sent_today++;
-      last_err[0] = 0;
-    } else {
-      strlcpy(last_err, err, sizeof(last_err));
-      if (strstr(err, "said 4")) { q_head = (q_head + 1) % kQueue; q_count--; }  // rejected: don't retry it
-    }
-  }
-}
 
 }  // namespace
 
@@ -171,8 +145,38 @@ void alertName(char* dst, size_t n, const char* name) {
   if (!dst[0]) strlcpy(dst, "unnamed", n);
 }
 
+// Sends the next waiting alert, if one is due. Called every few seconds by the region task (HopticsRegion.cpp): one
+// background stack for both, since each is idle nearly all the time and stacks take internal RAM.
+void alertsTick() {
+  if (!amu) return;
+  char msg[kMsg];
+  {
+    ALock l;
+    if (millis() - day_start_ms > 86400000UL) { day_start_ms = millis(); sent_today = 0; }
+    if (!q_count || !url[0] || sent_today >= kPerDay) return;
+    if (last_send_ms && millis() - last_send_ms < kMinGapMs) return;
+    strlcpy(msg, queue[q_head], sizeof(msg));
+  }
+  if (!activeNetworkLink().isConnected() || time(nullptr) < 1700000000) return;
+  char err[48] = "";
+  const bool ok = post(msg, err, sizeof(err));
+  ALock l;
+  last_send_ms = millis();
+  if (ok) {
+    q_head = (q_head + 1) % kQueue;
+    if (q_count) q_count--;   // removing the link while this was sending empties the queue
+    sent_today++;
+    last_err[0] = 0;
+  } else {
+    strlcpy(last_err, err, sizeof(last_err));
+    if (strstr(err, "said 4")) { q_head = (q_head + 1) % kQueue; if (q_count) q_count--; }  // rejected: don't retry it
+  }
+}
+
 void alertsBegin() {
   if (amu) return;
+  if (!queue) queue = (char (*)[kMsg])heap_caps_calloc_prefer(kQueue, kMsg, 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+  if (!queue) return;   // no memory: alerts stay off
   amu = xSemaphoreCreateMutex();
   Preferences p;
   if (p.begin("hxalert", true)) {
@@ -184,7 +188,6 @@ void alertsBegin() {
     flags = ALERT_SILENT | ALERT_DAILY | ALERT_NEW | ALERT_SPOT | ALERT_HOT;
   }
   day_start_ms = millis();
-  xTaskCreatePinnedToCore(task, "hx_alerts", 12288, nullptr, 1, nullptr, 1);
 }
 
 bool alertsWanted(uint8_t kind) {

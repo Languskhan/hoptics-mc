@@ -163,9 +163,9 @@ bool inflate(const Bytes &z, Bytes &out, size_t size)
     }
     return out.size() == size;
 }
-} // namespace
 
-bool pngPixels(const Bytes &png, Bytes &out, int32_t &w, int32_t &h)
+// rgb: three bytes a pixel, red first; else RGB565, little-endian
+bool decode(const Bytes &png, Bytes &out, int32_t &w, int32_t &h, bool rgb)
 {
     static const uint8_t SIG[8] = {0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'};
     out.clear();
@@ -201,7 +201,7 @@ bool pngPixels(const Bytes &png, Bytes &out, int32_t &w, int32_t &h)
     const size_t line = (size_t)W * bpp;
     if (!inflate(z, raw, (line + 1) * H))
         return false;
-    out.assign((size_t)W * H * 2, 0);
+    out.assign((size_t)W * H * (rgb ? 3 : 2), 0);
     for (size_t y = 0; y < H; y++) {
         uint8_t *r = &raw[y * (line + 1) + 1];
         const uint8_t *up = y ? r - (line + 1) : nullptr, f = r[-1];
@@ -220,6 +220,11 @@ bool pngPixels(const Bytes &png, Bytes &out, int32_t &w, int32_t &h)
             const uint8_t *q = r + x * bpp, *k = type == 3 ? pal[q[0]] : q;
             const int al = type == 6 ? q[3] : type == 4 ? q[1] : type == 3 ? clear[q[0]] : 255, g = bpp < 3 && type != 3 ? 0 : 1;
             const int R = k[0] * al / 255, G = k[g] * al / 255, B = k[2 * g] * al / 255; // see-through parts: on black
+            if (rgb) {
+                uint8_t *o = &out[(y * W + x) * 3];
+                o[0] = (uint8_t)R, o[1] = (uint8_t)G, o[2] = (uint8_t)B;
+                continue;
+            }
             const uint16_t v = (uint16_t)(R >> 3 << 11 | G >> 2 << 5 | B >> 3);
             out[(y * W + x) * 2] = (uint8_t)v, out[(y * W + x) * 2 + 1] = (uint8_t)(v >> 8);
         }
@@ -227,6 +232,10 @@ bool pngPixels(const Bytes &png, Bytes &out, int32_t &w, int32_t &h)
     w = (int32_t)W, h = (int32_t)H;
     return true;
 }
+} // namespace
+
+bool pngPixels(const Bytes &png, Bytes &out, int32_t &w, int32_t &h) { return decode(png, out, w, h, false); }
+bool pngRgb(const Bytes &png, Bytes &out, int32_t &w, int32_t &h) { return decode(png, out, w, h, true); }
 
 bool pictureFrom(const std::vector<std::string> &files, std::vector<uint8_t> &out, int32_t &w, int32_t &h)
 {

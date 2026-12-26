@@ -1,5 +1,7 @@
 // Hoptics Zero: the HDMI dashboard. MIT licence, see LICENSE.
 #include "zero_dash.h"
+#include "src/misc/cache/instance/lv_image_cache.h" // lv_image_cache_drop: the background reuses its buffer
+#include "zero_theme.h"
 #include "zero_model.h"
 #include <algorithm>
 #include <cctype>
@@ -24,11 +26,9 @@ namespace hz
 namespace
 {
 // Hoptics Midnight / Glass
-const lv_color_t BG = lv_color_hex(0x0A0F14), BAR = lv_color_hex(0x0E151C), CARD = lv_color_hex(0x131B24),
-                 LINE = lv_color_hex(0x243141), TEXT = lv_color_hex(0xE6EDF3), MUTED = lv_color_hex(0x8695A5),
-                 CYAN = lv_color_hex(0x22D3EE), GREEN = lv_color_hex(0x34D399),
-                 AMBER = lv_color_hex(0xFBBF24), RED = lv_color_hex(0xF87171), BLUE = lv_color_hex(0x60A5FA),
-                 VIOLET = lv_color_hex(0xA78BFA), MINT = lv_color_hex(0x6EE7B7);
+const lv_color_t &BG = pal.bg, &BAR = pal.bar, &CARD = pal.card, &LINE = pal.line, &TEXT = pal.text,
+                 &MUTED = pal.muted, &CYAN = pal.cyan, &GREEN = pal.green, &AMBER = pal.amber, &RED = pal.red,
+                 &BLUE = pal.blue, &VIOLET = pal.violet, &MINT = pal.mint;
 
 lv_obj_t *label(lv_obj_t *parent, const lv_font_t *f, lv_color_t c, const char *t)
 {
@@ -167,16 +167,16 @@ lv_obj_t *Dashboard::card(lv_obj_t *parent, int x, int y, int w, int h, const ch
     lv_obj_set_pos(c, px(x), px(y));
     lv_obj_set_size(c, px(w), px(h));
     lv_obj_set_style_bg_color(c, CARD, 0);
-    lv_obj_set_style_bg_opa(c, LV_OPA_80, 0);
-    lv_obj_set_style_radius(c, px(12), 0);
+    lv_obj_set_style_bg_opa(c, pal.cardOpa, 0);
+    lv_obj_set_style_radius(c, px(pal.radius), 0);
     lv_obj_set_style_border_width(c, px(1) < 1 ? 1 : px(1), 0);
     lv_obj_set_style_border_color(c, lv_color_mix(accent, LINE, 110), 0);
     lv_obj_set_style_pad_all(c, px(8), 0);
     lv_obj_remove_flag(c, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_t *stripe = lv_obj_create(c);
     lv_obj_remove_style_all(stripe);
-    lv_obj_set_size(stripe, px(w) - 2 * px(8) - 2 * px(12), px(2) < 2 ? 2 : px(2));
-    lv_obj_set_pos(stripe, px(12), -px(8));
+    lv_obj_set_size(stripe, px(w) - 2 * px(8) - 2 * px(pal.radius), px(2) < 2 ? 2 : px(2));
+    lv_obj_set_pos(stripe, px(pal.radius), -px(8));
     lv_obj_set_style_bg_color(stripe, accent, 0);
     lv_obj_set_style_bg_opa(stripe, LV_OPA_70, 0);
     if (title) {
@@ -311,7 +311,7 @@ void Dashboard::build(bool split)
         ui.mcNodes = tile(pg, 24 + tw, 66, tw, 80, "NODES HEARD 24H", GREEN, GREEN);
         ui.mcNoise = tile(pg, 36 + 2 * tw, 66, tw, 80, "NOISE FLOOR", AMBER, AMBER);
         ui.mcSignal = tile(pg, 48 + 3 * tw, 66, tw, 80, "LAST SIGNAL", BLUE, CYAN);
-        ui.mcAir = tile(pg, 60 + 4 * tw, 66, tw, 80, "TX AIRTIME", VIOLET, lv_color_hex(0xC4B5FD));
+        ui.mcAir = tile(pg, 60 + 4 * tw, 66, tw, 80, "TX AIRTIME", VIOLET, pal.lilac);
         const int cw = (960 - 36) / 2;
         lv_obj_t *c1 = card(pg, 12, 156, cw, 168, "PACKETS PER MINUTE, LAST HOUR", CYAN);
         ui.mcRate = chart(c1, cw, 168, LV_CHART_TYPE_BAR);
@@ -337,14 +337,14 @@ void Dashboard::build(bool split)
         ui.mcNodes = tile(pg, x0 + tw + 8, 68, tw, 70, "NODES 24H", CYAN, CYAN);
         ui.mcNoise = tile(pg, x0 + 2 * (tw + 8), 68, tw, 70, "NOISE FLOOR", AMBER, AMBER);
         ui.mcSignal = tile(pg, x0, 144, tw, 70, "LAST SIGNAL", BLUE, CYAN);
-        ui.mcAir = tile(pg, x0 + tw + 8, 144, tw, 70, "TX AIRTIME", VIOLET, lv_color_hex(0xC4B5FD));
+        ui.mcAir = tile(pg, x0 + tw + 8, 144, tw, 70, "TX AIRTIME", VIOLET, pal.lilac);
         ui.mcContacts = tile(pg, x0 + 2 * (tw + 8), 144, tw, 70, "CONTACTS", CYAN, TEXT);
         ui.mtPackets = tile(pg, x1, 68, tw, 70, "PACKETS 24H", GREEN, GREEN);
         ui.mtNodes = tile(pg, x1 + tw + 8, 68, tw, 70, "NODES 24H", GREEN, GREEN);
         ui.mtUtil = tile(pg, x1 + 2 * (tw + 8), 68, tw, 70, "CHANNEL USE", AMBER, AMBER);
         ui.mtNoise = tile(pg, x1, 144, tw, 70, "RADIO NOISE", AMBER, MINT);
         ui.mtBattery = tile(pg, x1 + tw + 8, 144, tw, 70, "NODE BATTERY", BLUE, MINT);
-        ui.mtRelay = tile(pg, x1 + 2 * (tw + 8), 144, tw, 70, "RELAYED", VIOLET, lv_color_hex(0xC4B5FD));
+        ui.mtRelay = tile(pg, x1 + 2 * (tw + 8), 144, tw, 70, "RELAYED", VIOLET, pal.lilac);
         // charts
         const int rw = colW * 2 / 3 - 4, nw = colW - rw - 8;
         if (sdrOn) {
@@ -453,35 +453,15 @@ void Dashboard::sdrLine(const float *db, int n, float floor)
     sdrMark = 0;
 }
 
-void Dashboard::begin(lv_display_t *d, const std::string &dataDir)
+// the theme's colours, fonts and picture, ready for the next build()
+void Dashboard::look()
 {
-    disp = d;
-    W = lv_display_get_horizontal_resolution(d);
-    H = lv_display_get_vertical_resolution(d);
-    // fonts for this size: 1080p gets the big ones (crisp, nothing scaled up)
-    const bool big = H >= 900, mid = H >= 700;
-    // (names and packet text use these two, so they carry emoji)
-    fSmall = big ? &hx_emoji_18 : mid ? &hx_emoji_14 : &hx_emoji_12;
-    fBody = big ? &hx_emoji_24 : mid ? &hx_emoji_18 : &hx_emoji_14;
-    fHead = big ? &lv_font_montserrat_32 : mid ? &lv_font_montserrat_24 : &lv_font_montserrat_20;
-    fValue = big ? &lv_font_montserrat_48 : mid ? &lv_font_montserrat_40 : &lv_font_montserrat_28;
-    fValueS = big ? &lv_font_montserrat_40 : mid ? &lv_font_montserrat_32 : &lv_font_montserrat_24;
-
-    // the aurora: dark navy, a cyan glow low on the left and a violet one high on the right, dithered so the
-    // 16-bit screen shows no bands. Made once, here
-    bgPixels.assign((size_t)W * H * 2, 0);
-    uint16_t *pxl = (uint16_t *)bgPixels.data();
-    static const uint8_t bayer[4][4] = {{0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
-    for (int y = 0; y < H; y++)
-        for (int x = 0; x < W; x++) {
-            const float u = (float)x / W, v = (float)y / H;
-            const float c1 = std::max(0.f, 1.f - ((u - .18f) * (u - .18f) * 3.f + (v - .95f) * (v - .95f) * 4.f));
-            const float c2 = std::max(0.f, 1.f - ((u - .85f) * (u - .85f) * 3.5f + (v - .05f) * (v - .05f) * 5.f));
-            const float r = 10 + 34 * c2 * c2 + 6 * c1, g = 15 + 60 * c1 * c1 + 10 * c2, b = 20 + 70 * c1 * c1 + 80 * c2 * c2;
-            const float t = bayer[y & 3][x & 3] / 16.f;
-            const int R = std::min(31, (int)(r / 8.f + t)), G = std::min(63, (int)(g / 4.f + t)), B = std::min(31, (int)(b / 8.f + t));
-            pxl[(size_t)y * W + x] = (uint16_t)(R << 11 | G << 5 | B);
-        }
+    const int t = paletteTheme();
+    const TvFonts f = tvFonts(t, H);
+    fSmall = f.small, fBody = f.body, fHead = f.head, fValue = f.value, fValueS = f.valueS;
+    tvBackground(t, W, H, bgPixels);
+    lv_image_cache_drop(&bgImg); // the same address, new pixels
+    bgImg = {};
     bgImg.header.magic = LV_IMAGE_HEADER_MAGIC;
     bgImg.header.cf = LV_COLOR_FORMAT_RGB565;
     bgImg.header.w = (uint32_t)W;
@@ -489,8 +469,25 @@ void Dashboard::begin(lv_display_t *d, const std::string &dataDir)
     bgImg.header.stride = (uint32_t)W * 2;
     bgImg.data = bgPixels.data();
     bgImg.data_size = (uint32_t)bgPixels.size();
-
     initDashStyles(px(2) < 2 ? 2 : px(2));
+}
+
+// the Zero's theme changed: the TV's follows
+void Dashboard::themeChanged()
+{
+    if (!disp)
+        return;
+    look();
+    if (scr)
+        build(ui.split);
+}
+
+void Dashboard::begin(lv_display_t *d, const std::string &dataDir)
+{
+    disp = d;
+    W = lv_display_get_horizontal_resolution(d);
+    H = lv_display_get_vertical_resolution(d);
+    look();
     // the pointer: a mouse moves it (mouseMove), shown only while the mouse is in use
     {
         const int cw = std::max(14, px(13)), chh = std::max(21, px(20)); // 26x40 on 1080p: easy to find across a room
@@ -1101,12 +1098,13 @@ lv_obj_t *Dashboard::pill(lv_obj_t *parent, lv_color_t c)
     lv_obj_t *p = lv_label_create(parent);
     lv_obj_set_style_text_font(p, fSmall, 0);
     lv_obj_set_style_text_color(p, c, 0);
-    lv_obj_set_style_bg_color(p, c, 0);
-    lv_obj_set_style_bg_opa(p, LV_OPA_20, 0);
+    const bool pic = paletteTheme() >= kThemePack; // (solid where a picture is behind it)
+    lv_obj_set_style_bg_color(p, pic ? lv_color_mix(c, CARD, LV_OPA_20) : c, 0);
+    lv_obj_set_style_bg_opa(p, pic ? LV_OPA_COVER : LV_OPA_20, 0);
     lv_obj_set_style_border_color(p, c, 0);
     lv_obj_set_style_border_opa(p, LV_OPA_70, 0);
     lv_obj_set_style_border_width(p, 1, 0);
-    lv_obj_set_style_radius(p, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_radius(p, pal.radius ? LV_RADIUS_CIRCLE : 0, 0);
     lv_obj_set_style_pad_hor(p, px(10), 0);
     lv_obj_set_style_pad_ver(p, px(3), 0);
     lv_label_set_text(p, "");
@@ -1127,7 +1125,7 @@ void Dashboard::section(int x, int y, int w, const char *title, lv_color_t c, in
     label(row, fBody, c, title);
     ui.mail[pr] = pill(row, c);
     ui.fresh[pr] = pill(row, AMBER);
-    ui.down[pr] = pill(row, lv_color_hex(0xF87171));
+    ui.down[pr] = pill(row, RED);
 }
 
 namespace

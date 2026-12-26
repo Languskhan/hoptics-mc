@@ -46,7 +46,7 @@ void TeamPage::open()
         panel = box(root, 0, kTop, W, H - kTop, BG);
         hold = box(root, 0, H - kFoot, W, kFoot, lv_color_hex(0x7F1D1D));
         holdBar = box(hold, 0, 0, 0, kFoot, RED);
-        words(hold, F14, TEXT, 0, 12, W, "Keep holding: NEED HELP", false);
+        words(hold, F14, lv_color_white(), 0, 12, W, "Keep holding: NEED HELP", false);
         lv_obj_set_style_text_align(lv_obj_get_child(hold, 1), LV_TEXT_ALIGN_CENTER, 0);
         lv_obj_add_flag(hold, LV_OBJ_FLAG_HIDDEN);
         map.fit();
@@ -109,7 +109,7 @@ void TeamPage::draw()
     case STATUS:
         for (int st : CHQ_LABEL_ST)
             if (c->stOffered(st))
-                add(c->stName(st), st == c->myStatus() ? "now" : "", teamColor(st), st);
+                add(c->stName(st), st == c->myStatus() ? "now" : "", ink(teamColor(st)), st);
         break;
     case REPORT:
         for (int i = 0; i < c->quickCount(); i++)
@@ -124,7 +124,7 @@ void TeamPage::draw()
             const auto &u = c->runner(i);
             const std::string wh = u.hasPos ? teamWhere(app, u.lat, u.lon) : "no position", role = hx::Chasqui::roleName(u.role);
             add(u.name + (role.empty() ? "" : " (" + role + ")"),
-                std::string(c->stName(u.st)) + "  " + (wh.empty() ? "" : wh + "  ") + teamAge(u.seenMs) + (c->answered(u) ? "  " LV_SYMBOL_OK : ""), teamColor(u.st), i);
+                std::string(c->stName(u.st)) + "  " + (wh.empty() ? "" : wh + "  ") + teamAge(u.seenMs) + (c->answered(u) ? "  " LV_SYMBOL_OK : ""), ink(teamColor(u.st)), i);
         }
         break;
     case WHO:
@@ -166,7 +166,7 @@ void TeamPage::draw()
     }
     case NAMES:
         for (int i = 0; i < CHQ_LABELS; i++)
-            add(CHQ_ST[CHQ_LABEL_ST[i]], names[i][0] ? names[i] : (i < 4 ? "as it is" : "hidden"), teamColor(CHQ_LABEL_ST[i]), i);
+            add(CHQ_ST[CHQ_LABEL_ST[i]], names[i][0] ? names[i] : (i < 4 ? "as it is" : "hidden"), ink(teamColor(CHQ_LABEL_ST[i])), i);
         add("Send to the team", edited ? "changed" : "", GREEN, 100);
         break;
     case QUICKS:
@@ -224,7 +224,7 @@ void TeamPage::bottom()
         put(line1, "You: NEED HELP", RED);
         put(line1R, c->helpAnswers() ? c->helpAnswer(c->helpAnswers() - 1) : "no answer yet", c->helpAnswers() ? GREEN : MUTED);
     } else if (u) {
-        put(line1, std::string(u->name) + "  " + c->stName(u->st), teamColor(u->st));
+        put(line1, std::string(u->name) + "  " + c->stName(u->st), ink(teamColor(u->st)));
         std::string r = u->hasPos ? teamWhere(app, u->lat, u->lon) : "no position";
         if (u->help && u->going)
             r += "  you're going";
@@ -234,12 +234,12 @@ void TeamPage::bottom()
             r += "  " + teamAge(u->seenMs);
         put(line1R, r, u->help ? TEXT : MUTED);
     } else {
-        put(line1, std::string("You  ") + c->stName(c->myStatus()), teamColor(c->myStatus()));
+        put(line1, std::string("You  ") + c->stName(c->myStatus()), ink(teamColor(c->myStatus())));
         double la, lo;
         put(line1R, app.teamPos(la, lo) ? "Tab: next teammate" : "No GPS fix", MUTED);
     }
-    lv_label_set_text(line2, c->post() ? "#22D3EE S#tatus #22D3EE R#eport #22D3EE M#ark #22D3EE L#ist #FBBF24 O#ps #F87171 H#elp"
-                                       : "#22D3EE S#tatus  #22D3EE R#eport  #22D3EE M#ark  #22D3EE P#osition  #22D3EE L#ist  #F87171 H#elp");
+    lv_label_set_text(line2, hintText(c->post() ? "#22D3EE S#tatus #22D3EE R#eport #22D3EE M#ark #22D3EE L#ist #FBBF24 O#ps #F87171 H#elp"
+                                       : "#22D3EE S#tatus  #22D3EE R#eport  #22D3EE M#ark  #22D3EE P#osition  #22D3EE L#ist  #F87171 H#elp").c_str());
 }
 
 void TeamPage::menu(const char *t, lv_color_t c, int cols, bool numbers)
