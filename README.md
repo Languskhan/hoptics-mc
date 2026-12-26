@@ -138,7 +138,10 @@ kits. Use it with the MeshCore apps over Bluetooth as usual; the web page is ext
   its server (none is set to begin with: Device tab, Internet feed card; Sacramento Valley's is `scope.sacmesh.org`). To have the
   radio pull it too, as the kits do with More → Connect → Live feed, press "Turn it on on the node" on the page's Device
   tab (Internet feed card), or send `hx feed on` (`hx feed off` to stop, `hx feed server <address>` sets the
-  CoreScope server). Channel messages the radio didn't hear then come into its chats and the page's Messages (not the
+  CoreScope server). A server can cover many regions (SacMesh's hears from the Bay Area to Los Angeles): put yours in the
+  card's region box, or send `hx feed region SMF` (`SMF,RNO` for two, `all` for every one), and only what that region's
+  observers hear comes in. The node reads who they are from the server's observer list, so the filter needs the node's own
+  feed on; until the list is read, nothing is shown. Channel messages the radio didn't hear then come into its chats and the page's Messages (not the
   MeshCore app), marked as via internet, and a channel message you send says how many observers heard it. Receive only; it uses more memory and
   power, so it is off until you turn it on.
 - **A firmware update sent from the web page** waits two minutes for the button: the LED blinks fast (and the screen

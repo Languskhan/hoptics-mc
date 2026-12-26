@@ -123,6 +123,8 @@ struct WifiStatus {
 struct FeedStatus {
     enum State : uint8_t { OFF, NO_WIFI, CONNECTING, LIVE, FAILED } state = OFF;
     char server[96] = {};
+    char region[32] = {};  // only these regions' observers ("SMF", "SMF,RNO"), "" for all
+    int observers = 0;     // how many that is, 0 until the server's list has been read
     uint32_t packets = 0;  // received since it was turned on
     uint32_t messages = 0; // channel messages it brought that the radio had not heard
     char error[64] = {};   // why it is not connected
@@ -347,6 +349,7 @@ class Model
     virtual void webExtras(std::string &out, uint32_t histHave) const { (void)out, (void)histHave; }
     virtual void setFeed(bool on) { (void)on; }
     virtual bool setFeedServer(const char *url) { (void)url; return false; } // "" removes it; false: not an address it can use
+    virtual bool setFeedRegion(const char *r) { (void)r; return false; } // "SMF" or "SMF,RNO", "" for all; false: not that
     virtual int wifiScanResults(WifiNet *out, int max)
     {
         (void)out, (void)max;

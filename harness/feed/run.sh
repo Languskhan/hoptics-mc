@@ -25,6 +25,22 @@ for mode in ok moved refuse overflow huge secure downgrade; do
       { echo "FAIL downgrade: the move off TLS wasn't refused"; exit 1; } ;;
   esac
 done
+for mode in region region-chunked region-close region-moved region-none region-cut region-404 region-huge; do # only SMF's observers get through
+  timeout 30 python3 -u server.py $mode > $B/server.log 2>&1 &
+  sleep 0.5
+  timeout 20 $B/ws ws://127.0.0.1:8765/ws 3 smf > $B/client.log 2>&1 || true
+  wait
+  echo "== $mode"; cat $B/server.log $B/client.log
+  if grep -q "ERROR: AddressSanitizer\|runtime error:" $B/client.log; then echo "FAIL $mode: sanitizer report"; exit 1; fi
+  if grep -q "Error\|OPENED" $B/server.log; then echo "FAIL $mode: the server saw a wrong request"; exit 1; fi
+  if grep "^ITEM" $B/client.log | grep -qv "obs=a1b2"; then echo "FAIL $mode: another region got through"; exit 1; fi
+  case $mode in
+    region-none) grep -q "No observers in SMF" $B/client.log || { echo "FAIL $mode: no reason given"; exit 1; } ;;
+    region-cut|region-huge) grep -q "observer list" $B/client.log || { echo "FAIL $mode: no reason given"; exit 1; } ;;
+    region-404) grep -q "Server said: 404" $B/client.log || { echo "FAIL $mode: no reason given"; exit 1; } ;;
+    *) grep -q "PACKETS 1$" $B/client.log && grep -q "OBSERVERS 2$" $B/client.log || { echo "FAIL $mode: SMF's packet didn't arrive"; exit 1; } ;;
+  esac
+done
 for what in lock task ring msg; do # each allocation failing: the feed stays off and says why, with no server needed
   FEED_NOMEM=$what timeout 20 $B/ws ws://127.0.0.1:8765/ws 2 > $B/client.log 2>&1 || true
   echo "== no memory for $what"; cat $B/client.log

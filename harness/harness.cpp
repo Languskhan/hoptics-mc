@@ -284,13 +284,15 @@ class Fake : public hx::Model
     }
     // the live feed: on, connected
     bool feedOn = true;
-    std::string feedSrv = "scope.sacmesh.org";
+    std::string feedSrv = "scope.sacmesh.org", feedReg = "SMF";
     bool feedSupported() const override { return true; }
     hx::FeedStatus feed() const override
     {
         hx::FeedStatus f;
         f.state = feedOn ? hx::FeedStatus::LIVE : hx::FeedStatus::OFF;
         snprintf(f.server, sizeof(f.server), "%s", feedSrv.c_str());
+        snprintf(f.region, sizeof(f.region), "%s", feedReg.c_str());
+        f.observers = 25;
         f.packets = 1834;
         f.messages = 2;
         return f;
@@ -299,6 +301,11 @@ class Fake : public hx::Model
     bool setFeedServer(const char *u) override
     {
         feedSrv = u;
+        return true;
+    }
+    bool setFeedRegion(const char *r) override
+    {
+        feedReg = r;
         return true;
     }
     int wifiScanResults(hx::WifiNet *out, int max) override

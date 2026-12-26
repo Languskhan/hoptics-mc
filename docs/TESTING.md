@@ -98,6 +98,10 @@ On the Heltec kits, the user button is Back.
 - **More → Connect → Live feed** (needs Wi-Fi): turn it on and watch the map draw routes across the region. Messages on
   your channels that only the observers heard show "via internet". Send on a channel and the bubble says how
   many observers heard it.
+- **Feed region:** on a server that covers several regions, save yours (web page: Device → Internet feed → Save region; USB:
+  `hx feed region SMF`; kits: More → Connect → Live feed). `hx status` should show the region and how many observers it has,
+  and only messages those observers heard should arrive. A code nobody uses (`hx feed region ZZZ`) should say so and show
+  nothing; `hx feed region all` brings everything back. Leave it on for over 3 hours once: the list is read again then.
 - **Bare Heltec V4 / V4-R8 (Lite):** with the web page up, Device tab → Internet feed → "Turn it on on the node" (or
   `hx feed on` over USB; `hx status` shows how it stands). Check that a channel message only the observers heard
   shows in Messages as via internet, and that a sent one says how many observers heard it. Then turn it off again.
