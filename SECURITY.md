@@ -12,6 +12,7 @@ which board and version you used.
 | --- | --- | --- |
 | Anyone in radio range | any LoRa packet: adverts, channel and direct messages, paths | no |
 | The live feed (a CoreScope server, or anyone between it and the radio) | packets and JSON | no |
+| Replies to Reach's lookups (a CoreScope server the owner set) | JSON | no |
 | Anyone on the same Wi-Fi | HTTP requests to the web page, sniffed traffic | no, until signed in with the PIN |
 | Any website the owner visits | requests from the owner's browser to the radio's address | no |
 | A signed-in browser | everything the page can do | yes, except installing firmware |
@@ -58,6 +59,8 @@ which board and version you used.
 
 - The web page is plain HTTP: anyone on the same Wi-Fi can read the PIN as it's sent, and a session cookie
   after it (issue #5; an HTTPS mode is being worked on). Use it only on a network you trust.
+- The live feed's region filter goes by the server's own observer list, so it is a convenience, not a guarantee: a
+  server can put any observer in any region. A list that is cut off, too big or unreadable lets nothing through.
 - Packets from the live feed that only the web page receives (straight from the feed server to the browser) are
   marked "unverified": the page can't check signatures without HTTPS.
 - Firmware images aren't signed: the tap on the screen is what stops an unwanted update.

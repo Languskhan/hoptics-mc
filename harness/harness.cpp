@@ -2,6 +2,7 @@
 //   harness <W> <H> <outdir>
 // MIT licence, see LICENSE.
 #include "hx_ui.h"
+#include "reach_demo.h"
 #include "lvgl.h"
 #include "map/hx_tiles.h"
 #include <thread>
@@ -211,6 +212,15 @@ class Fake : public hx::Model
     }
     uint32_t contactsVersion() const override { return ver; }
     uint32_t sendText(const hx::ConvKey &, const char *) override { return nextId++; }
+    // Reach: a made-up server
+    ReachDemo rx;
+    bool reachSupported() const override { return true; }
+    bool reachPacket(const uint8_t h[8]) override { return rx.ask(hxr::Result::PACKET, h); }
+    bool reachLinks() override { return rx.ask(hxr::Result::LINKS, nullptr); }
+    const hxr::Result *reach() const override { return const_cast<ReachDemo &>(rx).get(); }
+    void reachDrop() override { rx.drop(); }
+    bool sendTrace(const uint8_t *, int n) override { rx.traceN = n, rx.traceAt = lv_tick_get(); return true; }
+    Trace trace() const override { return rx.trace(); }
     bool sendAdvert(bool) override { return true; }
     int chasquiLevel() const override { return WD > HT ? 2 : 1; } // the T-Deck's full page in landscape
     int addPrivateChannel(const char *n, const uint8_t k[16]) override
@@ -296,13 +306,15 @@ class Fake : public hx::Model
     }
     // the live feed: on, connected
     bool feedOn = true;
-    std::string feedSrv = "scope.sacmesh.org";
+    std::string feedSrv = "scope.sacmesh.org", feedReg = "SMF";
     bool feedSupported() const override { return true; }
     hx::FeedStatus feed() const override
     {
         hx::FeedStatus f;
         f.state = feedOn ? hx::FeedStatus::LIVE : hx::FeedStatus::OFF;
         snprintf(f.server, sizeof(f.server), "%s", feedSrv.c_str());
+        snprintf(f.region, sizeof(f.region), "%s", feedReg.c_str());
+        f.observers = 25;
         f.packets = 1834;
         f.messages = 2;
         return f;
@@ -311,6 +323,11 @@ class Fake : public hx::Model
     bool setFeedServer(const char *u) override
     {
         feedSrv = u;
+        return true;
+    }
+    bool setFeedRegion(const char *r) override
+    {
+        feedReg = r;
         return true;
     }
     int wifiScanResults(hx::WifiNet *out, int max) override
@@ -655,6 +672,17 @@ struct HarnessAccess {
     // Chasqui
     static Chasqui &chq(App &a) { return *a.chq; }
     static void chqOpen(App &a) { a.openChq(); }
+    static void reach(App &a) { a.openReach(); }
+    static bool reachOpen(App &a) { return a.rc != nullptr; }
+    static bool reachView(App &a) { return a.rcView(); }
+    static void reachShow(App &a, int p) { a.rcShow(p); }
+    static void reachRow(App &a, int i) { a.rcOpen(a.rcSent[(a.rcSentAt + App::kRcSent - i) % App::kRcSent].hash, PktType::GroupText, NOW - 130); }
+    static void reachPick(App &a, int by) { a.rcPick(by); }
+    static void reachTest(App &a) { a.rcTestStart(); }
+    static std::string reachTitle(App &a) { return a.rcVerdict(); }
+    static void reachScroll(App &a, int dy) { lv_obj_scroll_by_bounded(a.rcBody, 0, -dy, LV_ANIM_OFF); }
+    static void reachWay(App &a, int i) { a.rcWay(i); }
+    static void reachTrace(App &a) { a.rcTraceSend(); }
     static void chqClose(App &a) { a.closeChq(); }
     static void chqAsk(App &a, int k) { a.chqAskBox(k); }
     static void chqAnswer(App &a, bool y) { a.chqAnswer(y); }
@@ -1711,6 +1739,79 @@ int main(int argc, char **argv)
     model.setUiPref("chattext", 0);
     app.begin();
 
+    { // Reach: what this radio sent, a packet's trip on the map, the test, who hears it, a trace
+        using HA = hx::HarnessAccess;
+        auto pkt = [&](const char *id, hx::PktType ty, bool mine, uint32_t ago, std::initializer_list<uint8_t> path, const char *from) {
+            hx::Packet p;
+            p.type = ty, p.mine = mine, p.time = NOW - ago, p.hasHash = true, p.hashSize = 2, p.pathLen = (uint8_t)(path.size() / 2), p.snr4 = 18, p.rssi = -88, p.len = 60;
+            memcpy(p.hash, id, 8);
+            int k = 0;
+            for (uint8_t b : path)
+                p.path[k++] = b;
+            snprintf(p.from, sizeof(p.from), "%s", from);
+            app.onPacket(p);
+        };
+        pkt("OLDADVRT", hx::PktType::Advert, true, 2400, {}, "me");
+        pkt("CHANMSG1", hx::PktType::GroupText, true, 130, {}, "me");
+        pkt("CHANMSG1", hx::PktType::GroupText, false, 128, {0xA4, 0x10}, "me");
+        pkt("CHANMSG1", hx::PktType::GroupText, false, 127, {0x51, 0xF2}, "me");
+        pkt("CHANMSG1", hx::PktType::GroupText, false, 126, {0xA4, 0x10, 0x8B, 0x06}, "me");
+        pkt("HEARDPK1", hx::PktType::GroupText, false, 60, {0x3E, 0x7B, 0xA4, 0x10}, "#smf");
+        pkt("HEARDPK2", hx::PktType::Advert, false, 20, {}, "Folsom Ridge Rptr");
+        app.touched();
+        app.selectTab(hx::App::T_MORE);
+        HA::more(app, -1);
+        pump(400);
+        shot("60_reach_in_more");
+        HA::reach(app);
+        pump(200);
+        shot("61_reach_packets");
+        HA::reachRow(app, 1);
+        pump(300);
+        shot("62_reach_asking");
+        pump(2300);
+        shot("62b_reach_replay");
+        pump(4000);
+        shot("62c_reach_trip");
+        HA::reachPick(app, 1);
+        pump(100);
+        shot("62d_reach_next_observer");
+        app.key(hx::K_BACK);
+        pump(100);
+        if (HA::reachView(app)) { printf("reach: Back didn't return to the list\n"); return 1; }
+        HA::reachShow(app, 1);
+        pump(100);
+        shot("63_reach_test");
+        HA::reachTest(app);
+        pump(300);
+        pkt("NEWADVRT", hx::PktType::Advert, true, 0, {}, "me");
+        pkt("NEWADVRT", hx::PktType::Advert, false, 0, {0xA4, 0x10}, "me");
+        pump(9000);
+        shot("63b_reach_testing");
+        pump(50000);
+        shot("63c_reach_answer");
+        if (HA::reachTitle(app) != "Working well") { printf("reach: the test said '%s'\n", HA::reachTitle(app).c_str()); return 1; }
+        HA::reachScroll(app, 120);
+        pump(100);
+        shot("63d_reach_answer_more");
+        app.touched();
+        HA::reachShow(app, 2);
+        pump(1500);
+        shot("64_reach_hears");
+        HA::reachShow(app, 3);
+        pump(100);
+        shot("65_reach_trace");
+        HA::reachWay(app, 0);
+        HA::reachWay(app, 1);
+        pump(100);
+        shot("65b_reach_trace_picked");
+        HA::reachTrace(app);
+        pump(2500);
+        shot("65c_reach_trace_done");
+        app.key(hx::K_BACK);
+        pump(100);
+        if (HA::reachOpen(app)) { printf("reach: Back didn't close it\n"); return 1; }
+    }
     // Chasqui: join with the console's code, the team page, a roll call, a teammate's NEED HELP, sending HELP
     {
         using HA = hx::HarnessAccess;

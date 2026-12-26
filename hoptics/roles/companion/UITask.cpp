@@ -4,6 +4,7 @@
 #include "UITask.h"
 #include "MyMesh.h"
 #include "hx_feed.h"
+#include "hx_region.h"
 #include "hx_web.h"
 #include "hx_tls.h"
 #include "hx_ota.h"
@@ -310,6 +311,8 @@ void UITask::loop()
     // touch so the answer shows on the next frame; it redraws only what changed
     siteTick(ms);
     histTick(ms);
+    if (asker)
+        asker->tick(ms);
     hxweb::Query wq;
     if (hxweb::take(wq)) { // a browser is waiting for data: build it on this pass
         std::string body;
@@ -331,11 +334,28 @@ void UITask::loop()
             body = app->webJoin(wq.text);
         else if (wq.kind == hxweb::Query::ADVERT)
             body = app->webAdvert(wq.flood);
-        else if (wq.kind == hxweb::Query::NODE_SET) {
+        else if (wq.kind == hxweb::Query::TRACE)
+            body = sendTrace(wq.codes, wq.num) ? "{\"ok\":true}" : "{\"error\":\"A trace is still out, or the radio is busy: try again\"}";
+        else if (wq.kind == hxweb::Query::TRACE_STATE) {
+            const Trace t = trace();
+            char b[32];
+            snprintf(b, sizeof(b), "{\"busy\":%s,\"done\":%s", t.busy ? "true" : "false", t.done ? "true" : "false");
+            body = b;
+            if (t.done) {
+                body += ",\"snr\":[";
+                for (int i = 0; i < t.n; i++) {
+                    snprintf(b, sizeof(b), "%s%.2f", i ? "," : "", t.snr4[i] / 4.0);
+                    body += b;
+                }
+                snprintf(b, sizeof(b), "],\"back\":%.2f", t.back4 / 4.0);
+                body += b;
+            }
+            body += '}';
+        } else if (wq.kind == hxweb::Query::NODE_SET) {
             hx::Radio r;
             r.freq = wq.freq, r.bw = wq.bw, r.sf = wq.sf, r.cr = wq.cr, r.txPower = wq.tx;
             body = app->webSettings(wq.hasName ? wq.text : nullptr, wq.hasRadio ? &r : nullptr, wq.hash, wq.feed,
-                                     wq.hasServer ? wq.text : nullptr);
+                                     wq.hasServer ? wq.text : nullptr, wq.hasRegion ? wq.region : nullptr);
         }
         else if (wq.kind == hxweb::Query::REMOTE) {
             body = app->webRemote(wq.action, wq.key, wq.text);
@@ -578,6 +598,7 @@ void UITask::rxLog(float snr, float rssi, const uint8_t *raw, int len)
     Seen *sn = seenAt(raw, len, feedOn); // feed off: only looked up, to count the repeats of what we sent
     if (sn && feedOn)
         sn->flags |= SEEN_RF;
+    traceBack(raw, len, snr);
     hx::Packet p;
     p.time = now();
     p.snr4 = (int8_t)(snr * 4);
@@ -594,6 +615,79 @@ void UITask::rxLog(float snr, float rssi, const uint8_t *raw, int len)
     rssiSum += (int32_t)rssi;
     rssiCount++;
     app->onPacket(p);
+}
+
+// ------------------------------------------------------------------ trace a route (Reach)
+constexpr uint32_t TRACE_MS = 30000; // no answer by then: it was lost
+bool UITask::sendTrace(const uint8_t *codes, int n)
+{
+    if (n < 1 || n > (int)sizeof(trc.codes) || trace().busy)
+        return false;
+    esp_fill_random(&trcTag, sizeof(trcTag));
+    esp_fill_random(&trcAuth, sizeof(trcAuth));
+    mesh::Packet *pkt = the_mesh.createTrace(trcTag, trcAuth, 0); // 0: one byte per repeater, which every version reads
+    if (!pkt)
+        return false;
+    trc = Trace();
+    trc.busy = true;
+    trc.n = (uint8_t)n;
+    memcpy(trc.codes, codes, n);
+    trcAt = millis();
+    the_mesh.sendDirect(pkt, codes, (uint8_t)n);
+    return true;
+}
+
+hx::Model::Trace UITask::trace() const
+{
+    Trace t = trc;
+    t.busy = trc.busy && millis() - trcAt < TRACE_MS;
+    return t;
+}
+
+#ifndef HOPTICS_LITE
+bool UITask::reachPacket(const uint8_t hash[8])
+{
+    char url[96] = "";
+    feedServer(url, sizeof(url));
+    if (!url[0] || !wifiOn)
+        return false;
+    if (!asker)
+        asker = new hxreachnet::Asker();
+    return asker->askPacket(url, hash);
+}
+bool UITask::reachLinks()
+{
+    char url[96] = "", key[65];
+    feedServer(url, sizeof(url));
+    if (!url[0] || !wifiOn)
+        return false;
+    for (int i = 0; i < 32; i++)
+        snprintf(key + 2 * i, 3, "%02x", the_mesh.self_id.pub_key[i]);
+    if (!asker)
+        asker = new hxreachnet::Asker();
+    return asker->askLinks(url, key);
+}
+void UITask::reachDrop()
+{
+    if (asker)
+        asker->drop();
+}
+#endif
+
+// our trace, home again: [tag 4][auth 4][flags 1][route], its path holding the SNR at each repeater. Raw bytes from the
+// air: every length is checked, and the numbers and route must be the ones that went out
+void UITask::traceBack(const uint8_t *raw, int len, float snr)
+{
+    if (!trc.busy || len < 2 || ((raw[0] >> 2) & 0x0F) != PAYLOAD_TYPE_TRACE || (raw[0] & 0x03) != ROUTE_TYPE_DIRECT)
+        return;
+    const int n = raw[1], pay = 2 + n;
+    if (n != trc.n || len != pay + 9 + trc.n || memcmp(raw + pay, &trcTag, 4) || memcmp(raw + pay + 4, &trcAuth, 4) || raw[pay + 8] != 0 ||
+        memcmp(raw + pay + 9, trc.codes, trc.n))
+        return;
+    memcpy(trc.snr4, raw + 2, trc.n);
+    trc.back4 = (int8_t)std::max(-128.0f, std::min(127.0f, snr * 4));
+    trc.done = true;
+    trc.busy = false;
 }
 
 void UITask::txLog(const uint8_t *raw, int len)
@@ -1712,7 +1806,9 @@ void UITask::feedStart(void)
     hxweb::setFeed(url);
     char ua[48];
     snprintf(ua, sizeof(ua), "HopticsMC/%s (%s)", HOPTICS_VERSION, hxhal::boardName());
-    hxfeed::start(url, ua);
+    char area[hxregion::TEXT_MAX] = "";
+    feedRegion(area, sizeof(area));
+    hxfeed::start(url, ua, area);
     feedOn = true;
 }
 
@@ -1720,6 +1816,32 @@ void UITask::feedServer(char *url, size_t n) const
 {
     if (!nvsOpen || !nvs.isKey("feed_url") || nvs.getString("feed_url", url, n) == 0)
         url[0] = 0;
+}
+
+void UITask::feedRegion(char *r, size_t n) const
+{
+    if (!nvsOpen || !nvs.isKey("feed_region") || nvs.getString("feed_region", r, n) == 0)
+        r[0] = 0;
+}
+
+bool UITask::setFeedRegion(const char *typed)
+{
+    char now[hxregion::TEXT_MAX] = "", r[hxregion::TEXT_MAX];
+    if (!hxregion::clean(typed, r))
+        return false;
+    openNvs();
+    if (!nvsOpen)
+        return false;
+    feedRegion(now, sizeof(now));
+    if (!strcmp(now, r))
+        return true;
+    if (!r[0])
+        nvs.remove("feed_region");
+    else if (nvs.putString("feed_region", r) == 0)
+        return false;
+    if (feedOn)
+        feedStart(); // over again, with the new observers only
+    return true;
 }
 
 void UITask::setFeed(bool on)
@@ -1768,6 +1890,8 @@ hx::FeedStatus UITask::feed() const
 {
     hx::FeedStatus f;
     feedServer(f.server, sizeof(f.server));
+    feedRegion(f.region, sizeof(f.region));
+    f.observers = f.region[0] ? hxfeed::observers() : 0;
     static const hx::FeedStatus::State map[] = {hx::FeedStatus::OFF, hx::FeedStatus::NO_WIFI, hx::FeedStatus::CONNECTING,
                                                 hx::FeedStatus::LIVE, hx::FeedStatus::FAILED};
     f.state = map[(int)hxfeed::state()];
@@ -2857,6 +2981,18 @@ void UITask::webExtras(std::string &o, uint32_t histHave) const
         if (*p > ' ' && *p != '"' && *p != '\\' && *p < 0x7f)
             o += *p;
     o += "\"";
+    if (f.region[0]) { // letters, digits and commas only (hxregion::clean). obs: the start of each observer's key, 12 hex
+        // digits each, run together: the page's own connection filters by them (the server's list is closed to it)
+        o += ",\"region\":\"";
+        o += f.region;
+        o += "\",\"obs\":\"";
+        uint8_t k[6];
+        for (int i = 0; feedOn && hxfeed::observer(i, k); i++) {
+            snprintf(b, sizeof(b), "%02x%02x%02x%02x%02x%02x", k[0], k[1], k[2], k[3], k[4], k[5]);
+            o += b;
+        }
+        o += "\"";
+    }
     if (f.state == hx::FeedStatus::FAILED) { // why the node's own feed is not connected
         o += ",\"error\":\"";
         for (const char *p = f.error; *p; p++)

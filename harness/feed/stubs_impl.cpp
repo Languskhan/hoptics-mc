@@ -49,6 +49,7 @@ static bool nomem(size_t n) {
   return nomemLeft != 0;
 }
 void *heap_caps_malloc(size_t n, unsigned) { return nomem(n) ? nullptr : malloc(n); }
+void *heap_caps_realloc(void *p, size_t n, unsigned) { return realloc(p, n); }
 void *hx_stub_malloc(size_t n) { if (nomem(n)) { if (nomemLeft > 0) nomemLeft--; return nullptr; } return malloc(n); }
 size_t heap_caps_get_free_size(unsigned) { return 100000; }
 uint32_t esp_random(void) { return (uint32_t)rand(); }
