@@ -86,3 +86,71 @@ index bcdaaa8..a2dd0c7 100644
    void handleHxRoom(AsyncWebServerRequest* req);
    void handleHxRegionSrc(AsyncWebServerRequest* req);
    void handleHxAdmin(AsyncWebServerRequest* req);
+diff --git a/variants/heltec_rc32/platformio.ini b/variants/heltec_rc32/platformio.ini
+index df4d9dc..f3a93b1 100644
+--- a/variants/heltec_rc32/platformio.ini
++++ b/variants/heltec_rc32/platformio.ini
+@@ -551,6 +551,7 @@ build_flags =
+ hoptics_src =
+   +<helpers/esp32/HopticsData.cpp>
+   +<helpers/esp32/HopticsRegion.cpp>
++  +<helpers/esp32/HopticsReach.cpp>
+   +<helpers/esp32/HopticsAlerts.cpp>
+   +<helpers/esp32/HopticsSafety.cpp>
+   +<helpers/esp32/HopticsDm.cpp>
+diff --git a/variants/heltec_v4/platformio.ini b/variants/heltec_v4/platformio.ini
+index 41dd45c..a65d0d2 100644
+--- a/variants/heltec_v4/platformio.ini
++++ b/variants/heltec_v4/platformio.ini
+@@ -735,6 +735,7 @@ build_flags =
+ hoptics_src =
+   +<helpers/esp32/HopticsData.cpp>
+   +<helpers/esp32/HopticsRegion.cpp>
++  +<helpers/esp32/HopticsReach.cpp>
+   +<helpers/esp32/HopticsAlerts.cpp>
+   +<helpers/esp32/HopticsSafety.cpp>
+   +<helpers/esp32/HopticsDm.cpp>
+diff --git a/variants/heltec_v4_r8/platformio.ini b/variants/heltec_v4_r8/platformio.ini
+index 60e2920..09d6b7a 100644
+--- a/variants/heltec_v4_r8/platformio.ini
++++ b/variants/heltec_v4_r8/platformio.ini
+@@ -600,6 +600,7 @@ build_flags =
+ hoptics_src =
+   +<helpers/esp32/HopticsData.cpp>
+   +<helpers/esp32/HopticsRegion.cpp>
++  +<helpers/esp32/HopticsReach.cpp>
+   +<helpers/esp32/HopticsAlerts.cpp>
+   +<helpers/esp32/HopticsSafety.cpp>
+   +<helpers/esp32/HopticsDm.cpp>
+diff --git a/variants/station_g2/platformio.ini b/variants/station_g2/platformio.ini
+index 8dfe1c6..6d8e187 100644
+--- a/variants/station_g2/platformio.ini
++++ b/variants/station_g2/platformio.ini
+@@ -380,6 +380,7 @@ build_flags =
+ hoptics_src =
+   +<helpers/esp32/HopticsData.cpp>
+   +<helpers/esp32/HopticsRegion.cpp>
++  +<helpers/esp32/HopticsReach.cpp>
+   +<helpers/esp32/HopticsAlerts.cpp>
+   +<helpers/esp32/HopticsSafety.cpp>
+   +<helpers/esp32/HopticsDm.cpp>
+diff --git a/variants/thinknode_m7/platformio.ini b/variants/thinknode_m7/platformio.ini
+index cf9c33c..553e956 100644
+--- a/variants/thinknode_m7/platformio.ini
++++ b/variants/thinknode_m7/platformio.ini
+@@ -319,6 +319,7 @@ build_src_filter =
+   ${env:ThinkNode_M7_repeater_observer_mqtt.build_src_filter}
+   +<helpers/esp32/HopticsData.cpp>
+   +<helpers/esp32/HopticsRegion.cpp>
++  +<helpers/esp32/HopticsReach.cpp>
+   +<helpers/esp32/HopticsAlerts.cpp>
+   +<helpers/esp32/HopticsSafety.cpp>
+   +<helpers/esp32/HopticsDm.cpp>
+@@ -340,6 +341,7 @@ build_src_filter =
+   ${env:ThinkNode_M7_room_server_observer_mqtt.build_src_filter}
+   +<helpers/esp32/HopticsData.cpp>
+   +<helpers/esp32/HopticsRegion.cpp>
++  +<helpers/esp32/HopticsReach.cpp>
+   +<helpers/esp32/HopticsAlerts.cpp>
+   +<helpers/esp32/HopticsSafety.cpp>
+   +<helpers/esp32/HopticsDm.cpp>
