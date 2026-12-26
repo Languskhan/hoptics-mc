@@ -354,6 +354,8 @@ const KeyMap kPrint[] = {
     {KEY_M, 'm', 'M'}, {KEY_COMMA, ',', '<'}, {KEY_DOT, '.', '>'}, {KEY_SLASH, '/', '?'}, {KEY_SPACE, ' ', ' '},
     {KEY_KPASTERISK, '*', '*'}, {KEY_KPPLUS, '+', '+'}, {KEY_KPMINUS, '-', '-'}, {KEY_KPSLASH, '/', '/'},
     {KEY_KPDOT, '.', '.'}, {KEY_KPEQUAL, '=', '='},
+    {KEY_KP7, '7', '7'}, {KEY_KP8, '8', '8'}, {KEY_KP9, '9', '9'}, {KEY_KP4, '4', '4'}, {KEY_KP5, '5', '5'}, {KEY_KP6, '6', '6'},
+    {KEY_KP1, '1', '1'}, {KEY_KP2, '2', '2'}, {KEY_KP3, '3', '3'}, {KEY_KP0, '0', '0'}, // a USB keyboard's number pad
 };
 
 // the Zero keyboard's sym layer (the blue legends): its driver sends these codes, not the PC punctuation keys. From
@@ -411,12 +413,35 @@ void openReach(hx::App &app)
     gReach->open();
 }
 
+// the character a key types, with shift and caps lock; 0 none
+char typed(int code)
+{
+    for (const KeyMap &k : kPrint)
+        if (k.code == code) {
+            const char c = gShift ? k.hi : k.lo;
+            if (gCaps && c >= 'a' && c <= 'z')
+                return (char)(c - 32);
+            if (gCaps && gShift && c >= 'A' && c <= 'Z')
+                return (char)(c + 32);
+            return c;
+        }
+    return 0;
+}
+
 // one key press (or auto-repeat) -> the screens
-// the keys on the TV (ctrl+T): moving around its pages; nothing types on the Zero meanwhile
+// the keys on the TV (ctrl+T): moving around its pages, and typing where a page has a box for it; nothing types on the
+// Zero meanwhile
 bool tvKey(int code)
 {
     if (!gDash || !gDash->keysOn())
         return false;
+    if (code == KEY_CAPSLOCK) {
+        gCaps = !gCaps;
+        return true;
+    }
+    if (!gAlt)
+        if (const char c = code == KEY_BACKSPACE ? '\b' : typed(code); c && gDash->type(c))
+            return true;
     using K = hz::Dashboard;
     switch (code) {
     case KEY_UP: gDash->key(K::K_UP); break;
@@ -431,6 +456,9 @@ bool tvKey(int code)
     case KEY_TAB: gDash->key(K::K_TAB); break;
     case KEY_PAGEUP: gDash->key(K::K_PGUP); break;
     case KEY_PAGEDOWN: gDash->key(K::K_PGDN); break;
+    case KEY_DELETE: gDash->key(K::K_DEL); break;
+    case KEY_HOME: gDash->key(K::K_HOME); break;
+    case KEY_END: gDash->key(K::K_END); break;
     case KEY_F1: gDash->key(K::K_PAGE1); break;
     case KEY_F2: gDash->key(K::K_PAGE2); break;
     case KEY_1:
@@ -469,12 +497,15 @@ void refreshScreens(hx::App &app)
 void onKey(hx::App &app, hz::ZeroModel &model, int code, bool zeroKbd = false)
 {
     using namespace hx;
-    // the Zero's sym layer, before anything reads the code as a PC key; not while ctrl+T gives the keys to the TV
-    if (zeroKbd && !gCtrl && !gAlt && !(gDash && gDash->keysOn())) {
+    // the Zero's sym layer, before anything reads the code as a PC key; while ctrl+T gives the keys to the
+    // TV, only where the TV takes typing
+    if (zeroKbd && !gCtrl && !gAlt && (!(gDash && gDash->keysOn()) || gDash->typing())) {
         const bool symOn = gSym || gSymOnce || gSymLock;
         gSymUsed |= gSym;
         if (const char c = symChar(code, symOn)) {
             gSymOnce = false;
+            if (gDash && gDash->keysOn())
+                return (void)gDash->type(c);
             return toApp(app, (uint32_t)(unsigned char)c);
         }
         gSymOnce = false; // a tap applies to the next key only, whatever it is
@@ -542,15 +573,18 @@ void onKey(hx::App &app, hz::ZeroModel &model, int code, bool zeroKbd = false)
     }
     if (gCtrl || gAlt)
         return; // a shortcut that isn't one types nothing
-    for (const KeyMap &k : kPrint)
-        if (k.code == code) {
-            char c = gShift ? k.hi : k.lo;
-            if (gCaps && c >= 'a' && c <= 'z')
-                c = (char)(c - 32);
-            else if (gCaps && gShift && c >= 'A' && c <= 'Z')
-                c = (char)(c + 32);
-            return toApp(app, (uint32_t)(unsigned char)c);
-        }
+    if (const char c = typed(code))
+        toApp(app, (uint32_t)(unsigned char)c);
+}
+
+// a device went, or the kernel dropped some of its events: whatever it held down may never be let go
+void letGo(bool mouse)
+{
+    gShift = gCtrl = gAlt = gSym = gSymOnce = false;
+    if (gTeam)
+        gTeam->helpUp(); // its H can't be let go any more: ask, never send
+    if (mouse && gDash)
+        gDash->mouseCancel();
 }
 
 void readKeys(hx::App &app, hz::ZeroModel &model)
@@ -560,15 +594,14 @@ void readKeys(hx::App &app, hz::ZeroModel &model)
         ssize_t n = read(gKbds[i].fd, ev, sizeof(ev));
         if (n < 0 && errno != EAGAIN && errno != EINTR) { // unplugged (a USB or Bluetooth keyboard)
             close(gKbds[i].fd);
-            if (gTeam)
-                gTeam->helpUp(); // its H can't be let go any more: ask, never send
+            letGo(gKbds[i].mouse);
             gKbds.erase(gKbds.begin() + (long)i);
             continue;
         }
         for (ssize_t j = 0; n > 0 && j < n / (ssize_t)sizeof(input_event); j++) {
             const input_event &e = ev[j];
-            if (e.type == EV_SYN && e.code == SYN_DROPPED && gTeam)
-                gTeam->helpUp(); // the kernel lost events, perhaps the H key coming up: ask, never send
+            if (e.type == EV_SYN && e.code == SYN_DROPPED)
+                letGo(gKbds[i].mouse);
             if (gKbds[i].mouse && gDash) {
                 // a move comes as X and Y events closed by a report: added up and moved once per report, so a
                 // diagonal moves as one step (and is sped up as one)
@@ -968,9 +1001,10 @@ int main(int argc, char **argv)
             if (!gApp->chatPeek(k, max, read, v))
                 return false;
             for (auto &l : v)
-                out.push_back({std::move(l.from), std::move(l.text), l.time, l.mine});
+                out.push_back({std::move(l.from), std::move(l.text), l.time, l.mine, std::move(l.state)});
             return true;
         };
+        dash.sendChat = [](const hx::ConvKey &k, const std::string &t, std::string &err) { return gApp->chatSend(k, t.c_str(), err); };
         dash.replyOnZero = [](const hx::ConvKey &k) {
             gApp->showChat(k);
             gDash->setKeys(false); // typing happens on the Zero: the keys go with the chat
@@ -984,7 +1018,7 @@ int main(int argc, char **argv)
             gDash->setKeys(false); // typing happens on the Zero: the keys go with the chat
         };
         dash.keysChanged = [](bool on) {
-            gApp->toast(on ? "Keys on the TV: arrows, OK, ESC. ctrl+T gives them back." : "Keys back on the Zero.");
+            gApp->toast(on ? "Keys on the TV: arrows, OK, ESC, typing. ctrl+T gives them back." : "Keys back on the Zero.");
         };
         dash.app = &app;
         dash.trails = &trails;
@@ -994,6 +1028,8 @@ int main(int argc, char **argv)
         dashOn = true;
         for (auto &k : gKbds) // opened before the TV was: a combo receiver's mouse half counts now
             k.mouse = k.mouse || isMouse(k.fd);
+        if (!fileFb)
+            scanKeyboards(); // a plain mouse was passed over before there was a TV for it: it works from the start
         lv_display_set_default(disp); // everything else still builds on the Zero's own screen
     }
 
@@ -1057,18 +1093,19 @@ int main(int argc, char **argv)
         if (fileFb)
             for (char c; read(0, &c, 1) == 1;) {
                 using namespace hx;
-                if (gDash && gDash->keysOn() && strchr("udlrebx<>", c)) {
+                static bool asTyped = false; // after '~': the next one as typed, not as a test key ('{', '}': H down, up)
+                if (!asTyped && gDash && gDash->keysOn() && strchr("udlrebxX<>", c)) {
                     using K = hz::Dashboard;
                     gDash->key(c == 'u' ? K::K_UP : c == 'd' ? K::K_DOWN : c == 'l' ? K::K_LEFT : c == 'r' ? K::K_RIGHT
-                               : c == 'e' ? K::K_OK : c == 'b' ? K::K_BACK : c == '<' ? K::K_PGUP : c == '>' ? K::K_PGDN : K::K_TAB);
+                               : c == 'e' ? K::K_OK : c == 'b' ? K::K_BACK : c == '<' ? K::K_PGUP : c == '>' ? K::K_PGDN : c == 'X' ? K::K_DEL : K::K_TAB);
                     continue;
                 }
-                static bool typed = false; // after '~': the next one as typed, not as a test key ('{', '}': H down, up)
-                if (typed || c == '~') {
-                    if (typed && c == '{') gTeam->helpDown(monoMs());
-                    else if (typed && c == '}') gTeam->helpUp();
-                    else if (typed) toApp(app, (uint32_t)(unsigned char)c);
-                    typed = !typed;
+                if (asTyped || c == '~') {
+                    if (asTyped && gDash && gDash->keysOn()) gDash->type(c == '^' ? '\b' : c);
+                    else if (asTyped && c == '{') gTeam->helpDown(monoMs());
+                    else if (asTyped && c == '}') gTeam->helpUp();
+                    else if (asTyped) toApp(app, (uint32_t)(unsigned char)c);
+                    asTyped = !asTyped;
                     continue;
                 }
                 if (c == 'G') { gTeam->isOpen() ? gTeam->close() : gTeam->open(); continue; }

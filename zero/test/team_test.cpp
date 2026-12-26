@@ -211,9 +211,10 @@ int main()
         if (rand() % 40 == 0) page.helpDown(now);
         if (rand() % 20 == 0) page.helpUp();
         if (i % 97 == 0) d.setKeys(!d.keysOn());
-        if (d.keysOn()) d.key((hz::Dashboard::Key)(rand() % 9));
+        if (d.keysOn()) d.key((hz::Dashboard::Key)(rand() % 14)), d.type((char)rand());
         d.pointTo(rand() % 1280, 60 + rand() % 660);
         if (rand() % 3 == 0) d.mouseButton(rand() % 2);
+        if (rand() % 50 == 0) d.mouseCancel();
         if (rand() % 6 == 0) d.mouseWheel(rand() % 5 - 2);
         if (d.pageShown() != 6) d.openTeamForTest(); // (P_TEAM)
         turn((uint32_t)rand() % 400);

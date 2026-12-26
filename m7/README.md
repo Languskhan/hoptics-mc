@@ -48,6 +48,16 @@ with the Hoptics dashboard at `http://<node-ip>/hoptics`.
 - Mesh link (MQTT tab, off by default): joins two meshes through a server both owners run, signed frames, rate
   limits, three warnings and a typed confirmation before it turns on
 - Neighbours filter and ping; packet types over time on the Graphs tab
+- Light on the node (0.6.8): an open page fetches only new history and unchanged direct messages cost a few bytes;
+  a page in a background tab polls rarely; with HTTPS on, the browser's connection is kept open between requests
+  instead of a new TLS handshake for each
+- Leaflet (the map library) is served by the node, so the map works without reaching a CDN and the page's CSP allows
+  only its own scripts (each inline script by its SHA-256)
+- Names from short IDs: this node's own adverts show as this node; the repeater that handed a packet over is matched
+  to the repeaters heard directly first; a guess is marked "?"
+- Graphs keep the range picked even where data is missing, break the line where the node was off, and shade the gap;
+  round axis numbers; neighbour SNR on its own axis
+- Weekly restart in local time with daylight saving handled (the browser sends the time-zone changes ahead)
 
 ## How it is built
 
