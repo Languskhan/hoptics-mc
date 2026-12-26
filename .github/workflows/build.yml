@@ -178,13 +178,34 @@ jobs:
         run: |
           now=$(git ls-remote "https://github.com/${{ github.repository }}.git" "refs/heads/$HEAD_REF" | cut -f1)
           if [ "$now" = "$SRC" ]; then echo "go=1" >> "$GITHUB_OUTPUT"; else echo "A newer commit ($now) will publish instead"; fi
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v4
         if: steps.fresh.outputs.go == '1'
+        with: { path: src, sparse-checkout: zero/zero_model.h, sparse-checkout-cone-mode: false }
+      - name: Skip if a newer version is published already (main can be behind the zero branch)
+        id: newer
+        if: steps.fresh.outputs.go == '1'
+        run: |
+          mine=$(sed -n 's/^#define HZ_VERSION "\([^"]*\)".*/\1/p' src/zero/zero_model.h | head -1)
+          [ -n "$mine" ]
+          repo="https://github.com/${{ github.repository }}.git"
+          theirs=""
+          if [ -n "$(git ls-remote "$repo" refs/heads/zero-builds)" ]; then
+            git clone -q --depth 1 -b zero-builds "$repo" published
+            theirs=$(head -c 64 published/version.txt | tr -cd '0-9A-Za-z.+-')
+          fi
+          echo "this build: $mine, published: ${theirs:-none}"
+          if [ -z "$theirs" ] || [ "$(printf '%s\n%s\n' "$mine" "$theirs" | sort -V | tail -1)" = "$mine" ]; then
+            echo "go=1" >> "$GITHUB_OUTPUT"
+          else
+            echo "$theirs is newer: left as it is"
+          fi
+      - uses: actions/download-artifact@v4
+        if: steps.newer.outputs.go == '1'
         with:
           name: hoptics-zero
           path: zero-builds
       - name: Push to the zero-builds branch
-        if: steps.fresh.outputs.go == '1'
+        if: steps.newer.outputs.go == '1'
         run: |
           cd zero-builds
           sha256sum -c SHA256SUMS.txt SHA256SUMS-deb.txt
