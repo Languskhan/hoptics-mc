@@ -177,6 +177,7 @@ border:1px solid var(--line2);box-shadow:0 10px 30px rgba(0,0,0,.35);font-size:1
 
 /* map */
 .mapwrap{position:relative;height:calc(100vh - 190px);min-height:460px;border-radius:var(--r);overflow:hidden;border:1px solid var(--line);background:var(--bg2);touch-action:none}
+.mapwrap:fullscreen{height:100%!important;border:0;border-radius:0}
 .mapwrap .tiles{position:absolute;inset:0;display:block;filter:var(--mapf)}
 .mapwrap .tiles img{position:absolute;width:256px;height:256px;user-select:none;-webkit-user-drag:none;opacity:0;transition:opacity .25s}
 .mapwrap .tiles img.ok{opacity:1}
