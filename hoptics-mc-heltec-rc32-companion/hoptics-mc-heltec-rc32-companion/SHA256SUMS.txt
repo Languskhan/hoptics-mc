@@ -1,0 +1,2 @@
+fb6a4569b42bfad4eb7a0c3481d0168ddf37092ef3b88c33725b390a930d9d36  hoptics-mc-heltec-rc32-companion-0.3.8-beta.factory.bin
+0231122e9469b986a39b53e03a482397013b78f72bebdfcd0b6ecba4c13d6e8b  hoptics-mc-heltec-rc32-companion-0.3.8-beta.update.bin
