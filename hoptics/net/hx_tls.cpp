@@ -208,8 +208,33 @@ int bioRecv(void *c, unsigned char *b, size_t n)
     return errno == EAGAIN || errno == EWOULDBLOCK ? MBEDTLS_ERR_SSL_WANT_READ : MBEDTLS_ERR_NET_RECV_FAILED;
 }
 
+// TEST BUILD ONLY: which step of the server waits, for how long and for whom
+const char *lastOp = "-"; int lastFd = -1, lastR = 0; uint32_t lastEnd = 0; int diagLines = 0;
+int peer(int fd)
+{
+    struct sockaddr_storage a; socklen_t n = sizeof(a);
+    if (lwip_getpeername(fd, (struct sockaddr *)&a, &n)) return -1;
+    if (a.ss_family == AF_INET6) return ((const uint8_t *)&((struct sockaddr_in6 *)&a)->sin6_addr)[15];
+    return ((const uint8_t *)&((struct sockaddr_in *)&a)->sin_addr)[3];
+}
+struct Diag {
+    const char *op; int fd; uint32_t t0; int r = 0; bool d = false, t = false; int e = 0;
+    Diag(const char *o, int f) : op(o), fd(f), t0(millis())
+    {
+        if (lastEnd && t0 - lastEnd > 1500 && diagLines++ < 60)
+            hxlog::line("diag: gap %u ms after %s fd %d r %d, now %s fd %d .%d", (unsigned)(t0 - lastEnd), lastOp, lastFd, lastR, o, f, peer(f));
+    }
+    ~Diag()
+    {
+        lastEnd = millis(); lastOp = op; lastFd = fd; lastR = r;
+        if (lastEnd - t0 > 700 && diagLines++ < 60)
+            hxlog::line("diag: %s fd %d .%d took %u ms r %d e %d done %d talked %d nb %d", op, fd, peer(fd), (unsigned)(lastEnd - t0), r, e, d, t, (lwip_fcntl(fd, F_GETFL, 0) & O_NONBLOCK) != 0);
+    }
+};
+
 void freeSess(void *c)
 {
+    lastOp = "free"; lastFd = ((Sess *)c)->fd; lastEnd = millis();
     Sess *s = (Sess *)c;
     mbedtls_ssl_free(&s->ssl);
     if (s->done && st.open)
@@ -296,7 +321,7 @@ int wait(Sess *s, char *buf, size_t len)
     return sizeof(WAITING) - 1;
 }
 
-int onRecv(httpd_handle_t hd, int fd, char *buf, size_t len, int)
+int onRecv0(httpd_handle_t hd, int fd, char *buf, size_t len, int)
 {
     Sess *s = (Sess *)httpd_sess_get_transport_ctx(hd, fd);
     if (!s)
@@ -322,7 +347,16 @@ int onRecv(httpd_handle_t hd, int fd, char *buf, size_t len, int)
     return HTTPD_SOCK_ERR_FAIL;
 }
 
-int onSend(httpd_handle_t hd, int fd, const char *buf, size_t len, int)
+int onRecv(httpd_handle_t hd, int fd, char *buf, size_t len, int f)
+{
+    Diag g("read", fd);
+    Sess *s = (Sess *)httpd_sess_get_transport_ctx(hd, fd);
+    if (s) { g.d = s->done; g.t = s->talked; }
+    g.r = onRecv0(hd, fd, buf, len, f);
+    g.e = errno;
+    return g.r;
+}
+int onSend0(httpd_handle_t hd, int fd, const char *buf, size_t len, int)
 {
     Sess *s = (Sess *)httpd_sess_get_transport_ctx(hd, fd);
     if (!s)
@@ -333,6 +367,14 @@ int onSend(httpd_handle_t hd, int fd, const char *buf, size_t len, int)
     if (r == MBEDTLS_ERR_SSL_WANT_READ || r == MBEDTLS_ERR_SSL_WANT_WRITE)
         return HTTPD_SOCK_ERR_TIMEOUT;
     return HTTPD_SOCK_ERR_FAIL;
+}
+
+int onSend(httpd_handle_t hd, int fd, const char *buf, size_t len, int f)
+{
+    Diag g("send", fd);
+    g.r = onSend0(hd, fd, buf, len, f);
+    g.e = errno;
+    return g.r;
 }
 
 int onPending(httpd_handle_t hd, int fd)
@@ -425,6 +467,7 @@ int onOpen(void *server, int fd)
     httpd_handle_t hd = (httpd_handle_t)server;
     if (!ok)
         return ESP_FAIL;
+    Diag g("open", fd);
     Sess *s = (Sess *)calloc(1, sizeof(Sess));
     if (!s)
         return ESP_ERR_NO_MEM;
