@@ -93,6 +93,7 @@ void writeMetrics(Print& out);
 enum : uint8_t { ALERT_SILENT = 1, ALERT_DAILY = 2, ALERT_NEW = 4, ALERT_SPOT = 8, ALERT_HOT = 16 };
 void spotCheck();
 void alertsBegin();
+void alertsTick();   // from the region task only
 bool alertsWanted(uint8_t kind);
 void alert(uint8_t kind, const char* text);
 void alertName(char* dst, size_t n, const char* name);  // a node name made safe for Discord

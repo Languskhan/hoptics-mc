@@ -79,9 +79,10 @@ lv_display_t *lvglAttach(lgfx::LGFX_Device &tft)
     const int32_t w = tft.width(), h = tft.height();
     lv_display_t *d = lv_display_create(w, h);
     lv_display_set_color_format(d, LV_COLOR_FORMAT_RGB565_SWAPPED);
-    // strips of 40 rows (6 per 320x240 screen): LVGL walks the screen's objects once per strip, so taller strips mean
-    // less work per frame. 25 KB each; Wi-Fi's secure connections keep their buffers in PSRAM, so this fits
-    size_t bytes = (size_t)w * 40 * 2;
+    // strips of 20 rows: LVGL walks the screen's objects once per strip, so taller strips mean less work per frame, but
+    // they must be internal RAM, which Wi-Fi, Bluetooth and HTTPS need more. 40 rows took 25 KB on the landscape
+    // boards and 2 x 19 KB on the Heltec kits; this is half of that
+    size_t bytes = (size_t)w * 20 * 2;
     void *a = strip(bytes), *b = gDma ? strip(bytes) : nullptr;
     if (!a || (gDma && !b)) { // short of internal RAM: one strip of 16 rows, as before
         heap_caps_free(a);
