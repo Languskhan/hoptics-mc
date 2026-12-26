@@ -167,6 +167,7 @@ class Model
     virtual bool appConnected() const = 0; // a phone or computer app is connected
     virtual bool gpsFix(int32_t &lat, int32_t &lon) const = 0;
     virtual int gpsSatellites(bool &on, bool &fix) const { (void)on, (void)fix; return -1; } // -1: no GPS on this board
+    virtual bool radioUp() const { return true; } // false: a radio on a cable or the network isn't connected now
     virtual bool gpsCanSleep() const { return false; } // the GPS's power can be cut between fixes (ui pref "gps_sleep")
     // the city locator (boards with a GPS and a card): the place the GPS fix is inside, steadied ("" outside every
     // place, or not known yet), and a line on how it is doing. cityInfo() false: no city locator on this board
@@ -284,6 +285,17 @@ class Model
     virtual void savePassword(const uint8_t key[6], const char *password) { (void)key, (void)password; }
 
     // Wi-Fi: false = this radio has none (the screens hide it)
+    virtual bool bluetoothSupported() const { return true; } // false: the phone app comes another way (appAddress)
+    virtual bool appAddress(char *out, size_t n) const // where the phone app connects over the network: "" no network now, "off" switched off
+    {
+        (void)out, (void)n;
+        return false;
+    }
+    virtual bool tilesSupported() const { return wifiSupported(); } // the street map can be downloaded
+    virtual bool hasLog() const { return true; }     // sendLog() has something to send
+    virtual bool siteTests() const { return true; }  // the site check's gain test and scan work here
+    virtual bool contactSaved(const uint8_t key[6]) const { (void)key; return true; } // false: heard, but not in the radio's list
+    virtual bool addContact(const uint8_t key[6]) { (void)key; return false; }
     virtual bool wifiSupported() const { return false; }
     virtual WifiStatus wifi() const { return WifiStatus(); }
     virtual void setWifi(bool on) { (void)on; }
@@ -389,6 +401,7 @@ class Ui
     virtual ~Ui() {}
     virtual void onMessage(const Message &m) = 0;
     virtual void onDelivered(uint32_t id, bool ok) = 0;
+    virtual void onNotSent(uint32_t id) { onDelivered(id, false); } // it never went out
     virtual void onPacket(const Packet &p) = 0;
     virtual void onContactsChanged() = 0;
     // a channel slot was read and differs from before; gone: what was in it left, or another took its place

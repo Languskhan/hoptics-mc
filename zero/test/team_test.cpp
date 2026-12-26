@@ -3,6 +3,7 @@
 // rules a screen could break: NEED HELP is only sent when asked for twice or held, and the map's places are right.
 #include "zero_dash.h"
 #include "zero_model.h"
+#include "zero_reachpage.h"
 #include "zero_team.h"
 #include <cmath>
 #include <cstdio>
@@ -74,6 +75,29 @@ int main()
     CHECK(d.teamTextForTest().find("Not on a Chasqui team") != std::string::npos);
     page.open();
     CHECK(!page.isOpen()); // no team: nothing to open
+    { // the pointer over a control shows, and leaves with it; a click's work has the Zero's screen as LVGL's default
+        static lv_display_t *during = nullptr;
+        d.keysChanged = [](bool) { during = lv_display_get_default(); };
+        d.setKeys(true);
+        lv_obj_t *o = d.focusedObj();
+        CHECK(o);
+        lv_area_t at;
+        lv_obj_get_coords(o, &at);
+        d.setKeys(false);
+        auto point = [&](int x, int y) { d.pointTo(x, y), turn(40), turn(40); };
+        point((at.x1 + at.x2) / 2, (at.y1 + at.y2) / 2);
+        CHECK(lv_obj_has_state(o, LV_STATE_HOVERED));
+        d.mouseButton(true), turn(40), d.mouseButton(false), turn(40), turn(40);
+        CHECK(lv_obj_has_state(o, LV_STATE_HOVERED) && !lv_obj_has_state(o, LV_STATE_FOCUSED));
+        point(3, 715);
+        CHECK(!lv_obj_has_state(o, LV_STATE_HOVERED));
+        during = nullptr;
+        for (int x = 760; x < 900 && !during; x += 20) // the keys button in the header
+            point(x, 26), d.mouseButton(true), turn(40), d.mouseButton(false), turn(40);
+        CHECK(during == lcd && lv_display_get_default() == lcd);
+        d.setKeys(false), d.keysChanged = nullptr;
+        d.openTeamForTest();
+    }
     char err[96];
     hx::Chasqui &c = *a.team();
     CHECK(c.create("Ridge", err, sizeof(err)) && c.post());
@@ -106,6 +130,18 @@ int main()
     CHECK(count(r, "^H") == 1);
     turn(4000);
     CHECK(c.setStatus(ST_OK, err, sizeof(err)));
+    // held while the team's message limit is reached, and the page left at once: it goes all the same
+    turn(61000);
+    for (int i = 0; i < 30 && c.setStatus(i % 2 ? ST_OK : ST_MOVE, err, sizeof(err)); i++) turn(3100);
+    a.stayAwake(), page.open();
+    const int before = count(r, "^H");
+    page.helpDown(now);
+    for (int i = 0; i < 17; i++) turn(100);
+    page.helpUp(), page.close();
+    CHECK(!page.isOpen() && count(r, "^H") == before);
+    for (int i = 0; i < 660; i++) turn(100);
+    CHECK(count(r, "^H") > before && c.myStatus() == ST_HELP); // (the engine says it again while nobody answers)
+    CHECK(c.setStatus(ST_OK, err, sizeof(err)));
     // the map: what is under a point goes back to the same point
     {
         hz::TeamMap m(r, hoptics::TileMap::second(), trails);
@@ -122,6 +158,36 @@ int main()
         lv_obj_delete(m.obj());
         CHECK(!m.obj());
         m.pan(5, 5), m.redraw(), m.tick(now); // gone: nothing to touch
+    }
+    { // Reach's page: any keys at all, with packets coming and going under it, and names that are anything
+        static hz::Reach re(r);
+        static hz::ReachPage rp(r, a, re);
+        while (a.asking()) a.key(hx::K_BACK);
+        page.close(), a.stayAwake(), rp.open();
+        CHECK(rp.isOpen() && !rp.openChat(12345));
+        const uint32_t ks[] = {hx::K_UP, hx::K_DOWN, hx::K_LEFT, hx::K_RIGHT, hx::K_ENTER, hx::K_BACK, hx::K_TAB, hx::K_BKSP, 'i', 'u', 't', 'w', 'c', 'v', 'l', 'p', 'a', 'r', 'm', 'o', 'x', 'f', 'z', '.', 'e', '+', '-', 0x7F, 0xFF};
+        int seen = 0;
+        for (int i = 0; i < 5000; i++) {
+            if (i % 40 == 0) { // [2 plain, attempt, time 4, key 6, text]: a direct message going out, then its copies coming back
+                std::vector<uint8_t> f = {2, 0, 0, 1, 2, 3, 4, (uint8_t)(rand() % 3), 0, 0, 0, 0, 0};
+                for (int k = 1 + rand() % 40; k > 0; k--) f.push_back((uint8_t)(1 + rand() % 255));
+                re.onSent(f, (uint32_t)i + 1);
+                for (int k = 0; k < 6; k++) {
+                    std::vector<uint8_t> p = {2 << 2 | 1, (uint8_t)(0x40 | (k + 1))};
+                    for (int h = 0; h <= k; h++) p.push_back((uint8_t)(rand() % 4)), p.push_back((uint8_t)h);
+                    p.push_back(f[7]), p.push_back(0), p.resize(p.size() + 20, 7);
+                    re.onHeard(p.data(), p.size(), rand() % 80 - 40);
+                }
+            }
+            if (!rp.isOpen()) rp.open();
+            seen += rp.isOpen();
+            a.stayAwake(), rp.key(ks[rand() % 29]);
+            now += (uint32_t)rand() % 300, re.poll(now), rp.tick(now), lv_timer_handler();
+        }
+        CHECK(seen > 4900 && !re.log().empty());
+        rp.close();
+        re.setServer("");
+        page.open();
     }
     // anything at all, for a long while
     const char *say[] = {"^P 89.99999,179.99999 OK", "^P -90,-180 MOVE", "^P 0.00001,0.00001 S1", "^H - x", "^H 85.1,-179.9 far", "^R 7", "^A 7 OK", "^K ENRT Kai", "^K ACK Zero",
@@ -149,7 +215,7 @@ int main()
         d.pointTo(rand() % 1280, 60 + rand() % 660);
         if (rand() % 3 == 0) d.mouseButton(rand() % 2);
         if (rand() % 6 == 0) d.mouseWheel(rand() % 5 - 2);
-        if (d.pageShown() != 6) d.openTeamForTest();
+        if (d.pageShown() != 6) d.openTeamForTest(); // (P_TEAM)
         turn((uint32_t)rand() % 400);
         if (i == 3000) d.setSdr(true, 915.0, 2400000), d.setSdr(false, 0, 0); // the TV's layout built again under it
     }

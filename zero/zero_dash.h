@@ -5,7 +5,8 @@
 // Pages: Deck (that layout, every tile, row and chart clickable), Nodes (every node heard, sorted and filtered), a
 // Node page (24 h of signal, how it reaches you, details, actions) for MeshCore and Meshtastic nodes alike, Messages,
 // Insights (six charts in two views), and Packets (the last 24 hours' packets behind whatever chart part was clicked,
-// each one opened down to its bytes), and Team (a Chasqui team on a map to drag, zoom and click, its list and log).
+// each one opened down to its bytes), Team (a Chasqui team on a map to drag, zoom and click, its list and log), and
+// Reach (where this radio's packets went, on the same kind of map, and a test of who hears it).
 // Controls: a USB or Bluetooth mouse (a pointer), and keys: ctrl+T hands the keyboards (the Zero's own included) to
 // the TV and back. Arrows move a highlight to the nearest control that way, OK clicks, ESC goes back, TAB steps.
 // MIT licence, see LICENSE.
@@ -14,6 +15,7 @@
 #include "zero_wf.h"
 #include "zero_insights.h"
 #include "zero_teammap.h"
+#include "zero_reachmap.h"
 #include "lvgl.h"
 #include <array>
 #include <deque>
@@ -27,7 +29,8 @@
 namespace hz
 {
 class ZeroModel;
-void initDashStyles(int ring); // the controls' shared styles (key highlight, hover, press, chosen), once
+void initDashStyles(int ring); // the controls' shared styles (key highlight, hover, press, chosen, disabled), once
+void dashLines(lv_obj_t *l, int n = 1); // a label exactly n lines tall: a longer text ends in "..." instead of covering what's below
 
 class Dashboard
 {
@@ -85,8 +88,19 @@ class Dashboard
     hx::App *app = nullptr;
     TeamTrails *trails = nullptr;
     void openTeamForTest() { show(P_TEAM); }
+    Reach *reach = nullptr; // where this radio's packets go (set by main before begin()), shared with the Zero's own page
+    void openReachForTest() { show(P_REACH); }
+    std::string reachTextForTest() const;
+    void reachPickForTest(uint32_t no) { reachPick(no); }
+    void reachTestForTest(bool on) { reachTestOpen(on); }
+    ReachMap *reachMapForTest() const { return rMap.get(); }
     std::string teamTextForTest() const; // what the Team page says, line by line
     void openMessages(int pr = -1); // the Messages page: the newest chat with unread messages (of MC / MT), else the newest
+    // for tests: how far the page's list is scrolled (Messages: second, how far the conversation is)
+    std::pair<int, int> scrolledForTest() const
+    {
+        return {page == P_NODES ? nFirst : page == P_PKTS ? (int)pkFirst : page == P_TEAM ? tFirst : page == P_MSGS ? mFirst : page == P_REACH ? rLog0 : 0, mBack};
+    }
     // for tests: the page shown and the control with the highlight
     int pageShown() const { return page; }
     lv_obj_t *focusedObj() const { return focused; }
@@ -121,6 +135,10 @@ class Dashboard
     int insightsViewShown() const { return insViewNow; }
     // for tests only: a node's record to fill with hostile numbers (made empty when new)
     auto &nodeForTest(const std::string &key) { return nodes[key]; }
+    size_t nodesHeld() const { return nodes.size(); }
+    size_t ringsHeld() const { return rings.size() - freeRings.size(); }
+    // nodes and repeaters not heard for a day make room for new ones (once an hour; never the node whose page is open)
+    void dropQuiet(uint32_t now);
     // ---- the packets behind every chart (zero_dash_packets.cpp) ----
     // Every packet of the last 24 hours, read back from the log at start and then as heard, oldest first, at most
     // kPkMax: a chart's part opens the Packets page on just its packets, and each packet opens down to its bytes
@@ -167,6 +185,11 @@ class Dashboard
     const PkFilter &packetsFilterForTest() const { return pkF; }
     size_t packetsListedForTest() const { return pkList.size(); }
     void insightsClickForTest(int which, int x, int y) { insClick(which, x, y); }
+    void focusForTest(int which) { focus(insCharts()[(size_t)which]); }
+    std::string insPartForTest() const // the part the keys are on, "" when they aren't in a chart
+    {
+        return insIn < 0 ? "" : std::to_string(insPart.p.kind) + "/" + std::to_string(insPart.p.index) + "/" + std::to_string(insPart.p.hour) + "/" + std::to_string(insPart.p.layer) + "/" + insPart.p.key;
+    }
     ins::Pick insightsPickForTest(int which, int x, int y) const;
 
     // for tests only: open Insights, and whether its three charts each hold an object on the screen being shown
@@ -217,6 +240,9 @@ class Dashboard
         std::vector<lv_obj_t *> r;
         std::vector<std::string> to; // the node each row opens ("" = none)
     };
+    struct Axes { // a chart's scale: its top and bottom values, and when it starts
+        lv_obj_t *hi = nullptr, *lo = nullptr, *from = nullptr;
+    };
     // the widgets of one layout (built again when the layout changes)
     struct Ui {
         bool split = false;
@@ -230,6 +256,7 @@ class Dashboard
         lv_obj_t *wfNote = nullptr; // the waterfall's last decoded packet
         lv_obj_t *rateNote[2] = {};  // a chart's readout: the point clicked or picked with the arrows
         lv_obj_t *rateTitle[2] = {};
+        Axes rateAx[2];
     };
     enum { MC = 0, MT = 1 };
 
@@ -251,6 +278,7 @@ class Dashboard
     mutable size_t repIndexCount = 0;
     mutable uint32_t repIndexAt = 0;
     void render();
+    void fillDeck(uint32_t now); // its tiles and lists, while it shows
     void fillMc(uint32_t now);
     void fillMt(uint32_t now);
     void fillList(Rows &rows, const std::vector<std::string> &lines, const std::vector<lv_color_t> &colors,
@@ -260,6 +288,7 @@ class Dashboard
     Tile tile(lv_obj_t *parent, int x, int y, int w, int h, const char *title, lv_color_t accent, lv_color_t valColor);
     Rows list(lv_obj_t *parent, int x, int y, int w, int h, const char *title, lv_color_t accent, int rows);
     lv_obj_t *chart(lv_obj_t *card, int w, int h, lv_chart_type_t type);
+    Axes axes(lv_obj_t *chart, int left, int right, const char *hi, const char *lo, const char *from);
     lv_obj_t *pill(lv_obj_t *parent, lv_color_t c);
     void section(int x, int y, int w, const char *title, lv_color_t c, int pr);
     void notices(uint32_t now);
@@ -267,7 +296,7 @@ class Dashboard
     uint32_t sum24(const std::array<uint32_t, 24> &a, uint32_t hour) const;
 
     // ---- pages and controls (zero_dash_pages.cpp) ----
-    enum Page { P_DECK = 0, P_NODES, P_NODE, P_MSGS, P_INSIGHTS, P_PKTS, P_TEAM, P_COUNT };
+    enum Page { P_DECK = 0, P_NODES, P_NODE, P_MSGS, P_INSIGHTS, P_PKTS, P_TEAM, P_REACH, P_COUNT };
     void buildHeader();
     void deckControls(); // the Deck's tiles, rows and charts made clickable, and its chart buttons
     void buildNodes();
@@ -283,6 +312,10 @@ class Dashboard
     void focus(lv_obj_t *o);
     void moveFocus(int dx, int dy);
     void stepFocus(int dir);
+    // of boxes, the nearest one from the box at in a direction (moveFocus()'s way of choosing); -1 none
+    static int towards(const std::vector<lv_area_t> &v, const lv_area_t &from, int dx, int dy);
+    // a list longer than its rows scrolls under a highlight kept on its first or last one: -1 up, 1 down, 0 neither
+    int listEdge(Key k, const lv_obj_t *top, const lv_obj_t *bottom, int first, int rows, int total) const;
     std::vector<lv_obj_t *> candidates() const;
     lv_obj_t *button(lv_obj_t *parent, const char *text, lv_color_t c, int pg, std::function<void()> f);
     void chartPick(int which, int step);         // the arrows on a focused rate chart
@@ -295,7 +328,7 @@ class Dashboard
     std::vector<std::unique_ptr<std::function<void()>>> actions, oldActions;
     lv_obj_t *focused = nullptr;
     bool keys = false;
-    lv_obj_t *keysChip = nullptr, *tabs[5] = {};
+    lv_obj_t *keysChip = nullptr, *tabs[6] = {};
     // the pointer
     lv_indev_t *ptr = nullptr;
     lv_obj_t *cursor = nullptr;
@@ -335,9 +368,16 @@ class Dashboard
     lv_obj_t *ndOpen = nullptr, *ndChat = nullptr, *ndReset = nullptr, *ndNote = nullptr, *ndPkts = nullptr;
     uint32_t nodeSig = 0;
     int ndPick = -1; // the signal chart's picked quarter hour
-    // the Messages page: the chats down the left, the chosen one's newest lines on the right
+    // the Messages page: the chats down the left, the chosen one's lines on the right. Both scroll
     static constexpr int kChatRows = 12, kMsgLines = 14;
-    std::vector<ChatItem> mChats;
+    static constexpr size_t kChatsMax = 200, kLinesMax = 200;
+    std::vector<ChatItem> mChats;  // all of them, newest first
+    int mFirst = 0, mBack = 0;     // the first chat listed; how many of the newest lines are below the view
+    bool mAtOldest = false;        // the oldest line is among those shown
+    std::string mAnchor;           // the lowest line in view, so it stays put when a new one comes in
+    lv_obj_t *mBox = nullptr, *mLines = nullptr, *mChatsT = nullptr, *mNewer = nullptr;
+    void msgScroll(int older);     // by lines: older ones above 0, newer below
+    void chatScroll(int down);
     hx::ConvKey mShown;
     bool mHave = false;
     std::array<lv_obj_t *, kChatRows> mRow{};
@@ -374,6 +414,39 @@ class Dashboard
     std::string tAlarmFor;      // the call for help on the banner
     uint32_t tAlarmGone = 0;    // the call it was closed at (Chasqui::helpCount())
     uint32_t tVer = 0, tAt = 0, tNoteAt = 0;
+    // the Reach page (zero_dash_reach.cpp)
+    static constexpr int kReachRows = 5, kReachStops = 6;
+    void buildReach();
+    void renderReach(bool force);
+    void renderReachTest();
+    void reachTick(uint32_t ms);
+    bool reachKey(Key k);       // true: taken
+    void reachWheel(int clicks);
+    void reachPick(uint32_t no); // a packet from the log, on the map
+    void reachStop(int i);      // a repeater or observer of its trip, with its route; -1 all of it
+    void reachMapClick();
+    void reachTestOpen(bool on);
+    void reachSay(const std::string &t, bool warn = false);
+    void mark(lv_obj_t *o, lv_color_t c, bool square, bool hollow);
+    const Reach::Sent *reachSent() const; // the one chosen, else the newest
+    std::string reachSummary(const Reach::Sent &s, const Trip &t) const;
+    std::unique_ptr<ReachMap> rMap;
+    struct ReachRow {
+        lv_obj_t *row = nullptr, *dot = nullptr, *name = nullptr, *sub = nullptr, *at = nullptr;
+    };
+    std::array<ReachRow, kReachRows> rLog{};
+    std::array<ReachRow, kReachStops> rStops{};
+    lv_obj_t *rEmpty = nullptr, *rBody = nullptr, *rFrame = nullptr, *rLogCard = nullptr, *rLogMore = nullptr, *rLogNote = nullptr,
+             *rStopCard = nullptr, *rStopT = nullptr, *rStopMore = nullptr, *rStopNote = nullptr, *rCard = nullptr, *rCardT = nullptr,
+             *rCardS = nullptr, *rCardR = nullptr, *rAsk = nullptr, *rPlay = nullptr, *rServer = nullptr, *rNote = nullptr,
+             *rTestCard = nullptr, *rTestL[4] = {}, *rTestB[2] = {};
+    int rLog0 = 0, rStop0 = 0, rMoved = 0;       // the first rows listed; how far a drag went
+    uint32_t rNo = 0, rShown = 0;                // the packet chosen (0: the newest), and the one the map has
+    uint32_t rTestNo = 0, rAskNo = 0, rAskAt = 0;
+    uint32_t rVer = 0, rAt = 0, rNoteAt = 0;
+    bool rFit = true;                            // the map follows what comes in until it is moved
+    bool rMapKeys = false;                       // OK on the map: the arrows move it until ESC
+    bool rTest = false, rTesting = false;        // the test's card is open; one is under way
     // Insights: three charts, their data built again at most every 5 s while the page shows (set() skips unchanged)
     void buildInsights();
     void renderInsights(bool force);
@@ -387,6 +460,21 @@ class Dashboard
     int insViewNow = 0;
     lv_obj_t *insViewObj[2] = {}, *insViewBtn[2] = {}, *insSub = nullptr;
     void insClick(int which, int x, int y); // a chart clicked at x, y (-1: OK from the keys): its packets
+    // the keys inside a chart: OK on it enters, the arrows step over its parts (a mark round the one picked), OK opens
+    // that part's packets, ESC leaves. The parts are found by asking the chart's pick() all over it
+    struct InsPart {
+        ins::Pick p;
+        lv_area_t box;
+        int x = 0, y = 0; // a point on it
+    };
+    std::vector<InsPart> insParts(int which) const;
+    bool insKey(Key k);
+    void insMove(int dx, int dy);
+    void insLeave();
+    std::array<lv_obj_t *, 6> insCharts() const;
+    int insIn = -1; // the chart the keys are in
+    InsPart insPart;
+    lv_obj_t *insMark = nullptr;
     std::vector<std::string> insFlowKeys;   // the flow's senders as node keys ("" for Others), as last handed in
     ins::Flow insFlowData;                  // and the flow itself
     ins::RadarChart insRadar;
@@ -400,16 +488,19 @@ class Dashboard
     std::deque<AirSample> airSamples;
     AirSample airFirst; // the first reading since the readings last started (Hoptics' start, a restart, a gap)
     std::vector<SigRing> rings;
-    static constexpr size_t kRings = 800; // nodes with a signal history (the busiest stay: first come, first kept)
+    std::vector<int> freeRings; // given back by nodes that went quiet
+    static constexpr size_t kRings = 800, kNodes = 3000, kHops = 500; // first come, first kept, until quiet for a day
+    int newRing();              // -1: none left
+    uint32_t quietHour = 0;     // when dropQuiet() last ran
 
     ZeroModel &model;
-    lv_display_t *disp = nullptr;
+    lv_display_t *disp = nullptr, *homeDisp = nullptr; // homeDisp: LVGL's default, set only while the mouse is read
     int W = 960, H = 540;
     const lv_font_t *fSmall = nullptr, *fBody = nullptr, *fList = nullptr, *fHead = nullptr, *fValue = nullptr,
                     *fValueS = nullptr;
     std::vector<uint8_t> bgPixels; // the aurora background, made once
     lv_image_dsc_t bgImg{};
-    lv_obj_t *scr = nullptr, *hdrRight = nullptr, *hdrLinks = nullptr;
+    lv_obj_t *scr = nullptr, *hdrName = nullptr, *hdrRight = nullptr, *hdrLinks = nullptr;
     Ui ui;
     bool wantSplit = false;
     bool sdrOn = false;
@@ -429,7 +520,10 @@ class Dashboard
     std::array<std::map<std::string, std::array<uint32_t, 24>>, 2> types; // packets by type
     std::map<uint32_t, std::pair<uint32_t, uint32_t>> perMin;            // minute -> (MeshCore, Meshtastic)
     std::map<std::string, Node> nodes;                                   // by name ("MT ..." for Meshtastic)
-    std::map<std::string, uint32_t> lastHops;                            // MeshCore: the repeater a flood came through
+    struct LastHop {
+        uint32_t n = 0, last = 0;
+    };
+    std::map<std::string, LastHop> lastHops;                             // MeshCore: the repeater a flood came through
     std::map<std::string, Node> hopRaw;                                  // relays by hash, not yet put to a repeater
     std::map<std::string, std::string> hopName;                          // hash -> the repeater it was put to
     size_t hopContacts = 0;                                              // contacts known when hashes were last tried

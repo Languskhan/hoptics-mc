@@ -594,7 +594,7 @@ void App::applyTheme(int t)
     lv_style_reset(&stFocus);
     lv_style_set_outline_width(&stFocus, 2);
     lv_style_set_outline_color(&stFocus, C_CYAN);
-    lv_style_set_outline_pad(&stFocus, 1);
+    lv_style_set_outline_pad(&stFocus, -2); // inside: drawn outside, what fills its parent lost most of it
     lv_obj_t *old = scr;
     int keepTab = tab;
     build();
@@ -650,7 +650,7 @@ void App::build(void)
     lv_obj_set_style_border_color(status, C_LINE, 0);
     lv_obj_set_style_pad_hor(status, 6, 0);
     row(status, 6);
-    lv_obj_t *dot = plain(status);
+    lv_obj_t *dot = stDot = plain(status);
     lv_obj_set_size(dot, 8, 8);
     lv_obj_set_style_radius(dot, 4, 0);
     lv_obj_set_style_bg_color(dot, C_CYAN, 0);
@@ -722,6 +722,7 @@ void App::build(void)
 
     setRows.clear(); // the settings rows belong to the screens being built now
     setScope = setPin = nullptr;
+    appInfo = mapTilesSw = mapSaved = statFrom = nullptr;
     // pages
     content = plain(scr);
     lv_obj_set_size(content, W() - RAIL_W, H() - STATUS_H - NAV_H);
@@ -925,7 +926,9 @@ void App::refreshHome(void)
     Radio r = m.radio();
     static const char *roles[] = {"Companion", "Repeater", "Room server", "Observer", "Repeater + observer", "Field station"};
     snprintf(b, sizeof(b), "%s  -  %.3f MHz  SF%u  BW%g  CR%u  %d dBm", roles[(int)m.role()], r.freq, r.sf, r.bw, r.cr, r.txPower);
-    setText(hSub, b);
+    const bool up = m.radioUp();
+    setText(hSub, up ? b : LV_SYMBOL_WARNING " Radio not connected. Still trying.");
+    lv_obj_set_style_text_color(hSub, up ? C_MUTED : C_RED, 0);
     uint32_t now = m.now();
     size_t heard = 0, reps = 0;
     Contact c;
@@ -969,9 +972,11 @@ void App::refreshStatus(void)
 {
     const char *place = m.cityName(); // inside a city or town (city locator): its name in place of the node's
     setText(stName, place && place[0] ? place : m.nodeName());
-    char b[64];
-    size_t n = 0;
-    b[0] = 0;
+    const lv_color_t dc = m.radioUp() ? C_CYAN : C_RED;
+    if (!lv_color_eq(lv_obj_get_style_bg_color(stDot, LV_PART_MAIN), dc))
+        lv_obj_set_style_bg_color(stDot, dc, 0);
+    char b[96];
+    size_t n = snprintf(b, sizeof(b), "%s%s", keyNote, keyNote[0] ? "  " : "");
     if (m.repeatEnabled())
         n += snprintf(b + n, sizeof(b) - n, LV_SYMBOL_LOOP " ");
     if (m.bluetoothEnabled())
@@ -1072,9 +1077,10 @@ void App::refreshLive(void)
     lv_obj_t *keepFocus = lv_group_get_focused(group);
     bool hadFocus = keepFocus && lv_obj_get_parent(keepFocus) == liveList;
     const int shownBefore = liveShown;
-    if (!liveCount)
+    if (!liveCount) {
+        setText(liveEmpty, m.radioUp() ? "Listening...\nEvery packet the radio hears shows up here." : "Radio not connected.\nStill trying.");
         lv_obj_remove_flag(liveEmpty, LV_OBJ_FLAG_HIDDEN);
-    else
+    } else
         lv_obj_add_flag(liveEmpty, LV_OBJ_FLAG_HIDDEN);
     uint32_t now = m.now();
     char b[64];
@@ -1339,7 +1345,7 @@ void App::refreshNodes(void)
     if (list.empty()) {
         nodeEmpty = label(nodeList, F14, C_MUTED,
                           query[0] ? "No node matches that."
-                                   : "No nodes here yet.\nThey appear as their adverts are heard. Tap Home > Advert to announce yourself.");
+                                   : "No nodes here yet.\nThey appear as their adverts are heard. Use Home > Advert to announce yourself.");
         wrap(nodeEmpty);
         lv_obj_set_style_pad_top(nodeEmpty, 30, 0);
         lv_obj_set_style_text_align(nodeEmpty, LV_TEXT_ALIGN_CENTER, 0);
@@ -1500,6 +1506,16 @@ void App::openNode(const uint8_t key[6])
     lv_obj_set_style_pad_column(acts, PAD, 0);
     lv_obj_set_style_pad_row(acts, PAD, 0);
     int32_t bw = (W() - RAIL_W - 3 * PAD) / 2;
+    if (!m.contactSaved(key)) { // heard, but the radio doesn't keep it: it can't be written to yet
+        lv_obj_t *ab = button(acts, LV_SYMBOL_PLUS " Add contact", C_GREEN, bw, 32);
+        lv_obj_add_event_cb(
+            ab,
+            [](lv_event_t *) {
+                self->toast(self->m.addContact(self->nodeOvKey) ? LV_SYMBOL_OK " Added to your contacts" : "Couldn't add it: is the radio connected?");
+                self->closeNode();
+            },
+            LV_EVENT_CLICKED, nullptr);
+    }
     if (c.type == NodeType::Chat || c.type == NodeType::Room) {
         lv_obj_t *dm = button(acts, LV_SYMBOL_ENVELOPE " Message", C_CYAN, bw, 32);
         lv_obj_add_event_cb(
@@ -1833,7 +1849,7 @@ void App::buildChatOverlay(void)
 
 namespace
 {
-enum MsgAct { A_REPLY, A_PRIVATE, A_NODE, A_RESEND, A_DELETE, A_CLOSE, A_PATH, A_BLOCK };
+enum MsgAct { A_REPLY, A_PRIVATE, A_NODE, A_RESEND, A_DELETE, A_CLOSE, A_PATH, A_BLOCK, A_REACH };
 }
 
 void App::openMsgMenu(uint32_t seq, bool showPath)
@@ -1883,11 +1899,12 @@ void App::openMsgMenu(uint32_t seq, bool showPath)
                 t += b;
             } else
                 t += l->state == 2 ? "\nDelivered: their radio confirmed it"
+                     : l->state == 3 && !l->id && l->sentMs ? "\nNot sent: the radio didn't take it"
                      : l->state == 3 ? "\nNo reply: their radio didn't confirm it (it may still have arrived)"
                                      : l->state == 1 ? "\nWaiting for their radio to confirm it"
                                                      : "\nSent";
         } else {
-            t += "\nSent to the channel (channels don't confirm delivery)";
+            t += l->state == 3 ? "\nNot sent: the radio didn't take it" : "\nSent to the channel (channels don't confirm delivery)";
             if (l->reps) {
                 snprintf(b, sizeof(b), "\nHeard %u repeat%s on the radio, the farthest %u hop%s out", l->reps, l->reps == 1 ? "" : "s", l->far,
                          l->far == 1 ? "" : "s");
@@ -1973,6 +1990,8 @@ void App::openMsgMenu(uint32_t seq, bool showPath)
         act(LV_SYMBOL_CLOSE " Block sender", C_AMBER, A_BLOCK);
     if (l->mine)
         first = act(LV_SYMBOL_REFRESH " Send again", C_CYAN, A_RESEND);
+    if (l->mine && l->id && onReach)
+        act(LV_SYMBOL_SHUFFLE " Where it went", C_BLUE, A_REACH);
     act(LV_SYMBOL_TRASH " Delete", C_RED, A_DELETE);
     lv_obj_t *cl = act("Close", C_MUTED, A_CLOSE);
     lv_obj_remove_flag(msgBox, LV_OBJ_FLAG_HIDDEN);
@@ -2031,6 +2050,11 @@ void App::msgAction(int a)
     }
     case A_PATH:
         return openMsgMenu(l.seq, true);
+    case A_REACH:
+        refocus(chatInput);
+        if (onReach)
+            onReach(l.id);
+        return;
     case A_BLOCK: {
         std::string name = chatKey.dm ? c.title : l.from;
         blockSender(name, chatKey.dm ? chatKey.key : (msgFromKnown ? msgFrom : nullptr));
@@ -2080,7 +2104,7 @@ void App::bubbleMeta(const Line &l, char *out, size_t n, lv_color_t &col)
     else if (l.mine)
         snprintf(out, n, "%s  %s", when.c_str(),
                  l.state == 2   ? LV_SYMBOL_OK " delivered"
-                 : l.state == 3 ? LV_SYMBOL_CLOSE " no reply"
+                 : l.state == 3 ? (!chatKey.dm || (!l.id && l.sentMs) ? LV_SYMBOL_CLOSE " not sent" : LV_SYMBOL_CLOSE " no reply")
                  : l.state == 4 ? LV_SYMBOL_OK " sent"
                  : l.state == 1 ? "sending..."
                                 : "");
@@ -2267,7 +2291,8 @@ void App::sendFromInput(void)
     lv_textarea_set_text(chatInput, "");
     addLine(conv(chatKey).lines.back());
     if (!id)
-        toast("Couldn't send: no route and the radio is busy, try again");
+        toast(!m.radioUp() ? "Not sent: the radio isn't connected" : chatKey.dm && !m.contactSaved(chatKey.key) ? "Not sent: open it in Nodes and press Add contact first"
+                           : "Couldn't send: no route and the radio is busy, try again");
 }
 
 // a message from the web page (channels only, as the page sees only channels): JSON for the page
@@ -2447,7 +2472,9 @@ void App::onMessage(const Message &raw)
     // and the chat (still open under it) never showed them until it was opened again. A message wakes the screen
     // either way, so this one is drawn as it is added
     const bool visible = chatOpen && chatKey == msg.conv;
-    if (visible && !awake)
+    const int wk = m.uiPref("wake_msg", 0); // 0: every message lights the screen, 1: direct ones and mentions, 2: none
+    const bool light = wk == 0 || (wk == 1 && (msg.conv.dm || mentions(l.text, m.nodeName())));
+    if (visible && !awake && light)
         wake();
     // a sound for messages heard on the radio (not the internet feed's copies), as set under More > Sound
     const int tone = m.uiPref("snd", 1);
@@ -2467,7 +2494,7 @@ void App::onMessage(const Message &raw)
         b += ": ";
         b += l.text;
         // a long message is cut between whole characters (a cut through an emoji's bytes showed as a square), with "…"
-        constexpr size_t kToastMax = 160;
+        const size_t kToastMax = H() < 200 ? 72 : 160; // two lines on a low screen
         if (b.size() > kToastMax) {
             size_t cut = kToastMax - 3; // room for "…" (3 bytes)
             while (cut && ((uint8_t)b[cut] & 0xC0) == 0x80) // not inside a character's continuation bytes
@@ -2478,7 +2505,8 @@ void App::onMessage(const Message &raw)
         toast(b.c_str());
         toastIsMsg = true; // a tap on it opens the conversation
         toastConv = msg.conv;
-        wake();
+        if (light)
+            wake();
     }
     lastIn = msg.conv; // R (outside a text field) opens it
     haveLastIn = true;
@@ -2517,6 +2545,18 @@ void App::onRepeated(uint32_t id, uint8_t repeats, uint8_t farHops)
             }
 }
 
+void App::onNotSent(uint32_t id)
+{
+    onDelivered(id, false);
+    for (auto &c : convs)
+        for (auto &l : c.lines)
+            if (l.mine && id && l.id == id) {
+                l.id = 0; // "not sent", rather than "no reply"
+                if (chatOpen && c.key == chatKey)
+                    updateLine(l);
+                return;
+            }
+}
 void App::onDelivered(uint32_t id, bool ok)
 {
     if (!id)
@@ -3124,6 +3164,24 @@ void App::buildMore(lv_obj_t *p)
             LV_EVENT_CLICKED, nullptr);
         moreTile[s] = t;
     }
+    if (nTools) { // the device's own tools, with their shortcuts, so nobody has to know them by heart
+        lv_obj_t *tc = card(moreHub, "TOOLS");
+        for (int i = 0; i < nTools; i++) {
+            lv_obj_t *b = button(tc, "", C_CYAN, LV_PCT(100), 28);
+            lv_obj_t *nm = lv_obj_get_child(b, 0);
+            lv_label_set_text(nm, tools[i].name);
+            lv_obj_align(nm, LV_ALIGN_LEFT_MID, 8, 0);
+            lv_obj_align(label(b, F12, C_MUTED, tools[i].keys), LV_ALIGN_RIGHT_MID, -8, 0);
+            lv_obj_set_user_data(b, (void *)(intptr_t)i);
+            lv_obj_add_event_cb(
+                b,
+                [](lv_event_t *e) {
+                    if (void (*f)(void) = self->tools[(int)(intptr_t)lv_obj_get_user_data((lv_obj_t *)lv_event_get_current_target(e))].open)
+                        f();
+                },
+                LV_EVENT_CLICKED, nullptr);
+        }
+    }
     for (int s = 0; s < M_COUNT; s++) {
         lv_obj_t *sec = plain(p);
         lv_obj_set_size(sec, LV_PCT(100), LV_SIZE_CONTENT);
@@ -3275,6 +3333,8 @@ void App::buildMore(lv_obj_t *p)
                      "Do I need a filter, and which? It listens only: the noise floor over the last day, a short gain test and a scan from 860 to 960 "
                      "MHz (about 2 seconds, nothing is sent). Best on the radio where it stays, after a day switched on. "
                      "The web page shows the full report, with the scan as a chart.");
+    if (!m.siteTests())
+        lv_label_set_text(siteHelp, "Do I need a filter? This radio can only watch the noise floor, so it needs a day switched on where it stays. It can't scan for the cause.");
     wrap(siteHelp);
     siteHead = label(csc, F14, C_TEXT, "Not run yet.");
     wrap(siteHead);
@@ -3327,8 +3387,8 @@ void App::buildMore(lv_obj_t *p)
                    "Between fixes the GPS is switched off, which saves a lot of battery. Each wake takes up to 3 minutes "
                    "to find you again; your last position stays in the meantime.");
     }
-    addSetting(cg, "adv_loc", LV_SYMBOL_UPLOAD " Share my position in adverts", nullptr, nullptr, 0,
-               "Puts you on other people's maps. Off keeps your location to yourself.");
+    addSetting(cg, "adv_loc", LV_SYMBOL_UPLOAD " Share my position", nullptr, nullptr, 0,
+               "Your adverts carry it, which puts you on other people's maps. Off keeps your location to yourself.");
 
     lv_obj_t *cbk = card(moreSec[M_MESSAGES], "BLOCKED SENDERS");
     lv_obj_t *bkh = label(cbk, F10, C_DIM, "Their messages are dropped here: no line, sound or notice. Block someone from a message's menu.");
@@ -3347,6 +3407,12 @@ void App::buildMore(lv_obj_t *p)
     addSetting(cp, "tel_env", "Sensor readings", "Nobody\nFavourites only\nAnyone", TEL, 3);
 
     lv_obj_t *cb = card(moreSec[M_CONNECT], "PHONE APP");
+    char ad[8];
+    if (m.appAddress(ad, sizeof(ad))) {
+        appInfo = label(cb, F14, C_TEXT, "");
+        wrap(appInfo);
+        stop(cb);
+    }
     toggle(cb, LV_SYMBOL_BLUETOOTH " Bluetooth", &setBt);
     lv_obj_add_event_cb(
         setBt,
@@ -3383,7 +3449,37 @@ void App::buildMore(lv_obj_t *p)
                                                          : "Couldn't save the PIN");
         },
         LV_EVENT_CLICKED, nullptr);
+    if (!m.bluetoothSupported())
+        for (lv_obj_t *o : {lv_obj_get_parent(setBt), setBtPin, bh, lv_obj_get_parent(setPin), ps})
+            lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
 
+    if (m.tilesSupported()) {
+        lv_obj_t *cmp = card(moreSec[M_LOCATION], "MAP");
+        toggle(cmp, LV_SYMBOL_IMAGE " Street map", &mapTilesSw);
+        lv_obj_add_event_cb(
+            mapTilesSw,
+            [](lv_event_t *) {
+                if (self->loadingSettings)
+                    return;
+                const bool on = lv_obj_has_state(self->mapTilesSw, LV_STATE_CHECKED);
+                self->m.setUiPref("maptiles", on ? 1 : 0);
+                hoptics::TileMap::get().setEnabled(on);
+            },
+            LV_EVENT_VALUE_CHANGED, nullptr);
+        mapSaved = label(cmp, F12, C_MUTED, "");
+        lv_obj_t *clr = button(cmp, LV_SYMBOL_TRASH " Clear the saved map", C_AMBER, LV_PCT(100), 30);
+        lv_obj_add_event_cb(
+            clr,
+            [](lv_event_t *) {
+                hoptics::TileMap::get().clearSaved();
+                self->toast("Saved map tiles cleared");
+            },
+            LV_EVENT_CLICKED, nullptr);
+        wrap(label(cmp, F10, C_DIM,
+                   (std::string("OpenStreetMap, downloaded over Wi-Fi only for what you look at, and kept on this radio (up to ") +
+                    (HOPTICS_MAP_CACHE_KB >= 100000 ? std::to_string(HOPTICS_MAP_CACHE_KB / 1000) + " MB" : "1.5 MB") + ") so "
+                   "places you've seen still show without Wi-Fi. Map data (c) OpenStreetMap contributors.").c_str()));
+    }
     if (m.wifiSupported()) {
         lv_obj_t *cw = card(moreSec[M_CONNECT], "WI-FI");
         toggle(cw, LV_SYMBOL_WIFI " Wi-Fi", &wfSwitch);
@@ -3447,30 +3543,6 @@ void App::buildMore(lv_obj_t *p)
         wrap(label(cw, F10, C_DIM,
                    "For the street map and the clock. Bluetooth stays on for the phone app. The password is kept on this radio."));
 
-        lv_obj_t *cmp = card(moreSec[M_LOCATION], "MAP");
-        toggle(cmp, LV_SYMBOL_IMAGE " Street map", &mapTilesSw);
-        lv_obj_add_event_cb(
-            mapTilesSw,
-            [](lv_event_t *) {
-                if (self->loadingSettings)
-                    return;
-                const bool on = lv_obj_has_state(self->mapTilesSw, LV_STATE_CHECKED);
-                self->m.setUiPref("maptiles", on ? 1 : 0);
-                hoptics::TileMap::get().setEnabled(on);
-            },
-            LV_EVENT_VALUE_CHANGED, nullptr);
-        mapSaved = label(cmp, F12, C_MUTED, "");
-        lv_obj_t *clr = button(cmp, LV_SYMBOL_TRASH " Clear the saved map", C_AMBER, LV_PCT(100), 30);
-        lv_obj_add_event_cb(
-            clr,
-            [](lv_event_t *) {
-                hoptics::TileMap::get().clearSaved();
-                self->toast("Saved map tiles cleared");
-            },
-            LV_EVENT_CLICKED, nullptr);
-        wrap(label(cmp, F10, C_DIM,
-                   "OpenStreetMap, downloaded over Wi-Fi only for what you look at, and kept on this radio (up to 1.5 MB) so "
-                   "places you've seen still show without Wi-Fi. Map data (c) OpenStreetMap contributors."));
 
         if (m.feedSupported()) {
             lv_obj_t *cf = card(moreSec[M_CONNECT], "LIVE FEED");
@@ -3611,6 +3683,8 @@ void App::buildMore(lv_obj_t *p)
 
     static const int16_t TOUT[] = {30, 60, 120, 300, 600, 0};
     addSetting(cs, "ui:timeout", "Screen off after", "30 seconds\n1 minute\n2 minutes\n5 minutes\n10 minutes\nNever", TOUT, 6);
+    static const int16_t WAKE[] = {0, 1, 2};
+    addSetting(cs, "ui:wake_msg", "Messages light the screen", "Every message\nDirect ones and mentions\nNever", WAKE, 3);
     addSetting(cs, "ui:lock", LV_SYMBOL_EYE_CLOSE " Lock screen", nullptr, nullptr, 0,
                "When the screen comes back on: the clock, new messages and battery, until a key or a long press.");
     static const int16_t UNITS[] = {0, 1};
@@ -3693,10 +3767,12 @@ void App::buildMore(lv_obj_t *p)
     {
         int32_t v;
         if (!m.getSetting("reboot", v))
-            lv_obj_add_flag(rb, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_add_flag(cdv, LV_OBJ_FLAG_HIDDEN); // nothing else is in it
     }
 
     lv_obj_t *cl = card(moreSec[M_SYSTEM], "DEVICE LOG");
+    if (!m.hasLog())
+        lv_obj_add_flag(cl, LV_OBJ_FLAG_HIDDEN);
     lv_obj_t *lb = button(cl, LV_SYMBOL_UPLOAD " Send the log to USB", C_CYAN, LV_PCT(100), 30);
     lv_obj_add_event_cb(
         lb,
@@ -3725,7 +3801,7 @@ void App::buildMore(lv_obj_t *p)
 
     // the quick switches drive the pages' own switches; one a radio lacks is not shown
     quickSw[0] = m.wifiSupported() ? wfSwitch : nullptr;
-    quickSw[1] = setBt;
+    quickSw[1] = m.bluetoothSupported() ? setBt : nullptr;
     for (auto &sr : setRows)
         if (!strcmp(sr.key, "gps")) {
             int32_t v;
@@ -3734,6 +3810,8 @@ void App::buildMore(lv_obj_t *p)
     for (int i = 0; i < 4; i++)
         if (i == 3 ? !m.hasSound() : !quickSw[i])
             lv_obj_add_flag(quickTile[i], LV_OBJ_FLAG_HIDDEN);
+    if (!quickSw[0] && !quickSw[1] && !quickSw[2] && !m.hasSound())
+        lv_obj_add_flag(lv_obj_get_parent(quickTile[0]), LV_OBJ_FLAG_HIDDEN); // no empty strip
 }
 
 // -1 = the six categories; otherwise that category's page. The page starts at its top, the keys' cursor on its first
@@ -3796,10 +3874,10 @@ void App::refreshMoreHub(void)
     if (m.wifiSupported())
         snprintf(a, sizeof(a), "Wi-Fi %s \xC2\xB7 Bluetooth %s", wifiOn ? "on" : "off", m.bluetoothEnabled() ? "on" : "off");
     else
-        snprintf(a, sizeof(a), "Bluetooth %s", m.bluetoothEnabled() ? "on" : "off");
+        snprintf(a, sizeof(a), m.bluetoothSupported() ? "Bluetooth %s" : "%s", !m.bluetoothSupported() ? (m.appConnected() ? "Phone app connected" : "No phone app") : m.bluetoothEnabled() ? "on" : "off");
     setText(moreSum[M_CONNECT][0], a);
     static const char *const WST[5] = {"Offline", "Joining...", "Online", "Network not found", "Couldn't join"};
-    setText(moreSum[M_CONNECT][1], !m.wifiSupported() ? "Phone app" : w.state < 5 ? WST[w.state] : "");
+    setText(moreSum[M_CONNECT][1], !m.bluetoothSupported() ? "Over Wi-Fi" : !m.wifiSupported() ? "Phone app" : w.state < 5 ? WST[w.state] : "");
     // Screen & sound: the theme, then the sound (or the screen timeout on a radio with no speaker)
     static const char *const THEME[10] = {"Midnight", "Daylight", "Night red", "Amber", "Glass", "Glass violet", "Glass green", "Glass rose", "Glass gold", "Glass rainbow"};
     const int th = m.uiPref("theme", 0);
@@ -3833,7 +3911,7 @@ void App::refreshMoreHub(void)
     setText(moreSum[M_LOCATION][1], b);
     // System: the version and how long it has been up
     const Stats st = m.stats();
-    snprintf(a, sizeof(a), "Hoptics-MC %s", m.firmwareVersion());
+    snprintf(a, sizeof(a), "%s%s", strncmp(m.firmwareVersion(), "Hoptics", 7) ? "Hoptics-MC " : "", m.firmwareVersion());
     setText(moreSum[M_SYSTEM][0], a);
     snprintf(b, sizeof(b), "Up %luh %02lum", (unsigned long)(st.uptimeS / 3600), (unsigned long)(st.uptimeS / 60 % 60));
     setText(moreSum[M_SYSTEM][1], b);
@@ -4209,6 +4287,13 @@ void App::wifiConnectFromFields(void)
 // Wi-Fi's state and the networks found, while Settings is on screen
 void App::refreshWifi(void)
 {
+    if (mapSaved) {
+        char b[96];
+        const hoptics::MapStatus st = hoptics::TileMap::get().status();
+        snprintf(b, sizeof(b), "Saved on %s: %u tiles, %u KB", st.onCard ? "the card" : "this radio", (unsigned)st.savedTiles,
+                 (unsigned)st.savedKB);
+        setText(mapSaved, b);
+    }
     if (!wfStatus)
         return;
     const WifiStatus w = m.wifi();
@@ -4353,12 +4438,6 @@ void App::refreshWifi(void)
         if (tab == T_MORE && !topOverlay())
             refocus(lv_group_get_focused(group));
     }
-    if (mapSaved) {
-        const hoptics::MapStatus st = hoptics::TileMap::get().status();
-        snprintf(b, sizeof(b), "Saved on %s: %u tiles, %u KB", st.onCard ? "the card" : "this radio", (unsigned)st.savedTiles,
-                 (unsigned)st.savedKB);
-        setText(mapSaved, b);
-    }
 }
 
 void App::refreshSettings(void)
@@ -4395,6 +4474,12 @@ void App::refreshSettings(void)
         lv_obj_add_state(setRepeat, LV_STATE_CHECKED);
     else
         lv_obj_remove_state(setRepeat, LV_STATE_CHECKED);
+    if (appInfo) {
+        char ad[64] = "";
+        m.appAddress(ad, sizeof(ad));
+        setTextFmt(appInfo, m.appConnected() ? LV_SYMBOL_OK " The phone app is connected.\n%s" : "%s", !ad[0] ? "Not reachable over the network now. Is Wi-Fi on?" : !strcmp(ad, "off") ? "Turned off in this radio's settings file."
+                   : (std::string("MeshCore app > Connect > Wi-Fi:\n") + ad).c_str());
+    }
     if (m.bluetoothEnabled()) {
         lv_obj_add_state(setBt, LV_STATE_CHECKED);
         if (m.bluetoothPin())
@@ -4408,12 +4493,10 @@ void App::refreshSettings(void)
     lv_dropdown_set_selected(setTheme, (uint32_t)m.uiPref("theme", 0));
     if (wfSsid) {
         lv_textarea_set_text(wfSsid, m.wifi().ssid);
-        if (mapTiles())
-            lv_obj_add_state(mapTilesSw, LV_STATE_CHECKED);
-        else
-            lv_obj_remove_state(mapTilesSw, LV_STATE_CHECKED);
         wfListSeen = -3; // the list is drawn afresh
     }
+    if (mapTilesSw)
+        lv_obj_set_state(mapTilesSw, LV_STATE_CHECKED, mapTiles());
     if (feedUrl)
         lv_textarea_set_text(feedUrl, m.feed().server);
     lv_slider_set_value(setBright, m.uiPref("bright", 200), LV_ANIM_OFF);
@@ -4495,7 +4578,7 @@ void App::refreshSettings(void)
     m.pubKey(pk);
     char b[200];
     Stats s = m.stats();
-    snprintf(b, sizeof(b), "Hoptics-MC %s\n%s\nKey: %02x%02x%02x%02x%02x%02x%02x%02x...\nUp %luh %02lum  -  rx %lu  tx %lu", m.firmwareVersion(),
+    snprintf(b, sizeof(b), "%s%s\n%s\nKey: %02x%02x%02x%02x%02x%02x%02x%02x...\nUp %luh %02lum  -  rx %lu  tx %lu", strncmp(m.firmwareVersion(), "Hoptics", 7) ? "Hoptics-MC " : "", m.firmwareVersion(),
              m.boardName(), pk[0], pk[1], pk[2], pk[3], pk[4], pk[5], pk[6], pk[7], (unsigned long)(s.uptimeS / 3600),
              (unsigned long)(s.uptimeS / 60 % 60), (unsigned long)s.rx, (unsigned long)s.tx);
     lv_label_set_text(setAbout, b);
@@ -4873,7 +4956,7 @@ void App::buildMap(lv_obj_t *p)
     mapEmpty = label(p, F12, C_MUTED,
                      "No positions yet.\nNodes appear here when their adverts carry a location. Set yours in the phone app, or let "
                      "the GPS find it.");
-    lv_obj_set_width(mapEmpty, LV_PCT(80));
+    lv_obj_set_width(mapEmpty, LV_PCT(LAND ? 72 : 80)); // clear of the zoom buttons
     lv_label_set_long_mode(mapEmpty, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_style_text_align(mapEmpty, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_center(mapEmpty);
@@ -5566,6 +5649,8 @@ void App::openStat(int s)
     busy = "detail";
     if (s < 0 || s >= S_COUNT)
         return;
+    if (statOpen < 0)
+        statFrom = lv_group_get_focused(group); // the keys' cursor goes back there
     statOpen = s;
     static const char *titles[S_COUNT] = {"Heard in the last hour", "Repeaters", "Packets per minute", "Noise floor", "This radio"};
     lv_label_set_text(statTitle, titles[s]);
@@ -5585,7 +5670,7 @@ void App::closeStat(void)
     statKeys.clear();
     statOpen = -1;
     refreshHome();
-    refocus();
+    refocus(statFrom);
 }
 
 // (re)draws the open detail from the current numbers; keeps the scroll position and the keys' place
@@ -6096,20 +6181,32 @@ void App::goBack(void)
 const lv_image_dsc_t *App::wallpaper(void)
 {
     const int pic = m.uiPref("wall", 0) - 1, theme = m.uiPref("theme", 0);
-    int32_t w = 0, h = 0;
-    const uint8_t *src = pic >= 0 ? bootArt(pic, w, h) : nullptr;
-    if (!src || w != W() || h != H())
+    int32_t sw = 0, sh = 0;
+    const uint8_t *src = pic >= 0 ? bootArt(pic, sw, sh) : nullptr;
+    const int32_t w = W(), h = H();
+    // the picture fills the screen whatever its size (the Zero's 320x170 from the 320x240 set): scaled to cover it,
+    // centred, the overflow cut off. Sizes are checked so no index can leave either buffer
+    if (!src || sw <= 0 || sh <= 0 || sw > 4096 || sh > 4096 || w <= 0 || h <= 0 || w > 4096 || h > 4096)
         return nullptr; // its buffer is freed where nothing shows it any more (the setting's change)
     if (wpBuf && wpPic == pic && wpTheme == theme)
         return &wpDsc;
     if (!wpBuf && !(wpBuf = (uint16_t *)malloc((size_t)w * h * 2)))
         return nullptr;
+    // cover: the larger of the two scales, as source pixels per screen pixel in 16.16 (the smaller ratio)
+    const int64_t kx = ((int64_t)sw << 16) / w, ky = ((int64_t)sh << 16) / h, k = kx < ky ? kx : ky;
+    const int64_t ox = (((int64_t)sw << 16) - k * w) / 2, oy = (((int64_t)sh << 16) - k * h) / 2;
     const uint16_t bg = lv_color_to_u16(C_BG);
     const int bR = bg >> 11, bG = (bg >> 5) & 63, bB = bg & 31;
-    for (int32_t i = 0; i < w * h; i++) {
-        const uint16_t c = (uint16_t)(src[2 * i] | src[2 * i + 1] << 8); // LVGL's RGB565, byte by byte (flash may be unaligned)
-        const int r = ((c >> 11) * 75 + bR * 25) / 100, g = (((c >> 5) & 63) * 75 + bG * 25) / 100, b = ((c & 31) * 75 + bB * 25) / 100;
-        wpBuf[i] = (uint16_t)(r << 11 | g << 5 | b);
+    for (int32_t y = 0; y < h; y++) {
+        int64_t syy = (oy + k * y + k / 2) >> 16;
+        const int32_t sy = (int32_t)(syy < 0 ? 0 : syy >= sh ? sh - 1 : syy);
+        for (int32_t x = 0; x < w; x++) {
+            int64_t sxx = (ox + k * x + k / 2) >> 16;
+            const size_t si = (size_t)sy * (size_t)sw + (size_t)(sxx < 0 ? 0 : sxx >= sw ? sw - 1 : sxx);
+            const uint16_t c = (uint16_t)(src[2 * si] | src[2 * si + 1] << 8); // LVGL's RGB565, byte by byte (flash may be unaligned)
+            const int r = ((c >> 11) * 75 + bR * 25) / 100, g = (((c >> 5) & 63) * 75 + bG * 25) / 100, b = ((c & 31) * 75 + bB * 25) / 100;
+            wpBuf[(size_t)y * (size_t)w + (size_t)x] = (uint16_t)(r << 11 | g << 5 | b);
+        }
     }
     lv_image_cache_drop(&wpDsc); // same address, new pixels
     wpDsc = {};
@@ -6232,6 +6329,14 @@ void App::keyLightTick(uint32_t t)
     }
 }
 
+void App::setKeyNote(const char *t)
+{
+    if (!strcmp(keyNote, t))
+        return;
+    snprintf(keyNote, sizeof(keyNote), "%s", t);
+    refreshStatus();
+}
+
 void App::key(uint32_t k)
 {
     if ((k >= 0x20 && k < 0x7F) || k == K_BKSP)
@@ -6246,6 +6351,10 @@ void App::key(uint32_t k)
         if (k != K_UP && k != K_DOWN && k != K_LEFT && k != K_RIGHT)
             unlock();
         return;
+    }
+    if (k == K_BACK && toastIsMsg && toastUntil && H() < 200) { // a message's note covers much of a low screen: ESC clears it first
+        toastUntil = 0, toastIsMsg = false;
+        return lv_obj_add_flag(toastBox, LV_OBJ_FLAG_HIDDEN);
     }
     if (k >= K_GOTO && k < K_GOTO + T_COUNT)
         return selectTab((int)(k - K_GOTO));
@@ -6287,6 +6396,8 @@ void App::key(uint32_t k)
         case 'x': case 'X': return mapPan(0, 1);
         case 'z': case 'Z': return mapPan(-1, 0);
         case 'c': case 'C': return mapPan(1, 0);
+        case 'i': case 'I': case '+': case '=': return mapZoom(0.625f); // zoom in and out: + and - need the Zero's sym key
+        case 'u': case 'U': case '-': case '_': return mapZoom(1.6f);
         default: break;
         }
     }

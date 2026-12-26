@@ -12,7 +12,7 @@
 #include <string>
 #include <vector>
 
-#define HZ_VERSION "0.15.8-beta" // the one place the version is set (build.sh reads it for the Download page)
+#define HZ_VERSION "0.16.1-beta" // the one place the version is set (build.sh reads it for the Download page)
 
 namespace hz
 {
@@ -21,19 +21,25 @@ class ZeroModel : public hx::Model
 {
   public:
     explicit ZeroModel(std::string dataDir);
+    ~ZeroModel() override;
     void addLink(const std::string &name, const std::string &target); // the first one added drives the screens
     void setGps(const std::string &dev) { gps.reset(new Gps(dev)); }
     void setPacketLog(bool on) { logOn = on; }
     // every packet any radio heard (the dashboard): kind is the packet type's name (Meshtastic: its port, e.g. POSITION)
     // every packet any radio heard; raw, rawLen: its bytes as heard (MeshCore's log; null otherwise), only for the call
     std::function<void(const hx::Packet &, const char *via, const char *kind, const uint8_t *raw, size_t rawLen)> packetTap;
+    // a command that went out to the radio (a message, an advert), whoever asked for it (the screens or the phone app);
+    // id: the chat line's, 0 from the app. And a trace that came back: its route's hop codes and the SNR at each step
+    std::function<void(const std::vector<uint8_t> &frame, uint32_t id)> sentTap;
+    std::function<void()> refusedTap; // the radio refused what sentTap was last told of
+    std::function<void(uint32_t tag, uint8_t flags, const uint8_t *path, size_t pathLen, const int8_t *snrs, size_t n)> traceTap;
     // the phone-app relay: serve the companion protocol on this port so the MeshCore app and the screens share the
     // radio. lan: accept private-network addresses (else this Zero only). false: the port couldn't be opened
     bool listenApp(int port, bool lan);
     void setUi(hx::Ui *u) { ui = u; }
     void poll(uint32_t ms);
     void pollFds(std::vector<int> &out) const;
-    bool radioUp() const { return !links.empty() && links[0]->up(); }
+    bool radioUp() const override { return !links.empty() && links[0]->up(); }
     static constexpr uint8_t kMtChan = 40; // the Meshtastic primary channel in the chat list: past MeshCore's 40 slots (0-39)
     static bool isMeshtastic(const hx::ConvKey &k) // a Meshtastic chat: a DM with an "MT" contact, or kMtChan
     {
@@ -108,8 +114,20 @@ class ZeroModel : public hx::Model
     bool hasKeyboard() const override { return true; }
 
     // the Zero's tools (zero_tools)
+    bool bluetoothSupported() const override { return false; }
+    bool appAddress(char *out, size_t n) const override;
+    bool tilesSupported() const override { return true; }
+    bool hasLog() const override { return false; }
+    bool siteTests() const override { return false; }
+    bool contactSaved(const uint8_t key[6]) const override;
+    bool addContact(const uint8_t key[6]) override;
+    bool savedPassword(const uint8_t key[6], char *out, size_t n) const override;
+    void savePassword(const uint8_t key[6], const char *password) override;
     bool addContactKey(const uint8_t pub[32], const char *name, uint8_t type); // a MeshCore contact from a QR code
     int addChannelKey(const char *name, const uint8_t secret[16]);              // a channel from a QR code: its slot, -1
+    bool sendTrace(uint32_t tag, uint8_t flags, const std::vector<uint8_t> &path); // one packet along exactly this route
+    bool channelSecret(uint8_t index, uint8_t out[16]) const;                      // false: no such channel
+    void repeated(uint32_t id, uint8_t copies, uint8_t far); // a message we sent was heard passed on: its line says so
     int channelByName(const char *name) const;                                  // -1: not joined
     // the MeshCore radio's own position (what its adverts carry, from its self info); false when none is set
     bool selfPosition(int32_t &lat, int32_t &lon) const
@@ -128,6 +146,7 @@ class ZeroModel : public hx::Model
     // for tests: our advertised position and Meshtastic node number as the radios would report them, and a Meshtastic
     // node as its radio would list it
     void selfForTest(int32_t lat, int32_t lon, uint32_t mtNum) { self.lat = lat, self.lon = lon, mtSelf = mtNum; }
+    void keyForTest(const uint8_t pub[32]) { memcpy(self.pub, pub, 32); }
     void mtNodeForTest(const MtNodeInfo &ni) { onMtNode(0, ni); }
     // for tests: the radio's stats as its stats frame would set them (noise floor dBm, transmit time ms)
     void statsForTest(int16_t noiseFloor, uint32_t airtimeTxMs, uint32_t rxMs = 0xFFFFFFFFu)
@@ -166,6 +185,7 @@ class ZeroModel : public hx::Model
     struct Full {
         hx::Contact c;
         uint8_t pub[32] = {};
+        bool saved = true; // in the radio's own list (false: only heard)
     };
     struct ChannelSlot {
         char name[32] = {};
@@ -213,7 +233,7 @@ class ZeroModel : public hx::Model
     void queue(Kind k, std::vector<uint8_t> f, uint32_t id = 0);
     void pump(uint32_t ms);
     void done(); // the command in flight got its answer
-    void parseContact(Reader &r);
+    void parseContact(Reader &r, bool saved = true);
     Full *byPrefix(const uint8_t key[6]);
     const Full *byPrefix(const uint8_t key[6]) const;
     Full *repeaterByHash(const uint8_t *h, size_t n); // the one repeater whose key starts with h (none if 0 or 2+)
@@ -238,7 +258,7 @@ class ZeroModel : public hx::Model
     mutable std::map<std::string, bool> everUp; // each radio link: up at some point since start
     hx::Stats st;
     std::deque<Cmd> q;
-    bool inFlight = false;
+    bool flightTapped = false, inFlight = false;
     Kind flightKind = K_OK;
     uint32_t flightId = 0, flightAt = 0, nowMs = 0;
     uint32_t nextId = 1, statsAt = 0, noiseAt = 0;
@@ -287,6 +307,7 @@ class ZeroModel : public hx::Model
     size_t logBytes = 0;
     int appListen = -1, appFd = -1;
     bool appLan = false;
+    int appPort = 0;
     Framer appFramer{'<'};
     std::vector<uint8_t> appOut;
     std::vector<std::vector<uint8_t>> appIn; // commands from the app, waiting for the queue

@@ -13,6 +13,8 @@
 #include <dirent.h>
 #include <arpa/inet.h>
 #include <fcntl.h>
+#include <ifaddrs.h>
+#include <net/if.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <sys/socket.h>
@@ -33,12 +35,12 @@ enum : uint8_t {
     CMD_RESET_PATH = 13, CMD_SET_ADVERT_LATLON = 14, CMD_DEVICE_QUERY = 22, CMD_GET_CONTACT_BY_KEY = 30, CMD_GET_CHANNEL = 31, CMD_SET_CHANNEL = 32,
     CMD_SET_OTHER_PARAMS = 38, CMD_GET_STATS = 56, CMD_SET_AUTOADD_CONFIG = 58, CMD_GET_AUTOADD_CONFIG = 59,
     CMD_ADD_UPDATE_CONTACT = 9, CMD_REMOVE_CONTACT = 15, CMD_IMPORT_CONTACT = 18, RESP_CONTACT_MSG_RECV = 7, RESP_CHANNEL_MSG_RECV = 8,
-    CMD_SET_PATH_HASH_MODE = 61, CMD_SEND_LOGIN = 26, CMD_SEND_STATUS_REQ = 27, CMD_SEND_BINARY_REQ = 50,
+    CMD_SEND_TRACE_PATH = 36, CMD_SET_PATH_HASH_MODE = 61, CMD_SEND_LOGIN = 26, CMD_SEND_STATUS_REQ = 27, CMD_SEND_BINARY_REQ = 50,
     RESP_OK = 0, RESP_ERR = 1, RESP_CONTACTS_START = 2, RESP_CONTACT = 3, RESP_END_OF_CONTACTS = 4, RESP_SELF_INFO = 5,
     RESP_SENT = 6, RESP_NO_MORE_MESSAGES = 10, RESP_DEVICE_INFO = 13, RESP_CONTACT_MSG_RECV_V3 = 16,
     RESP_CHANNEL_MSG_RECV_V3 = 17, RESP_CHANNEL_INFO = 18, RESP_STATS = 24, RESP_AUTOADD_CONFIG = 25,
     PUSH_ADVERT = 0x80, PUSH_PATH_UPDATED = 0x81, PUSH_SEND_CONFIRMED = 0x82, PUSH_MSG_WAITING = 0x83,
-    PUSH_LOG_RX_DATA = 0x88, PUSH_NEW_ADVERT = 0x8A, PUSH_CONTACT_DELETED = 0x8F,
+    PUSH_LOG_RX_DATA = 0x88, PUSH_TRACE_DATA = 0x89, PUSH_NEW_ADVERT = 0x8A, PUSH_CONTACT_DELETED = 0x8F,
     PUSH_LOGIN_OK = 0x85, PUSH_LOGIN_FAIL = 0x86, PUSH_STATUS = 0x87, PUSH_BINARY = 0x8C,
 };
 constexpr uint8_t APP_VER = 3; // the V3 message frames (with SNR)
@@ -228,6 +230,12 @@ void ZeroModel::pollFds(std::vector<int> &out) const
         out.push_back(appFd);
 }
 
+ZeroModel::~ZeroModel() // the links first: closing one tells this object, whose queue must still be there
+{
+    ui = nullptr;
+    links.clear(), mtLinks.clear();
+}
+
 void ZeroModel::onState(size_t link, bool up)
 {
     if (link != 0) {
@@ -240,6 +248,13 @@ void ZeroModel::onState(size_t link, bool up)
         if (ui)
             ui->toast(up ? "Second radio connected" : "Second radio lost");
         return;
+    }
+    if (!up && ui) { // what was still waiting to go never went
+        if (inFlight && (flightKind == K_DM || flightKind == K_CHAN))
+            ui->onDelivered(flightId, false);
+        for (const Cmd &c : q)
+            if (c.kind == K_DM || c.kind == K_CHAN)
+                ui->onNotSent(c.id);
     }
     q.clear();
     inFlight = false;
@@ -262,6 +277,11 @@ void ZeroModel::requestAll()
     const char *n = "Hoptics Zero";
     s.insert(s.end(), n, n + strlen(n));
     queue(K_START, s);
+    if (now() && links[0]->target().rfind("serial:", 0) == 0) { // most USB boards forget the time without power, and the mesh
+        std::vector<uint8_t> t = frame({6});                     // ignores adverts older than the last. It only moves forward
+        put32(t, now());
+        queue(K_OK, t);
+    }
     queue(K_AUTOADD, frame({CMD_GET_AUTOADD_CONFIG})); // an older radio answers ERR: its auto-add rows stay hidden
     queue(K_CONTACTS, frame({CMD_GET_CONTACTS}));
     for (uint8_t i = 0; i < maxChannels && i < 40; i++)
@@ -315,9 +335,12 @@ void ZeroModel::pump(uint32_t ms)
     }
     if (!links[0]->send(c.frame.data(), c.frame.size())) {
         if ((c.kind == K_DM || c.kind == K_CHAN) && ui)
-            ui->onDelivered(c.id, false);
+            ui->onNotSent(c.id);
         return;
     }
+    flightTapped = !c.frame.empty() && (c.frame[0] == CMD_SEND_TXT_MSG || c.frame[0] == CMD_SEND_CHANNEL_TXT_MSG || c.frame[0] == CMD_SEND_SELF_ADVERT);
+    if (sentTap && flightTapped)
+        sentTap(c.frame, c.kind == K_DM || c.kind == K_CHAN ? c.id : 0);
     inFlight = true;
     if (c.kind == K_APP)
         appFrame = c.frame;
@@ -404,9 +427,10 @@ const ZeroModel::Full *ZeroModel::byPrefix(const uint8_t key[6]) const
     return const_cast<ZeroModel *>(this)->byPrefix(key);
 }
 
-void ZeroModel::parseContact(Reader &r)
+void ZeroModel::parseContact(Reader &r, bool saved)
 {
     Full f;
+    f.saved = saved;
     r.bytes(f.pub, 32);
     const uint8_t type = r.u8(), flags = r.u8(), opl = r.u8();
     r.skip(64);
@@ -568,7 +592,7 @@ void ZeroModel::onFrame(size_t link, const uint8_t *p, size_t n)
     }
     case PUSH_NEW_ADVERT:
         if (!(inFlight && flightKind == K_CONTACTS)) {
-            parseContact(r);
+            parseContact(r, false); // the radio tells of it, but left it out of its list
         }
         return;
     case PUSH_ADVERT:
@@ -584,6 +608,20 @@ void ZeroModel::onFrame(size_t link, const uint8_t *p, size_t n)
                 c->c.lastHeard = now();
                 cver++;
             }
+        return;
+    }
+    case PUSH_TRACE_DATA: { // [reserved, path length, flags, tag 4, auth 4, the path, an SNR per step, the last step's SNR]
+        r.u8();
+        const uint8_t len = r.u8(), flags = r.u8(), sz = flags & 3;
+        const uint32_t tag = r.u32();
+        r.u32();
+        uint8_t path[255];
+        int8_t snrs[256];
+        const size_t steps = (size_t)(len >> sz) + 1;
+        if (!r.bytes(path, len) || !r.bytes(snrs, steps))
+            return;
+        if (traceTap)
+            traceTap(tag, flags, path, len, snrs, steps);
         return;
     }
     case PUSH_LOGIN_OK:
@@ -612,6 +650,8 @@ void ZeroModel::onFrame(size_t link, const uint8_t *p, size_t n)
     // answers: they belong to the command in flight
     if (!inFlight)
         return; // an answer to someone else's command (a phone app on the same companion)
+    if (code == RESP_ERR && flightTapped && refusedTap)
+        refusedTap();
     if (flightKind == K_APP) { // the phone app's command: its answers go back to it
         appSend(p, n);
         if (code == RESP_OK)
@@ -794,7 +834,7 @@ void ZeroModel::onFrame(size_t link, const uint8_t *p, size_t n)
         break;
     case RESP_ERR:
         if ((flightKind == K_DM || flightKind == K_CHAN) && ui)
-            ui->onDelivered(flightId, false);
+            ui->onNotSent(flightId);
         else if (flightKind == K_CHANNEL && flightId < 40)
             channels[flightId] = ChannelSlot(); // no such slot
         else if (flightKind == K_DELCHAN) {
@@ -982,6 +1022,7 @@ bool ZeroModel::listenApp(int port, bool lan)
     }
     appListen = fd;
     appLan = lan;
+    appPort = port;
     return true;
 }
 
@@ -1218,8 +1259,14 @@ uint32_t ZeroModel::sendText(const hx::ConvKey &to, const char *text)
         ts = (uint32_t)time(nullptr);
     std::vector<uint8_t> f;
     if (to.dm) {
-        if (!byPrefix(to.key))
+        const Full *who = byPrefix(to.key);
+        if (!who)
             return 0;
+        if (!who->saved) { // the radio only sends to its own list
+            if (ui)
+                ui->toast("Not in your contacts yet: open it in Nodes, then Add contact");
+            return 0;
+        }
         f = frame({CMD_SEND_TXT_MSG, 0 /*plain*/, 0 /*attempt*/});
         put32(f, ts);
         f.insert(f.end(), to.key, to.key + 6);
@@ -1427,6 +1474,33 @@ bool ZeroModel::sendAdvert(bool flood)
         return false;
     queue(K_OK, frame({CMD_SEND_SELF_ADVERT, (uint8_t)(flood ? 1 : 0)}));
     return true;
+}
+
+bool ZeroModel::sendTrace(uint32_t tag, uint8_t flags, const std::vector<uint8_t> &path)
+{
+    if (!radioUp() || path.empty() || path.size() > 64 || (path.size() & ((1u << (flags & 3)) - 1)))
+        return false;
+    std::vector<uint8_t> f = frame({CMD_SEND_TRACE_PATH});
+    put32(f, tag);
+    put32(f, 0); // no auth code
+    f.push_back(flags);
+    f.insert(f.end(), path.begin(), path.end());
+    queue(K_OK, f);
+    return true;
+}
+
+bool ZeroModel::channelSecret(uint8_t index, uint8_t out[16]) const
+{
+    if (index >= 40 || !channels[index].set)
+        return false;
+    memcpy(out, channels[index].secret, 16);
+    return true;
+}
+
+void ZeroModel::repeated(uint32_t id, uint8_t copies, uint8_t far)
+{
+    if (ui && id)
+        ui->onRepeated(id, copies, far);
 }
 
 bool ZeroModel::resetPath(const uint8_t key[6])
@@ -1718,6 +1792,95 @@ int ZeroModel::joinHashChannel(const char *name)
     s.set = true;
     cver++;
     return freeSlot;
+}
+
+bool ZeroModel::contactSaved(const uint8_t key[6]) const
+{
+    const Full *f = byPrefix(key);
+    return !f || f->saved; // (a Meshtastic node isn't in this list at all)
+}
+bool ZeroModel::addContact(const uint8_t key[6])
+{
+    const Full *f = byPrefix(key);
+    return f && !f->saved && addContactKey(f->pub, f->c.name, (uint8_t)f->c.type);
+}
+
+// passwords kept for repeaters and rooms while "Keep it on this radio" is on: one file only this user can read (not encrypted), a line for each:
+// the key's first 6 bytes and the password, both in hex
+bool ZeroModel::savedPassword(const uint8_t key[6], char *out, size_t n) const
+{
+    std::string s, k;
+    char h[3];
+    for (int i = 0; i < 6; i++)
+        snprintf(h, sizeof(h), "%02x", key[i]), k += h;
+    if (!out || !n || !loadData("remote_pw", s) || s.size() > 16384)
+        return false;
+    out[0] = 0;
+    for (size_t at = 0; at < s.size();) {
+        const size_t e = std::min(s.find('\n', at), s.size());
+        const std::string l = s.substr(at, e - at);
+        at = e + 1;
+        if (l.size() < 15 || l.size() > 13 + 2 * 32 || l.compare(0, 12, k) || l[12] != '\t' || (l.size() - 13) % 2)
+            continue;
+        std::string pw;
+        for (size_t i = 13; i < l.size(); i += 2) {
+            const auto v = [](char c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1; };
+            const int a = v(l[i]), b = v(l[i + 1]);
+            if (a < 0 || b < 0 || !(a * 16 + b))
+                return false;
+            pw += (char)(a * 16 + b);
+        }
+        if (pw.size() >= n)
+            return false;
+        memcpy(out, pw.c_str(), pw.size() + 1);
+        return true;
+    }
+    return false;
+}
+void ZeroModel::savePassword(const uint8_t key[6], const char *password)
+{
+    std::string s, k, keep;
+    char h[3];
+    for (int i = 0; i < 6; i++)
+        snprintf(h, sizeof(h), "%02x", key[i]), k += h;
+    if (!loadData("remote_pw", s) || s.size() > 16384)
+        s.clear();
+    const size_t len = password ? strnlen(password, 33) : 0;
+    if (len && len <= 32) {
+        keep = k + '\t';
+        for (size_t i = 0; i < len; i++)
+            snprintf(h, sizeof(h), "%02x", (uint8_t)password[i]), keep += h;
+        keep += '\n';
+    }
+    int n = 1;
+    for (size_t at = 0; at < s.size() && n < 100; n++) { // the newest first, 100 at most
+        const size_t e = std::min(s.find('\n', at), s.size());
+        if (e - at > 13 && s.compare(at, 12, k))
+            keep += s.substr(at, e - at) + '\n';
+        at = e + 1;
+    }
+    saveData("remote_pw", keep);
+}
+
+bool ZeroModel::appAddress(char *out, size_t n) const
+{
+    if (!out || !n)
+        return false;
+    out[0] = 0;
+    if (appListen < 0 || !appLan)
+        return snprintf(out, n, "off"), true;
+    ifaddrs *a = nullptr;
+    if (getifaddrs(&a) != 0)
+        return true;
+    for (const ifaddrs *i = a; i && !out[0]; i = i->ifa_next) {
+        if (!i->ifa_addr || i->ifa_addr->sa_family != AF_INET || (i->ifa_flags & (IFF_UP | IFF_LOOPBACK)) != IFF_UP)
+            continue;
+        const uint32_t ip = ntohl(((const sockaddr_in *)i->ifa_addr)->sin_addr.s_addr);
+        if (privateAddr(ip))
+            snprintf(out, n, "%u.%u.%u.%u  port %d", (unsigned)(ip >> 24), (unsigned)(ip >> 16 & 255), (unsigned)(ip >> 8 & 255), (unsigned)(ip & 255), appPort);
+    }
+    freeifaddrs(a);
+    return true;
 }
 
 bool ZeroModel::addContactKey(const uint8_t pub[32], const char *name, uint8_t type)

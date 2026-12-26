@@ -26,6 +26,7 @@ install -m 0755 "$S/rtl_sdr" "$S/rtl_test" "$LIB/"
 for f in hoptics-cap-pins hoptics-hold hoptics-open hoptics-tv hoptics-tv-mode hoptics-update; do put 0755 "$S/$f.sh" "$LIB/$f.sh"; done
 for f in hoptics-boot hoptics-import hoptics-uninstall; do put 0755 "$H/$f.sh" "$LIB/$f.sh"; done
 put 0644 "$S/alerts.py" "$LIB/alerts.py"
+put 0644 "$S/reach.py" "$LIB/reach.py"
 put 0644 "$S/hoptics-zero.env" "$LIB/hoptics-zero.env"
 install -m 0644 "$S/version" "$LIB/version"
 for f in boot import open tv tv-mode; do ln -s "../lib/hoptics-zero/hoptics-$f.sh" "$P/usr/bin/hoptics-$f"; done

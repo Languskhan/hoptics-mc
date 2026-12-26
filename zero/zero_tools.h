@@ -41,6 +41,7 @@ class Tools
     {
     }
     bool open() const { return mode != NONE; }
+    bool busy() const { return mode == FLASHING || mode == WATER; } // the screen stays on
     // a key while a tool is open (true: it took the key). Keys: the hx::Key values and printable characters
     bool key(uint32_t k);
     void showQr();

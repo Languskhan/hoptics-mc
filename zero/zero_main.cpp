@@ -15,6 +15,7 @@
 //       jump to a tab,
 //       Ctrl+P: Public channel, Ctrl+A: zero-hop advert, Ctrl+Shift+A: flood advert, Ctrl+Q: quit,
 //       Ctrl+R: my contact QR, Ctrl+S: scan a QR with the camera, Ctrl+F: field flasher,
+//       Ctrl+G: the Chasqui team, Ctrl+E: Reach (where your packets go), Ctrl+W: the waterfall, Ctrl+U: update,
 //       Ctrl+D: the TV (HDMI): Hoptics or the Pi desktop. With --hdmi the TV is Hoptics' from boot; a TV plugged in
 //       later is picked up. While the desktop has it, the USB and Bluetooth keyboards are left to the desktop.
 //       Ctrl+T: the keys drive the TV dashboard (arrows, OK, ESC, Tab, PgUp/PgDn, F1/F2) or come back. A mouse
@@ -29,6 +30,7 @@
 #include "zero_dash.h"
 #include "zero_fb.h"
 #include "zero_model.h"
+#include "zero_reachpage.h"
 #include "zero_text.h"
 #include "zero_team.h"
 #include "zero_tools.h"
@@ -377,15 +379,36 @@ char symChar(int code, bool symOn)
 
 int gBright = 200;
 hz::TeamPage *gTeam = nullptr; // the Chasqui team page, over the screens
+hz::ReachPage *gReach = nullptr; // where your packets go, over the screens
 hz::Tools *gTools = nullptr; // the Zero's own tools (QR, scan, flasher): they take the keys while one is open
 
 // a key for the screens, unless one of the tools has it
 void toApp(hx::App &app, uint32_t k)
 {
-    if (gTools && gTools->open())
+    if (gTools && gTools->open()) { // an OK that was meant to wake or unlock the screen never answers a question on it
+        if (!app.ready())
+            return app.key(k);
+        app.stayAwake();
         gTools->key(k);
-    else if (!(gTeam && gTeam->isOpen() && app.ready() && !app.asking() && gTeam->key(k)))
-        app.key(k); // a question on the screen, the lock and a dark screen come before the team page
+    }
+    else if (const bool ok = app.ready() && !app.asking(); // a question on the screen, the lock and a dark screen come first
+             !(ok && gReach && gReach->isOpen() && gReach->key(k)) && !(ok && gTeam && gTeam->isOpen() && gTeam->key(k)))
+        app.key(k);
+}
+
+void openTeam(hx::App &app)
+{
+    app.stayAwake();
+    if (!app.team() || !app.team()->on())
+        return app.toast("Not on a team: More > Messages > CHASQUI TEAM");
+    gReach->close();
+    gTeam->open();
+}
+void openReach(hx::App &app)
+{
+    app.stayAwake();
+    gTeam->close();
+    gReach->open();
 }
 
 // one key press (or auto-repeat) -> the screens
@@ -471,14 +494,10 @@ void onKey(hx::App &app, hz::ZeroModel &model, int code, bool zeroKbd = false)
             return toApp(app, gShift ? K_ADVERT_FLOOD : K_ADVERT);
         if (code == KEY_P)
             return toApp(app, K_QUICK);
-        if (code == KEY_G && gTeam && (!gTools || !gTools->open())) { // the Chasqui team
-            app.stayAwake();
-            if (gTeam->isOpen())
-                return gTeam->close();
-            if (app.team() && app.team()->on())
-                return gTeam->open();
-            return app.toast("Not on a team: More > Messages > CHASQUI TEAM");
-        }
+        if (code == KEY_G && gTeam && (!gTools || !gTools->open())) // the Chasqui team
+            return gTeam->isOpen() ? gTeam->close() : openTeam(app);
+        if (code == KEY_E && gReach && (!gTools || !gTools->open())) // Reach: where your packets go
+            return gReach->isOpen() ? gReach->close() : openReach(app);
         if (gTools && !gTools->open()) {
             if (code == KEY_R)
                 return gTools->showQr();
@@ -521,6 +540,8 @@ void onKey(hx::App &app, hz::ZeroModel &model, int code, bool zeroKbd = false)
         return;
     default: break;
     }
+    if (gCtrl || gAlt)
+        return; // a shortcut that isn't one types nothing
     for (const KeyMap &k : kPrint)
         if (k.code == code) {
             char c = gShift ? k.hi : k.lo;
@@ -783,6 +804,12 @@ int main(int argc, char **argv)
     }
     // the TV switch (ctrl+D) may have given the TV to the Pi desktop: then it, and the USB keyboards, are left alone
     gTvDesktop = !fileFb && hz::tvDesktop("/run/hoptics-tv/owner");
+    // ctrl+D gave the TV to Hoptics (the desktop is stopped): open it even when the settings have no --hdmi, or the
+    // TV stays black (the settings a fresh install writes have none)
+    if (!fileFb && !gTvDesktop && hdmiDev.empty() && hz::tvHoptics("/run/hoptics-tv/owner")) {
+        fprintf(stderr, "[zero] TV: handed to Hoptics (ctrl+D), opening it\n");
+        hdmiDev = "auto";
+    }
     const bool tvAuto = hdmiDev == "auto" && !gTvDesktop;
     if (gTvDesktop && !hdmiDev.empty()) {
         fprintf(stderr, "[zero] TV: the Pi desktop has it (ctrl+D gives it to Hoptics)\n");
@@ -794,8 +821,12 @@ int main(int argc, char **argv)
     // the mirror on a TV: the same screens, scaled up whole (6x on 1080p for the LCD's 320x170)
     if (!hdmiDev.empty()) {
         std::string dev = hdmiDev;
-        if (dev.rfind("/dev/", 0) != 0 && dev != "auto") { // tests: a 1920x1080 file
-            if (!fbOpenFile(dev, 1920, 1080, gHdmi))
+        if (dev.rfind("/dev/", 0) != 0 && dev != "auto") { // tests: a file, 1920x1080 unless HZ_TEST_TV says another size
+            int tw = 1920, th = 1080;
+            const char *e = getenv("HZ_TEST_TV");
+            if (e && (sscanf(e, "%dx%d", &tw, &th) != 2 || tw < 640 || th < 360 || tw > 1920 || th > 1080))
+                tw = 1920, th = 1080;
+            if (!fbOpenFile(dev, tw, th, gHdmi))
                 gHdmi.fd = -1;
         } else if (dev == "auto")
             for (int i = 0; i < 4 && dev == "auto"; i++) {
@@ -865,6 +896,18 @@ int main(int argc, char **argv)
 
     hx::App app(model);
     model.setUi(&app);
+    static hx::App *gScreens = &app;
+    static const hx::App::Tool kTools[] = {
+        {LV_SYMBOL_SHUFFLE " Reach: who hears you", "ctrl+E", [] { openReach(*gScreens); }},
+        {LV_SYMBOL_WARNING " Chasqui team", "ctrl+G", [] { openTeam(*gScreens); }},
+        {LV_SYMBOL_IMAGE " My contact QR", "ctrl+R", [] { gTools->showQr(); }},
+        {LV_SYMBOL_EYE_OPEN " Scan a QR", "ctrl+S", [] { gTools->startScan(); }},
+        {LV_SYMBOL_CHARGE " Waterfall (RTL-SDR)", "ctrl+W", [] { gTools->showWaterfall(); }},
+        {LV_SYMBOL_USB " Flash a board", "ctrl+F", [] { gTools->startFlasher(); }},
+        {LV_SYMBOL_VIDEO " TV or Pi desktop", "ctrl+D", [] { gTools->showTv(); }},
+        {LV_SYMBOL_DOWNLOAD " Update Hoptics", "ctrl+U", [] { gTools->showUpdate(); }},
+    };
+    app.tools = kTools, app.nTools = (int)(sizeof(kTools) / sizeof(kTools[0]));
     app.begin();
     static hz::Tools tools(model, dataDir, fwDir, alertsCfg);
     gTools = &tools;
@@ -873,7 +916,24 @@ int main(int argc, char **argv)
     static hz::TeamTrails trails;
     static hz::TeamPage team(model, app, trails);
     gTeam = &team;
-    app.onTeamPage = [] { gTeam->open(); };
+    app.onTeamPage = [] { gReach->close(), gTeam->open(); };
+
+    // Reach: where your packets go (ctrl+E, or a sent message's "Where it went")
+    static hz::Reach reach(model);
+    static hz::ReachPage reachPage(model, app, reach);
+    gReach = &reachPage;
+    if (const char *h = fileFb ? getenv("HZ_TEST_REACH") : nullptr) // tests on a PC: a stand-in for the server
+        reach.helper = h;
+    app.onReach = [](uint32_t id) {
+        gTeam->close();
+        if (!gReach->openChat(id))
+            gScreens->toast("Reach only has the last 60 MeshCore messages sent since Hoptics started");
+    };
+    model.sentTap = [](const std::vector<uint8_t> &f, uint32_t id) { reach.onSent(f, id); };
+    model.refusedTap = [] { reach.onRefused(); };
+    model.traceTap = [](uint32_t tag, uint8_t flags, const uint8_t *path, size_t len, const int8_t *snrs, size_t n) {
+        reach.onTrace(tag, flags, path, len, snrs, n);
+    };
 
     // the TV: its own dashboard (a second LVGL display), or the same screens mirrored
     gMirror = hdmiMirror;
@@ -928,6 +988,7 @@ int main(int argc, char **argv)
         };
         dash.app = &app;
         dash.trails = &trails;
+        dash.reach = &reach;
         dash.begin(tv, dataDir);
         gDash = &dash;
         dashOn = true;
@@ -943,6 +1004,8 @@ int main(int argc, char **argv)
             dash.onPacket(p, via, kind, raw, rawLen);
         if (gTools && strncmp(p.from, "MT ", 3) != 0)
             gTools->sdrMark();
+        if (!p.viaNet) // (a Meshtastic packet has no raw bytes)
+            reach.onHeard(raw, rawLen, p.snr4);
     };
     // the RTL-SDR waterfall: started when a stick is plugged in, stopped when it goes, retuned with the radio
     static hz::Sdr sdr;
@@ -972,13 +1035,16 @@ int main(int argc, char **argv)
         std::vector<int> fds;
         model.pollFds(fds);
         tools.pollFds(fds);
+        reach.pollFds(fds);
         sdr.pollFds(fds);
         for (int fd : fds)
             pf.push_back({fd, POLLIN, 0});
         for (auto &k : gKbds)
             pf.push_back({k.fd, POLLIN, 0});
         const uint32_t wait = lv_timer_handler();
-        ::poll(pf.data(), pf.size(), (int)std::min<uint32_t>(wait, 15));
+        // dark, with no TV and nothing opened: nothing to draw, so it wakes for data and keys, and ten times a second
+        const bool idle = !app.ready() && !gDashOn && !tools.open() && !team.isOpen() && !fileFb && !sdr.running();
+        ::poll(pf.data(), pf.size(), idle ? 100 : (int)std::min<uint32_t>(wait, 15));
         const uint32_t ms = monoMs();
         if (repaintNext < sizeof(kRepaint) / sizeof(kRepaint[0]) && ms - startedAt >= kRepaint[repaintNext]) {
             ++repaintNext;
@@ -987,14 +1053,14 @@ int main(int argc, char **argv)
         }
         readKeys(app, model);
         // tests on a PC: keys from stdin (1-6 tabs, u d l r arrows, f z x c the letters, e enter, b back, a advert, p snapshot; the TV: T keys
-        // to the TV and back, x tab, P its snapshot, @X,Y; points there, [ ] press and release, + - the wheel)
+        // to the TV and back, x tab, < > page up and down, P its snapshot, @X,Y; points there, [ ] press and release, + - the wheel)
         if (fileFb)
             for (char c; read(0, &c, 1) == 1;) {
                 using namespace hx;
-                if (gDash && gDash->keysOn() && strchr("udlrebx", c)) {
+                if (gDash && gDash->keysOn() && strchr("udlrebx<>", c)) {
                     using K = hz::Dashboard;
                     gDash->key(c == 'u' ? K::K_UP : c == 'd' ? K::K_DOWN : c == 'l' ? K::K_LEFT : c == 'r' ? K::K_RIGHT
-                               : c == 'e' ? K::K_OK : c == 'b' ? K::K_BACK : K::K_TAB);
+                               : c == 'e' ? K::K_OK : c == 'b' ? K::K_BACK : c == '<' ? K::K_PGUP : c == '>' ? K::K_PGDN : K::K_TAB);
                     continue;
                 }
                 static bool typed = false; // after '~': the next one as typed, not as a test key ('{', '}': H down, up)
@@ -1006,6 +1072,7 @@ int main(int argc, char **argv)
                     continue;
                 }
                 if (c == 'G') { gTeam->isOpen() ? gTeam->close() : gTeam->open(); continue; }
+                if (c == 'E') { gReach->isOpen() ? gReach->close() : gReach->open(); continue; }
                 if (c == 'T' && gDash) { gDash->setKeys(!gDash->keysOn()); continue; }
                 if (c == '[' && gDash) { gDash->mouseButton(true); continue; }
                 if (c == ']' && gDash) { gDash->mouseButton(false); continue; }
@@ -1032,6 +1099,7 @@ int main(int argc, char **argv)
                 else if (c == 'r') toApp(app, K_RIGHT);
                 else if (c == 'e') toApp(app, K_ENTER);
                 else if (c == 'b') toApp(app, K_BACK);
+                else if (c == 'y') toApp(app, K_TAB);
                 else if (strchr("fzxc", c)) toApp(app, (uint32_t)c); // on the map: pan
                 else if (c == 'a') toApp(app, K_ADVERT);
                 else if (c == 'q') toApp(app, K_QUICK);
@@ -1051,6 +1119,7 @@ int main(int argc, char **argv)
             }
         model.poll(ms);
         tools.poll(ms);
+        reach.poll(ms);
         sdr.poll();
         if (sdrMode && (int32_t)(ms - sdrCheckAt) > 0) {
             sdrCheckAt = ms + 3000;
@@ -1081,9 +1150,13 @@ int main(int argc, char **argv)
                 dash.setSdr(sdr.running(), sdr.center, sdr.rate);
         }
         app.loop(ms);
+        app.setKeyNote(gSymLock ? "SYM LOCK" : gSym || gSymOnce ? "SYM" : gCaps ? "CAPS" : "");
+        if (tools.busy())
+            app.stayAwake(); // flashing, or the waterfall being watched
         if (app.team() && app.team()->on())
             trails.note(*app.team());
         team.tick(monoMs());
+        reachPage.tick(monoMs());
         if (dashOn)
             dash.tick(ms);
         // once, after the TV settled: a TV whose EDID can't show the framebuffer gets a cropped dashboard. Tell how

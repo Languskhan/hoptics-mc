@@ -5,6 +5,7 @@
 #include <ctime>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <poll.h>
 #include <cstring>
 #include <algorithm>
 #include <climits>
@@ -21,6 +22,10 @@ static void writeNoise(const char *dir, uint32_t t, const int16_t *v, int n, siz
     fclose(f);
 }
 
+extern "C" {
+void ed25519_create_keypair(unsigned char *pub, unsigned char *priv, const unsigned char *seed);
+void ed25519_sign(unsigned char *sig, const unsigned char *msg, size_t len, const unsigned char *pub, const unsigned char *priv);
+}
 int main() {
     int nf = 0;
     { // the noise history across a restart: an hour off is 12 empty readings, the site check never sees them
@@ -150,7 +155,7 @@ int main() {
                 d.mouseMove((int)(r2() % 200000) - 100000, (int)(r2() % 200000) - 100000);
             if (!d.keysOn())
                 d.setKeys(true);
-            if (d.pageShown() < 0 || d.pageShown() > 6) // Deck, Nodes, Node, Messages, Insights, Packets, Team
+            if (d.pageShown() < 0 || d.pageShown() > 7) // Deck, Nodes, Node, Messages, Insights, Packets, Team, Reach
                 fails++;
             pktPages += d.pageShown() == 5;
             nodes += d.pageShown() == 2;
@@ -191,6 +196,39 @@ int main() {
         fails += d.pageShown() != 3;
         printf("dash walk: node pages %d, messages %d (reads %d), insights %d (radio view %d), packets %d, actions on the Zero %d\n",
                nodes, msgPages, reads, insPages, radioViews, pktPages, opened);
+        // with nothing set by main, Team and Reach say so and take any key
+        d.openReachForTest(), lv_timer_handler();
+        if (d.pageShown() != 7 || d.reachTextForTest().find("isn't running") == std::string::npos) { printf("reach: no engine isn't said\n"); fails++; }
+        for (int k = 0; k < 11; k++) {
+            d.openReachForTest();
+            d.key((hz::Dashboard::Key)k), d.mouseWheel(3), d.pointTo(500, 500), d.mouseButton(true), d.mouseButton(false);
+        }
+        // a list longer than its page scrolls under the arrows, down to its end and back up: Nodes, Messages, Packets
+        d.setKeys(true);
+        for (int which = 0; which < 3; which++) {
+            if (which == 0) d.key(hz::Dashboard::K_PAGE2);
+            else if (which == 1) d.openMessages();
+            else d.openPackets(hz::Dashboard::PkFilter());
+            lv_timer_handler();
+            if (which == 2) // from Back down into the list
+                d.key(hz::Dashboard::K_DOWN);
+            int far = 0;
+            for (int i = 0; i < 60; i++) {
+                d.key(hz::Dashboard::K_DOWN);
+                far = std::max(far, d.scrolledForTest().first);
+            }
+            for (int i = 0; i < 90 && d.scrolledForTest().first; i++)
+                d.key(hz::Dashboard::K_UP);
+            if (far < 20 || d.scrolledForTest().first) { printf("arrows: list %d scrolled to %d and back to %d\n", which, far, d.scrolledForTest().first); fails++; }
+        }
+        // the conversation: the wheel over it goes back to its oldest line and no further, and forward to the newest
+        d.openMessages(), d.pointTo(1200, 600);
+        for (int i = 0; i < 300; i++) d.mouseWheel(1);
+        const int back = d.scrolledForTest().second;
+        d.mouseWheel(4);
+        if (back < 100 || back > 199 || d.scrolledForTest().second != back) { printf("messages: scrolled back %d, then %d\n", back, d.scrolledForTest().second); fails++; }
+        for (int i = 0; i < 300; i++) d.mouseWheel(-1);
+        if (d.scrolledForTest().second) { printf("messages: the newest lines out of reach\n"); fails++; }
         // Insights across a rebuilt layout (the SDR switched on and off: build() makes the new screen, then deletes
         // the old one with the old charts' objects): the charts keep their new objects and still draw
         d.openInsightsForTest();
@@ -263,6 +301,31 @@ int main() {
                 const auto &f = d.packetsFilterForTest();
                 if (d.pageShown() != 5 || !f.node.empty() || !f.kind.empty() || f.t0 || f.hops != -2) {
                     printf("packets: chart %d's OK didn't open all its packets\n", which);
+                    fails++;
+                }
+                // the same with the keys: OK goes into the chart, the arrows step over its parts, ESC lets go, and OK opens
+                // the packets of the part it is on (the radar has none here: OK opens them all)
+                d.openInsightsForTest(), d.insightsViewForTest(view), lv_refr_now(nullptr);
+                d.focusForTest(which);
+                d.key(hz::Dashboard::K_OK);
+                if (which != 3) {
+                    std::set<std::string> seen;
+                    for (int k = 0; k < 60; k++) {
+                        seen.insert(d.insPartForTest());
+                        d.key(k % 6 < 3 ? hz::Dashboard::K_DOWN : k % 6 == 3 ? hz::Dashboard::K_LEFT : k % 6 == 4 ? hz::Dashboard::K_RIGHT : hz::Dashboard::K_UP);
+                    }
+                    const std::string part = d.insPartForTest();
+                    d.key(hz::Dashboard::K_BACK);
+                    const bool out = d.pageShown() == 4 && d.insPartForTest().empty();
+                    d.key(hz::Dashboard::K_OK), d.key(hz::Dashboard::K_RIGHT), d.key(hz::Dashboard::K_OK);
+                    const auto &g = d.packetsFilterForTest();
+                    if (seen.size() < (which == 5 ? 2u : 3u) || part.empty() || !out || d.pageShown() != 5 ||
+                        (g.node.empty() && g.nodeNot.empty() && g.carrier.empty() && g.kind.empty() && !g.t0 && g.hops == -2 && which)) {
+                        printf("keys in chart %d: %zu parts, out %d, page %d\n", which, seen.size(), out, d.pageShown());
+                        fails++;
+                    }
+                } else if (d.pageShown() != 5) {
+                    printf("keys: OK on a chart with no parts opened nothing\n");
                     fails++;
                 }
                 // the page itself: paged, wheeled, keyed through, with every packet opened in turn
@@ -461,6 +524,157 @@ int main() {
                 snprintf(l, sizeof(l), "{\"t\":%u,\"type\":\"TEXT\",\"hops\":%d,\"hs\":%d,\"path\":\"%s\",\"rssi\":-50,\"snr\":1}", now - 5, hs * 7, hs, p);
                 d2.logLine(l, strlen(l), 0);
             }
+    }
+    // the busiest last hops: a new one takes the quietest one's place, and the node's total stays right
+    {
+        hz::ZeroModel m2("/tmp/hz-dash-test2");
+        hz::Dashboard d2(m2);
+        const unsigned now = (unsigned)time(nullptr);
+        char l[300];
+        auto via = [&](int hop, int times) {
+            for (int i = 0; i < times; i++) {
+                snprintf(l, sizeof(l), "{\"t\":%u,\"type\":\"ADVERT\",\"hops\":1,\"hs\":1,\"path\":\"%02x\",\"rssi\":-90,\"snr\":1,\"name\":\"N\"}", now - 50, hop);
+                d2.logLine(l, strlen(l), 0);
+            }
+        };
+        for (int h = 1; h <= 8; h++) via(h, h == 3 ? 2 : 10);
+        via(0x99, 40);
+        uint32_t total = 0, late = 0;
+        for (const auto &v : d2.nodeForTest("N").via) total += v.second, late += v.first == "99" ? v.second : 0;
+        if (d2.nodeForTest("N").via.size() != 8 || total != 112 || late != 42) { printf("last hops: %u in all, the late one %u\n", total, late); fails++; }
+    }
+    // a day's quiet: nodes, repeaters and their signal histories make room, the node whose page is open stays
+    {
+        static hz::ZeroModel m2("/tmp/hz-dash-test2");
+        static hz::Dashboard d2(m2); // (static: its pointer goes on being read)
+        lv_display_t *disp = lv_display_create(1280, 720);
+        static uint16_t buf[1280 * 40];
+        lv_display_set_buffers(disp, buf, nullptr, sizeof(buf), LV_DISPLAY_RENDER_MODE_PARTIAL);
+        lv_display_set_flush_cb(disp, [](lv_display_t *dp, const lv_area_t *, uint8_t *) { lv_display_flush_ready(dp); });
+        d2.begin(disp, "/tmp/hz-dash-test2");
+        const unsigned now = (unsigned)time(nullptr);
+        char l[300];
+        auto fill = [&](const char *pre, unsigned t) {
+            for (int i = 0; i < 3500; i++) {
+                snprintf(l, sizeof(l), "{\"t\":%u,\"type\":\"ADVERT\",\"hops\":%d,\"hs\":2,\"path\":\"%s\",\"rssi\":-90,\"snr\":1,\"name\":\"%s%d\"}", t, i % 3 ? 0 : 1, i % 3 ? "" : (std::to_string(1000 + i)).c_str(), pre, i);
+                d2.logLine(l, strlen(l), 0);
+            }
+        };
+        fill("Old", now);
+        const size_t held = d2.nodesHeld(), rings = d2.ringsHeld();
+        d2.openNodePage("Old7");
+        d2.dropQuiet(now + 3600);
+        const size_t kept = d2.nodesHeld();
+        d2.dropQuiet(now + 90000);
+        const size_t after = d2.nodesHeld(), ringsAfter = d2.ringsHeld();
+        d2.tick(5000), lv_timer_handler();
+        fill("New", now);
+        if (held != 3000 || rings != 800 || kept != 3000 || after != 1 || ringsAfter != 1 || !d2.seen("Old7").found || !d2.seen("New5").found || d2.nodesHeld() != 3000 || d2.ringsHeld() != 800) {
+            printf("quiet nodes: %zu held, %zu after an hour, %zu after a day (%zu rings), then %zu\n", held, kept, after, ringsAfter, d2.nodesHeld());
+            fails++;
+        }
+        d2.key(hz::Dashboard::K_PAGE2), d2.tick(9000), lv_timer_handler();
+    }
+    // Reach: hostile reports and names, a path as long as they come, no position, a layout rebuilt under it, the chosen
+    // packet dropping out of the log
+    {
+        static uint32_t tick = 1000;
+        lv_tick_set_cb([] { return tick; });
+        (void)!system("rm -rf /tmp/hz-dash-reach; mkdir -p /tmp/hz-dash-reach");
+        FILE *py = fopen("/tmp/hz-dash-reach/helper.py", "w");
+        fputs("import sys\n"
+              "o = sys.stdout.buffer\n"
+              "o.write(b'P\\t4\\t1\\n')\n"
+              "for i in range(400):\n"
+              "    o.write(b'R\\t%012X\\t#ff0000 Obs\\x1b[31m\\xf0\\x9f %d\\tX\\t%f\\t%f\\t%d\\t%s\\n' % (i, i, 38 + i % 7 * 10, -121 + i % 5 * 60, i % 90 - 45, b','.join(b'%02X' % (1 + (i + k) % 63) for k in range(i % 64))))\n"
+              "for i in range(1, 64): o.write(b'H\\t%02X\\t0\\t3\\t%s\\t%f\\t%f\\tAA\\n' % (i, b'\\xe2\\x80\\xae' + b'W' * 200, 89.9 - i, 179.9))\n"
+              "o.write(b'R\\tnot hex\\n\\xff\\xfe\\t\\nH\\tzz\\t1\\n')\n", py);
+        fclose(py);
+        static hz::ZeroModel mr("/tmp/hz-dash-reach");
+        mr.addLink("cap", "tcp:127.0.0.1:1");
+        for (int i = 1; i < 64; i++) { // the repeaters whose codes the paths carry, named by anyone
+            uint8_t f[1 + 32 + 3 + 64 + 32 + 16] = {0x8A, (uint8_t)i};
+            f[33] = 2, f[35] = 0xFF;
+            const std::string nm = i % 2 ? "\xF0\x9F\x9F#ff0000 \x07" + std::to_string(i) : std::string(31, 'W');
+            memcpy(f + 100, nm.data(), std::min<size_t>(32, nm.size()));
+            const int32_t la = i % 5 ? 38000000 + i * 20000 : INT32_MIN, lo = -121000000 - i * 15000;
+            memcpy(f + 136, &la, 4), memcpy(f + 140, &lo, 4);
+            mr.injectFrame(0, f, sizeof(f));
+        }
+        static hz::Reach r(mr);
+        r.helper = "/tmp/hz-dash-reach/helper.py";
+        static hz::Dashboard dr(mr);
+        dr.reach = &r;
+        lv_display_t *disp = lv_display_create(1280, 720), *was = lv_display_get_default();
+        static uint16_t buf[1280 * 40];
+        lv_display_set_buffers(disp, buf, nullptr, sizeof(buf), LV_DISPLAY_RENDER_MODE_PARTIAL);
+        lv_display_set_flush_cb(disp, [](lv_display_t *dp, const lv_area_t *, uint8_t *) { lv_display_flush_ready(dp); });
+        dr.begin(disp, "/tmp/hz-dash-reach");
+        fails += lv_display_get_default() != was;
+        auto turn = [&](uint32_t ms) { tick += ms, r.poll(tick), dr.tick(tick), lv_timer_handler(); };
+        auto has = [&](const char *t) { return dr.reachTextForTest().find(t) != std::string::npos; };
+        auto want = [&](const char *t, const char *what) { if (!has(t)) { printf("reach: %s: \"%s\" isn't in\n%s\n", what, t, dr.reachTextForTest().c_str()); fails++; } };
+        dr.openReachForTest(), turn(500);
+        want("Nothing sent yet", "an empty log"), want("No server is set", "no server");
+        // an advert goes out and comes back through 63 repeaters (and by junk)
+        r.onSent({7, 1}, 0);
+        std::vector<uint8_t> raw = {0x11, 63};
+        for (int i = 1; i < 64; i++) raw.push_back((uint8_t)i);
+        uint8_t pub[32], priv[64], sig[64], msg[38] = {};
+        const uint8_t seed[32] = {7};
+        ed25519_create_keypair(pub, priv, seed), mr.keyForTest(pub);
+        memcpy(msg, pub, 32), msg[36] = 0x81, msg[37] = 'Z';
+        ed25519_sign(sig, msg, sizeof(msg), pub, priv);
+        raw.insert(raw.end(), msg, msg + 36), raw.insert(raw.end(), sig, sig + 64), raw.insert(raw.end(), msg + 36, msg + 38);
+        for (size_t n = 0; n <= raw.size(); n++) r.onHeard(raw.data(), n, -90);
+        turn(400);
+        want("63 repeaters", "a path of 63"), want("position isn't known", "no position");
+        if (dr.reachMapForTest()->stops() != 63) { printf("reach: %d stops\n", dr.reachMapForTest()->stops()); fails++; }
+        mr.selfForTest(38680000, -121180000, 0);
+        r.setServer("a.example"), turn(400);
+        for (int i = 0; i < 100 && (r.asking() || !r.log().front().asked); i++) { // the helper's answer, in its own time
+            poll(nullptr, 0, 100);
+            turn(200);
+        }
+        turn(400);
+        if (r.log().front().info.reports.size() < 100 || dr.reachMapForTest()->shown().watchers.size() < 100) { printf("reach: %zu reports taken, \"%s\"\n", r.log().front().info.reports.size(), r.log().front().error.c_str()); fails++; }
+        dr.setKeys(true);
+        lv_obj_t *map = dr.reachMapForTest()->obj();
+        lv_area_t a;
+        lv_obj_get_coords(map, &a);
+        std::mt19937 rr(21);
+        int onStops = 0;
+        for (int i = 0; i < 5000; i++) {
+            const unsigned what = rr() % 12;
+            if (what < 7) dr.key((hz::Dashboard::Key)(rr() % 9));
+            else if (what == 7) dr.pointTo((int)(rr() % 1280), 60 + (int)(rr() % 660));
+            else if (what == 8) dr.mouseButton(rr() & 1);
+            else if (what == 9) dr.mouseWheel((int)(rr() % 9) - 4);
+            else if (what == 10 && i % 7 == 0) { // another advert, so another time and signature: the last one's bytes would be the last one again
+                memcpy(msg + 32, &i, 4), ed25519_sign(sig, msg, sizeof(msg), pub, priv);
+                memcpy(&raw[raw.size() - 102], msg, 36), memcpy(&raw[raw.size() - 66], sig, 64);
+                r.onSent({7, 1}, 0), r.onHeard(raw.data(), raw.size(), (int)(rr() % 60) - 30);
+            }
+            else if (what == 11 && i % 400 < 30) r.startTest(), r.stopTest(); // (no radio: it can't start)
+            if (!dr.keysOn()) dr.setKeys(true);
+            if (dr.pageShown() != 7) dr.openReachForTest();
+            if (dr.focusedObj() && lv_obj_has_state(dr.focusedObj(), LV_STATE_DISABLED)) { printf("keys: on a disabled button\n"); fails++; break; }
+            onStops += dr.reachMapForTest()->selected() >= 0;
+            if (i % 9 == 0) turn(rr() % 300);
+            if (i % 1000 == 500) dr.setSdr(true, 915.0, 2400000), turn(100), dr.setSdr(false, 0, 0); // built again while it shows
+        }
+        if (!onStops) { printf("reach: no stop was ever chosen\n"); fails++; }
+        dr.openReachForTest(), dr.reachTestForTest(false), turn(100);
+        // the oldest one chosen, then pushed out of the log: the newest takes its place
+        dr.reachPickForTest(r.log().back().no), turn(400);
+        for (int i = 0; i < 70; i++) r.onSent({7, 1}, 0);
+        turn(400);
+        want("NOBODY YET", "the chosen one left the log"), want("1-5 of 60", "the log's rows");
+        for (int i = 0; i < 90 && dr.scrolledForTest().first < 55; i++) dr.key(hz::Dashboard::K_PGDN);
+        want("56-60 of 60", "the log's end");
+        dr.reachTestForTest(true), turn(100);
+        want("one flood advert", "the test, before it starts");
+        lv_tick_set_cb(nullptr);
     }
     // the Insights page's data: hostile counts and names, checked against what the charts are promised
     {

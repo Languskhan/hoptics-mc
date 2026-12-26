@@ -54,6 +54,17 @@ int main() {
         fails += symlink((d + "/a").c_str(), (d + "/link").c_str()) != 0 || tvDesktop((d + "/link").c_str());
         fails += mkdir((d + "/dir").c_str(), 0700) != 0 || tvDesktop((d + "/dir").c_str());
         fails += mkfifo((d + "/fifo").c_str(), 0600) != 0 || tvDesktop((d + "/fifo").c_str());
+        // the other word: the TV handed to Hoptics (it then opens the TV without --hdmi), as strictly read
+        fails += !tvHoptics(put("h1", "hoptics", 7).c_str()) || !tvHoptics(put("h2", "hoptics\n", 8).c_str());
+        const char *noH[] = {"", "hoptic", "hopticsx", "Hoptics", "hoptics\n\n", " hoptics", "desktop\n", "hoptics\r\n",
+                             "hoptics\n........"};
+        for (const char *s : noH) {
+            const std::string name = "nh" + std::to_string(k++);
+            fails += tvHoptics(put(name.c_str(), s, strlen(s)).c_str());
+        }
+        fails += tvHoptics(put("zh", "hoptics\0", 8).c_str()) || tvDesktop((d + "/h1").c_str());
+        fails += symlink((d + "/h1").c_str(), (d + "/hlink").c_str()) != 0 || tvHoptics((d + "/hlink").c_str());
+        fails += tvHoptics((d + "/dir").c_str()) || tvHoptics((d + "/fifo").c_str()) || tvHoptics((d + "/missing").c_str());
 
         // a request for a root helper: the word exactly, replacing what was there, never through a link
         char got[32] = {};
