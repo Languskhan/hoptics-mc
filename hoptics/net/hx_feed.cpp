@@ -337,9 +337,29 @@ void base64(const uint8_t *in, int n, char *out)
 
 struct Answer {
     bool chunked = false, packed = false;
+    bool keep = false; // the server leaves the connection open after this
     int code = 0;
     long len = -1; // Content-Length, -1 when not given
 };
+
+// A lookup's connection, kept for the next one: opening a secure one takes seconds. It stands in for the feed's, which
+// waits meanwhile, and goes before the feed comes back. The feed's task only.
+struct Kept {
+    Client *c = nullptr;
+    char host[64] = ""; // what it was opened to
+    uint16_t port = 0;
+    bool tls = false;
+    uint32_t gen = 0;
+} kept;
+
+void dropKept()
+{
+    if (!kept.c)
+        return;
+    kept.c->stop();
+    delete kept.c;
+    kept.c = nullptr;
+}
 
 // connects, asks, and reads the answer's headers. list: a plain GET, of the observer list or of look (a path from
 // "/api/" on, next to the feed), else the feed itself. nullptr when that didn't work (err and st say why; a redirect
@@ -362,21 +382,29 @@ Client *request(uint32_t gen0, bool list, Answer &ans, const char *look = nullpt
         snprintf(ask + strlen(ask) - strlen("/api/observers"), sizeof(Look::path), "%s", look);
     char wsPath[sizeof(path)];
     strcpy(wsPath, path);
-    if (heap_caps_get_free_size(MALLOC_CAP_INTERNAL) < 10 * 1024) { // Bluetooth and Wi-Fi come first
+    if (!look || kept.gen != gen0 || kept.port != port || kept.tls != tls || strcmp(kept.host, host) || (kept.c && !kept.c->connected()))
+        dropKept();
+    Client *c = kept.c;
+    kept.c = nullptr;
+    bool again = c != nullptr;
+retry:
+    if (!c && heap_caps_get_free_size(MALLOC_CAP_INTERNAL) < 10 * 1024) { // Bluetooth and Wi-Fi come first
         setErr("Waiting for free memory");
         st = State::FAILED;
         memWait = true;
         return nullptr;
     }
     // the clients live on the heap: a TLS client is too big for this task's stack
-    Client *c = tls ? (Client *)new WiFiClientSecure() : (Client *)new WiFiClient();
-    if (tls) {
+    const bool fresh = !c;
+    if (fresh)
+        c = tls ? (Client *)new WiFiClientSecure() : (Client *)new WiFiClient();
+    if (fresh && tls) {
         static_cast<WiFiClientSecure *>(c)->setCACert(HOPTICS_FEED_ROOTS);
         static_cast<WiFiClientSecure *>(c)->setHandshakeTimeout(15);
     }
     st = State::CONNECTING;
     dropCode = 0;
-    if (!c->connect(host, port)) {
+    if (fresh && !c->connect(host, port)) {
         char e[64] = "Couldn't reach the server", m[48];
         if (tls && static_cast<WiFiClientSecure *>(c)->lastError(m, sizeof(m)) != 0) // mbedTLS says why (a certificate it doesn't trust...)
             snprintf(e, sizeof(e), "Secure link failed: %.40s", m);
@@ -385,14 +413,18 @@ Client *request(uint32_t gen0, bool list, Answer &ans, const char *look = nullpt
         delete c;
         return nullptr;
     }
+    if (look) {
+        strcpy(kept.host, host);
+        kept.port = port, kept.tls = tls, kept.gen = gen0;
+    }
     uint8_t key[16];
     char key64[28];
     esp_fill_random(key, sizeof(key));
     base64(key, sizeof(key), key64);
     int n = list ? snprintf(req, sizeof(req),
                             "GET %s HTTP/1.1\r\nHost: %s\r\nAccept: application/json\r\nAccept-Encoding: identity\r\n"
-                            "Connection: close\r\nUser-Agent: %s\r\n\r\n",
-                            ask, host, ua)
+                            "Connection: %s\r\nUser-Agent: %s\r\n\r\n",
+                            ask, host, look ? "keep-alive" : "close", ua)
                  : snprintf(req, sizeof(req),
                      "GET %s HTTP/1.1\r\nHost: %s\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: %s\r\n"
                      "Sec-WebSocket-Version: 13\r\nUser-Agent: %s\r\n\r\n",
@@ -406,6 +438,13 @@ Client *request(uint32_t gen0, bool list, Answer &ans, const char *look = nullpt
     for (;;) {
         uint8_t b;
         if (!readN(*c, &b, 1, gen0)) {
+            if (again && !lines && !ln && gen == gen0) { // the server had let the kept one go: once more, on a new one
+                again = false;
+                c->stop();
+                delete c;
+                c = nullptr;
+                goto retry;
+            }
             setErr("No answer from the server");
             st = State::FAILED;
             c->stop();
@@ -420,8 +459,10 @@ Client *request(uint32_t gen0, bool list, Answer &ans, const char *look = nullpt
             continue;
         }
         line[ln] = 0;
-        if (lines++ == 0)
+        if (lines++ == 0) {
             code = atoi(line + (ln > 9 ? 9 : ln));
+            ans.keep = !strncmp(line, "HTTP/1.1 ", 9);
+        }
         else if (code >= 301 && code <= 308 && !strncasecmp(line, "Location:", 9)) {
             const char *v = line + 9;
             while (*v == ' ')
@@ -452,6 +493,8 @@ Client *request(uint32_t gen0, bool list, Answer &ans, const char *look = nullpt
             }
         } else if (!strncasecmp(line, "Content-Length:", 15))
             ans.len = strtol(line + 15, nullptr, 10);
+        else if (!strncasecmp(line, "Connection:", 11))
+            ans.keep = ans.keep && !strcasestr(line + 11, "close");
         else if (!strncasecmp(line, "Transfer-Encoding:", 18))
             ans.chunked = true;
         else if (!strncasecmp(line, "Content-Encoding:", 17))
@@ -711,7 +754,7 @@ struct Body {
 };
 
 // the whole of a lookup's reply. False: why in out.why, or cut off
-bool readBody(Client &c, uint32_t gen0, const Answer &ans, Body &out)
+bool readBody(Client &c, uint32_t gen0, Answer &ans, Body &out)
 {
     static uint8_t b[1024]; // the task's own scratch
     if (ans.packed)
@@ -721,6 +764,7 @@ bool readBody(Client &c, uint32_t gen0, const Answer &ans, Body &out)
             out.why = "The reply is too large";
             return false;
         }
+        ans.keep = ans.keep && ans.len >= 0; // without a length only the close ends it
         while (ans.len < 0 || out.n < (size_t)ans.len) {
             size_t k = 1; // no length given: a byte at a time until the server closes
             if (ans.len >= 0) {
@@ -754,8 +798,10 @@ bool readBody(Client &c, uint32_t gen0, const Answer &ans, Body &out)
         }
         if (!digits)
             return false;
-        if (!len)
+        if (!len) { // and an empty line, unless there are trailers: then the connection isn't used again
+            ans.keep = ans.keep && out.n && readN(c, b, 2, gen0) && b[0] == '\r' && b[1] == '\n';
             return out.n > 0;
+        }
         while (len) {
             const size_t k = len < sizeof(b) ? len : sizeof(b);
             if (!readN(c, b, k, gen0) || !out.add(b, k))
@@ -811,8 +857,9 @@ bool lookup()
             c = request(gen0, true, ans = Answer(), path);
         if (c) {
             ok = readBody(*c, gen0, ans, body);
-            c->stop();
-            delete c;
+            kept.c = c;
+            if (!ok || !ans.keep || c->available() > 0 || heap_caps_get_free_size(MALLOC_CAP_INTERNAL) < 10 * 1024)
+                dropKept();
             if (!ok)
                 snprintf(why, sizeof(why), "%s", body.why[0] ? body.why : "The reply was cut off");
         } else if (ans.code == 404)
@@ -852,8 +899,10 @@ void task(void *)
             lookAt = millis();
             continue;
         }
-        if (!quiet && millis() - lookAt >= LOOK_QUIET_MS)
+        if (!quiet && millis() - lookAt >= LOOK_QUIET_MS) {
             quiet = true;
+            dropKept();
+        }
         if (!want || !quiet) {
             if (!want)
                 st = State::OFF;

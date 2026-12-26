@@ -273,6 +273,34 @@ int main() {
         if (strncmp(p, "/api/", 5) || strlen(p) >= sizeof(p) || strpbrk(p, " \n#") || strstr(p, "..")) fails++;
     }
   }
+  {   // chunked bodies: any split, in place; then damaged ones, which must stay inside their buffer
+    const auto run = [&](const std::string& in, size_t step, std::string& got) {
+      hxp::Dechunk d;
+      got.clear();
+      for (size_t i = 0; i < in.size(); i += step) {
+        const size_t n = std::min(step, in.size() - i);
+        std::vector<uint8_t> b(in.begin() + i, in.begin() + i + n);
+        const size_t w = d.feed(b.data(), n, b.data());
+        if (w > n) { fails++; break; }
+        got.append((const char*)b.data(), w);
+      }
+      return d;
+    };
+    std::string g;
+    const std::string ok = "5\r\nhello\r\n1;x=y\r\n!\r\n00A\r\n0123456789\r\n0\r\nX-T: 1\r\n\r\n";
+    for (size_t s = 1; s <= ok.size(); s++) { const auto d = run(ok, s, g); CHECK(d.state == hxp::Dechunk::DONE && !d.over && g == "hello!0123456789"); }
+    CHECK(run("0\r\n\r\nHTTP/1.1", 99, g).over == 8 && g.empty());
+    CHECK(run("5\r\nhel", 99, g).state == hxp::Dechunk::DATA);
+    for (const char* bad : {"\r\n", "g\r\n", "-1\r\n", "5\nhello", "12345678\r\n", "2\r\nabc\r\n", "2\r\nab\n0", ";\r\n", " 5\r\n"}) CHECK(run(bad, 3, g).state == hxp::Dechunk::BAD);
+    CHECK(run("1;" + std::string(1100, 'x'), 64, g).state == hxp::Dechunk::BAD);
+    CHECK(run("0\r\n" + std::string(1100, 'x'), 64, g).state == hxp::Dechunk::BAD);
+    for (int it = 0; it < 100000; it++) {
+      std::string a = ok;
+      for (int k = 0; k < 3; k++) a[rng() % a.size()] = "0123fF\r\n;x \xff"[rng() % 12];
+      run(a, 1 + rng() % 20, g);
+      if (g.size() > a.size()) fails++;
+    }
+  }
   printf("pure_test: %d checks, %d failed\n", checks, fails);
   return fails ? 1 : 0;
 }
