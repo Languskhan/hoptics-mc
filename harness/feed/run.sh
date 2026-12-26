@@ -42,7 +42,7 @@ for mode in region region-chunked region-close region-moved region-none region-c
   esac
 done
 g++ -std=gnu++11 -Wall -fsanitize=address,undefined -g -DARDUINO_ARCH_ESP32 -Istubs -I$N -I$H look_test.cpp stubs_impl.cpp $N/hx_feed.cpp -pthread -o $B/look
-for mode in ok chunked close cut cutchunk badchunk huge hugechunk 404 busy downgrade; do # Reach's lookups, with the feed on and off
+for mode in ok keep chunked keepchunk close cut cutchunk badchunk huge hugechunk 404 busy downgrade; do # Reach's lookups, with the feed on and off
   for feed in feed off; do
     url=ws://127.0.0.1:8765/ws; [ $mode = downgrade ] && url=wss://127.0.0.1:8765/ws
     timeout 30 python3 -u look_server.py $mode $feed > $B/server.log 2>&1 &
@@ -55,7 +55,7 @@ for mode in ok chunked close cut cutchunk badchunk huge hugechunk 404 busy downg
     grep -q "ASKED 1 SECOND 0 SCREEN 1" $B/client.log && [ "$(grep -c "^BAD 0" $B/client.log)" = 4 ] && grep -q "SCREEN 1 len=16" $B/client.log ||
       { echo "FAIL lookup $mode: a bad path was taken, or the two didn't take turns"; exit 1; }
     case $mode in
-      ok|chunked|close) grep -q "PAGE 1 .*nul=1 .*sum=$(sed -n 's/^SUM \([0-9a-f]*\).*/\1/p' $B/server.log) " $B/client.log ;;
+      ok|keep|chunked|keepchunk|close) grep -q "PAGE 1 .*nul=1 .*sum=$(sed -n 's/^SUM \([0-9a-f]*\).*/\1/p' $B/server.log) " $B/client.log ;;
       404) grep -q "PAGE -1 .*'not found'" $B/client.log ;;
       busy) grep -q "PAGE -1 .*busy" $B/client.log ;;
       huge*) grep -q "PAGE -1 .*too large" $B/client.log ;;

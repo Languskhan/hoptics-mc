@@ -20,7 +20,7 @@ print("SUM %x LEN %d" % (h, len(body)))
 c, r = accept()
 assert b"Upgrade" not in r and b"/api/traces/8f31c02a77de41b9 HTTP" in r
 L = b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n"
-if mode == "chunked":
+if mode in ("chunked", "keepchunk"):
     c.sendall(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n")
     for i in range(0, len(body), 1777): c.sendall(b"%x\r\n" % len(body[i:i + 1777]) + body[i:i + 1777] + b"\r\n")
     c.sendall(b"0\r\n\r\n")
@@ -38,5 +38,11 @@ elif mode == "404": c.sendall(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\
 elif mode == "busy": c.sendall(b"HTTP/1.1 503 Busy\r\nContent-Length: 0\r\n\r\n")
 elif mode == "downgrade": c.sendall(b"HTTP/1.1 301 Moved\r\nLocation: http://127.0.0.1:8765/api/x\r\n\r\n")
 else: c.sendall(L % len(body) + body)
-time.sleep(0.2); c.close()
-c, r = accept(); assert b"/api/observers HTTP" in r; c.sendall(L % 16 + b'{"observers":[]}'); time.sleep(0.2); c.close()
+if mode in ("keep", "keepchunk"):   # the second must come on the same connection
+    r = b""
+    while b"\r\n\r\n" not in r: r += c.recv(1024) or sys.exit("Error: it closed the connection")
+    print("KEPT:", r.decode().split("\r\n")[0])
+else:
+    time.sleep(0.2); c.close()
+    c, r = accept()
+assert b"/api/observers HTTP" in r; c.sendall(L % 16 + b'{"observers":[]}'); time.sleep(0.2); c.close()
