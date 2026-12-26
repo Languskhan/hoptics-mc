@@ -1808,7 +1808,7 @@ void App::buildChatOverlay(void)
     row(in, 4);
     chatInput = lv_textarea_create(in);
     lv_textarea_set_one_line(chatInput, true);
-    lv_textarea_set_max_length(chatInput, 140); // MeshCore's text limit
+    lv_textarea_set_max_length(chatInput, kChatText); // MeshCore's text limit
     lv_textarea_set_placeholder_text(chatInput, "Message");
     lv_obj_set_height(chatInput, 32);
     lv_obj_set_flex_grow(chatInput, 1);
@@ -2085,6 +2085,25 @@ static bool mentions(const std::string &text, const char *name)
 }
 
 // a bubble's last line: when, and the route it came by or what became of it
+// how a message of yours is doing, in words
+std::string App::sentState(const Line &l, bool dm)
+{
+    char b[64];
+    if (l.state == 4 && l.reps && l.hops > 0)
+        snprintf(b, sizeof(b), LV_SYMBOL_OK " %u repeat%s, %d obs", l.reps, l.reps == 1 ? "" : "s", l.hops);
+    else if (l.state == 4 && l.reps)
+        snprintf(b, sizeof(b), LV_SYMBOL_OK " heard %u repeat%s", l.reps, l.reps == 1 ? "" : "s");
+    else if (l.state == 4 && l.hops > 0)
+        snprintf(b, sizeof(b), LV_SYMBOL_OK " heard by %d observer%s", l.hops, l.hops == 1 ? "" : "s");
+    else
+        snprintf(b, sizeof(b), "%s", l.state == 2   ? LV_SYMBOL_OK " delivered"
+                                     : l.state == 3 ? (!dm || (!l.id && l.sentMs) ? LV_SYMBOL_CLOSE " not sent" : LV_SYMBOL_CLOSE " no reply")
+                                     : l.state == 4 ? LV_SYMBOL_OK " sent"
+                                     : l.state == 1 ? "sending..."
+                                                    : "");
+    return b;
+}
+
 void App::bubbleMeta(const Line &l, char *out, size_t n, lv_color_t &col)
 {
     std::string when = "now";
@@ -2095,19 +2114,8 @@ void App::bubbleMeta(const Line &l, char *out, size_t n, lv_color_t &col)
         when = clockText(tmv);
     } else if (l.time)
         when = ago(now, l.time);
-    if (l.mine && l.state == 4 && l.reps && l.hops > 0)
-        snprintf(out, n, "%s  " LV_SYMBOL_OK " %u repeat%s, %d obs", when.c_str(), l.reps, l.reps == 1 ? "" : "s", l.hops);
-    else if (l.mine && l.state == 4 && l.reps)
-        snprintf(out, n, "%s  " LV_SYMBOL_OK " heard %u repeat%s", when.c_str(), l.reps, l.reps == 1 ? "" : "s");
-    else if (l.mine && l.state == 4 && l.hops > 0)
-        snprintf(out, n, "%s  " LV_SYMBOL_OK " heard by %d observer%s", when.c_str(), l.hops, l.hops == 1 ? "" : "s");
-    else if (l.mine)
-        snprintf(out, n, "%s  %s", when.c_str(),
-                 l.state == 2   ? LV_SYMBOL_OK " delivered"
-                 : l.state == 3 ? (!chatKey.dm || (!l.id && l.sentMs) ? LV_SYMBOL_CLOSE " not sent" : LV_SYMBOL_CLOSE " no reply")
-                 : l.state == 4 ? LV_SYMBOL_OK " sent"
-                 : l.state == 1 ? "sending..."
-                                : "");
+    if (l.mine)
+        snprintf(out, n, "%s  %s", when.c_str(), sentState(l, chatKey.dm).c_str());
     else if (l.hops == -2)
         snprintf(out, n, "%s  " LV_SYMBOL_WIFI " via internet", when.c_str());
     else if (l.hops >= 0)
@@ -2291,8 +2299,7 @@ void App::sendFromInput(void)
     lv_textarea_set_text(chatInput, "");
     addLine(conv(chatKey).lines.back());
     if (!id)
-        toast(!m.radioUp() ? "Not sent: the radio isn't connected" : chatKey.dm && !m.contactSaved(chatKey.key) ? "Not sent: open it in Nodes and press Add contact first"
-                           : "Couldn't send: no route and the radio is busy, try again");
+        toast(whyNotSent(chatKey));
 }
 
 // a message from the web page (channels only, as the page sees only channels): JSON for the page
@@ -2393,7 +2400,14 @@ bool App::isRoom(const ConvKey &k) const
 
 uint32_t App::sendLine(const ConvKey &key, const char *t, const char *shown)
 {
-    uint32_t id = m.sendText(key, t);
+    const uint32_t id = m.sendText(key, t);
+    keepLine(key, t, shown, id);
+    return id;
+}
+
+// a line of yours goes into its chat (id 0: it couldn't be sent)
+void App::keepLine(const ConvKey &key, const char *t, const char *shown, uint32_t id)
+{
     Conv &c = conv(key);
     Line l;
     l.text = shown ? shown : t;
@@ -2408,7 +2422,28 @@ uint32_t App::sendLine(const ConvKey &key, const char *t, const char *shown)
         c.lines.erase(c.lines.begin());
     c.last = l.time;
     chatsChanged(true);
-    return id;
+}
+
+// a message typed on another screen (the Zero's TV). Nothing is kept when it can't go: the text stays in its box there
+bool App::chatSend(const ConvKey &k, const char *text, std::string &err)
+{
+    if (!text || !text[0] || strnlen(text, kChatText + 1) > kChatText)
+        return err = "Nothing sent: write 1 to 140 characters", false;
+    const uint32_t id = m.sendText(k, text);
+    if (!id)
+        return err = whyNotSent(k), false;
+    conv(k).title = convTitle(k);
+    keepLine(k, text, nullptr, id);
+    if (chatOpen && chatKey == k)
+        addLine(conv(k).lines.back()); // open on this screen too
+    dirtyChats = true;
+    return true;
+}
+
+const char *App::whyNotSent(const ConvKey &k) const
+{
+    return !m.radioUp() ? "Not sent: the radio isn't connected" : k.dm && !m.contactSaved(k.key) ? "Not sent: open it in Nodes and press Add contact first"
+                        : "Couldn't send: no route and the radio is busy, try again";
 }
 
 void App::onMessage(const Message &raw)
@@ -6719,6 +6754,8 @@ bool App::chatPeek(const ConvKey &k, size_t max, bool read, std::vector<PeekLine
             l.text = c.lines[i].text;
             l.time = c.lines[i].time;
             l.mine = c.lines[i].mine;
+            if (l.mine)
+                l.state = sentState(c.lines[i], k.dm);
             out.push_back(l);
         }
         if (read && c.unread) {

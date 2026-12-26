@@ -62,7 +62,7 @@ void Dashboard::buildTeam()
     lv_obj_t *pg = pageObj[P_TEAM];
     const int P = P_TEAM;
     tVer = tAt = 0;
-    tMapKeys = false, tPickWhat = TP_NONE;
+    tMapKeys = false, tPickWhat = TP_NONE, tBackTo = nullptr;
     if (!pg)
         return;
     tEmpty = mk(pg, fBody, MUTED, 0, 0, px(600));
@@ -82,6 +82,7 @@ void Dashboard::buildTeam()
     lv_obj_set_style_border_color(mf, lv_color_mix(CYAN, LINE, 110), 0);
     if (!tMap && trails)
         tMap.reset(new TeamMap(model, hoptics::TileMap::second(), *trails));
+    frameRing(mf);
     if (tMap) {
         TeamMap::Look k;
         k.name = fBody, k.small = fSmall, k.r = px(6), k.big = true;
@@ -197,6 +198,7 @@ void Dashboard::buildTeam()
             }
         renderTeam(true);
     });
+    tCardB[4] = button(cb, "", RED, P, [this] { teamAskDelete(); });
     tCardB[3] = button(cb, LV_SYMBOL_CLOSE, MUTED, P, [this] { teamSelect("", false); });
     // what a button under the map asks: a status, a report, a marker, or NEED HELP?
     tPick = panel(8, 330, 630, 98, CYAN);
@@ -208,7 +210,7 @@ void Dashboard::buildTeam()
     lv_obj_remove_flag(pr, LV_OBJ_FLAG_CLICKABLE);
     for (int i = 0; i < 9; i++) {
         tPickB[i] = button(pr, i == 8 ? "Cancel" : "", i == 8 ? MUTED : TEXT, P, [this, i] { teamPicked(i); });
-        lv_obj_set_size(tPickB[i], px(118), px(27));
+        lv_obj_set_size(tPickB[i], px(117), px(27)); // five in a row: all nine fit the panel
         lv_obj_center(lv_obj_get_child(tPickB[i], 0));
     }
 
@@ -271,9 +273,14 @@ void Dashboard::buildTeam()
     // the ops log
     lv_obj_t *lc = card(tBody, 672, 328, 276, 202, "TEAM LOG", VIOLET);
     for (int i = 0; i < kTeamLog; i++) {
-        tLogAt[(size_t)i] = mk(lc, fSmall, MUTED, 0, px(19 + i * 19), px(42));
-        tLog[(size_t)i] = mk(lc, fSmall, TEXT, px(44), px(19 + i * 19), px(216));
+        lv_obj_t *r = tLogRow[(size_t)i] = plain(lc, -px(4), px(18 + i * 20), px(268), px(19));
+        lv_obj_set_style_radius(r, px(4), 0);
+        tLogAt[(size_t)i] = mk(r, fSmall, MUTED, px(4), px(1), px(42));
+        tLog[(size_t)i] = mk(r, fSmall, TEXT, px(48), px(1), px(216));
+        act(r, P, [this, i] { teamLogPick(i); });
     }
+    tLogMore = mk(lc, fSmall, MUTED, px(120), px(1), px(140));
+    lv_obj_set_style_text_align(tLogMore, LV_TEXT_ALIGN_RIGHT, 0);
     // what an action came to, over the actions for a few seconds
     tNote = mk(tBody, fBody, TEXT, px(12), px(466), px(648));
     lv_obj_set_style_text_align(tNote, LV_TEXT_ALIGN_CENTER, 0);
@@ -290,11 +297,11 @@ void Dashboard::teamDid(bool ok, const std::string &okText, const char *err)
         return;
     set(tNote, ok ? okText : err && err[0] ? err : "Couldn't send");
     colour(tNote, ok ? TEXT : AMBER);
-    lv_obj_set_y(tNote, px(tPickWhat == TP_NONE ? 466 : 350)); // clear of what is being picked
     see(tNote, true);
     lv_obj_move_foreground(tNote);
     tNoteAt = lv_tick_get() | 1;
     renderTeam(true);
+    lv_obj_set_y(tNote, px(tPickWhat == TP_NONE && lv_obj_has_flag(tCard, LV_OBJ_FLAG_HIDDEN) ? 466 : 350)); // clear of a menu or a card
 }
 
 void Dashboard::teamSelect(const std::string &name, bool centre)
@@ -312,14 +319,61 @@ void Dashboard::teamSelect(const std::string &name, bool centre)
 void Dashboard::teamNext(int dir)
 {
     hx::Chasqui *c = app ? app->team() : nullptr;
-    const int n = c ? c->runnerCount() : 0;
+    const int nr = c ? c->runnerCount() : 0, n = nr + (c ? c->markCount() : 0); // the team, then the markers
     if (!n || !tMap)
         return;
     int i = -1;
-    for (int k = 0; k < n; k++)
+    for (int k = 0; k < nr; k++)
         if (tMap->selected() == c->runner(k).name)
             i = k;
-    teamSelect(c->runner(i < 0 ? 0 : (i + dir + n) % n).name, true);
+    const hx::Chasqui::Mark *was = teamMark();
+    for (int k = 0; was && k < c->markCount(); k++)
+        if (was == &c->markAt(k))
+            i = nr + k;
+    i = i < 0 ? 0 : (i + dir + n) % n;
+    if (i < nr)
+        teamSelect(c->runner(i).name, true);
+    else
+        teamPickMark(c->markAt(i - nr), true);
+}
+
+const hx::Chasqui::Mark *Dashboard::teamMark() const { return tMap ? tMap->mark() : nullptr; }
+
+void Dashboard::teamPickMark(const hx::Chasqui::Mark &k, bool centre)
+{
+    if (!tMap)
+        return;
+    tMap->selectMark(k.owner, k.id);
+    if (centre)
+        tMap->centre(k.lat, k.lon);
+    renderTeam(true);
+}
+
+void Dashboard::teamAskDelete()
+{
+    if (!teamMark())
+        return teamDid(false, "", "Pick a marker first: on the map, or its line in the team log");
+    if (tPickWhat != TP_DEL)
+        teamOpenPick(TP_DEL);
+}
+
+// a line of the log: the marker it is about, or the teammate who sent it
+void Dashboard::teamLogPick(int i)
+{
+    hx::Chasqui *c = app ? app->team() : nullptr;
+    if (!c || !tMap || tLog0 + i >= c->logCount())
+        return;
+    if (tPickWhat != TP_NONE)
+        teamOpenPick(TP_NONE);
+    const hx::Chasqui::Log &l = c->logAt(tLog0 + i);
+    if (l.id[0]) {
+        if (const auto *k = c->markFor(l.owner, l.id))
+            return teamPickMark(*k, true);
+        return teamDid(false, "", "That marker is gone from the map");
+    }
+    for (int k = 0; k < c->runnerCount(); k++)
+        if (!strncmp(l.who, c->runner(k).name, sizeof(l.who) - 1)) // (the log keeps the start of a long name)
+            return teamSelect(c->runner(k).name, true);
 }
 
 void Dashboard::teamMapClick()
@@ -333,16 +387,45 @@ void Dashboard::teamMapClick()
             teamPlace(la, lo);
         return;
     }
-    teamSelect(tMap->runnerAt(x, y), false);
+    if (tPickWhat != TP_NONE) // a click away from a menu closes it, and does nothing else
+        return teamOpenPick(TP_NONE);
+    const TeamMap::Hit h = tMap->hit(x, y);
+    if (h.mark)
+        teamPickMark(*h.mark, false);
+    else
+        teamSelect(h.runner, false);
 }
 
 void Dashboard::teamPlace(double la, double lo)
 {
     char e[96] = "";
-    const bool ok = app->team()->mark(tKind, la, lo, "", e, sizeof(e));
+    const bool ok = app->team()->mark(tKind, la, lo, tLabel.c_str(), e, sizeof(e));
     if (ok)
         teamOpenPick(TP_NONE);
-    teamDid(ok, std::string(teamMarkWord(tKind)) + " marker sent to the team", e);
+    teamDid(ok, std::string(teamMarkWord(tKind)) + " marker sent to the team. Click it to remove it", e);
+}
+
+void Dashboard::teamPickTitle()
+{
+    static const char *const T[] = {"", "Your status", "Quick report, with your position", "What kind of marker?", "", "Send NEED HELP to the whole team?", ""};
+    std::string title = T[tPickWhat];
+    if (tPickWhat == TP_PLACE) {
+        title = teamMarkWord(tKind);
+        if (keys)
+            title += tLabel.empty() ? ": type a name if you like. " : ": " + tLabel + "_   ";
+        else
+            title += ": ";
+        title += keys ? "OK puts it at the cross" : "click the map where it goes";
+    }
+    if (tPickWhat == TP_HELP) {
+        double la, lo;
+        title += app->teamPos(la, lo) ? "  With your position." : "  Without a position: no GPS fix.";
+    }
+    if (const auto *k = tPickWhat == TP_DEL ? teamMark() : nullptr) {
+        title = std::string(k->label[0] ? k->label : teamMarkWord(k->kind));
+        title = k->mine ? "Remove \"" + title + "\" from everyone's map?" : "Hide \"" + title + "\" here? Only " + k->owner + " can remove it for everyone.";
+    }
+    set(tPickT, title);
 }
 
 void Dashboard::teamOpenPick(int what)
@@ -350,18 +433,18 @@ void Dashboard::teamOpenPick(int what)
     hx::Chasqui *c = app ? app->team() : nullptr;
     if (!c)
         return;
+    const int was = tPickWhat;
     tPickWhat = what == tPickWhat ? (int)TP_NONE : what; // the same button again closes it
+    if (was == TP_NONE)
+        tBackTo = focused;
+    if (tPickWhat == TP_PLACE)
+        tLabel.clear();
     if (tMap)
         tMap->cross(tMapKeys || tPickWhat == TP_PLACE);
-    static const char *const T[] = {"", "Your status", "Quick report, with your position", "What kind of marker?", "", "Send NEED HELP to the whole team?"};
-    std::string title = T[tPickWhat];
-    if (tPickWhat == TP_PLACE)
-        title = std::string("Click the map where it goes: ") + teamMarkWord(tKind);
-    if (tPickWhat == TP_HELP) {
-        double la, lo;
-        title += app->teamPos(la, lo) ? "  With your position." : "  Without a position: no GPS fix.";
-    }
-    set(tPickT, title);
+    teamPickTitle();
+    const bool low = tPickWhat == TP_PLACE || tPickWhat == TP_DEL || tPickWhat == TP_HELP; // one row: more of the map shows
+    lv_obj_set_y(tPick, px(low ? 361 : 330));
+    lv_obj_set_height(tPick, px(low ? 67 : 98));
     for (int i = 0; i < 8; i++) {
         const char *t = "";
         if (tPickWhat == TP_STATUS && i < CHQ_LABELS && c->stOffered(CHQ_LABEL_ST[i]))
@@ -372,10 +455,13 @@ void Dashboard::teamOpenPick(int what)
             t = teamMarkWord(i);
         else if (tPickWhat == TP_HELP && i == 0)
             t = "Send NEED HELP";
+        else if (tPickWhat == TP_DEL && i == 0)
+            t = teamMark() && teamMark()->mine ? "Remove" : "Hide here";
         set(lv_obj_get_child(tPickB[i], 0), t);
-        lv_obj_set_style_text_color(tPickB[i], tPickWhat == TP_HELP ? RED : tPickWhat == TP_STATUS && i < CHQ_LABELS ? teamColor(CHQ_LABEL_ST[i]) : TEXT, 0);
+        lv_obj_set_style_text_color(tPickB[i], tPickWhat == TP_HELP || tPickWhat == TP_DEL ? RED : tPickWhat == TP_STATUS && i < CHQ_LABELS ? teamColor(CHQ_LABEL_ST[i]) : TEXT, 0);
         see(tPickB[i], t[0] != 0);
     }
+    const bool inMenu = std::find(tPickB, tPickB + 9, focused) != tPickB + 9;
     see(tPick, tPickWhat != TP_NONE);
     lv_obj_move_foreground(tPick);
     renderTeam(true);
@@ -389,6 +475,8 @@ void Dashboard::teamOpenPick(int what)
                 focus(tPickB[i]);
                 break;
             }
+    } else if (keys && tPickWhat == TP_NONE && inMenu) { // closed: back to where it was
+        focus(tBackTo && lv_obj_is_visible(tBackTo) ? tBackTo : tMap ? tMap->obj() : nullptr);
     }
 }
 
@@ -410,6 +498,15 @@ void Dashboard::teamPicked(int i)
     else if (what == TP_MARK) {
         tKind = i;
         return teamOpenPick(TP_PLACE);
+    } else if (what == TP_DEL) {
+        const hx::Chasqui::Mark *k = teamMark();
+        if (!k) {
+            teamOpenPick(TP_NONE);
+            return teamDid(false, "", "That marker is gone already");
+        }
+        t = std::string(k->label[0] ? k->label : teamMarkWord(k->kind)) + (k->mine ? " removed from everyone's map" : " hidden here");
+        const hx::Chasqui::Mark m = *k;
+        ok = m.mine ? c->unmark(m.id, e, sizeof(e)) : c->hideMark(m.owner, m.id);
     } else if (what == TP_HELP)
         ok = c->help("", e, sizeof(e)), t = "NEED HELP sent. Set OK when you're safe.";
     if (ok)
@@ -419,11 +516,26 @@ void Dashboard::teamPicked(int i)
 
 bool Dashboard::teamKey(Key k)
 {
+    if (k == K_DEL) { // a marker away: the one its log line is highlighted for, else the one chosen
+        hx::Chasqui *c = app ? app->team() : nullptr;
+        if (!c || !c->on() || !tMap || (tPickWhat != TP_NONE && tPickWhat != TP_DEL))
+            return true;
+        for (int i = 0; tPickWhat == TP_NONE && i < kTeamLog && tLog0 + i < c->logCount(); i++)
+            if (focused == tLogRow[(size_t)i])
+                if (const auto *m = c->markFor(c->logAt(tLog0 + i).owner, c->logAt(tLog0 + i).id))
+                    teamPickMark(*m, true);
+        teamAskDelete();
+        return true;
+    }
     if (!tMap || !tMapKeys || focused != tMap->obj()) {
         if (tMapKeys) // the highlight went elsewhere: so do the keys
             tMapKeys = false, tMap->cross(tPickWhat == TP_PLACE);
         if (k == K_BACK && tPickWhat != TP_NONE) {
             teamOpenPick(TP_NONE);
+            return true;
+        }
+        if (k == K_BACK && tMap && (teamMark() || !tMap->selected().empty())) { // then what was chosen
+            teamSelect("", false);
             return true;
         }
         return false;
@@ -513,17 +625,22 @@ void Dashboard::renderTeam(bool force)
     }
     snprintf(b, sizeof(b), n > kTeamRows ? "%d-%d of %d" : "", tFirst + 1, tFirst + kTeamRows, n);
     set(tMore, b);
-    // the log
+    // the log: a line whose marker is still on the map is violet, like the marker
+    const int nl = c->logCount();
+    tLog0 = std::max(0, std::min(tLog0, nl - kTeamLog));
     for (int i = 0; i < kTeamLog; i++) {
-        const bool have = i < c->logCount();
+        const bool have = tLog0 + i < nl;
         if (have) {
-            const auto &l = c->logAt(i);
+            const auto &l = c->logAt(tLog0 + i);
             set(tLogAt[(size_t)i], teamAge(l.ms));
-            set(tLog[(size_t)i], std::string(l.who) + ": " + l.text);
-            colour(tLog[(size_t)i], l.kind == hx::Chasqui::LG_HELP ? RED : TEXT);
+            const hx::Chasqui::Mark *k = c->markFor(l.owner, l.id); // still there: by its name, not where it is
+            set(tLog[(size_t)i], std::string(l.who) + ": " + (k ? teamMarkWord(k->kind) + std::string(k->label[0] ? ", " : "") + k->label : std::string(l.text)));
+            colour(tLog[(size_t)i], l.kind == hx::Chasqui::LG_HELP ? RED : k ? VIOLET : TEXT);
         }
-        see(tLogAt[(size_t)i], have), see(tLog[(size_t)i], have);
+        see(tLogRow[(size_t)i], have);
     }
+    snprintf(b, sizeof(b), nl > kTeamLog ? "%d-%d of %d" : "", tLog0 + 1, tLog0 + kTeamLog, nl);
+    set(tLogMore, b);
     // the banner: someone needs help; else your own call, and who answered; else a roll call to answer
     const hx::Chasqui::Runner *h = nullptr;
     for (int i = 0; i < n && !h; i++) // the first who nobody here has dealt with
@@ -557,8 +674,22 @@ void Dashboard::renderTeam(bool force)
     for (int i = 0; tMap && i < n; i++)
         if (tMap->selected() == c->runner(i).name)
             u = &c->runner(i);
-    see(tCard, u && tPickWhat == TP_NONE);
-    if (u) {
+    const hx::Chasqui::Mark *mark = teamMark();
+    if (tPickWhat == TP_DEL && !mark) { // its owner took it away meanwhile
+        tPickWhat = TP_NONE;
+        see(tPick, false);
+    }
+    see(tCard, (u || mark) && tPickWhat == TP_NONE);
+    see(tCardB[4], mark != nullptr);
+    if (mark) {
+        const std::string wh = teamWhere(*app, mark->lat, mark->lon), age = teamAge(mark->ms);
+        set(tCardT, std::string(teamMarkWord(mark->kind)) + (mark->label[0] ? ": " + std::string(mark->label) : ""));
+        colour(tCardT, VIOLET);
+        set(tCardS, (mark->mine ? std::string("Yours") : "From " + std::string(mark->owner)) + (wh.empty() ? "" : "   " + wh) + (age == "now" ? "   placed now" : "   placed " + age + " ago"));
+        set(lv_obj_get_child(tCardB[4], 0), mark->mine ? LV_SYMBOL_TRASH "  Remove  (Del)" : LV_SYMBOL_TRASH "  Hide here  (Del)");
+        for (int i = 0; i < 3; i++)
+            see(tCardB[i], false);
+    } else if (u) {
         set(tCardT, std::string(u->name) + "   " + c->stName(u->st));
         colour(tCardT, teamColor(u->st));
         const std::string wh = u->hasPos ? teamWhere(*app, u->lat, u->lon) : "no position", age = teamAge(u->seenMs);

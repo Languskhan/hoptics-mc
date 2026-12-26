@@ -92,7 +92,9 @@ Click the unread tab and the Messages page opens on the newest unread chat. Clic
 only the nodes first heard in the last hour (the New filter).
 Messages (a tab in the header too): your chats down the left, newest first, and the chosen one's latest lines on
 the right. Click a chat to read it; showing it marks it read on the Zero too. Message text shows on the TV, so
-anyone in the room can read it. "Reply on the Zero" opens the chat on the Zero, with the keys, to type an answer.
+anyone in the room can read it. To write, click the box under the conversation and type on any keyboard; Enter sends
+(up to 140 characters). With the keys already on the TV (ctrl+T) just start typing. A half-written message stays with
+its own chat, and one that can't be sent stays in the box and says why. "Reply on the Zero" opens the chat there instead.
 
 Insights (a tab in the header): two views of three charts each, Mesh and Radio (the buttons next to the title),
 updated every 5 seconds. Mesh:
@@ -155,7 +157,10 @@ command post, as the P4 Console is) or joins one with its name and code. ctrl+G 
   H NEED HELP: a tap asks first, held for 1.5 seconds it goes at once
   O the command post (ops): call the roll, ask again those who haven't answered, status names, quick reports
 The TV has it as the Team tab: drag the map, wheel to zoom, click a teammate; the list, the log and every action are
-beside it. A call for help shows over the map until someone deals with it. All of it: docs/CHASQUI.md on GitHub.
+beside it. A call for help shows over the map until someone deals with it.
+To take a marker away on the TV: click it on the map or its line in the team log (violet while it is still there), then
+Remove, or press Delete. Yours comes off everyone's map; a teammate's is only hidden on this Zero, as only they can
+remove it for everyone. With the keys on the TV you can type a name for a marker before OK places it. All of it: docs/CHASQUI.md on GitHub.
 
 Using the TV: the dashboard has five pages, Deck (the overview), Nodes (every node heard in 24 hours), Messages,
 Insights and Team, each node has its own page, and every chart opens its packets (Packets, above). Plug a USB mouse into the Zero (or use a Bluetooth one already paired) and click anything: a
@@ -166,13 +171,15 @@ on the Deck, gives them back. A USB or Bluetooth keyboard works the same way. Wi
   arrows               move the highlight (on a chart: pick a point)
   OK / Enter / Space   open or press the highlighted thing
   ESC / Backspace      back (clears a picked point first)
-  Tab                  Deck and Nodes in turn          PgUp / PgDn   page through the Nodes list
+  Tab                  the next control                PgUp / PgDn   page through a list, or zoom a map
+  letters              write a message (Messages), or name a marker being placed (Team)
+  Delete               the marker chosen, or the letter after the cursor
   F1 / F2              Deck / Nodes
 Other ctrl shortcuts (ctrl+D, ctrl+P, ...) still work while the TV has the keys.
 The Nodes page: show All, MeshCore or Meshtastic; sort by Recent, Most heard, Strongest or Name. Zero-hop advert
 and Flood advert are there too (a flood needs a second click within 5 seconds, as it crosses the whole mesh).
 A node's page: its signal over 24 hours (RSSI and SNR per quarter hour), how it reaches you (MeshCore: direct or
-through which repeater; Meshtastic: how many hops), its details, and actions: open it or message it on the Zero,
+through which repeater; Meshtastic: how many hops), its details, and actions: message it, open it on the Zero,
 or reset a MeshCore path.
 
 The TV and the Pi desktop: with --hdmi, the TV is Hoptics' from boot and the Pi desktop isn't started, which also

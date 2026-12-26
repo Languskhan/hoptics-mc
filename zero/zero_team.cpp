@@ -183,7 +183,7 @@ void TeamPage::draw()
     case MARK: menu("Marker, at the cross on the map", VIOLET, 2, true); break;
     case LIST: menu("Teammates", CYAN, 1, false); break;
     case WHO: menu(map.selected().c_str(), CYAN, 1, true); break;
-    case MARKS: menu("Markers   Enter: show   X: remove yours", VIOLET, 1, false); break;
+    case MARKS: menu("Markers   Enter: show   X: remove", VIOLET, 1, false); break;
     case LOG: menu("Team log", CYAN, 1, false); break;
     case POST: menu("Command post", AMBER, 1, true); break;
     case NAMES: menu("Status names   Enter: change", CYAN, 1, false); break;
@@ -359,9 +359,13 @@ bool TeamPage::key(uint32_t k)
             pick(items[(size_t)at].id);
         } else if ((k == 'x' || k == 'X') && mode == MARKS && at < n) {
             char err[96] = "";
-            const std::string id = c->markAt(items[(size_t)at].id).id;
-            const bool mine = c->markAt(items[(size_t)at].id).mine;
-            say(mine && c->unmark(id.c_str(), err, sizeof(err)), "Marker removed", mine ? err : "Only markers you placed can be removed");
+            if (items[(size_t)at].id >= c->markCount())
+                return draw(), true; // gone since it was listed
+            const hx::Chasqui::Mark k = c->markAt(items[(size_t)at].id);
+            if (k.mine)
+                say(c->unmark(k.id, err, sizeof(err)), "Marker removed for the whole team", err);
+            else
+                say(c->hideMark(k.owner, k.id), "Hidden on this Zero. Only its owner can remove it for everyone", "That marker is gone");
             draw();
         }
         return true;

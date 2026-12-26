@@ -55,13 +55,18 @@ class Dashboard
     bool logLine(const char *line, size_t n, uint32_t since);     // for tests: one packet-log line, as read back
 
     // ---- controls ----
-    enum Key { K_UP, K_DOWN, K_LEFT, K_RIGHT, K_OK, K_BACK, K_TAB, K_PGUP, K_PGDN, K_PAGE1, K_PAGE2 };
+    enum Key { K_UP, K_DOWN, K_LEFT, K_RIGHT, K_OK, K_BACK, K_TAB, K_PGUP, K_PGDN, K_PAGE1, K_PAGE2, K_DEL, K_HOME, K_END };
     void key(Key k);                 // while the TV has the keys
+    // typing, while the TV has the keys: a character for the box on the page shown (a message, a marker's name). False:
+    // nothing takes it, so a space is OK and backspace goes back, as everywhere else. '\b' takes the last one away
+    bool type(char c);
+    bool typing() const;             // the page has such a box
     bool keysOn() const { return keys; }
     void setKeys(bool on);           // ctrl+T; the header says who has them
     std::function<void(bool)> keysChanged; // so the Zero's screen can say so too
     void mouseMove(int dx, int dy);  // relative, in the mouse's own counts
     void mouseButton(bool down);
+    void mouseCancel();              // its button is up again, without a click (unplugged while held)
     void mouseWheel(int clicks);     // scrolls the list under the pointer (Nodes pages)
     void pointTo(int x, int y);      // absolute (tests, and pointers that report a position)
     // actions that happen on the Zero's own screen (main wires them to the app)
@@ -80,10 +85,14 @@ class Dashboard
         std::string from, text;
         uint32_t t = 0;
         bool mine = false;
+        std::string state = {}; // yours: "delivered", "not sent"
     };
     std::function<std::vector<ChatItem>(size_t max)> chats; // newest first
     // a chat's newest lines, oldest first; read: shown on the TV, so its unread count clears. False: no such chat
     std::function<bool(const hx::ConvKey &k, size_t max, bool read, std::vector<ChatLine> &out)> chatLines;
+    // sends what was typed on the TV; false and err says why (the text then stays in its box)
+    std::function<bool(const hx::ConvKey &k, const std::string &text, std::string &err)> sendChat;
+    static constexpr size_t kTextMax = 140; // as the Zero's own box
     // the Chasqui team (set by main before begin()): its engine, shared with the Zero's own screen, and its trails
     hx::App *app = nullptr;
     TeamTrails *trails = nullptr;
@@ -310,6 +319,9 @@ class Dashboard
     void nodeRows(uint32_t now);
     void act(lv_obj_t *o, int pg, std::function<void()> f); // clickable, focusable, on page pg (-1: the header)
     void focus(lv_obj_t *o);
+    void ring(lv_obj_t *o, bool on);     // the highlight's ring; a map's goes round its frame (it fills it, so its own is cut off)
+    void frameRing(lv_obj_t *frame);     // a map's frame can show it
+    lv_obj_t *under(int x, int y) const; // the control seen at a point, null none
     void moveFocus(int dx, int dy);
     void stepFocus(int dir);
     // of boxes, the nearest one from the box at in a direction (moveFocus()'s way of choosing); -1 none
@@ -383,10 +395,21 @@ class Dashboard
     std::array<lv_obj_t *, kChatRows> mRow{};
     std::array<lv_obj_t *, kMsgLines> mLine{};
     lv_obj_t *mTitle = nullptr, *mSub = nullptr, *mEmpty = nullptr, *mReply = nullptr;
+    // writing: the box under the conversation. A half-written message stays with its own chat
+    lv_obj_t *mInput = nullptr, *mSend = nullptr, *mHint = nullptr;
+    hx::ConvKey mDraftFor;
+    bool mDraftSet = false, mNew = false;     // mNew: a chat opened from the Node page, with nothing in it yet
+    std::string mNewTitle, mSaid;             // mSaid: why the last one wasn't sent
+    std::vector<std::pair<std::string, std::string>> mDrafts; // by chat, the oldest first
+    void openChatHere(const hx::ConvKey &k, const std::string &title);
+    void msgKeep();                           // the box's text is put by, for its chat
+    void msgDraft();                          // the box gets the shown chat's own text
+    void msgSend();
+    void msgHint();
     std::string mSig; // what the page last showed: drawn again only when it changes
     // the Team page (zero_dash_team.cpp)
     static constexpr int kTeamRows = 7, kTeamLog = 8;
-    enum TeamPick { TP_NONE, TP_STATUS, TP_REPORT, TP_MARK, TP_PLACE, TP_HELP };
+    enum TeamPick { TP_NONE, TP_STATUS, TP_REPORT, TP_MARK, TP_PLACE, TP_HELP, TP_DEL };
     void buildTeam();
     void renderTeam(bool force);
     void teamTick(uint32_t ms);
@@ -397,6 +420,11 @@ class Dashboard
     void teamNext(int dir);
     void teamSelect(const std::string &name, bool centre);
     void teamPlace(double la, double lo);
+    void teamPickTitle();
+    const hx::Chasqui::Mark *teamMark() const;       // the marker chosen, null none (or gone)
+    void teamPickMark(const hx::Chasqui::Mark &k, bool centre);
+    void teamAskDelete();                            // the marker chosen: take it away?
+    void teamLogPick(int i);                         // a line of the log: its marker, or who sent it
     void teamDid(bool ok, const std::string &okText, const char *err);
     std::unique_ptr<TeamMap> tMap;
     lv_obj_t *tEmpty = nullptr, *tBody = nullptr, *tTitle = nullptr, *tNote = nullptr, *tMore = nullptr;
@@ -407,9 +435,13 @@ class Dashboard
     std::vector<std::string> tNames; // the teammate each row shows
     std::array<lv_obj_t *, kTeamLog> tLog{}, tLogAt{};
     lv_obj_t *tAlarm = nullptr, *tAlarmT = nullptr, *tAlarmS = nullptr, *tAlarmB[4] = {};
-    lv_obj_t *tCard = nullptr, *tCardT = nullptr, *tCardS = nullptr, *tCardB[4] = {};
+    lv_obj_t *tCard = nullptr, *tCardT = nullptr, *tCardS = nullptr, *tCardB[5] = {};
     lv_obj_t *tPick = nullptr, *tPickT = nullptr, *tPickB[9] = {}, *tRoll = nullptr, *tAgain = nullptr, *tHelp = nullptr;
     int tPickWhat = TP_NONE, tKind = 0, tFirst = 0, tMoved = 0;
+    std::array<lv_obj_t *, kTeamLog> tLogRow{};
+    lv_obj_t *tLogMore = nullptr, *tBackTo = nullptr; // tBackTo: where the highlight was before a menu opened
+    int tLog0 = 0;
+    std::string tLabel;         // the name typed for the marker being placed
     bool tMapKeys = false;      // OK on the map: the arrows move it until ESC
     std::string tAlarmFor;      // the call for help on the banner
     uint32_t tAlarmGone = 0;    // the call it was closed at (Chasqui::helpCount())

@@ -274,6 +274,7 @@ void Dashboard::build(bool split)
     lv_display_t *prev = lv_display_get_default();
     lv_display_set_default(disp);
     lv_obj_t *old = scr;
+    msgKeep(); // a half-written message outlives the layout
     oldActions.swap(actions); // the old screen's controls keep theirs until it is deleted, below
     actions.clear();
     for (auto &f : focusable)

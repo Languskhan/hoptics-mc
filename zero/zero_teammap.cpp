@@ -124,10 +124,10 @@ void TeamMap::fit()
     fitTo(b, 15);
 }
 
-std::string TeamMap::runnerAt(int x, int y) const
+TeamMap::Hit TeamMap::hit(int x, int y) const
 {
     hx::Chasqui *c = app ? app->team() : nullptr;
-    std::string best;
+    Hit best;
     int bestD = (look.r * 3) * (look.r * 3);
     for (int i = 0; fitted() && c && i < c->runnerCount(); i++) {
         const auto &u = c->runner(i);
@@ -136,7 +136,17 @@ std::string TeamMap::runnerAt(int x, int y) const
             continue;
         const int d = (px - x) * (px - x) + (py - y) * (py - y);
         if (d < bestD)
-            bestD = d, best = u.name;
+            bestD = d, best.runner = u.name;
+    }
+    for (int i = 0; fitted() && c && i < c->markCount(); i++) {
+        const auto &k = c->markAt(i);
+        int px, py;
+        if (!xy(k.lat, k.lon, px, py))
+            continue;
+        py -= 3 * look.r / 2; // the diamond stands on its place: its middle is above it
+        const int d = (px - x) * (px - x) + (py - y) * (py - y);
+        if (d < bestD)
+            bestD = d, best.runner.clear(), best.mark = &k;
     }
     return best;
 }
@@ -201,14 +211,17 @@ void TeamMap::paint(lv_layer_t *layer, const lv_area_t &a, bool streets)
         lv_draw_triangle_dsc_t d;
         lv_draw_triangle_dsc_init(&d);
         d.color = col, d.opa = LV_OPA_COVER;
+        const bool on = markOwner == k.owner && markId == k.id;
+        if (on)
+            ring(layer, a, x, y - 3 * r / 2, r * 2 + 2, look.big ? 4 : 2, TEXT, LV_OPA_COVER);
         const int m = r, X = a.x1 + x, Y = a.y1 + y; // a diamond standing on its place
         d.p[0].x = X, d.p[0].y = Y - 3 * m, d.p[1].x = X - m, d.p[1].y = Y - 3 * m / 2, d.p[2].x = X + m, d.p[2].y = Y - 3 * m / 2;
         lv_draw_triangle(layer, &d);
         d.p[0].y = Y;
         lv_draw_triangle(layer, &d);
         taken.push_back({x - m, y - 3 * m, x + m, y});
-        if (look.big || crossOn)
-            names.push_back({x, y - 3 * m / 2, m + 5, k.label[0] ? k.label : teamMarkWord(k.kind), col, false, look.small});
+        if (look.big || crossOn || on)
+            names.push_back({x, y - 3 * m / 2, m + 5, k.label[0] ? k.label : teamMarkWord(k.kind), on ? TEXT : col, on, look.small});
     }
     for (int i = c->runnerCount() - 1; i >= 0; i--) { // HELP last, so on top
         const auto &u = c->runner(i);

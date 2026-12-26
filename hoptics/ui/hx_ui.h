@@ -113,7 +113,12 @@ class App : public Ui
         std::string from, text;
         uint32_t time = 0;
         bool mine = false;
+        std::string state; // yours: "sending...", "delivered"
     };
+    // sends a message written there; false and err says why. The chat needn't exist yet
+    static constexpr size_t kChatText = 140; // MeshCore's text limit
+    bool chatSend(const ConvKey &k, const char *text, std::string &err);
+    std::string chatTitleOf(const ConvKey &k) { return convTitle(k); }
     bool chatPeek(const ConvKey &k, size_t max, bool read, std::vector<PeekLine> &out);
     // a firmware update came in from the web page: asks on the screen before it is installed (Model::updateAnswer)
     void askUpdate(unsigned kb);
@@ -450,6 +455,9 @@ class App : public Ui
     void sendFromInput(void);
     // sends, and adds it to the conversation (shown: the text the chat shows instead, for a Chasqui line)
     uint32_t sendLine(const ConvKey &key, const char *text, const char *shown = nullptr);
+    void keepLine(const ConvKey &key, const char *text, const char *shown, uint32_t id);
+    const char *whyNotSent(const ConvKey &k) const;
+    static std::string sentState(const Line &l, bool dm);
     void openNode(const uint8_t key[6]);
     void closeNode(void);
     void nodeTelemetry(void); // ask the open node page's node for its telemetry
