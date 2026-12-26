@@ -506,6 +506,9 @@ class App : public Ui
     void pinOnMap(void);
     void pinPickEnd(bool set);
     void pinTyped(void);
+    void buildPinTop(lv_obj_t *c);
+    lv_obj_t *chanKeyRow = nullptr, *chanKeyBtn = nullptr; // the private channel's key: shown when asked for
+    void chanKeyShow(bool on);
     bool pinSet(int32_t lat, int32_t lon);
     void mapPacket(const Packet &pk);
     void mapDraw(lv_event_t *e);

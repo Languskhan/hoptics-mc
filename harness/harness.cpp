@@ -590,6 +590,9 @@ struct HarnessAccess {
         lv_textarea_set_text(a.chanKeyIn, key);
         lv_obj_send_event(a.chanJoin, LV_EVENT_CLICKED, nullptr);
     }
+    static bool chanKeyShown(App &a) { return !lv_obj_has_flag(a.chanKeyRow, LV_OBJ_FLAG_HIDDEN); }
+    static void chanKeyPress(App &a) { lv_obj_send_event(a.chanKeyBtn, LV_EVENT_CLICKED, nullptr); }
+    static std::string pinSays(App &a) { return lv_label_get_text(a.pinInfo); }
     static std::string chanKeyField(App &a) { return lv_textarea_get_text(a.chanKeyIn); }
     static std::string toastText(App &a) { return lv_label_get_text(a.toastLbl); }
     static lv_obj_t *chanRow(App &a, const char *has) // the row that says so, or null
@@ -1190,6 +1193,7 @@ int main(int argc, char **argv)
         using HA = hx::HarnessAccess;
 #define PIN(c) do { if (!(c)) { printf("FAIL position: %s (toast: %s)\n", #c, HA::toastText(app).c_str()); return 1; } } while (0)
         HA::openLocation(app);
+        PIN(HA::pinSays(app).find("from the GPS") != std::string::npos);
         for (const char *bad : {"", "38.5", "91, 10", "10, 181", "0, 0", "38.5, -121.4, 7", "--1, 2", "1..2, 3", ",", "-"})
             HA::pinType(app, bad);
         PIN(!model.pinOn);
@@ -1198,7 +1202,10 @@ int main(int argc, char **argv)
         HA::pinType(app, "-33.5 151.25"); // a space will do
         PIN(model.pinLa == -33500000 && model.pinLo == 151250000);
         HA::pinType(app, "38.58160, -121.49440");
+        PIN(HA::pinSays(app).find("you chose\n38.58160") != std::string::npos);
         pump(4500);
+        HA::openLocation(app);
+        shot("20i1_position_top");
         HA::pinShow(app);
         shot("20i_position");
         HA::pinOnMap(app);
@@ -1310,6 +1317,12 @@ int main(int argc, char **argv)
         CHAN(HA::tab(app) == hx::App::T_MORE && HA::sec(app) == hx::App::M_MESSAGES);
         shot("20d_channels");
         const size_t n = model.channels.size();
+        CHAN(!HA::chanKeyShown(app)); // the key's field only when asked for
+        HA::chanKeyPress(app);
+        CHAN(HA::chanKeyShown(app));
+        shot("20d2_channel_key");
+        HA::chanKeyPress(app);
+        CHAN(!HA::chanKeyShown(app));
         HA::chanJoin(app, "", "");
         HA::chanJoin(app, "Bad Name", "");
         HA::chanJoin(app, "camp", "12ab"); // a key cut short
@@ -1334,7 +1347,7 @@ int main(int argc, char **argv)
         app.onMessage(mm); // a late one for the empty slot
         HA::chanJoin(app, "camp", "00112233445566778899AABBccddeeff");
         CHAN(model.channels.size() == n + 1 && model.channels.back().index == slot && HA::convLines(app, slot) == 0);
-        CHAN(HA::chanKeyField(app).empty() && model.teamKey[10] == 0xAA && model.teamKey[15] == 0xFF);
+        CHAN(!HA::chanKeyShown(app) && HA::chanKeyField(app).empty() && model.teamKey[10] == 0xAA && model.teamKey[15] == 0xFF);
         lv_obj_send_event(HA::chanRow(app, "Leave #camp"), LV_EVENT_CLICKED, nullptr);
         lv_obj_send_event(HA::chanRow(app, "Press again to leave"), LV_EVENT_CLICKED, nullptr);
         CHAN(model.channels.size() == n);

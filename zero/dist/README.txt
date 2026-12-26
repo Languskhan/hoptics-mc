@@ -221,7 +221,8 @@ Field flasher: copy Hoptics .factory.bin builds (from the Hoptics download page)
 Plug the board into the Zero's USB, press ctrl+F, pick the build, OK, then OK again to flash. The radios Hoptics is
 using are never offered. Needs esptool (sudo apt install esptool).
 
-QR scan: needs the camera and sudo apt install rpicam-apps zbar-tools. Nothing is added until you press OK.
+QR scan: needs the camera, and two programs (rpicam-apps, zbar-tools). If they're missing, ctrl+S offers to install them.
+Nothing is added to your contacts or channels until you press OK.
 
 RTL-SDR waterfall: nothing to install. Hoptics brings its own rtl_sdr, built from the RTL-SDR Blog drivers, so the
 RTL-SDR Blog V3, V4 and V4 Lite work (Debian's rtl-sdr 0.6 can't tune the V4), as do Nooelec NESDR, generic RTL2832U

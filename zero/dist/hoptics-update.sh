@@ -1,11 +1,13 @@
 #!/bin/sh
 # Hoptics Zero updater (MIT licence). Runs as root, started by hoptics-update.path when Hoptics Zero (an unprivileged
-# user) writes "check" or "install" to /var/lib/hoptics-zero/update-request. That one word is all it takes from the
+# user) writes "check", "install" or "tools" to /var/lib/hoptics-zero/update-request. That one word is all it takes from the
 # app: what to download, the checks and the install are all decided here.
 #   check:   is the published Hoptics Zero newer than the one installed?
 #   install: download it over HTTPS, check its SHA-256 against the published one, check every name in the archive,
 #            keep the running programs in /usr/local/lib/hoptics-zero/previous, then run its installer (which keeps
 #            settings, data and the radio's identity, and restarts Hoptics).
+#   tools:   the QR scan's two programs, rpicam-apps and zbar-tools, from the system's own package sources. Those two
+#            names are fixed here. Its status goes to tools-status, next to the other one.
 # The status goes to /var/lib/hoptics-update/status (root's own folder; the app only reads it).
 set -eu
 umask 022
@@ -20,7 +22,25 @@ if [ -f "$REQ" ] && [ ! -L "$REQ" ]; then
   word=$(head -c 16 "$REQ" | tr -cd 'a-z')
 fi
 rm -f "$REQ"
-case "$word" in check|install) ;; *) exit 0 ;; esac
+case "$word" in check|install|tools) ;; *) exit 0 ;; esac
+
+if [ "$word" = tools ]; then
+  tsay() { # replaced whole, as the other status
+    printf '%s\n' "$@" > "$OUT/tools.tmp"
+    chmod 0644 "$OUT/tools.tmp"
+    mv -f "$OUT/tools.tmp" "$OUT/tools-status"
+  }
+  tsay state=installing
+  export DEBIAN_FRONTEND=noninteractive
+  # a fresh system's package lists can be empty or stale. Nothing is ever removed, and nothing is asked
+  apt-get update -q -o DPkg::Lock::Timeout=120 < /dev/null > /dev/null 2>&1 || true
+  if apt-get install -y -q --no-install-recommends --no-remove -o DPkg::Lock::Timeout=120 rpicam-apps zbar-tools < /dev/null; then
+    tsay state=done
+  else
+    tsay state=error "msg=Couldn't install them (no internet?)."
+  fi
+  exit 0
+fi
 
 CUR=$(head -c 32 "$LIB/version" 2>/dev/null | tr -cd '0-9A-Za-z.+-' || true)
 [ -n "$CUR" ] || CUR=0

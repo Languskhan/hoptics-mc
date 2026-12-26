@@ -189,6 +189,39 @@ int main()
         re.setServer("");
         page.open();
     }
+    // Delete in the team log takes the line's marker away, on the second press only
+    {
+        page.close();
+        page.open();
+        const int had = c.markCount();
+        in("Base", "^M q1z HAZ 38.5,-121.5 Washout");
+        turn(100);
+        CHECK(c.markCount() == had + 1 && c.markFor("Base", "q1z"));
+        page.key('g'); // the newest line is the marker's
+        page.key(hx::K_BKSP);
+        CHECK(c.markFor("Base", "q1z") && page.isOpen()); // asked first
+        page.key(hx::K_DOWN), page.key(hx::K_UP);
+        page.key(hx::K_BKSP);
+        CHECK(c.markFor("Base", "q1z")); // another key in between: asked again
+        page.key(hx::K_BKSP);
+        CHECK(!c.markFor("Base", "q1z") && c.markCount() == had);
+        page.key(hx::K_BKSP); // a line with no marker: back to the map, as before
+        CHECK(page.isOpen() && c.markCount() == had);
+        in("Base", "^M q2z CP 38.5,-121.5");
+        turn(100);
+        page.key('k');
+        page.key(hx::K_UP);
+        for (int i = 0; i < 40 && c.markFor("Base", "q2z"); i++) { // found in the markers list too
+            const int n = c.markCount();
+            page.key(hx::K_BKSP);
+            CHECK(c.markCount() == n);
+            page.key(hx::K_DOWN);
+            if (i == n) break;
+        }
+        CHECK(c.markFor("Base", "q2z"));
+        page.close();
+        page.open();
+    }
     // anything at all, for a long while
     const char *say[] = {"^P 89.99999,179.99999 OK", "^P -90,-180 MOVE", "^P 0.00001,0.00001 S1", "^H - x", "^H 85.1,-179.9 far", "^R 7", "^A 7 OK", "^K ENRT Kai", "^K ACK Zero",
                          "^M abc CP 38.6,-121.2 #22D3EE red#", "^M abd HAZ -89.9,0.1", "^M abc DEL", "^L a|b|c|d|e|f|g", "^U 1/1 Z=zz", "^Q WATER -", "^Q HAZ 38.1,-121.1 look", "^S OUT gone", "^T NEED rope", "hello"};

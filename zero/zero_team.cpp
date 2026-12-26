@@ -152,7 +152,7 @@ void TeamPage::draw()
     case LOG:
         for (int i = 0; i < c->logCount(); i++) {
             const auto &l = c->logAt(i);
-            add(std::string(l.who) + ": " + l.text, teamAge(l.ms), l.kind == hx::Chasqui::LG_HELP ? RED : TEXT, i);
+            add(std::string(l.who) + ": " + l.text, teamAge(l.ms), l.kind == hx::Chasqui::LG_HELP ? RED : c->markFor(l.owner, l.id) ? VIOLET : TEXT, i); // violet: a marker still on the map
         }
         break;
     case POST: {
@@ -186,8 +186,8 @@ void TeamPage::draw()
     case MARK: menu("Marker, at the cross on the map", VIOLET, 2, true); break;
     case LIST: menu("Teammates", CYAN, 1, false); break;
     case WHO: menu(map.selected().c_str(), CYAN, 1, true); break;
-    case MARKS: menu("Markers   Enter: show   X: remove", VIOLET, 1, false); break;
-    case LOG: menu("Team log", CYAN, 1, false); break;
+    case MARKS: menu("Markers   Enter: show   Del: remove", VIOLET, 1, false); break;
+    case LOG: menu("Team log   Del: remove a marker", CYAN, 1, false); break;
     case POST: menu("Command post", AMBER, 1, true); break;
     case NAMES: menu("Status names   Enter: change", CYAN, 1, false); break;
     case QUICKS: menu("Quick reports   Enter: change", MINT, 1, false); break;
@@ -340,10 +340,21 @@ bool TeamPage::key(uint32_t k)
         return true;
     }
     // a menu's letters open the others straight from it (X takes a marker away)
+    const std::string armedWas = armed; // Delete is also "back", and a marker goes for the whole team: it takes two presses
+    armed.clear();
     const bool jump = k < 0x80 && k && strchr("sSrRmMlLkKgGoO", (int)k);
     if (mode != MAP && !jump) {
         const int cols = mode == STATUS || mode == REPORT || mode == MARK ? 2 : 1, n = (int)items.size();
-        if (k == K_BACK || k == K_BKSP) {
+        if (const hx::Chasqui::Mark *m = k == K_BKSP || ((k == 'x' || k == 'X') && mode == LOG) ? listed() : nullptr) {
+            const std::string id = std::string(m->owner) + "/" + m->id;
+            if (id != armedWas) {
+                armed = id;
+                const std::string what = m->label[0] ? m->label : teamMarkWord(m->kind);
+                say(true, (m->mine ? "Delete again: remove " + what + " for the whole team" : "Delete again: hide " + what + " on this Zero").c_str(), "");
+            } else
+                unmark(*m);
+            draw();
+        } else if (k == K_BACK || k == K_BKSP) {
             go(mode == LOG && c->post() ? POST : mode == NAMES || mode == QUICKS ? POST : MAP);
         } else if (k == K_UP || k == K_DOWN) {
             const int to = at + (k == K_UP ? -cols : cols);
@@ -364,11 +375,7 @@ bool TeamPage::key(uint32_t k)
             char err[96] = "";
             if (items[(size_t)at].id >= c->markCount())
                 return draw(), true; // gone since it was listed
-            const hx::Chasqui::Mark k = c->markAt(items[(size_t)at].id);
-            if (k.mine)
-                say(c->unmark(k.id, err, sizeof(err)), "Marker removed for the whole team", err);
-            else
-                say(c->hideMark(k.owner, k.id), "Hidden on this Zero. Only its owner can remove it for everyone", "That marker is gone");
+            unmark(c->markAt(items[(size_t)at].id));
             draw();
         }
         return true;
@@ -442,6 +449,28 @@ bool TeamPage::key(uint32_t k)
     default: break;
     }
     return true;
+}
+
+// the marker the highlighted line is about, in the markers list or the log: none if it's gone or the line isn't one
+const hx::Chasqui::Mark *TeamPage::listed()
+{
+    hx::Chasqui *c = app.team();
+    if ((mode != MARKS && mode != LOG) || at < 0 || at >= (int)items.size())
+        return nullptr;
+    const int id = items[(size_t)at].id;
+    if (mode == MARKS)
+        return id < c->markCount() ? &c->markAt(id) : nullptr;
+    return id < c->logCount() ? c->markFor(c->logAt(id).owner, c->logAt(id).id) : nullptr;
+}
+
+void TeamPage::unmark(const hx::Chasqui::Mark m) // a copy: the list it came from changes
+{
+    hx::Chasqui *c = app.team();
+    char err[96] = "";
+    if (m.mine)
+        say(c->unmark(m.id, err, sizeof(err)), "Marker removed for the whole team", err);
+    else
+        say(c->hideMark(m.owner, m.id), "Hidden on this Zero. Only its owner can remove it for everyone", "That marker is gone");
 }
 
 void TeamPage::pick(int id)

@@ -3044,24 +3044,43 @@ void App::buildChannels(lv_obj_t *parent)
     styleInput(chanName);
     textHooks(chanName);
     stop(chanName);
-    r = fieldRow(c, "Key, for a private channel only (32 characters, 0-9 and a-f)");
+    r = chanKeyRow = fieldRow(c, "The private channel's key (32 characters, 0-9 and a-f)");
     chanKeyIn = lv_textarea_create(r);
     lv_textarea_set_one_line(chanKeyIn, true);
     lv_textarea_set_max_length(chanKeyIn, 32);
     lv_textarea_set_accepted_chars(chanKeyIn, "0123456789abcdefABCDEF");
-    lv_textarea_set_placeholder_text(chanKeyIn, "Leave empty for a #channel");
+    lv_textarea_set_placeholder_text(chanKeyIn, "Ask whoever runs the channel");
     lv_obj_set_width(chanKeyIn, LV_PCT(100));
     styleInput(chanKeyIn);
     textHooks(chanKeyIn);
     stop(chanKeyIn);
     chanJoin = button(c, LV_SYMBOL_PLUS " Join", C_CYAN, LV_PCT(100), 30);
     lv_obj_add_event_cb(chanJoin, [](lv_event_t *) { self->joinFromFields(); }, LV_EVENT_CLICKED, nullptr);
+    chanKeyBtn = button(c, "", C_MUTED, LV_PCT(100), 30);
+    lv_obj_add_event_cb(
+        chanKeyBtn,
+        [](lv_event_t *) {
+            const bool on = lv_obj_has_flag(self->chanKeyRow, LV_OBJ_FLAG_HIDDEN);
+            self->chanKeyShow(on);
+            self->refocus(on ? self->chanName : self->chanKeyBtn);
+        },
+        LV_EVENT_CLICKED, nullptr);
+    chanKeyShow(false);
     chanList = plain(c);
     lv_obj_set_size(chanList, LV_PCT(100), LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(chanList, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_row(chanList, 4, 0);
     chanSig.clear();
     refreshChannels();
+}
+
+// most people join #channels, which need no key: its field stays out of the way until it's asked for
+void App::chanKeyShow(bool on)
+{
+    lv_obj_set_flag(chanKeyRow, LV_OBJ_FLAG_HIDDEN, !on);
+    if (!on)
+        lv_textarea_set_text(chanKeyIn, ""); // never a key that can't be seen
+    setButtonText(chanKeyBtn, on ? "No key: join a #channel" : "Private channel? Add its key");
 }
 
 void App::refreshChannels(void)
@@ -3172,7 +3191,7 @@ void App::joinFromFields(void)
     const bool was = std::find(had.begin(), had.end(), (uint8_t)slot) != had.end();
     joined(had, slot);
     lv_textarea_set_text(chanName, "");
-    lv_textarea_set_text(chanKeyIn, ""); // a key doesn't stay in a text field
+    chanKeyShow(false); // a key doesn't stay in a text field
     kbHide();
     ConvKey k;
     k.channel = (uint8_t)slot;
@@ -3521,6 +3540,8 @@ void App::buildMore(lv_obj_t *p)
     addSetting(cm, "add_full", "When the contact list is full", "Keep it as it is\nReplace the oldest (never favourites)", FULL, 2);
 
     lv_obj_t *cg = card(moreSec[M_LOCATION], "POSITION");
+    if (m.canPinPosition())
+        buildPinTop(cg);
     addSetting(cg, "gps", LV_SYMBOL_GPS " GPS", nullptr, nullptr, 0);
     static const int16_t GPSI[] = {1, 10, 60, 300, 900};
     addSetting(cg, "gps_int", "Update my position", "Every second\nEvery 10 seconds\nEvery minute\nEvery 5 minutes\nEvery 15 minutes", GPSI, 5);
@@ -4247,7 +4268,10 @@ bool App::writeSetting(const char *key, int32_t v)
         m.setUiPref(key + 3, v);
         return true;
     }
-    return m.setSetting(key, v);
+    const bool ok = m.setSetting(key, v);
+    if (!strcmp(key, "adv_loc"))
+        refreshPin(); // what others see
+    return ok;
 }
 
 // the site check (hx_sitecheck.h): measured here, on the main loop, for whoever asked (this screen, the small screen of
@@ -5291,24 +5315,13 @@ void App::mapPan(int dx, int dy)
 }
 
 // ---- my position, chosen by hand (hx_model.h: canPinPosition)
-void App::buildPin(lv_obj_t *c)
+// first where the position comes from and the way to change it; typing it in is further down (buildPin)
+void App::buildPinTop(lv_obj_t *c)
 {
     pinInfo = label(c, F12, C_TEXT, "");
     wrap(pinInfo);
     lv_obj_t *b = button(c, LV_SYMBOL_GPS " Pick my position on the map", C_CYAN, LV_PCT(100), 30);
     lv_obj_add_event_cb(b, [](lv_event_t *) { self->pinOnMap(); }, LV_EVENT_CLICKED, nullptr);
-    lv_obj_t *r = fieldRow(c, "Or type it: latitude, longitude");
-    pinText = lv_textarea_create(r);
-    lv_textarea_set_one_line(pinText, true);
-    lv_textarea_set_max_length(pinText, 32);
-    lv_textarea_set_accepted_chars(pinText, "0123456789.,- ");
-    lv_textarea_set_placeholder_text(pinText, "38.58, -121.49");
-    lv_obj_set_width(pinText, LV_PCT(100));
-    styleInput(pinText);
-    textHooks(pinText);
-    stop(pinText);
-    b = button(c, LV_SYMBOL_OK " Set this position", C_CYAN, LV_PCT(100), 30);
-    lv_obj_add_event_cb(b, [](lv_event_t *) { self->pinTyped(); }, LV_EVENT_CLICKED, nullptr);
     pinBack = button(c, "Use the GPS again", C_AMBER, LV_PCT(100), 30);
     lv_obj_add_event_cb(
         pinBack,
@@ -5319,6 +5332,22 @@ void App::buildPin(lv_obj_t *c)
             self->toast(LV_SYMBOL_GPS " The GPS sets your position again, from its next fix");
         },
         LV_EVENT_CLICKED, nullptr);
+}
+
+void App::buildPin(lv_obj_t *c)
+{
+    lv_obj_t *r = fieldRow(c, "Or type where you are: latitude, longitude");
+    pinText = lv_textarea_create(r);
+    lv_textarea_set_one_line(pinText, true);
+    lv_textarea_set_max_length(pinText, 32);
+    lv_textarea_set_accepted_chars(pinText, "0123456789.,- ");
+    lv_textarea_set_placeholder_text(pinText, "38.58, -121.49");
+    lv_obj_set_width(pinText, LV_PCT(100));
+    styleInput(pinText);
+    textHooks(pinText);
+    stop(pinText);
+    lv_obj_t *b = button(c, LV_SYMBOL_OK " Set this position", C_CYAN, LV_PCT(100), 30);
+    lv_obj_add_event_cb(b, [](lv_event_t *) { self->pinTyped(); }, LV_EVENT_CLICKED, nullptr);
     lv_obj_t *l = label(c, F10, C_DIM, "Pick a spot nearby if you don't want to give away exactly where you are. It is what your adverts and your answers "
                                        "tell others. A Chasqui team still gets your real position.");
     wrap(l);
@@ -5330,12 +5359,16 @@ void App::refreshPin(void)
     if (!pinInfo || !m.canPinPosition())
         return;
     int32_t la, lo;
-    char b[96];
+    char b[160];
     const bool pin = m.pinnedPosition(la, lo);
+    int32_t on = 1;
+    const bool off = m.getSetting("adv_loc", on) && !on;
     if (pin)
-        snprintf(b, sizeof(b), "Chosen by you: %.5f, %.5f", la / 1e6, lo / 1e6);
+        snprintf(b, sizeof(b), "Your position: the spot you chose\n%.5f, %.5f", la / 1e6, lo / 1e6);
     else
-        snprintf(b, sizeof(b), "From the GPS");
+        snprintf(b, sizeof(b), "Your position: from the GPS");
+    if (off)
+        strncat(b, ". Your adverts leave it out, because Share my position is off.", sizeof(b) - strlen(b) - 1);
     setText(pinInfo, b);
     lv_obj_set_flag(pinBack, LV_OBJ_FLAG_HIDDEN, !pin);
 }

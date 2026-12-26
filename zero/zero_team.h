@@ -31,6 +31,9 @@ class TeamPage
     void menu(const char *title, lv_color_t c, int cols, bool numbers);
     void bottom();
     void pick(int id);
+    const hx::Chasqui::Mark *listed();
+    void unmark(hx::Chasqui::Mark m);
+    std::string armed; // the marker Delete was pressed on: the next press takes it away
     void next(int dir);
     void say(bool ok, const std::string &okText, const char *err);
     const hx::Chasqui::Runner *chosen() const;
