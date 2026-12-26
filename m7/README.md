@@ -51,6 +51,8 @@ with the Hoptics dashboard at `http://<node-ip>/hoptics`.
 - Light on the node (0.6.8): an open page fetches only new history and unchanged direct messages cost a few bytes;
   a page in a background tab polls rarely; with HTTPS on, the browser's connection is kept open between requests
   instead of a new TLS handshake for each
+- More free memory (0.6.9): the region list, the alert queue and the mesh tables sit in PSRAM, and alerts share the
+  region task. On an M7 with a 1600-node region the lowest free RAM went from 4 KB to 60 KB
 - Leaflet (the map library) is served by the node, so the map works without reaching a CDN and the page's CSP allows
   only its own scripts (each inline script by its SHA-256)
 - Names from short IDs: this node's own adverts show as this node; the repeater that handed a packet over is matched
