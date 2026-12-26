@@ -351,7 +351,7 @@ void Dashboard::frameRing(lv_obj_t *frame) { lv_obj_add_style(frame, &stFocus, L
 
 void Dashboard::ring(lv_obj_t *o, bool on)
 {
-    const bool map = (tMap && o == tMap->obj()) || (rMap && o == rMap->obj());
+    const bool map = (tMap && o == tMap->obj()) || (rMap && o == rMap->obj()) || (nMap && o == nMap->obj());
     lv_obj_set_state(map ? lv_obj_get_parent(o) : o, LV_STATE_FOCUSED, on);
 }
 
@@ -478,7 +478,7 @@ int Dashboard::listEdge(Key k, const lv_obj_t *top, const lv_obj_t *bottom, int 
 
 void Dashboard::key(Key k)
 {
-    if (!scr || (page == P_TEAM && teamKey(k)) || (page == P_REACH && reachKey(k)) || (page == P_INSIGHTS && insKey(k)))
+    if (!scr || (page == P_TEAM && teamKey(k)) || (page == P_REACH && reachKey(k)) || (page == P_NMAP && nodeMapKey(k)) || (page == P_INSIGHTS && insKey(k)))
         return;
     const bool onChart = focused && (focused == ui.mcRate || focused == ui.mtRate || focused == ndChart);
     const int which = focused == ui.mcRate ? 0 : focused == ui.mtRate ? 1 : 2;
@@ -701,6 +701,8 @@ void Dashboard::mouseWheel(int clicks)
     }
     if (page == P_REACH && clicks)
         return reachWheel(clicks);
+    if (page == P_NMAP && clicks)
+        return nodeMapWheel(clicks);
     if (page == P_MSGS && clicks && mBox) { // over the conversation: its lines; over the chats: them
         lv_area_t a;
         lv_obj_get_coords(mBox, &a);
@@ -735,7 +737,7 @@ void Dashboard::show(int p, bool remember)
                 lv_obj_add_flag(pageObj[i], LV_OBJ_FLAG_HIDDEN);
         }
     setOn(tabs[0], p == P_DECK);
-    setOn(tabs[1], p == P_NODES || p == P_NODE);
+    setOn(tabs[1], p == P_NODES || p == P_NODE || p == P_NMAP);
     setOn(tabs[2], p == P_MSGS);
     setOn(tabs[3], p == P_INSIGHTS || p == P_PKTS);
     setOn(tabs[4], p == P_TEAM);
@@ -773,6 +775,8 @@ void Dashboard::show(int p, bool remember)
         renderTeam(true);
     } else if (p == P_REACH) {
         renderReach(true);
+    } else if (p == P_NMAP) {
+        renderNodeMap(true);
     }
     // the Nodes page starts on its first node, not on the advert buttons
     if (keys && p == P_NODES && nTotal > nFirst && nRows[0].row)
@@ -1040,6 +1044,7 @@ void Dashboard::buildNodes()
     lv_obj_set_flex_flow(adv, LV_FLEX_FLOW_ROW);
     lv_obj_set_style_pad_column(adv, px(10), 0);
     lv_obj_align(adv, LV_ALIGN_TOP_RIGHT, -px(12), px(48));
+    button(adv, LV_SYMBOL_GPS "  Map", CYAN, P, [this] { openNodeMap(""); });
     button(adv, LV_SYMBOL_WIFI "  Zero-hop advert", CYAN, P, [this] {
         nMsgAt = lv_tick_get() | 1;
         setTxt(nFoot, model.sendAdvert(false) ? "Zero-hop advert sent: radios in direct range hear it."
@@ -1366,6 +1371,7 @@ void Dashboard::buildNode()
             setTxt(ndNote, "Not in the radio's contacts any more: nothing to open.");
         }
     });
+    ndMap = button(col, LV_SYMBOL_GPS "  See on map", CYAN, P, [this] { openNodeMap(nodeShown); });
     ndPkts = button(col, LV_SYMBOL_LIST "  Its packets", TEXT, P, [this] {
         PkFilter f;
         f.node = nodeShown;
@@ -1412,6 +1418,7 @@ void Dashboard::renderNode(uint32_t now)
     };
     enable(ndChat, known && (c.type == hx::NodeType::Chat || c.type == hx::NodeType::Room || mt));
     enable(ndOpen, known);
+    enable(ndMap, known && Spot::of(c.lat / 1e6, c.lon / 1e6).ok && c.hasPos && nodeShown != insightsSelf());
     enable(ndReset, known && !mt && c.pathLen >= 0);
     if (!known)
         setTxt(ndNote, "Not a contact yet: heard only. Its advert adds it.");

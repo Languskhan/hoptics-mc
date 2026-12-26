@@ -16,6 +16,7 @@
 #include "zero_insights.h"
 #include "zero_teammap.h"
 #include "zero_reachmap.h"
+#include "zero_nodemap.h"
 #include "lvgl.h"
 #include <array>
 #include <deque>
@@ -305,7 +306,7 @@ class Dashboard
     uint32_t sum24(const std::array<uint32_t, 24> &a, uint32_t hour) const;
 
     // ---- pages and controls (zero_dash_pages.cpp) ----
-    enum Page { P_DECK = 0, P_NODES, P_NODE, P_MSGS, P_INSIGHTS, P_PKTS, P_TEAM, P_REACH, P_COUNT };
+    enum Page { P_DECK = 0, P_NODES, P_NODE, P_MSGS, P_INSIGHTS, P_PKTS, P_TEAM, P_REACH, P_NMAP, P_COUNT };
     void buildHeader();
     void deckControls(); // the Deck's tiles, rows and charts made clickable, and its chart buttons
     void buildNodes();
@@ -479,6 +480,19 @@ class Dashboard
     bool rFit = true;                            // the map follows what comes in until it is moved
     bool rMapKeys = false;                       // OK on the map: the arrows move it until ESC
     bool rTest = false, rTesting = false;        // the test's card is open; one is under way
+    // the node map (zero_dash_nodemap.cpp): from a node's page, or the Nodes page
+    void buildNodeMap();
+    void openNodeMap(const std::string &key); // on one node; "": everyone
+    void nodeMapPins();
+    void renderNodeMap(bool force);
+    void nodeMapTick();
+    bool nodeMapKey(Key k); // true: the map has the keys, and took this one
+    void nodeMapWheel(int clicks);
+    std::unique_ptr<NodeMap> nMap;
+    lv_obj_t *nmName = nullptr, *nmSub = nullptr, *nmOpen = nullptr, *nmChat = nullptr, *nmHint = nullptr, *ndMap = nullptr;
+    bool nmKeys = false;
+    int nmMoved = 0;
+    uint32_t nmVer = 0, nmAt = 0;
     // Insights: three charts, their data built again at most every 5 s while the page shows (set() skips unchanged)
     void buildInsights();
     void renderInsights(bool force);

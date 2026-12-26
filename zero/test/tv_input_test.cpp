@@ -18,6 +18,16 @@ struct Radio : hz::ZeroModel {
     uint8_t key[16] = {};
     std::vector<std::string> sent;
     bool up = true;
+    std::vector<hx::Contact> people;
+    size_t contactCount() const override { return people.size(); }
+    bool contactAt(size_t i, hx::Contact &c) const override { return i < people.size() && (c = people[i], true); }
+    bool findContact(const uint8_t k[6], hx::Contact &c) const override { for (auto &p : people) if (!memcmp(p.key, k, 6)) return c = p, true; return false; }
+    void add(const char *n, hx::NodeType t, double la, double lo, bool pos = true)
+    {
+        hx::Contact c;
+        c.key[0] = (uint8_t)(people.size() + 1), c.key[1] = (uint8_t)(people.size() >> 8), c.type = t, c.hasPos = pos, c.lat = (int32_t)(la * 1e6), c.lon = (int32_t)(lo * 1e6), c.lastHeard = 1;
+        snprintf(c.name, sizeof(c.name), "%s", n), people.push_back(c);
+    }
     size_t channelCount() const override { return name.empty() ? 0 : 1; }
     bool channelAt(size_t, hx::Channel &c) const override { c.index = 3; snprintf(c.name, sizeof(c.name), "%s", name.c_str()); return !name.empty(); }
     int addPrivateChannel(const char *n, const uint8_t k[16]) override { name = n; memcpy(key, k, 16); return 3; }
@@ -280,6 +290,52 @@ static void mouse()
     CHECK(click("Cancel"));
 }
 
+static void nodeMap(Radio &r)
+{
+    r.add("AB0OO-909", hx::NodeType::Repeater, 38.662, -121.084), r.add("Dana", hx::NodeType::Chat, 38.69, -121.2), r.add("Nowhere", hx::NodeType::Repeater, 0, 0, false),
+        r.add("Zeros", hx::NodeType::Repeater, 0, 0), r.add("Pole", hx::NodeType::Sensor, 90, 180), r.add("Far", hx::NodeType::Room, -33.9, 151.2);
+    d->openNodePage("AB0OO-909"), turn(1100);
+    CHECK(says("See on map") && click("See on map") && d->pageShown() == 8);
+    CHECK(says("AB0OO-909") && says("of you") && says("38.66200, -121.08400") && !says("Message  ")); // a repeater: nobody to write to
+    CHECK(click("Its page") && d->pageShown() == 2 && click("Back") && d->pageShown() == 8 && click("Back") && d->pageShown() == 2);
+    for (const char *n : {"Nowhere", "Zeros", "Pole"}) // no place shared, or not one on the map: no button
+    {
+        d->openNodePage(n), turn(1100);
+        CHECK(!says("See on map"));
+    }
+    // by keyboard: the map has the arrows from the start, Tab goes on by distance, ESC lets go, then back
+    d->openNodePage("Dana"), d->setKeys(true), turn(1100);
+    for (int i = 0; i < 40 && on().find("See on map") == std::string::npos; i++) d->key(D::K_TAB);
+    d->key(D::K_OK), turn(40);
+    CHECK(d->pageShown() == 8 && says("Dana") && says("Tab the next node"));
+    d->key(D::K_LEFT), d->key(D::K_PGUP), d->key(D::K_PGDN), d->key(D::K_TAB), turn(40);
+    CHECK(d->pageShown() == 8 && says("AB0OO-909"));
+    d->key(D::K_TAB), turn(40);
+    CHECK(says("Far") && says("Room server"));
+    d->key(D::K_BACK), turn(40);
+    CHECK(d->pageShown() == 8 && !says("Tab the next node"));
+    d->key(D::K_BACK), turn(40);
+    CHECK(d->pageShown() == 2);
+    d->setKeys(false);
+    // everyone, and hostile contacts: thousands of them, odd names, places out of range
+    d->key(D::K_PAGE2), turn(1100);
+    CHECK(click("Map") && d->pageShown() == 8 && says("3 nodes with a position"));
+    for (int i = 0; i < 3000; i++) {
+        char n[32];
+        for (char &c : n) c = (char)(1 + rand() % 255);
+        n[rand() % 31] = 0, n[31] = 0;
+        r.add(n, (hx::NodeType)(rand() % 6), rand() % 200 - 100 + 0.5, rand() % 420 - 210 + 0.5);
+        r.people.back().lat = rand() % 9 ? r.people.back().lat : INT32_MIN;
+    }
+    turn(11000);
+    for (int i = 0; i < 120; i++) {
+        clickAt(px4(20 + rand() % 630), px4(55 + rand() % 420)), d->mouseWheel(rand() % 5 - 2);
+        if (d->pageShown() != 8) d->key(D::K_PAGE2), turn(40), click("Map");
+    }
+    r.people.clear(), turn(11000); // all gone
+    CHECK(d->pageShown() == 8 && says("0 nodes with a position"));
+}
+
 int main(int argc, char **argv)
 {
     const int W = argc > 2 ? atoi(argv[1]) : 1920, H = argc > 2 ? atoi(argv[2]) : 1080;
@@ -318,6 +374,7 @@ int main(int argc, char **argv)
     markers(r);
     messages(r);
     mouse();
+    nodeMap(r);
     printf(fails ? "TV keyboard and mouse %dx%d: %d FAILED\n" : "TV keyboard and mouse %dx%d: ok\n", W, H, fails);
     fflush(stdout);
     _Exit(fails != 0);

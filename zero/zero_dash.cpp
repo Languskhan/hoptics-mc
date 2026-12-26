@@ -238,10 +238,11 @@ lv_obj_t *Dashboard::chart(lv_obj_t *c, int w, int h, lv_chart_type_t type)
 Dashboard::Axes Dashboard::axes(lv_obj_t *ch, int left, int right, const char *hi, const char *lo, const char *from)
 {
     lv_obj_t *c = lv_obj_get_parent(ch);
-    const int x = px(left), y = px(22), w = (int)lv_obj_get_style_width(ch, LV_PART_MAIN) - x - px(right),
-              h = (int)lv_obj_get_style_height(ch, LV_PART_MAIN) - px(12), lh = lv_font_get_line_height(fSmall);
+    const int x = px(left), y = px(22), gap = px(3), w = (int)lv_obj_get_style_width(ch, LV_PART_MAIN) - x - px(right),
+              h = (int)lv_obj_get_style_height(ch, LV_PART_MAIN) - px(12) - gap, lh = lv_font_get_line_height(fSmall);
     lv_obj_set_pos(ch, x, y);
     lv_obj_set_size(ch, w, h);
+    lv_obj_set_style_outline_pad(ch, 0, LV_STATE_FOCUSED); // the highlight close round it, clear of the scale and the times
     auto put = [&](const char *t, int lx, int ly, int lw, lv_text_align_t al) {
         lv_obj_t *l = label(c, fSmall, MUTED, t);
         lv_obj_set_pos(l, lx, ly);
@@ -253,8 +254,8 @@ Dashboard::Axes Dashboard::axes(lv_obj_t *ch, int left, int right, const char *h
     Axes a;
     a.hi = put(hi, 0, y - px(1), x - px(4), LV_TEXT_ALIGN_RIGHT);
     a.lo = put(lo, 0, y + h - lh + px(1), x - px(4), LV_TEXT_ALIGN_RIGHT);
-    a.from = put(from, x, y + h + 1, w / 2, LV_TEXT_ALIGN_LEFT);
-    put("now", x + w / 2, y + h + 1, w - w / 2, LV_TEXT_ALIGN_RIGHT);
+    a.from = put(from, x, y + h + gap, w / 2, LV_TEXT_ALIGN_LEFT);
+    put("now", x + w / 2, y + h + gap, w - w / 2, LV_TEXT_ALIGN_RIGHT);
     return a;
 }
 
@@ -398,6 +399,7 @@ void Dashboard::build(bool split)
     buildPackets();
     buildTeam();
     buildReach();
+    buildNodeMap();
     lv_screen_load(scr);
     if (old)
         lv_obj_delete(old);
@@ -1053,7 +1055,7 @@ void Dashboard::tick(uint32_t ms)
         lv_obj_add_flag(cursor, LV_OBJ_FLAG_HIDDEN);
     }
     if (scr)
-        teamTick(ms), reachTick(ms);
+        teamTick(ms), reachTick(ms), nodeMapTick();
     if (!scr || (int32_t)(ms - renderAt) < 1000)
         return;
     renderAt = ms;

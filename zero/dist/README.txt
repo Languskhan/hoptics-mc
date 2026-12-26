@@ -179,8 +179,11 @@ Other ctrl shortcuts (ctrl+D, ctrl+P, ...) still work while the TV has the keys.
 The Nodes page: show All, MeshCore or Meshtastic; sort by Recent, Most heard, Strongest or Name. Zero-hop advert
 and Flood advert are there too (a flood needs a second click within 5 seconds, as it crosses the whole mesh).
 A node's page: its signal over 24 hours (RSSI and SNR per quarter hour), how it reaches you (MeshCore: direct or
-through which repeater; Meshtastic: how many hops), its details, and actions: message it, open it on the Zero,
-or reset a MeshCore path.
+through which repeater; Meshtastic: how many hops), its details, and actions: message it, see it on the map, open
+it on the Zero, or reset a MeshCore path.
+The node map (See on map on a node's page, or Map on the Nodes page): every node that shares its position, by kind,
+hollow when not heard for a day. Drag it, zoom with the wheel, click a node for how far it is, its page and a message.
+With the keys: arrows move it, PgUp and PgDn zoom, Tab goes to the next node by distance, ESC lets go.
 
 The TV and the Pi desktop: with --hdmi, the TV is Hoptics' from boot and the Pi desktop isn't started, which also
 leaves Hoptics more memory. ctrl+D on the Zero, then OK, gives the TV to the desktop, along with your USB or
