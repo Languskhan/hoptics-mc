@@ -31,6 +31,7 @@ with the Hoptics dashboard at `http://<node-ip>/hoptics`.
 - Update channel: Stable (main) or Beta (the beta branch) in System → Updates
 - Alerts can go to an ntfy topic (ntfy.sh or your own server) as well as a Discord webhook
 - Scheduled weekly restart, set in local time on the System tab (never within 2 hours of starting)
+- Reach tab (0.7.0): follow a packet across the mesh, test a node with one advert, see who hears you and which links are one-way, and trace a route step by step. It uses the CoreScope server you set for the regional map; with none set it shows only what this node heard. Admin only; nothing is sent or asked until you open the tab or press a button
 - Regional feed on the MQTT tab: the newest 50 packets every observer in the area uploaded, from your regional CoreScope, with the ones this node also heard marked (fetched every 20 s, only while the tab is open)
 - Live map style picker: Dark, Streets, Satellite, Topographic (Esri), OpenStreetMap, OpenTopoMap, CARTO dark; no API keys
 - Live map area filter: tick which of the analyzer's areas (SMF, SFO, ...) show their region nodes, one or several, or "Only nearest"

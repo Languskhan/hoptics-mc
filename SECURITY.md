@@ -12,6 +12,7 @@ which board and version you used.
 | --- | --- | --- |
 | Anyone in radio range | any LoRa packet: adverts, channel and direct messages, paths | no |
 | The live feed (a CoreScope server, or anyone between it and the radio) | packets and JSON | no |
+| Replies to Reach's lookups (a CoreScope server the owner set) | JSON | no |
 | Anyone on the same Wi-Fi | HTTP requests to the web page, sniffed traffic | no, until signed in with the PIN |
 | Any website the owner visits | requests from the owner's browser to the radio's address | no |
 | A signed-in browser | everything the page can do | yes, except installing firmware |

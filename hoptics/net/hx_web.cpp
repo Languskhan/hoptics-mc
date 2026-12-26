@@ -22,6 +22,7 @@
 #include <algorithm>
 #include <string.h>
 #include "hx_feed.h"
+#include "hx_reachpath.h"
 
 namespace hxweb
 {
@@ -624,6 +625,111 @@ esp_err_t onAdvert(httpd_req_t *r)
     return sendJson(r, out.find("\"ok\"") != std::string::npos ? "200 OK" : "429 Too Many Requests", out.c_str());
 }
 
+// Reach's lookups (hx_reachpath.h): the page can't ask a CoreScope server itself, they refuse other sites. POST
+// /api/reach {"k":"packet","a":"<hash>"} answers {"id":n}; GET /api/reach?id=n answers 202 while it runs, then the
+// server's JSON once (the page checks every field, reach.js), or 502 with the reason. The page never gives an address:
+// it is built here from checked values, on the server the owner set. Run by the feed's task (hx_feed.h)
+char reachServer[96] = ""; // under the lock
+esp_err_t onReachAsk(httpd_req_t *r)
+{
+    headers(r);
+    if (sessionOf(r) < 0)
+        return sendJson(r, "401 Unauthorized", "{\"error\":\"Sign in\"}");
+    static char body[512], arg[440], path[hxreach::kReachPath]; // the server's one task: too much for its stack
+    char x[4], kind[12], url[sizeof(reachServer)];
+    if (httpd_req_get_hdr_value_str(r, "X-Hoptics", x, sizeof(x)) != ESP_OK)
+        return sendJson(r, "403 Forbidden", "{\"error\":\"Send it from the Hoptics page\"}");
+    if (r->content_len <= 0 || r->content_len >= sizeof(body))
+        return sendJson(r, "400 Bad Request", "{\"error\":\"Bad request\"}");
+    size_t got = 0;
+    while (got < (size_t)r->content_len) {
+        const int n = httpd_req_recv(r, body + got, r->content_len - got);
+        if (n <= 0)
+            return sendJson(r, "400 Bad Request", "{\"error\":\"Bad request\"}");
+        got += n;
+    }
+    int days;
+    if (!hxparse::reachBody(body, body + got, kind, sizeof(kind), arg, sizeof(arg), days) ||
+        !hxreach::reachPath(kind, arg, days, path, sizeof(path)))
+        return sendJson(r, "400 Bad Request", "{\"error\":\"Bad request\"}");
+    xSemaphoreTake(lock, portMAX_DELAY);
+    memcpy(url, reachServer, sizeof(url));
+    xSemaphoreGive(lock);
+    if (!url[0])
+        return sendJson(r, "409 Conflict", "{\"error\":\"No server is set\"}");
+    const uint32_t id = hxfeed::ask(hxfeed::PAGE, url, path);
+    if (!id)
+        return sendJson(r, "429 Too Many Requests", "{\"error\":\"Another lookup is running\"}");
+    char out[24];
+    snprintf(out, sizeof(out), "{\"id\":%lu}", (unsigned long)id);
+    return sendJson(r, "200 OK", out);
+}
+esp_err_t onReach(httpd_req_t *r)
+{
+    headers(r);
+    if (sessionOf(r) < 0)
+        return sendJson(r, "401 Unauthorized", "{\"error\":\"Sign in\"}");
+    char q[24], v[12] = "", e[64] = "";
+    if (httpd_req_get_url_query_str(r, q, sizeof(q)) == ESP_OK)
+        httpd_query_key_value(q, "id", v, sizeof(v));
+    char *b = nullptr;
+    size_t n = 0;
+    const int s = hxfeed::take(hxfeed::PAGE, (uint32_t)strtoul(v, nullptr, 10), &b, &n, e, sizeof(e));
+    if (!s)
+        return sendJson(r, "202 Accepted", "{\"busy\":true}");
+    if (s < 0) {
+        std::string o = "{\"error\":";
+        hxparse::jsonString(o, e);
+        return sendJson(r, "502 Bad Gateway", (o + "}").c_str());
+    }
+    httpd_resp_set_type(r, "application/json");
+    httpd_resp_set_hdr(r, "Cache-Control", "no-store");
+    const esp_err_t sent = httpd_resp_send(r, b, n);
+    free(b);
+    return sent;
+}
+
+// one trace packet along a route: POST /api/trace {"p":"a451a4"}; GET /api/trace says how it went. Sent and matched by
+// the main loop, which owns the radio (one at a time)
+esp_err_t onTrace(httpd_req_t *r)
+{
+    headers(r);
+    if (sessionOf(r) < 0)
+        return sendJson(r, "401 Unauthorized", "{\"error\":\"Sign in\"}");
+    char x[4], body[64];
+    if (httpd_req_get_hdr_value_str(r, "X-Hoptics", x, sizeof(x)) != ESP_OK)
+        return sendJson(r, "403 Forbidden", "{\"error\":\"Send it from the Hoptics page\"}");
+    if (r->content_len <= 0 || r->content_len >= sizeof(body))
+        return sendJson(r, "400 Bad Request", "{\"error\":\"Bad request\"}");
+    size_t got = 0;
+    while (got < (size_t)r->content_len) {
+        const int n = httpd_req_recv(r, body + got, r->content_len - got);
+        if (n <= 0)
+            return sendJson(r, "400 Bad Request", "{\"error\":\"Bad request\"}");
+        got += n;
+    }
+    Query q;
+    q.kind = Query::TRACE;
+    if (!hxparse::traceBody(body, body + got, q.codes, q.num))
+        return sendJson(r, "400 Bad Request", "{\"error\":\"Bad request\"}");
+    std::string out;
+    if (!ask(q, out))
+        return sendJson(r, "503 Service Unavailable", "{\"error\":\"The node is busy, try again\"}");
+    return sendJson(r, out.find("\"ok\"") != std::string::npos ? "200 OK" : "429 Too Many Requests", out.c_str());
+}
+esp_err_t onTraceState(httpd_req_t *r)
+{
+    headers(r);
+    if (sessionOf(r) < 0)
+        return sendJson(r, "401 Unauthorized", "{\"error\":\"Sign in\"}");
+    Query q;
+    q.kind = Query::TRACE_STATE;
+    std::string out;
+    if (!ask(q, out))
+        return sendJson(r, "503 Service Unavailable", "{\"error\":\"The node is busy, try again\"}");
+    return sendJson(r, "200 OK", out.c_str());
+}
+
 // Chasqui, the Team tab: GET /api/chq (the team as this radio sees it) and POST /api/chq (an action, hxparse::chqBody).
 // Done by the main loop, which owns the team. The team code is in neither: joining, leaving and showing the code stay on
 // the radio's screen
@@ -1170,7 +1276,7 @@ bool start(uint16_t port, const char *tlsHost)
     c.stack_size = 6144;
     c.max_open_sockets = 7; // a browser opens up to 6 at once; fewer made it drop live requests (page flapping)
     c.lru_purge_enable = true;
-    c.max_uri_handlers = 30; // 3 files, 24 API calls, the certificate, 2 old page addresses, and room to spare
+    c.max_uri_handlers = 36; // 3 files, 28 API calls, the certificate, 2 old page addresses, and room to spare
     c.recv_wait_timeout = 10; // an update arrives over a slow link sometimes
     c.max_resp_headers = 12;
     c.core_id = secure ? 0 : tskNO_AFFINITY; // HTTPS: handshakes are heavy maths, kept off the core the screen and radio run on
@@ -1206,6 +1312,10 @@ bool start(uint16_t port, const char *tlsHost)
                                {"/api/site/run", HTTP_POST, onSiteRun, nullptr},
                                {"/api/remote", HTTP_POST, onRemote, nullptr},
                                {"/api/remote", HTTP_GET, onRemoteState, nullptr},
+                               {"/api/reach", HTTP_POST, onReachAsk, nullptr},
+                               {"/api/reach", HTTP_GET, onReach, nullptr},
+                               {"/api/trace", HTTP_POST, onTrace, nullptr},
+                               {"/api/trace", HTTP_GET, onTraceState, nullptr},
                                {"/api/chq", HTTP_GET, onChq, nullptr},
                                {"/api/chq", HTTP_POST, onChqDo, nullptr}};
     for (const auto &u : api)
@@ -1297,6 +1407,7 @@ void setFeed(const char *url)
             snprintf(origin, sizeof(origin), "%s://%s:%u", tls ? "wss" : "ws", host, (unsigned)port);
     }
     xSemaphoreTake(lock, portMAX_DELAY);
+    snprintf(reachServer, sizeof(reachServer), "%s", origin[0] ? url : ""); // Reach asks the same server
     makeCsp(origin);
     xSemaphoreGive(lock);
 }

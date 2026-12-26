@@ -138,6 +138,11 @@ struct Settings {
     int8_t feed = -1; // -1: not given, 0 off, 1 on
 };
 bool settingsBody(const char *p, const char *end, Settings &out);
+// POST /api/reach: {"k":"<lookup>","a":"<its hash, key, codes or name>","d":<days 0-7>} (d may be left out). Only the
+// shape is checked here; hxreach::reachPath decides what each lookup may hold. False: not that, or one is too long
+bool reachBody(const char *p, const char *end, char *kind, size_t kn, char *arg, size_t an, int &days);
+// POST /api/trace: {"p":"<2 hex digits for each of 1-16 repeaters, there and back>"}. n: how many
+bool traceBody(const char *p, const char *end, uint8_t codes[16], int &n);
 // POST /api/advert: {"flood":true} (out to the whole mesh) or {"flood":false} (zero hop: only nodes in direct range).
 // False: not that shape, or flood given twice or not true/false
 bool advertBody(const char *p, const char *end, bool &flood);

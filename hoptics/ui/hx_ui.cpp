@@ -318,6 +318,7 @@ void setButtonText(lv_obj_t *b, const char *t)
         lv_label_set_text(l, t);
 }
 void textHooks(lv_obj_t *ta); // the on-screen keyboard's hooks (after `self`, below)
+lv_obj_t *rcRow(lv_obj_t *parent, int32_t h); // a row to tap (hx_ui_reach.inc)
 void styleInput(lv_obj_t *o)
 {
     if (lv_obj_check_type(o, &lv_textarea_class))
@@ -739,6 +740,7 @@ void App::build(void)
     buildStatOverlay();
     buildNodeOverlay(); // after the stat overlay: a node opened from a stat list draws on top of it
     buildRemoteOverlay(); // and managing a repeater, opened from its node page, on top of that
+    buildReach();
     chqOpen = false;
     chqBoxKind = chqBoxLabel = nullptr;
     buildChq(); // the team page, and the box it asks in
@@ -1057,6 +1059,7 @@ void App::onPacket(const Packet &pk)
             refreshMapStrip();
         return;
     }
+    rcPacket(pk);
     live[liveHead] = pk;
     live[liveHead].seq = ++pktSeq;
     liveHead = (liveHead + 1) % kLive;
@@ -1990,7 +1993,7 @@ void App::openMsgMenu(uint32_t seq, bool showPath)
         act(LV_SYMBOL_CLOSE " Block sender", C_AMBER, A_BLOCK);
     if (l->mine)
         first = act(LV_SYMBOL_REFRESH " Send again", C_CYAN, A_RESEND);
-    if (l->mine && l->id && onReach)
+    if (l->mine && l->id && (onReach || rcSentFor(*l, chatKey.dm)))
         act(LV_SYMBOL_SHUFFLE " Where it went", C_BLUE, A_REACH);
     act(LV_SYMBOL_TRASH " Delete", C_RED, A_DELETE);
     lv_obj_t *cl = act("Close", C_MUTED, A_CLOSE);
@@ -2054,6 +2057,8 @@ void App::msgAction(int a)
         refocus(chatInput);
         if (onReach)
             onReach(l.id);
+        else if (const RcSent *s = rcSentFor(l, chatKey.dm))
+            openReach(s);
         return;
     case A_BLOCK: {
         std::string name = chatKey.dm ? c.title : l.from;
@@ -3129,6 +3134,18 @@ void App::buildMore(lv_obj_t *p)
         lv_obj_add_event_cb(t, quick, LV_EVENT_LONG_PRESSED, nullptr);
         quickTile[i] = t;
         quickSw[i] = nullptr;
+    }
+    if (m.reachSupported()) {
+        lv_obj_t *b = rcRow(moreHub, 40);
+        lv_obj_set_style_radius(b, T_RADIUS, 0);
+        lv_obj_set_style_border_side(b, LV_BORDER_SIDE_LEFT, 0);
+        lv_obj_set_style_border_width(b, 3, 0);
+        lv_obj_set_style_border_color(b, C_CYAN, 0);
+        lv_obj_set_pos(label(b, F14, C_CYAN, LV_SYMBOL_SHUFFLE), 7, 11);
+        lv_obj_set_pos(label(b, F14, C_TEXT, "Reach"), 30, 4);
+        lv_obj_set_pos(label(b, F10, C_MUTED, LAND ? "Where your packets go, and who hears you" : "Where your packets go"), 30, 23);
+        lv_obj_align(label(b, F10, C_DIM, LV_SYMBOL_RIGHT), LV_ALIGN_TOP_RIGHT, -7, 7);
+        lv_obj_add_event_cb(b, [](lv_event_t *) { self->openReach(); }, LV_EVENT_CLICKED, nullptr);
     }
     lv_obj_t *grid = plain(moreHub);
     lv_obj_set_size(grid, LV_PCT(100), LV_SIZE_CONTENT);
@@ -4672,6 +4689,8 @@ lv_obj_t *App::topOverlay(void) const
         return msgBox;
     if (chatOpen)
         return chatOv;
+    if (rc)
+        return rcOv;
     if (rm)
         return rmOv;
     if (chqOpen)
@@ -5166,20 +5185,29 @@ void App::mapPacket(const Packet &pk)
                 hix.push_back(e);
             }
     }
-    auto byHash = [&](const uint8_t *h, int hs, Contact &out) {
+    // fits: how many contacts the code could mean; with more than one, out is only the latest heard
+    auto byHash = [&](const uint8_t *h, int hs, Contact &out, int &fits) {
         hs = std::min(hs, 6);
+        fits = 0;
         const HashEnt *best = nullptr;
         for (const auto &e : hix)
-            if (!memcmp(e.key, h, hs) && (!best || e.lastHeard > best->lastHeard))
-                best = &e;
+            if (!memcmp(e.key, h, hs)) {
+                fits++;
+                if (!best || e.lastHeard > best->lastHeard)
+                    best = &e;
+            }
         if (best && m.contactAt(best->idx, out) && !memcmp(out.key, h, hs))
             return true;
         bool found = false; // the index is out of date: search them all, as before
+        fits = 0;
         uint32_t bestHeard = 0;
         Contact x;
         for (size_t i = 0; i < m.contactCount(); i++)
-            if (m.contactAt(i, x) && !memcmp(x.key, h, hs) && (!found || x.lastHeard > bestHeard))
-                out = x, bestHeard = x.lastHeard, found = true;
+            if (m.contactAt(i, x) && !memcmp(x.key, h, hs)) {
+                fits++;
+                if (!found || x.lastHeard > bestHeard)
+                    out = x, bestHeard = x.lastHeard, found = true;
+            }
         return found;
     };
     Flight f;
@@ -5201,23 +5229,27 @@ void App::mapPacket(const Packet &pk)
     const int hs = std::max<int>(1, pk.hashSize);
     const int hops = std::min<int>(pk.pathLen, (int)sizeof(pk.path) / hs);
     Contact prev;
-    bool havePrev = false;
+    bool havePrev = false; // prev is known for certain enough to draw a link from it
     std::string route;
     for (int h = 0; h < hops; h++) {
         Contact r;
-        if (!byHash(pk.path + h * hs, hs, r)) {
+        int fits = 0;
+        if (!byHash(pk.path + h * hs, hs, r, fits)) {
             havePrev = false;
             continue;
         }
         markHot(r.key);
-        if (havePrev)
+        const bool one = fits == 1; // a guess teaches no link
+        if (havePrev && one)
             learnLink(prev.key, r.key, 0);
-        prev = r, havePrev = true;
+        prev = r, havePrev = one;
         if (r.hasPos)
             add(r.lat, r.lon);
         if (!route.empty())
             route += " > ";
         route += r.name[0] ? r.name : "?";
+        if (r.name[0] && (!one || hs < 2))
+            route += "?"; // the code is too short, or fits more than one
     }
     if (pk.viaNet) { // from the live feed: the route ends at the observer that heard it, not here
         Contact o;
@@ -6177,7 +6209,10 @@ void App::goBack(void)
         closeMsgMenu();
     else if (chatOpen)
         closeChat();
-    else if (rm)
+    else if (rc) {
+        if (!rcBack())
+            closeReach();
+    } else if (rm)
         closeRemote();
     else if (chqOv && topOverlay() == chqOv)
         closeChq();
@@ -6805,6 +6840,7 @@ void App::loop(uint32_t ms)
         saveChats();
     if (hxsite::due(t)) // asked by any screen or the web page, and the "Checking..." text has been drawn
         runSiteCheck();
+    rcTick(t); // Reach: a test, a trace, an answer from the server
     chqTick(t); // the team: the beacon, and a teammate's NEED HELP wakes the screen
     if (!awake)
         return;
@@ -6981,6 +7017,8 @@ void App::webJson(std::string &o, uint32_t contactsHave, uint32_t packetsHave, u
     m.pubKey(pk);
     o += ",\"key\":";
     jsHex(o, pk, 6);
+    o += ",\"pub\":"; // all of it, for Reach's lookups (every advert carries it)
+    jsHex(o, pk, 32);
     o += ",\"fw\":";
     jsStr(o, m.firmwareVersion());
     o += ",\"board\":";
@@ -7135,5 +7173,6 @@ void App::webJson(std::string &o, uint32_t contactsHave, uint32_t packetsHave, u
 // ================================================================= managing a repeater or room server
 #include "hx_ui_remote.inc"
 #include "hx_ui_chasqui.inc"
+#include "hx_ui_reach.inc"
 
 } // namespace hx

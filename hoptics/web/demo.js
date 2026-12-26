@@ -98,7 +98,7 @@
     return {
       v: 1, now, up: 3 * 86400 + 7 * 3600 + (now - t0),
       env: ["Temperature: 21.4\u00b0C / 71\u00b0F", "Humidity: 48.5 %", "Pressure: 1013.2 hPa"],
-      node: { name: "Demo T-Deck", key: hex(myKey).slice(0, 12), fw: "Hoptics-MC 0.3.0-beta", board: "LilyGO T-Deck Plus", lat: mePos.lat, lon: mePos.lon, city: "Sacramento", cityInfo: "Sacramento", posSrc: "gps",
+      node: { name: "Demo T-Deck", key: hex(myKey).slice(0, 12), pub: hex(myKey), fw: "Hoptics-MC 0.3.0-beta", board: "LilyGO T-Deck Plus", lat: mePos.lat, lon: mePos.lon, city: "Sacramento", cityInfo: "Sacramento", posSrc: "gps",
         batt: { mv: hist.batt[287], pct: 78 }, cpu: 240, heap: 148200, heapTotal: 327680, psram: 7690000, psramTotal: 8388608, rssi: -61, gps: { on: true, sats: 9, fix: true },
         sd: { totalKB: 31154688, freeKB: 30412800 }, tiles: 412, tilesKB: 13184, tilesCapKB: 1048576, tilesCard: true },
       radio: { freq: 910.525, bw: 62.5, sf: 7, cr: 5, tx: 22, hash: 1 },
@@ -111,6 +111,17 @@
     };
   }
   const SITE = {"ver":1,"running":false,"done":true,"wait":0,"at":1795640000,"busy":false,"verdict":"cavity","conf":"high","head":"A cavity filter tuned to your channel","noise":{"median":-101,"p95":-98,"n":288,"level":"noisy","quiet":-112,"noisy":-105},"gain":{"has":true,"boosted":-101,"saving":-107,"delta":-6,"kind":"overload"},"scan":{"start":860.0,"step":1.0,"base":-108,"peak":892.0,"excess":60,"isolated":false,"dbm":-37,"strong":-50,"pts":[-108,-108,-108,-108,-108,-108,-108,-108,-108,-48,-48,-48,-48,-48,-48,-48,-48,-48,-48,-48,-48,-48,-48,-48,-48,-48,-48,-48,-48,-48,-48,-48,-48,-48,-48,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-70,-70,-70,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108]},"tune":910.525,"rejection":30,"ratingW":1,"agc":true,"filters":[{"lo":906.3,"hi":914.9,"cavity":true,"name":"Airframes cavity, 910.525 tune"},{"lo":907.5,"hi":913.9,"cavity":true,"name":"BayMesh 3 cavity"}],"text":"A cavity filter tuned to your channel (confidence: high)\nNoise floor: -101 dBm typical, -98 dBm worst (noisy; 288 readings)\nGain test: the floor dropped 6 dB with less gain - the receiver is being overloaded\nScan: strongest signal outside the band at 892 MHz, about -37 dBm at the radio\nWhat to get: a cavity bandpass tuned to 910.525 MHz\nTune / passband: must pass 910.525 MHz with 1 MHz to spare; if your mesh changes channel, the cavity has to be retuned\nRejection: about 30 dB or more at 892 MHz (to bring it under -60 dBm; a rough tier)\nPower rating: 1 W or more (it carries your transmit too)\nTry first: the periodic AGC reset in the Radio settings - the MeshCore FAQ suggests it for a deaf radio.\nMeasured filters that fit your channel:\n- Airframes cavity, 910.525 tune (906.3-914.9 MHz)\n- BayMesh 3 cavity (907.5-913.9 MHz)\nProve it: fit the filter and run the check again a day later."};
+  // Reach: this radio's own packets and who was heard passing them on, and a made-up server (reach_demo.js)
+  const reach = HxReachDemo(() => ({ me: { key: hex(myKey), name: "Demo T-Deck", lat: mePos.lat, lon: mePos.lon }, nodes: nodes.map((n) => ({ key: n.k, name: n.name, lat: n.lat, lon: n.lon, repeater: n.type === 2 })) }));
+  function sendOwn(raw, t, type) {
+    const p = decodePacket(raw), near = reps.slice().sort((a, b) => distKm(mePos, a) - distKm(mePos, b)).slice(0, 5);
+    rf.push({ s: seq++, t, id: p.id, ty: p.type, fl: true, h: 0, hs: 2, p: [], len: raw.length, me: true, f: "Demo T-Deck" });
+    near.slice(0, 3).forEach((r, i) => rf.push({ s: seq++, t: t + 2 + i, id: p.id, ty: p.type, fl: true, h: 1, hs: 2, p: [r.k.slice(0, 4)], rssi: -78 - i * 9, snr: 8 - i * 4, len: raw.length + 2 }));
+    reach.sent(p.id, type, t);
+  }
+  const selfNode = { name: "Demo T-Deck", type: 1, key: myKey, lat: mePos.lat, lon: mePos.lon };
+  sendOwn(advert(selfNode, []), t0 - 2400, 4);
+  sendOwn(group(0, "Demo T-Deck", "Thanks all, hearing everyone fine from downtown", []), t0 - 1200, 5);
   let lastTick = Date.now();
   window.HX_DEMO = {
     autologin: false,
@@ -153,6 +164,9 @@
         return { ok: true, msg: "Sent (demo)" };
       },
       async remoteState() { return { on: false }; },
+      reach: (k, a, d) => reach.ask(k, a, d),
+      trace: (c) => reach.trace(c),
+      async advert() { sendOwn(advert(selfNode, []), nowS(), 4); return { ok: true }; },
       async files(path) { // a made-up card
         const t = "2026-11-27 14:02", tree = { "/": [{ n: "hoptics", d: true }, { n: "maps", d: true }, { n: "notes.txt", d: false, s: 1834 }],
           "/hoptics": [{ n: "backup", d: true }, { n: "logs", d: true }, { n: "tiles", d: true }], "/hoptics/logs": [{ n: "hoptics.log", d: false, s: 88123 }],
