@@ -1,201 +1,10 @@
-name: Build Hoptics-MC
-
+name: Test build of the four kits
 on:
   push:
-    branches: [main]
-    paths-ignore: ['m7/**', '.github/workflows/m7.yml']
-  pull_request:
-    types: [opened, synchronize, reopened, labeled]
-  release:
-    types: [published]
-  workflow_dispatch:
-
+    branches: [test/kits]   # one-off test build: publishes to kits-test only, which no updater reads
 permissions:
-  contents: write # attach firmware to releases
-
+  contents: write
 jobs:
-  # quick checks on a PC, beside the firmware builds: static analysis, the web page's crypto and decoder, the web
-  # server's path and JSON checks and the feed parser under ASan/UBSan, the same parsers fuzzed, and every screen
-  # rendered (the screenshots are kept for review)
-  checks:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Static analysis (cppcheck)
-        run: |
-          sudo apt-get install -y -qq cppcheck > /dev/null
-          cppcheck --version
-          cppcheck -q --error-exitcode=1 --std=c++17 --enable=warning,performance,portability --inline-suppr \
-            --suppress=missingInclude --suppress=missingIncludeSystem --suppress=unknownMacro \
-            --suppress=memsetClassFloat:hoptics/ui/chq_fmt.h \
-            -i hoptics/ui/fonts -DESP32 -DARDUINO_ARCH_ESP32 -j4 hoptics/ # fonts: generated tables
-
-      - name: Web page crypto and packet decoder
-        run: |
-          python harness/launcher_test.py
-          node harness/web/core_test.js
-          node harness/web/theme_feed_test.js
-          node harness/web/reach_test.js
-          node harness/web/manage_test.js
-          node harness/web/scene_test.js
-          node harness/web/region_test.js
-          for f in hoptics/web/*.js; do node --check "$f"; done
-
-      - name: Card paths, %-escapes and JSON for the web server (ASan/UBSan)
-        run: bash harness/parse/run.sh
-
-      - name: Firmware board tags (the dashboard's update check), under ASan/UBSan
-        run: |
-          g++ -std=c++17 -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=all -Im7/src m7/test/tag_test.cpp -o /tmp/tag_test
-          /tmp/tag_test
-
-      - name: Feed parser and WebSocket client (ASan/UBSan)
-        timeout-minutes: 5
-        run: bash harness/feed/run.sh
-
-      - name: Site check analysis, hostile readings included (ASan/UBSan)
-        run: bash harness/sitecheck/run.sh
-
-      - name: City locator, hostile card files included (ASan/UBSan)
-        run: bash harness/city/run.sh
-
-      - name: Chasqui, the team messages and the runner's engine, hostile input included (ASan/UBSan)
-        run: bash harness/chasqui/run.sh
-
-      - name: Fuzz the parsers that read strangers' input (libFuzzer, ASan/UBSan)
-        timeout-minutes: 17 # nine fuzzers at 90 s each, plus building them
-        run: |
-          sudo apt-get install -y -qq clang libclang-rt-18-dev > /dev/null
-          bash harness/fuzz/run.sh 90
-
-      - uses: actions/cache@v4
-        with:
-          path: harness/build
-          key: harness-${{ hashFiles('hoptics/config/lv_conf.h', 'harness/build_and_run.sh') }}
-
-      - name: Screens on a PC (every theme), and the web page's JSON
-        run: |
-          pip install -q pillow
-          bash harness/build_and_run.sh
-          for f in harness/shots/*.json; do python3 -c "import json,sys; json.load(open(sys.argv[1]))" "$f"; done
-          bash harness/sitecheck/reports_test.sh # the testers' report summary, fed the site.json just made
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: screens
-          path: harness/shots/
-          retention-days: 14
-
-  # the Cardputer Zero (Linux): its hostile-input tests under ASan/UBSan on a PC, then the arm64 build that ships
-  zero:
-    name: Cardputer Zero
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Tools
-        run: sudo apt-get install -y -qq g++-aarch64-linux-gnu python3-pil > /dev/null
-
-      - name: Build for the PC (the tests link against its LVGL)
-        run: ARCH=host bash zero/build.sh
-
-      - name: Radio links, Meshtastic, dashboard log and QR/alert text, hostile input included (ASan/UBSan)
-        run: bash zero/test/run_parse.sh
-
-      - name: Home screen (M5Stack launcher / Ground0) entry, installer scripts, units and the sudo rule
-        run: sh zero/test/launcher_test.sh
-
-      - name: Hoptics Radio (MeshCore on the cap) in simulation, ASan/UBSan, two radios on a pretend air
-        run: |
-          ARCH=asan bash zero/radio/build.sh
-          bash zero/radio/test/run_unit.sh
-          python3 zero/radio/test/sim_e2e.py zero/radio/build-asan/hoptics-radio-sim
-          bash zero/radio/test/zero_e2e.sh /tmp/zero_e2e
-          RADIO=zero/radio/build-asan/hoptics-radio-sim python3 zero/radio/test/app_sync_e2e.py
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: zero-radio-screens
-          path: /tmp/zero_e2e/*.png
-          retention-days: 14
-
-      - name: Build for the Cardputer Zero (arm64, static)
-        run: bash zero/build.sh
-
-      - name: The .deb
-        run: bash zero/deb/build.sh
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: hoptics-zero
-          path: |
-            zero/out/hoptics-zero.tar.gz
-            zero/out/SHA256SUMS.txt
-            zero/out/version.txt
-            zero/out/hoptics-zero.deb
-            zero/out/SHA256SUMS-deb.txt
-          retention-days: 14
-
-      - name: Attach to release (Hoptics Zero rides along with each Hoptics-MC release)
-        if: github.event_name == 'release'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          cd zero/out
-          cp SHA256SUMS.txt SHA256SUMS-hoptics-zero.txt
-          gh release upload "${{ github.event.release.tag_name }}" hoptics-zero.tar.gz SHA256SUMS-hoptics-zero.txt hoptics-zero.deb SHA256SUMS-deb.txt --clobber -R "${{ github.repository }}"
-
-  # the .deb on what the Zero runs (Debian 13, arm64): installed, updated, removed, and put over a script install
-  zero-deb:
-    name: Cardputer Zero .deb
-    needs: zero
-    runs-on: ubuntu-24.04-arm
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: hoptics-zero
-          path: zero-build
-      - name: Install, update, remove
-        run: |
-          (cd zero-build && sha256sum -c SHA256SUMS-deb.txt)
-          bash zero/test/deb_live.sh debian:trixie zero-build/hoptics-zero.deb
-
-  # the Cardputer Zero's tarball and .deb on the zero-builds branch, where the Download page's Beta tab pins it: from main, and
-  # until the Zero is merged from its own PR branch (zero) only
-  publish-zero:
-    needs: [zero, zero-deb]
-    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'zero')
-    runs-on: ubuntu-latest
-    env:
-      SRC: ${{ github.event.pull_request.head.sha || github.sha }}
-      HEAD_REF: ${{ github.event.pull_request.head.ref || 'main' }}
-    concurrency: { group: publish-zero-builds, cancel-in-progress: false }
-    steps:
-      - name: Skip if the branch has moved on
-        id: fresh
-        run: |
-          now=$(git ls-remote "https://github.com/${{ github.repository }}.git" "refs/heads/$HEAD_REF" | cut -f1)
-          if [ "$now" = "$SRC" ]; then echo "go=1" >> "$GITHUB_OUTPUT"; else echo "A newer commit ($now) will publish instead"; fi
-      - uses: actions/download-artifact@v4
-        if: steps.fresh.outputs.go == '1'
-        with:
-          name: hoptics-zero
-          path: zero-builds
-      - name: Push to the zero-builds branch
-        if: steps.fresh.outputs.go == '1'
-        run: |
-          cd zero-builds
-          sha256sum -c SHA256SUMS.txt SHA256SUMS-deb.txt
-          git init -q -b zero-builds
-          git config user.name "hoptics-mc build"
-          git config user.email "actions@users.noreply.github.com"
-          echo "$SRC" > SOURCE_COMMIT
-          git add -A
-          git commit -qm "Hoptics Zero built from $SRC"
-          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" zero-builds
-
   build:
     name: ${{ matrix.env }}
     runs-on: ubuntu-latest
@@ -222,22 +31,6 @@ jobs:
             role: companion
             art: ""
             launcher: true
-          - env: hoptics_heltec_v4_bare_companion # the board alone, 0.96" screen or none (Hoptics-MC Lite)
-            board: heltec-v4
-            role: companion
-            art: ""
-          - env: hoptics_heltec_v4_r8_bare_companion
-            board: heltec-v4-r8
-            role: companion
-            art: ""
-          - env: hoptics_heltec_rc32_companion # RadioCore RC32, 1.08" TFT or none (Hoptics-MC Lite)
-            board: heltec-rc32
-            role: companion
-            art: ""
-          - env: hoptics_station_g2_companion # B&Q Station G2, 1.3" OLED (Hoptics-MC Lite)
-            board: station-g2
-            role: companion
-            art: ""
     steps:
       - uses: actions/checkout@v4
         with:
@@ -311,60 +104,18 @@ jobs:
           name: hoptics-mc-${{ matrix.board }}-${{ matrix.role }}
           path: out/*/*
 
-      - name: Attach to release
-        if: github.event_name == 'release'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          cd out/hoptics-mc-${{ matrix.board }}-${{ matrix.role }}
-          for f in *.bin *.elf; do [ -f "$f" ] && gh release upload "${{ github.event.release.tag_name }}" "$f" --clobber -R "${{ github.repository }}"; done
-          mv SHA256SUMS.txt SHA256SUMS-${{ matrix.board }}-${{ matrix.role }}.txt
-          gh release upload "${{ github.event.release.tag_name }}" SHA256SUMS-${{ matrix.board }}-${{ matrix.role }}.txt --clobber -R "${{ github.repository }}"
-
-  # every main build also lands on the "builds" branch (one commit, replaced each time), so tools and the
-  # website can fetch the latest test firmware over plain git
-  # and a pull request from this repo labelled "testers" lands on "builds-test" (replaced each time), for testers and the test kit
-  publish-builds:
+  publish:
     needs: build
-    # pull requests publish only when labelled "testers"
-    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.labels.*.name, 'testers'))
     runs-on: ubuntu-latest
-    env:
-      DEST: ${{ github.event_name == 'pull_request' && 'builds-test' || 'builds' }}
-      SRC: ${{ github.event.pull_request.head.sha || github.sha }}
-      HEAD_REF: ${{ github.event.pull_request.head.ref || 'main' }}
-    concurrency: { group: "publish-${{ github.event_name == 'pull_request' && 'builds-test' || 'builds' }}", cancel-in-progress: false }
     steps:
-      # an older run finishing last must not overwrite a newer build
-      - name: Skip if the branch has moved on
-        id: fresh
-        run: |
-          now=$(git ls-remote "https://github.com/${{ github.repository }}.git" "refs/heads/$HEAD_REF" | cut -f1)
-          if [ "$now" = "$SRC" ]; then echo "go=1" >> "$GITHUB_OUTPUT"; else echo "A newer commit ($now) will publish instead"; fi
       - uses: actions/download-artifact@v4
-        if: steps.fresh.outputs.go == '1'
-        with:
-          path: builds
-          pattern: hoptics-mc-* # firmware only, not the screenshots
-      - name: Push to the builds branch
-        if: steps.fresh.outputs.go == '1'
-        run: |
+        with: { path: builds, pattern: hoptics-mc-* }
+      - run: |
           cd builds
-          git init -q -b "$DEST"
+          git init -q -b kits-test
           git config user.name "hoptics-mc build"
           git config user.email "actions@users.noreply.github.com"
-          echo "$SRC" > SOURCE_COMMIT
+          find . -name '*.elf' -delete
           git add -A
-          git commit -qm "Firmware built from $SRC"
-          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" "$DEST"
-          # a new builds also becomes builds-test, unless builds-test holds the build of a pull request that is still open: testers never get
-          # an older build than the builds channel (the pages compare version and build stamp, tools/build_stamp.sh)
-          if [ "$DEST" = builds ]; then
-            old=$(GH_TOKEN=${{ github.token }} gh api "repos/$GITHUB_REPOSITORY/commits/builds-test" --jq .commit.message 2>/dev/null | grep -oE '[0-9a-f]{7,40}' | tail -1 || true)
-            open=0; [ -n "$old" ] && open=$(GH_TOKEN=${{ github.token }} gh api "repos/$GITHUB_REPOSITORY/commits/$old/pulls" --jq '[.[] | select(.state == "open")] | length' 2>/dev/null || echo 0)
-            if [ "$open" = 0 ]; then
-              git push -qf "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY.git" "HEAD:builds-test"
-            else
-              echo "Keeping builds-test: it holds the build of an open pull request ($old)"
-            fi
-          fi
+          git commit -qm "Kit images from $GITHUB_SHA"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" kits-test
