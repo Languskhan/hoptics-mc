@@ -1,0 +1,88 @@
+Hoptics dashboards: Reach's lookups (POST and GET /api/hx/reach, see HopticsReach.cpp)
+
+diff --git a/src/helpers/esp32/WebConfigServer.cpp b/src/helpers/esp32/WebConfigServer.cpp
+index c34cfb2..b47c967 100644
+--- a/src/helpers/esp32/WebConfigServer.cpp
++++ b/src/helpers/esp32/WebConfigServer.cpp
+@@ -797,11 +797,13 @@ void WebConfigServer::registerRoutes() {
+   _server->on("/hoptics/leaflet-1.9.4.js", HTTP_GET, [](AsyncWebServerRequest* r) { dispatchRequest(r, &WebConfigServer::handleHxLeafletJs); });
+   _server->on("/hoptics/leaflet-1.9.4.css", HTTP_GET, [](AsyncWebServerRequest* r) { dispatchRequest(r, &WebConfigServer::handleHxLeafletCss); });
+   _server->on("/hoptics", HTTP_GET, [](AsyncWebServerRequest* r) { dispatchRequest(r, &WebConfigServer::handleHxPage); });
++  _server->on("/api/hx/reach", HTTP_GET, [](AsyncWebServerRequest* r) { dispatchRequest(r, &WebConfigServer::handleHxReachGet); });   // before "/api/hx"
+   _server->on("/api/hx", HTTP_GET, [](AsyncWebServerRequest* r) { dispatchRequest(r, &WebConfigServer::handleHxData); });
+   _server->on("/metrics", HTTP_GET, [](AsyncWebServerRequest* r) { dispatchRequest(r, &WebConfigServer::handleHxMetrics); });
+   _server->on("/api/hx/stats-token", HTTP_POST, [](AsyncWebServerRequest* r) { dispatchRequest(r, &WebConfigServer::handleHxStatsToken); });
+   _server->on("/api/hx/chat", HTTP_POST, [](AsyncWebServerRequest* r) { dispatchRequest(r, &WebConfigServer::handleHxChat); });
+   _server->on("/api/hx/dm", HTTP_POST, [](AsyncWebServerRequest* r) { dispatchRequest(r, &WebConfigServer::handleHxDm); });
++  _server->on("/api/hx/reach", HTTP_POST, [](AsyncWebServerRequest* r) { dispatchRequest(r, &WebConfigServer::handleHxReachAsk); });
+   _server->on("/api/hx/trace", HTTP_POST, [](AsyncWebServerRequest* r) { dispatchRequest(r, &WebConfigServer::handleHxTrace); });
+   _server->on("/api/hx/room", HTTP_POST, [](AsyncWebServerRequest* r) { dispatchRequest(r, &WebConfigServer::handleHxRoom); });
+   _server->on("/api/hx/region-src", HTTP_POST, [](AsyncWebServerRequest* r) { dispatchRequest(r, &WebConfigServer::handleHxRegionSrc); });
+@@ -2278,6 +2280,54 @@ void WebConfigServer::handleHxRoom(AsyncWebServerRequest* req) {
+   req->send(200, "application/json", "{\"ok\":true}");
+ }
+ 
++// Reach: k = which lookup, a = its hash, key, codes or name, d = days (HopticsReach.cpp checks them and builds the
++// address). Admin only, from this page only: it makes the node contact the region's server. Answers {"id":n}.
++void WebConfigServer::handleHxReachAsk(AsyncWebServerRequest* req) {
++  if (_mode != MODE_LAN) { req->send(503); return; }
++  if (!checkAuth(req)) { req->send(401, "application/json", "{\"error\":\"auth\"}"); return; }
++  if (!hxSameOrigin(req) || !req->hasHeader("X-Hoptics")) { req->send(403, "application/json", "{\"error\":\"wrong origin\"}"); return; }
++  const String k = req->hasParam("k", true) ? req->getParam("k", true)->value() : String("");
++  const String a = req->hasParam("a", true) ? req->getParam("a", true)->value() : String("");
++  const String d = req->hasParam("d", true) ? req->getParam("d", true)->value() : String("0");
++  if (k.length() > 12 || a.length() > 440 || d.length() > 1) { req->send(400, "application/json", "{\"error\":\"bad request\"}"); return; }
++  char err[48] = "";
++  const uint32_t id = hx::reachAsk(k.c_str(), a.c_str(), d.toInt(), err, sizeof(err));
++  char out[80];
++  if (id) snprintf(out, sizeof(out), "{\"id\":%lu}", (unsigned long)id);
++  else snprintf(out, sizeof(out), "{\"error\":\"%s\"}", err);   // err is one of our own texts
++  req->send(id ? 200 : !strcmp(err, "busy") ? 429 : 400, "application/json", out);
++}
++
++// The reply to lookup ?id=: 202 while it runs, then the server's JSON once, or 502 with a reason. The page checks every
++// field; it is sent as JSON with nosniff, so a browser never runs it as anything else.
++void WebConfigServer::handleHxReachGet(AsyncWebServerRequest* req) {
++  if (_mode != MODE_LAN) { req->send(503); return; }
++  if (!checkAuth(req)) { req->send(401, "application/json", "{\"error\":\"auth\"}"); return; }
++  const uint32_t id = req->hasParam("id") ? strtoul(req->getParam("id")->value().c_str(), NULL, 10) : 0;
++  char* b = nullptr;
++  size_t len = 0;
++  char err[64] = "";
++  const int r = hx::reachTake(id, &b, &len, err, sizeof(err));
++  if (r == 0) { req->send(202, "application/json", "{\"busy\":true}"); return; }
++  if (r < 0) {
++    char out[96];
++    snprintf(out, sizeof(out), "{\"error\":\"%s\"}", err);   // one of our own texts
++    req->send(502, "application/json", out);
++    return;
++  }
++  AsyncWebServerResponse* res = req->beginResponse("application/json", len, [b, len](uint8_t* dst, size_t max, size_t at) -> size_t {
++    if (at >= len) return 0;
++    const size_t n = len - at < max ? len - at : max;
++    memcpy(dst, b + at, n);
++    return n;
++  });
++  req->onDisconnect([b]() { heap_caps_free(b); });   // called once, when the connection ends, sent in full or not
++  if (!res) { req->send(503); return; }
++  res->addHeader("Cache-Control", "no-store");
++  hxSecurityHeaders(res);
++  req->send(res);
++}
++
+ // Trace route: path = repeater IDs as hex, 2 characters each (1 to 16 hops). Signed-in admin from this page only.
+ void WebConfigServer::handleHxTrace(AsyncWebServerRequest* req) {
+   if (_mode != MODE_LAN) { req->send(503); return; }
+diff --git a/src/helpers/esp32/WebConfigServer.h b/src/helpers/esp32/WebConfigServer.h
+index bcdaaa8..a2dd0c7 100644
+--- a/src/helpers/esp32/WebConfigServer.h
++++ b/src/helpers/esp32/WebConfigServer.h
+@@ -249,6 +249,8 @@ private:
+   void handleHxChat(AsyncWebServerRequest* req);
+   void handleHxDm(AsyncWebServerRequest* req);
+   void handleHxTrace(AsyncWebServerRequest* req);
++  void handleHxReachAsk(AsyncWebServerRequest* req);
++  void handleHxReachGet(AsyncWebServerRequest* req);
+   void handleHxRoom(AsyncWebServerRequest* req);
+   void handleHxRegionSrc(AsyncWebServerRequest* req);
+   void handleHxAdmin(AsyncWebServerRequest* req);

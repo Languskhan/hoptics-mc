@@ -518,6 +518,7 @@ background:rgba(30,42,54,.85);color:var(--text);cursor:pointer;opacity:0;transit
   </div>
   <div class="card glass"><div class="scroll"><table><thead><tr><th>Time</th><th>Dir</th><th>Type</th><th>Route</th><th>Hops</th><th>Path</th><th>From / channel</th><th>SNR</th><th>RSSI</th><th>Len</th><th>Copies</th></tr></thead><tbody id="pbody"></tbody></table></div></div>
 </section>
+<section id="t-reach"></section>
 <section id="t-chat">
   <div class="card glass"><div class="row"><select id="chsel"></select><span class="dim">Channels you can read: Public, plus hashtags added in Insights.</span></div>
     <div class="meshbox"><canvas id="chatsky" aria-hidden="true"></canvas>
@@ -1091,10 +1092,11 @@ $("bkfile").onchange=async e=>{const f=e.target.files[0];e.target.value="";if(!f
     m.textContent=bad.length?"Restored, except: "+bad.join(", ")+". Restart to use the new settings.":"Restored "+keys.length+" settings. Restart the node (button below) to use them."}catch(x){m.textContent="Restore stopped: "+x.message}};
 
 // ================================================================ tabs
-const TABS=[["overview","Overview"],["graphs","Graphs"],["map","Live map"],["nbrs","Neighbours"],["packets","Packets"],["chat","Chat"],["insights","Insights"],["mqtt","MQTT"],["advisor","Advisor"],["console","Console"],["system","System"]];
+const TABS=[["overview","Overview"],["graphs","Graphs"],["map","Live map"],["nbrs","Neighbours"],["packets","Packets"],["reach","Reach"],["chat","Chat"],["insights","Insights"],["mqtt","MQTT"],["advisor","Advisor"],["console","Console"],["system","System"]];
 let tab="overview";
 TABS.forEach(([id,label])=>{const b=document.createElement("button");b.textContent=label;b.onclick=()=>setTab(id);b.id="b-"+id;$("tabs").appendChild(b)});
 function setTab(id){if(!TABS.some(t=>t[0]===id)||(S.viewer&&!VIEW_TABS.includes(id)))id="overview";tab=id;TABS.forEach(([t])=>{$("t-"+t).classList.toggle("on",t===id);$("b-"+t).classList.toggle("on",t===id)});
+  if(!S.viewer){const R=reachPage();id==="reach"?R.show():R.hide()}
   if(id==="map"){initMap();if(mapReady)setTimeout(()=>{map.invalidateSize();renderMapNodes(!S.mapFit);S.mapFit=1},60)}if(id==="advisor")loadAdvisor();history.replaceState(null,"","#"+id);if(id==="chat")["msg","dm","al"].forEach(l=>latch(l,false));render()}
 TYPES.forEach((t,i)=>{if(t&&!/unknown/.test(t)){const o=document.createElement("option");o.value=i;o.textContent=t;$("pf").appendChild(o)}});
 
@@ -1589,6 +1591,31 @@ async function trace(){const p=trPath();if(!p){$("trout").textContent="List 1 to
       $("trout").innerHTML=`<table><thead><tr><th>From</th><th></th><th>To</th><th>Heard at</th><th>Signal</th></tr></thead><tbody>${rows}</tbody></table>`;$("trgo").disabled=false}
     else if(!t.busy||Date.now()-t0>32000){$("trout").textContent="No answer. A repeater on the path may be out of range, or an ID is wrong.";$("trgo").disabled=false}
     else setTimeout(poll,1500)};setTimeout(poll,1500)}
+// ================================================================ Reach (hoptics/web/reach.js, shared with the other dashboards)
+let reachUi=null;
+const flip=h=>(h||"").match(/../g)?.reverse().join("")||"";   // the node prints the hash's first 4 bytes as a number
+function reachPage(){if(reachUi)return reachUi;
+  const why=async r=>{if(r.status===401){showLogin();throw new Error("Sign in again.")}const j=await r.json().catch(()=>({}));return j.error||String(r.status)};
+  const srv=()=>{const s=S.regionInfo&&S.regionInfo.src||"";try{return s?new URL(s).host:""}catch(e){return""}};
+  const post=(u,o)=>fetch(u,{method:"POST",headers:{"X-Hoptics":"1"},body:new URLSearchParams(o)});
+  cli(["get radio"]).then(r=>{const f=val(r[0]).split(",");S.sf=+f[2]||0}).catch(()=>{});
+  return reachUi=HxReach.mount($("t-reach"),{card:"card glass",
+    me:()=>({name:S.self&&S.self.name,key:S.self&&S.self.id,lat:hasLoc()?S.self.lat:null,lon:hasLoc()?S.self.lon:null,sf:S.sf}),
+    nodes:()=>{const own=S.nodes.map(n=>({key:n.id,name:n.name,lat:n.lat,lon:n.lon,repeater:n.type===2||n.type===3,heard:true})),had=new Set(own.map(n=>n.key));
+      return own.concat((S.region||[]).filter(n=>!had.has(n.id)).map(n=>({key:n.id,name:n.name,lat:n.lat,lon:n.lon,repeater:n.type===2||n.type===3})))},
+    packets:()=>S.pk.map(p=>({seq:p[0],at:S.upAt+p[1],tx:!!p[2],type:p[3],flood:(p[4]===0||p[4]===1)&&p[3]!==9,snr:p[8]/4,hash8:flip(p[10])})),
+    raw:async q=>{const j=await api("/api/hx?k=raw&seq="+q);return j.raw?unhex(j.raw):null},
+    sha256:b=>SHA.sha256(b),server:srv,
+    setServer:async h=>{const r=await post("/api/hx/region-src",{url:"https://"+h});if(!r.ok)throw new Error("Not saved: "+await why(r));S.regionInfo={count:0,age:-1,err:"",src:"https://"+h};regShown=null;setTimeout(pollRegion,40000)},
+    ask:async(k,a,d)=>{let r;for(let i=0;;i++){r=await post("/api/hx/reach",{k,a,d:d||0});if(r.status!==429||i>9)break;await sleep(1500)}
+      if(!r.ok)throw new Error(await why(r)+".");const id=(await r.json()).id;
+      for(const t0=Date.now();Date.now()-t0<90000;){await sleep(k==="links"?1200:350);const g=await fetch("/api/hx/reach?id="+id,{cache:"no-store"});if(g.status===202)continue;
+        if(g.ok)try{return await g.json()}catch(e){throw new Error("Its reply wasn't understood.")}
+        const w=await why(g);if(w==="not found")return null;throw new Error(w[0].toUpperCase()+w.slice(1)+".")}
+      throw new Error("It took too long.")},
+    advert:async()=>{const r=await cli(["advert"]);if(!/ok|sent/i.test(r[0]||""))throw new Error("the radio said: "+val(r[0]).slice(0,40))},
+    trace:async ids=>{const r=await post("/api/hx/trace",{path:ids.join("")});if(!r.ok)throw new Error(await why(r)+".");
+      for(const t0=Date.now();Date.now()-t0<32000;){await sleep(1500);const t=await api("/api/hx?k=trace");if(t.done)return{snr:t.snr,back:t.back};if(!t.busy)break}return null}})}
 $("trgo").onclick=trace;$("trpath").onkeydown=e=>{if(e.key==="Enter")trace()};
 $("nbfilter").oninput=$("nbsig").onchange=()=>safe(renderNbrs);
 $("nbody").onclick=e=>{const b=e.target.closest("[data-tr]");if(!b)return;$("trpath").value=b.dataset.tr;trace()};

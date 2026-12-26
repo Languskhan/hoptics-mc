@@ -346,8 +346,9 @@ void task(void*) {
   uint32_t next = 30000;  // first try 30 s after start
   const uint32_t t0 = millis();
   for (;;) {
-    vTaskDelay(pdMS_TO_TICKS(5000));
-    alertsTick();   // alerts share this task's stack
+    ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(5000));   // every 5 s, or at once when Reach asks
+    alertsTick();   // alerts and Reach's lookups share this task's stack
+    reachTick();
     if (src_changed) {
       src_changed = false;
       regionClear();
@@ -382,7 +383,8 @@ void task(void*) {
         if (n < 0) { ok = false; break; }
         total += n;
         vTaskDelay(pdMS_TO_TICKS(300));  // be gentle with the server
-        alertsTick();                    // a long refresh doesn't hold an alert back
+        alertsTick();                    // a long refresh doesn't hold an alert or a lookup back
+        reachTick();
       }
       if (!ok) break;
     }
@@ -393,7 +395,11 @@ void task(void*) {
   }
 }
 
+TaskHandle_t region_task;
+
 }  // namespace
+
+void regionWake() { if (region_task) xTaskNotifyGive(region_task); }
 
 void startRegion() {
   static bool started = false;
@@ -403,7 +409,8 @@ void startRegion() {
   feed = (FeedPkt*)heap_caps_calloc(2 * kFeed, sizeof(FeedPkt), MALLOC_CAP_SPIRAM);
   Preferences p;
   if (p.begin("hxregion", true)) { char b[96] = ""; p.getString("url", b, sizeof(b)); p.end(); portENTER_CRITICAL(&src_mux); strlcpy(src, b, sizeof(src)); portEXIT_CRITICAL(&src_mux); }
-  xTaskCreatePinnedToCore(task, "hx_region", 16384, nullptr, 1, nullptr, 1);
+  reachBegin();
+  xTaskCreatePinnedToCore(task, "hx_region", 16384, nullptr, 1, &region_task, 1);
 }
 
 // https://host[/path], a public name (not an address), no port, user or query; "" turns it off
