@@ -42,4 +42,6 @@ eq(Math.round(R.kmBetween({ lat: 45, lon: -93 }, { lat: 46, lon: -93 })), 111);
 const near = R.lastHops(new Map([['94', 1], ['0B', 5], ['0BD7', 2], ['FF', 1]]), [{ key: '0bd7aa', name: 'A', heard: false }, { key: '94d1', name: 'G', heard: false }, { key: '94ee', name: 'H', heard: true }]);
 eq(near.map((x) => [x.key, x.name, !!x.guess]), [['0bd7aa', 'A', false], ['94ee', 'H', true], ['FF', '', false]]);
 eq(R.lastHops(new Map(), []), []);
+const G3 = [{ key: '94d1f4', name: 'G3' }, { key: '94ee', name: 'H' }], hop = (o) => R.lastHops(new Map(o), G3).map((x) => [x.key, !!x.guess]);
+eq(hop([['94', 9], ['94D1', 2], ['94D1F4', 1]]), [['94d1f4', false]]); eq(hop([['94', 9], ['94D1', 1], ['94EE', 2]]), [['94ee', false], ['94d1f4', false]]);
 console.log(`reach_test: ${n} checks passed`);

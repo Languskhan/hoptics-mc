@@ -1112,10 +1112,11 @@ let nbpCache=new Map(),nbpKey="";
 // A packet's route: the code of each of its last 8 hops, 1-3 bytes of the repeater's key (upper case is only for show).
 const codes=p=>{const w=2*(p&&p[12]>0&&p[12]<4?p[12]:1),t=String(p&&p[11]||"").toLowerCase();if(!/^[0-9a-f]*$/.test(t))return[];const o=[];for(let i=0;i+w<=t.length;i+=w)o.push(t.slice(i,i+w));return o};
 const lastHop=p=>p[2]||p[4]>1||!(p[5]>0)?"":codes(p).pop()||"";
-// The longer codes this node heard directly. A 1-byte code is taken for the only one of these that starts with it.
+// A mesh can mix 1, 2 and 3-byte codes, so one repeater hands packets over under several: a short code is taken for the
+// only longer one heard directly that starts with it, and stays itself when there are more.
 let longC={};
-function longCodes(){const l=S.pk[S.pk.length-1],k=S.pk.length+"|"+(l?l[0]:"")+"|"+S.upAt;if(longC.k!==k){const v=new Set();S.pk.forEach(p=>{if(p[12]>1){const c=lastHop(p);if(c)v.add(c)}});longC={k,v:[...v].sort(),s:[...v].sort().join()}}return longC}
-function fold(c){if(c.length!==2)return c;const m=longCodes().v.filter(x=>x.startsWith(c));return m.length===1?m[0]:c}
+function longCodes(){const l=S.pk[S.pk.length-1],k=S.pk.length+"|"+(l?l[0]:"")+"|"+S.upAt;if(longC.k!==k){const v=new Set();S.pk.forEach(p=>{if(p[12]>1){const c=lastHop(p);if(c)v.add(c)}});const l2=[...v].sort().filter((c,i,a)=>!(i+1<a.length&&a[i+1].startsWith(c)));longC={k,v:l2,s:l2.join()}}return longC}
+function fold(c){if(!c||c.length>4)return c;const m=longCodes().v.filter(x=>x.startsWith(c));return m.length===1?m[0]:c}
 // Who a code or key start means. A name without " ?" is only given when at least 2 bytes match one known node and no
 // other; everything else is a guess and says so. mode "relay": a repeater heard directly, so the nearest one that fits,
 // and no name at all when even that is over 150 km away.
@@ -1226,7 +1227,7 @@ let nearC={};
 function nearby(){const l=S.pk[S.pk.length-1],k=S.nbrs.length+"|"+S.pk.length+"|"+(l?l[0]:"")+"|"+S.upAt;if(nearC.k===k&&nearC.of===S.nbrs)return nearC.v;
   const by=new Map(),had=S.nbrs.map(n=>n.id.toLowerCase());
   S.pk.forEach(p=>{const id=fold(lastHop(p));if(!id||had.some(x=>x.startsWith(id)))return;const e=by.get(id)||{s:[],t:0};e.s.push(p[8]/4);e.t=Math.max(e.t,S.upAt+p[1]);by.set(id,e)});
-  const v=S.nbrs.concat([...by].filter(([,e])=>e.s.length>1).map(([id,e])=>({id,snr:e.s.sort((a,b)=>a-b)[e.s.length>>1],heard:e.t})));nearC={k,of:S.nbrs,v};return v}
+  const v=S.nbrs.concat([...by].filter(([id,e])=>e.s.length>1&&![...by.keys()].some(x=>x!==id&&x.startsWith(id))).map(([id,e])=>({id,snr:e.s.sort((a,b)=>a-b)[e.s.length>>1],heard:e.t})));nearC={k,of:S.nbrs,v};return v}
 function strongNbrs(){const now=nowEpoch();return nearby().filter(n=>n.snr>=0&&(now-n.heard)<86400)}
 function km(a,b,c,d){const R=6371,r=x=>x*Math.PI/180;const h=Math.sin(r(c-a)/2)**2+Math.cos(r(a))*Math.cos(r(c))*Math.sin(r(d-b)/2)**2;return 2*R*Math.asin(Math.sqrt(h))}
 const hasLoc=()=>S.self&&(S.self.lat||S.self.lon);

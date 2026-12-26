@@ -10,10 +10,10 @@ name: Build Heltec V4 roles
 on:
   push:
     branches: [main]
-    paths: ['hoptics/**', 'patches/**', 'platformio.local.ini', 'MESHCORE_PIN', 'm7/**', '.github/workflows/heltec.yml']
+    paths: ['hoptics/**', 'patches/**', 'platformio.local.ini', 'MESHCORE_PIN', 'm7/**', '.github/workflows/heltec.yml', 'tools/cert_retry.py']
   pull_request:
     types: [opened, synchronize, reopened, labeled]
-    paths: ['.github/workflows/heltec.yml', 'm7/**', 'hoptics/**', 'patches/**', 'platformio.local.ini', 'MESHCORE_PIN']
+    paths: ['.github/workflows/heltec.yml', 'tools/cert_retry.py', 'm7/**', 'hoptics/**', 'patches/**', 'platformio.local.ini', 'MESHCORE_PIN']
   workflow_dispatch:
 
 permissions:
@@ -88,6 +88,10 @@ jobs:
           for p in ../m7/patches/*.patch; do git apply --whitespace=nowarn "$p"; done
           cp ../m7/src/* src/helpers/esp32/
           python ../m7/tools/make_page.py ../m7/web/hoptics.html src/helpers/esp32/HopticsPage.h
+
+      - name: Certificate download that tries again (tools/cert_retry.py)
+        if: matrix.src == 'observer' || matrix.src == 'dash'
+        run: python tools/cert_retry.py mc
 
       - uses: actions/cache@v4
         with:

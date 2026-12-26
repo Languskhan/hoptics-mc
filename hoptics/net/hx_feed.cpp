@@ -851,8 +851,10 @@ bool lookup()
         if (!lookEnd)
             lookEnd = 1;
         Answer ans;
-        const bool wasMoved = moved[0] != 0;
+        const bool wasMoved = moved[0] != 0, held = kept.c != nullptr;
+        const uint32_t t0 = millis();
         Client *c = request(gen0, true, ans, path);
+        const uint32_t t1 = millis();
         if (!c && moved[0] && !wasMoved && gen == gen0) // the server moved: follow it once
             c = request(gen0, true, ans = Answer(), path);
         if (c) {
@@ -871,6 +873,8 @@ bool lookup()
             snprintf(why, sizeof(why), "%s", err[0] ? err : "No answer from the server");
             xSemaphoreGive(lock);
         }
+        hxlog::line("lookup: %s link, %u ms to its reply, %u ms to read it, %u bytes, %s, internal heap %u", held ? "kept" : "new", // no address in the log
+                    (unsigned)(t1 - t0), (unsigned)(millis() - t1), (unsigned)body.n, kept.c ? "stays open" : "closed", (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
         lookEnd = 0;
     }
     xSemaphoreTake(lock, portMAX_DELAY);

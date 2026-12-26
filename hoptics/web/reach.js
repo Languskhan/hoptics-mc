@@ -33,7 +33,10 @@ const HxReach = (() => {
   // more than one is a guess (the nearest); one that fits none keeps its code as its name.
   function lastHops(codes, nodes) {
     const out = [];
-    for (const [c] of [...codes].sort((a, b) => b[1] - a[1])) {
+    // one repeater can hand packets over under short and long codes: a short one counts for the only longer one it starts
+    const all = [...codes.keys()], ends = all.filter((c) => !all.some((x) => x !== c && x.startsWith(c))), sum = new Map();
+    for (const [c, n] of codes) { const m = ends.filter((x) => x.startsWith(c)), k = m.length === 1 ? m[0] : c; if (m.length < 2) sum.set(k, (sum.get(k) || 0) + n); }
+    for (const [c] of [...sum].sort((a, b) => b[1] - a[1])) {
       const fit = nodes.filter((n) => n.key.toUpperCase().startsWith(c)), n = fit.find((x) => x.heard) || fit[0] || { key: c, name: '', lat: null, lon: null };
       if (!out.some((o) => o.key === n.key)) out.push(fit.length > 1 ? { ...n, guess: true } : n);
     }
@@ -290,6 +293,7 @@ const HxReach = (() => {
     function build(pk, local, origin) {
       const me = ME(), mine = (o) => o === 'ME' || (me.key.length >= 12 && o === me.key.slice(0, 12));
       const self = origin && origin.key && me.key.length >= 8 && origin.key.toUpperCase().startsWith(me.key.slice(0, 8));
+      if (self && !placed(origin)) origin = { ...origin, lat: me.lat, lon: me.lon }; // its adverts carry no location, but this page knows it
       const f = follow({ reports: [...(pk?.reports || []), ...local].map((r) => (mine(r.o) ? { ...r, o: 'ME' } : r)), look, seen: (o) => (o === 'ME' ? me : observers?.get(o) || null), me: me.key, at: me, origin });
       if (pk || self) f.observers = f.observers.filter((o) => o.key !== 'ME');
       if (self) f.direct = f.direct.filter((d) => d.name !== me.name);
@@ -492,11 +496,11 @@ const HxReach = (() => {
         const my = ++mark, ok = () => live() && my === mark; out.replaceChildren();
         if (!A.server()) { msg.textContent = 'This needs a server. Pick one at the top.'; return; }
         try {
-          if (t) { msg.textContent = 'Looking for it…'; const r = await ask('find', t), all = rows(isObj(r) && r.nodes, 200).map(parseNode).filter(Boolean); t = all.find((n) => n.name.toLowerCase() === t.toLowerCase() || n.key.startsWith(t.toLowerCase())) || all[0]; if (!ok()) return; if (!t) { msg.textContent = 'The server doesn\'t know that node.'; return; } } else { const m = ME(); t = { name: m.name, key: m.key.toLowerCase(), lat: m.lat, lon: m.lon }; }
+          if (t) { msg.textContent = 'Looking for it…'; const r = await askIf(ok, 'find', t), all = rows(isObj(r) && r.nodes, 200).map(parseNode).filter(Boolean); t = all.find((n) => n.name.toLowerCase() === t.toLowerCase() || n.key.startsWith(t.toLowerCase())) || all[0]; if (!ok()) return; if (!t) { msg.textContent = 'The server doesn\'t know that node.'; return; } } else { const m = ME(); t = { name: m.name, key: m.key.toLowerCase(), lat: m.lat, lon: m.lon }; }
           if (!KEY.test(t.key)) { msg.textContent = 'This radio\'s full key isn\'t known yet. Reload the page and try again.'; return; }
           msg.textContent = `Adding up 3 days for ${t.name}. A busy server can take up to a minute.`;
           let days = 3, r;
-          try { r = await ask('links', t.key, 3); } catch { if (!ok()) return; days = 1; r = await ask('links', t.key, 1); }
+          try { r = await askIf(ok, 'links', t.key, 3); } catch { if (!ok()) return; days = 1; r = await askIf(ok, 'links', t.key, 1); }
           if (!ok()) return;
           const L = r && parseLinks(r);
           if (!L) { msg.textContent = r === null ? `The server doesn't know ${t.name} yet.` : 'The server\'s reply wasn\'t understood.'; return; }
