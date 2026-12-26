@@ -131,8 +131,8 @@ class Scan
     const char *regions;
     uint8_t (*keys)[KEY_LEN];
     int max, found = 0, depth = 0, list = 0; // list: the depth inside the array being read, 0 outside one
-    char s[16];                              // the start of the string being read (an id is only needed that far)
-    uint8_t n = 0, key[KEY_LEN];
+    char s[16] = {}; // the start of the string being read (an id is only needed that far)
+    uint8_t n = 0, key[KEY_LEN] = {};
     Name name = F_OTHER;
     bool inStr = false, esc = false, over = false, value = false, haveId = false, haveArea = false, bad = false, closed = false;
 
