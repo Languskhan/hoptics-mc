@@ -34,11 +34,13 @@ jobs:
       - name: Web page crypto and packet decoder
         run: |
           python harness/launcher_test.py
+          python harness/cert_retry_test.py
           node harness/web/core_test.js
           node harness/web/theme_feed_test.js
           node harness/web/reach_test.js
           node harness/web/manage_test.js
           node harness/web/scene_test.js
+          node harness/web/region_test.js
           for f in hoptics/web/*.js; do node --check "$f"; done
 
       - name: Card paths, %-escapes and JSON for the web server (ASan/UBSan)

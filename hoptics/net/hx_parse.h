@@ -123,10 +123,13 @@ bool sendBody(const char *p, const char *end, int &channel, bool &room, uint8_t 
 // applied). hash: the path hash size, 0-2 (1, 2 or 3 bytes). feed: true or false, the node's own connection to the live
 // feed. feedServer: the CoreScope server's address, up to 95 plain characters with no spaces, quotes or backslashes, ""
 // to remove it (its shape is checked when it is applied); on its own or with feed only, so a refused address can't
-// leave half a change behind. A field given twice, or of the wrong kind: false
+// leave half a change behind. feedRegion: "SMF" or "SMF,RNO", only those regions' observers, "" for all (hx_region.h);
+// on its own, or with feedServer or feed. A field given twice, or of the wrong kind: false
 struct Settings {
     bool hasName = false, hasRadio = false, hasServer = false;
     char server[96] = "";
+    bool hasRegion = false;
+    char region[32] = ""; // hxregion::TEXT_MAX, tidied up
     char name[32] = "";
     float freq = 0, bw = 0;
     uint8_t sf = 0, cr = 0;
