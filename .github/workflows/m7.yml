@@ -3,11 +3,7 @@ name: Build Hoptics-MC M7
 # ThinkNode M7 images, built from agessaman's MeshCore observer firmware (MIT) at the commit in m7/OBSERVER_PIN.
 on:
   push:
-    branches: [main, beta, m7-stable]   # m7-stable publishes to m7-builds (Stable); main and beta to m7-beta (Beta)
-    paths: ['m7/**', 'hoptics/web/themes.js', 'hoptics/web/charts.js', '.github/workflows/m7.yml']
-  pull_request:             # compile and test only: nothing is published from a pull request
-    paths: ['m7/**', 'hoptics/web/themes.js', 'hoptics/web/charts.js', '.github/workflows/m7.yml']
-  workflow_dispatch:
+    branches: [test/m7-mesh]   # one-off test build: publishes to m7-test only, which no updater reads
 
 permissions:
   contents: write # publish the images to the m7-builds (Stable) / m7-beta (Beta) branch
@@ -29,14 +25,6 @@ jobs:
         env:
           - Hoptics_M7_repeater_observer
           - Hoptics_M7_room_observer
-          - ThinkNode_M7_repeater_observer_mqtt
-          - ThinkNode_M7_room_server_observer_mqtt
-          - ThinkNode_M7_repeater
-          - ThinkNode_M7_room_server
-          - ThinkNode_M7_companion_radio_ble
-          - ThinkNode_M7_companion_radio_usb
-          - ThinkNode_M7_companion_radio_ethernet
-          - ThinkNode_M7_kiss_modem
     steps:
       - uses: actions/checkout@v4
 
@@ -54,6 +42,8 @@ jobs:
           for p in ../m7/patches/*.patch; do git apply --whitespace=nowarn "$p"; done
           cp ../m7/src/* src/helpers/esp32/
           python ../m7/tools/make_page.py ../m7/web/hoptics.html src/helpers/esp32/HopticsPage.h
+          # the build stops when its own single try at this file fails: fetch it first, with retries
+          mkdir -p ssl_certs && curl -fsSL --retry 6 --retry-all-errors --retry-delay 5 -o ssl_certs/cacert.pem https://curl.se/ca/cacert.pem
 
       - uses: actions/cache@v4
         with:
@@ -101,7 +91,7 @@ jobs:
       - name: Push the images
         env:
           # Stable only changes when m7-stable does (promote a tested beta by moving m7-stable to it); main never publishes Stable
-          DEST: ${{ github.ref_name == 'm7-stable' && 'm7-builds' || 'm7-beta' }}
+          DEST: m7-test
         run: |
           cd out
           # never publish a set missing the Hoptics images: the dashboards update from these folders
