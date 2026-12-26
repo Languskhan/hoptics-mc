@@ -39,6 +39,11 @@ build by channel (Stable, Beta, Testing) and checks each file before it installs
   coming in when the radio can't hear the mesh, the map draws routes across the whole region, and a channel
   message you send says how many observers heard it. On the web page it is marked **✓ Verified** once at least 2 different observers heard it (change it to 1, 3 or 5, or turn it off, at the top of the Reach log; saved in that browser). (Without the feed, a channel message you send still says how
   many times the radio heard repeaters pass it on, and how many hops the farthest copy had travelled.) Receive only: nothing is sent over the internet.
+- **Reach:** where your packets go. Follow a packet you sent or heard across a map, test whether the radio gets out with
+  one advert and a plain answer, see who hears you and which links are one-way, and trace a route step by step. On the
+  web page's Reach tab (every board), and on the screen under More → Reach (T-Deck Plus, ThinkNode M9, Heltec V4 kits).
+  It uses the server you set for the live feed, which steps aside while a lookup runs; with none set it shows only what
+  this radio heard. Nothing is sent or asked until you open it.
 - **Web page** (optional, off by default): over Wi-Fi the radio serves a dashboard to phones and computers on the
   same network, signed in with a 6-digit PIN shown on the radio. Live traffic, a street map with live routes,
   channel messages, charts (traffic, signal, packet types, hops, busiest repeaters, noise, battery, memory), a

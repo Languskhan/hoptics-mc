@@ -311,6 +311,8 @@ void UITask::loop()
     // touch so the answer shows on the next frame; it redraws only what changed
     siteTick(ms);
     histTick(ms);
+    if (asker)
+        asker->tick(ms);
     hxweb::Query wq;
     if (hxweb::take(wq)) { // a browser is waiting for data: build it on this pass
         std::string body;
@@ -641,6 +643,36 @@ hx::Model::Trace UITask::trace() const
     t.busy = trc.busy && millis() - trcAt < TRACE_MS;
     return t;
 }
+
+#ifndef HOPTICS_LITE
+bool UITask::reachPacket(const uint8_t hash[8])
+{
+    char url[96] = "";
+    feedServer(url, sizeof(url));
+    if (!url[0] || !wifiOn)
+        return false;
+    if (!asker)
+        asker = new hxreachnet::Asker();
+    return asker->askPacket(url, hash);
+}
+bool UITask::reachLinks()
+{
+    char url[96] = "", key[65];
+    feedServer(url, sizeof(url));
+    if (!url[0] || !wifiOn)
+        return false;
+    for (int i = 0; i < 32; i++)
+        snprintf(key + 2 * i, 3, "%02x", the_mesh.self_id.pub_key[i]);
+    if (!asker)
+        asker = new hxreachnet::Asker();
+    return asker->askLinks(url, key);
+}
+void UITask::reachDrop()
+{
+    if (asker)
+        asker->drop();
+}
+#endif
 
 // our trace, home again: [tag 4][auth 4][flags 1][route], its path holding the SNR at each repeater. Raw bytes from the
 // air: every length is checked, and the numbers and route must be the ones that went out

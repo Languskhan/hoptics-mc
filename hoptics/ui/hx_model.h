@@ -2,6 +2,7 @@
 // The screens never touch MeshCore directly: each role (companion, repeater, room server, observer) implements
 // this interface, and the PC harness implements it with demo data. MIT licence, see LICENSE.
 #pragma once
+#include "hx_reach.h"
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -205,6 +206,14 @@ class Model
     };
     virtual bool sendTrace(const uint8_t *codes, int n) { (void)codes, (void)n; return false; }
     virtual Trace trace() const { return Trace(); }
+
+    // Reach (hx_reach.h): where a packet went and who hears this node, from the live feed's server. One question at a time:
+    // false when none is set, or one is running. reach(): the last question and its answer so far
+    virtual bool reachSupported() const { return false; } // false: the screens have no Reach page (Zero has its own)
+    virtual bool reachPacket(const uint8_t hash[8]) { (void)hash; return false; }
+    virtual bool reachLinks() { return false; }
+    virtual const hxr::Result *reach() const { return nullptr; }
+    virtual void reachDrop() {}
 
     // settings
     virtual bool setNodeName(const char *name) = 0;

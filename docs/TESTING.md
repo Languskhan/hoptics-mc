@@ -98,6 +98,10 @@ On the Heltec kits, the user button is Back.
 - **More → Connect → Live feed** (needs Wi-Fi): turn it on and watch the map draw routes across the region. Messages on
   your channels that only the observers heard show "via internet". Send on a channel and the bubble says how
   many observers heard it.
+- **Reach:** set a server for your area (More → Connect → Live feed), then More → Reach. Send a channel message and open it
+  under Packets: the map should replay its trip, and the feed should come back within half a minute of leaving Reach. Try
+  Test, Hears and Trace, then the Reach tab on the web page. Note the free memory on the page's Device tab before and
+  after, above all on the Heltec V4 kit. Without a server, Packets should still show who repeated what you sent.
 - **Feed region:** on a server that covers several regions, save yours (web page: Device → Internet feed → Save region; USB:
   `hx feed region SMF`; kits: More → Connect → Live feed). `hx status` should show the region and how many observers it has,
   and only messages those observers heard should arrive. A code nobody uses (`hx feed region ZZZ`) should say so and show
