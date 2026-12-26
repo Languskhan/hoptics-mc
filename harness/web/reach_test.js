@@ -38,4 +38,8 @@ eq([f.via, f.depth, f.mine.code, f.observers.length], [1, 3, '7C21', 2]); ok(f.f
 f = R.follow({ reports: [{ o: 'O1', n: 'O1', s: 3, p: [] }, { o: 'O1', n: 'O1', s: 3, p: ['A410'] }, { o: 'O2', n: 'O2', s: -20, p: ['3E7B'] }], look, seen: () => null, at, origin: { name: 'me', ...at } });
 eq(f.direct.length, 3); eq(R.testVerdict(f, { sf: 9 }).title, 'Working well'); eq(R.testVerdict(null, { sf: 9, server: false }).tone, 'bad');
 eq(Math.round(R.kmBetween({ lat: 45, lon: -93 }, { lat: 46, lon: -93 })), 111);
+// the trace picker: whoever a packet was last heard from, guesses marked, a code nobody fits kept, no repeats
+const near = R.lastHops(new Map([['94', 1], ['0B', 5], ['0BD7', 2], ['FF', 1]]), [{ key: '0bd7aa', name: 'A', heard: false }, { key: '94d1', name: 'G', heard: false }, { key: '94ee', name: 'H', heard: true }]);
+eq(near.map((x) => [x.key, x.name, !!x.guess]), [['0bd7aa', 'A', false], ['94ee', 'H', true], ['FF', '', false]]);
+eq(R.lastHops(new Map(), []), []);
 console.log(`reach_test: ${n} checks passed`);
