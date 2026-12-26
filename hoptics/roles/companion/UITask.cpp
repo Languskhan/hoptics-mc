@@ -12,6 +12,7 @@
 #include "hx_text.h"
 #include "chq_fmt.h"
 #include "hx_sd.h"
+#include "hx_usb.h"
 #ifdef HOPTICS_CITY
 #include <ff.h>
 #endif
@@ -275,6 +276,13 @@ void UITask::loop()
         return;
 #ifdef HOPTICS_LITE
     hxlite::loop(*this, millis()); // the small screen, the button, the LED and the USB commands
+#else
+    // the touch-screen kits take the same "hx ..." USB commands, so the Download page can set up their Wi-Fi too
+    hxusb::poll(*this, [](hx::Model &m, bool on) {
+        if (on)
+            m.setWifi(true); // the page needs Wi-Fi; off leaves Wi-Fi alone (the screens use it for the feed and clock)
+        m.setWeb(on);
+    });
 #endif
     // inputs
     bool input = false;
