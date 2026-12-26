@@ -7,8 +7,6 @@
 // 64 hex characters, coordinates must be in range, names are cut to fit, and the number of pages is capped.
 #include "HopticsData.h"
 #include <helpers/NetworkLink.h>
-#include <HTTPClient.h>
-#include <WiFiClientSecure.h>
 #include <ArduinoJson.h>
 #include <esp_heap_caps.h>
 #include <freertos/FreeRTOS.h>
@@ -16,37 +14,8 @@
 #include <time.h>
 #include <Preferences.h>
 
-extern const uint8_t rootca_crt_bundle_start[] asm("_binary_src_certs_x509_crt_bundle_bin_start") __attribute__((weak));
-extern const uint8_t rootca_crt_bundle_end[] asm("_binary_src_certs_x509_crt_bundle_bin_end") __attribute__((weak));
-
 namespace hx {
 namespace {
-
-// Reads at most `left` bytes from the HTTP body, so a broken or hostile server can't feed the parser forever.
-class CappedStream : public Stream {
- public:
-  CappedStream(Stream& s, size_t cap) : s_(s), left_(cap) {}
-  int available() override { return left_ ? s_.available() : 0; }
-  int read() override {
-    if (!left_) return -1;
-    int c = s_.read();
-    if (c >= 0) left_--;
-    return c;
-  }
-  int peek() override { return left_ ? s_.peek() : -1; }
-  size_t readBytes(char* buf, size_t n) override {
-    if (n > left_) n = left_;
-    size_t got = s_.readBytes(buf, n);
-    left_ -= got;
-    return got;
-  }
-  size_t write(uint8_t) override { return 0; }
-  bool exhausted() const { return left_ == 0; }
-
- private:
-  Stream& s_;
-  size_t left_;
-};
 
 // Parsed replies go to PSRAM: a page of 100 nodes is hundreds of small strings, and malloc keeps every block under
 // 4 KB in internal RAM, which the MQTT, HTTPS and network connections need. The caps on a reply's size still apply.
@@ -108,42 +77,30 @@ uint8_t roleType(const char* r) {
   return 0;
 }
 
+// GET base+path into doc through the filter, at most cap bytes and `nest` levels deep
+bool getJson(const char* base, const char* path, size_t cap, int nest, JsonDocument& filter, JsonDocument& doc, char* err, size_t err_len) {
+  char* b;
+  size_t n;
+  if (!regionGet(base, path, cap, 15000, &b, &n, err, err_len)) return false;
+  const DeserializationError e = deserializeJson(doc, (const char*)b, n, DeserializationOption::Filter(filter), DeserializationOption::NestingLimit(nest));
+  heap_caps_free(b);
+  if (e) snprintf(err, err_len, "bad reply: %s", e.c_str());
+  return !e;
+}
+
 // one page; returns nodes added, or -1 on error. *more says whether the server has another page.
 int fetchPage(const char* role, int offset, bool* more, char* err, size_t err_len) {
   *more = false;
-  const size_t bundle_len = (rootca_crt_bundle_start && rootca_crt_bundle_end > rootca_crt_bundle_start)
-                                ? (size_t)(rootca_crt_bundle_end - rootca_crt_bundle_start) : 0;
-  if (!bundle_len) { snprintf(err, err_len, "no CA bundle"); return -1; }
-  WiFiClientSecure tls;
-#if ESP_ARDUINO_VERSION_MAJOR >= 3
-  tls.setCACertBundle(rootca_crt_bundle_start, bundle_len);
-#else
-  tls.setCACertBundle(rootca_crt_bundle_start);
-#endif
-  tls.setTimeout(15);
-  HTTPClient http;
-  char base[96], url[192];
+  char base[96], path[96];
   getSrc(base, sizeof(base));
   if (!base[0]) { snprintf(err, err_len, "no regional analyzer set"); return -1; }
-  snprintf(url, sizeof(url), "%s/api/nodes?role=%s&limit=%d&offset=%d", base, role, kPage, offset);
-  if (!http.begin(tls, url)) { snprintf(err, err_len, "connect"); return -1; }
-  http.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);
-  http.useHTTP10(true);  // plain, unchunked body for the stream parser
-  http.setTimeout(15000);
-  http.setUserAgent("Hoptics-" HX_BOARD_ID);
-  const int code = http.GET();
-  if (code != 200) { snprintf(err, err_len, "HTTP %d", code); http.end(); return -1; }
-
+  snprintf(path, sizeof(path), "/api/nodes?role=%s&limit=%d&offset=%d", role, kPage, offset);
   JsonDocument filter(&ps_json);
   JsonObject f = filter["nodes"][0].to<JsonObject>();
   for (const char* k : {"name", "public_key", "role", "lat", "lon", "last_seen", "relay_count_24h"}) f[k] = true;
   filter["has_more"] = true;
   JsonDocument doc(&ps_json);
-  CappedStream body(http.getStream(), 512 * 1024);  // a page of 100 nodes is far smaller
-  DeserializationError e = deserializeJson(doc, body, DeserializationOption::Filter(filter),
-                                           DeserializationOption::NestingLimit(12));
-  http.end();
-  if (e || body.exhausted()) { snprintf(err, err_len, "bad reply: %s", e ? e.c_str() : "too large"); return -1; }
+  if (!getJson(base, path, 512 * 1024, 12, filter, doc, err, err_len)) return -1;   // a page of 100 nodes is far smaller
 
   int added = 0;
   for (JsonObject n : doc["nodes"].as<JsonArray>()) {
@@ -177,44 +134,15 @@ bool codeOk(const char* c) {
   return true;
 }
 
-// GET base+path into doc through the filter; same TLS, redirect and size rules as the node pages
-bool getJson(const char* path, JsonDocument& filter, JsonDocument& doc, size_t cap) {
-  const size_t bundle_len = (rootca_crt_bundle_start && rootca_crt_bundle_end > rootca_crt_bundle_start)
-                                ? (size_t)(rootca_crt_bundle_end - rootca_crt_bundle_start) : 0;
-  char base[96], url[192];
-  getSrc(base, sizeof(base));
-  if (!bundle_len || !base[0]) return false;
-  snprintf(url, sizeof(url), "%s%s", base, path);
-  WiFiClientSecure tls;
-#if ESP_ARDUINO_VERSION_MAJOR >= 3
-  tls.setCACertBundle(rootca_crt_bundle_start, bundle_len);
-#else
-  tls.setCACertBundle(rootca_crt_bundle_start);
-#endif
-  tls.setTimeout(15);
-  HTTPClient http;
-  if (!http.begin(tls, url)) return false;
-  http.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);
-  http.useHTTP10(true);
-  http.setTimeout(15000);
-  http.setUserAgent("Hoptics-" HX_BOARD_ID);
-  bool ok = false;
-  if (http.GET() == 200) {
-    CappedStream body(http.getStream(), cap);
-    DeserializationError e = deserializeJson(doc, body, DeserializationOption::Filter(filter),
-                                             DeserializationOption::NestingLimit(6));
-    ok = !e && !body.exhausted();
-  }
-  http.end();
-  return ok;
-}
-
 void fetchAreas() {
   int n = 0;
+  char base[96], err[48];
+  getSrc(base, sizeof(base));
+  if (!base[0]) return;
   {
     JsonDocument filter(&ps_json), doc(&ps_json);
     filter.set(true);   // a small flat object: {"SMF":"Sacramento", ...}
-    if (!getJson("/api/config/regions", filter, doc, 16 * 1024)) return;
+    if (!getJson(base, "/api/config/regions", 16 * 1024, 6, filter, doc, err, sizeof(err))) return;
     for (JsonPair kv : doc.as<JsonObject>()) {
       if (n >= kAreas || !codeOk(kv.key().c_str()) || !kv.value().is<const char*>()) continue;
       strlcpy(areas_tmp[n].code, kv.key().c_str(), sizeof(areas_tmp[n].code));
@@ -227,7 +155,7 @@ void fetchAreas() {
   {
     JsonDocument filter(&ps_json), doc(&ps_json);   // only the codes this analyzer uses, out of its whole airport table
     for (int i = 0; i < n; i++) filter["coords"][areas_tmp[i].code] = true;
-    if (!getJson("/api/iata-coords", filter, doc, 128 * 1024)) return;
+    if (!getJson(base, "/api/iata-coords", 128 * 1024, 6, filter, doc, err, sizeof(err))) return;
     for (int i = 0; i < n; i++) {
       JsonObject c = doc["coords"][areas_tmp[i].code];
       const float lat = c["lat"] | 0.0f, lon = c["lon"] | 0.0f;
@@ -273,68 +201,40 @@ bool hexOk(const char* h, size_t n) {
 }
 
 void fetchFeed() {
-  char err[48] = "";
-  const size_t bundle_len = (rootca_crt_bundle_start && rootca_crt_bundle_end > rootca_crt_bundle_start)
-                                ? (size_t)(rootca_crt_bundle_end - rootca_crt_bundle_start) : 0;
-  char base[96], url[192];
+  char err[48] = "", base[96], path[32];
   getSrc(base, sizeof(base));
-  if (!bundle_len || !base[0] || !feed) return;
-  snprintf(url, sizeof(url), "%s/api/packets?limit=%d", base, kFeed);
-  WiFiClientSecure tls;
-#if ESP_ARDUINO_VERSION_MAJOR >= 3
-  tls.setCACertBundle(rootca_crt_bundle_start, bundle_len);
-#else
-  tls.setCACertBundle(rootca_crt_bundle_start);
-#endif
-  tls.setTimeout(15);
-  HTTPClient http;
+  if (!base[0] || !feed) return;
+  snprintf(path, sizeof(path), "/api/packets?limit=%d", kFeed);
   int got = -1;
   FeedPkt* const tmp = feed + kFeed;   // the second half: this task only
-  if (!http.begin(tls, url)) snprintf(err, sizeof(err), "connect");
-  else {
-    http.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);
-    http.useHTTP10(true);
-    http.setTimeout(15000);
-    http.setUserAgent("Hoptics-" HX_BOARD_ID);
-    const int code = http.GET();
-    if (code != 200) snprintf(err, sizeof(err), "HTTP %d", code);
-    else {
-      JsonDocument filter(&ps_json);
-      JsonObject f = filter["packets"][0].to<JsonObject>();
-      for (const char* k : {"hash", "first_seen", "observer_name", "observer_iata", "payload_type", "route_type", "snr",
-                            "rssi", "observation_count", "path_json"}) f[k] = true;
-      JsonDocument doc(&ps_json);
-      CappedStream body(http.getStream(), 256 * 1024);
-      DeserializationError e = deserializeJson(doc, body, DeserializationOption::Filter(filter),
-                                               DeserializationOption::NestingLimit(12));
-      if (e || body.exhausted()) snprintf(err, sizeof(err), "bad reply: %s", e ? e.c_str() : "too large");
-      else {
-        got = 0;
-        for (JsonObject p : doc["packets"].as<JsonArray>()) {
-          const char* h = p["hash"] | (const char*)nullptr;
-          if (got >= kFeed || !hexOk(h, 16)) continue;
-          FeedPkt& x = tmp[got];
-          for (int i = 0; i < 16; i++) x.hash[i] = (char)tolower((unsigned char)h[i]);
-          x.hash[16] = 0;
-          x.t = parseTime(p["first_seen"] | (const char*)nullptr);
-          copyClean(x.obs, sizeof(x.obs), p["observer_name"] | "");
-          copyClean(x.iata, sizeof(x.iata), p["observer_iata"] | "");
-          const int ty = p["payload_type"] | -1, rt = p["route_type"] | -1;
-          x.type = (ty >= 0 && ty <= 15) ? ty : 255;
-          x.route = (rt >= 0 && rt <= 3) ? rt : 255;
-          const float snr = p["snr"] | 0.0f;
-          x.snr = (int8_t)constrain((int)lroundf(snr), -40, 40);
-          x.rssi = (int16_t)constrain((int)(p["rssi"] | 0), -200, 0);
-          x.seen = (uint8_t)constrain((int)(p["observation_count"] | 1), 0, 255);
-          const char* pj = p["path_json"] | "";   // "[\"a1\",\"b2\"]": count entries
-          int hops = 0;
-          for (const char* c = pj; *c; c++) hops += *c == ',';
-          x.hops = (uint8_t)((pj[0] == '[' && pj[1] && pj[1] != ']') ? hops + 1 : 0);
-          got++;
-        }
-      }
+  JsonDocument filter(&ps_json), doc(&ps_json);
+  JsonObject f = filter["packets"][0].to<JsonObject>();
+  for (const char* k : {"hash", "first_seen", "observer_name", "observer_iata", "payload_type", "route_type", "snr",
+                        "rssi", "observation_count", "path_json"}) f[k] = true;
+  if (getJson(base, path, 256 * 1024, 12, filter, doc, err, sizeof(err))) {
+    got = 0;
+    for (JsonObject p : doc["packets"].as<JsonArray>()) {
+      const char* h = p["hash"] | (const char*)nullptr;
+      if (got >= kFeed || !hexOk(h, 16)) continue;
+      FeedPkt& x = tmp[got];
+      for (int i = 0; i < 16; i++) x.hash[i] = (char)tolower((unsigned char)h[i]);
+      x.hash[16] = 0;
+      x.t = parseTime(p["first_seen"] | (const char*)nullptr);
+      copyClean(x.obs, sizeof(x.obs), p["observer_name"] | "");
+      copyClean(x.iata, sizeof(x.iata), p["observer_iata"] | "");
+      const int ty = p["payload_type"] | -1, rt = p["route_type"] | -1;
+      x.type = (ty >= 0 && ty <= 15) ? ty : 255;
+      x.route = (rt >= 0 && rt <= 3) ? rt : 255;
+      const float snr = p["snr"] | 0.0f;
+      x.snr = (int8_t)constrain((int)lroundf(snr), -40, 40);
+      x.rssi = (int16_t)constrain((int)(p["rssi"] | 0), -200, 0);
+      x.seen = (uint8_t)constrain((int)(p["observation_count"] | 1), 0, 255);
+      const char* pj = p["path_json"] | "";   // "[\"a1\",\"b2\"]": count entries
+      int hops = 0;
+      for (const char* c = pj; *c; c++) hops += *c == ',';
+      x.hops = (uint8_t)((pj[0] == '[' && pj[1] && pj[1] != ']') ? hops + 1 : 0);
+      got++;
     }
-    http.end();
   }
   xSemaphoreTake(feed_mu, portMAX_DELAY);
   if (got >= 0) { memcpy(feed, tmp, sizeof(FeedPkt) * got); feed_n = got; feed_at_ms = millis(); feed_err[0] = 0; }

@@ -401,6 +401,67 @@ inline size_t headerEnd(const char* h, size_t n) {
   return 0;
 }
 
+// An HTTP/1.1 chunked body, undone as it arrives. feed() takes raw bytes and writes the data to out, which may be the same
+// buffer: it never writes more than it read. Sizes, extensions and trailers are bounded, and anything malformed is final.
+struct Dechunk {
+  enum State : uint8_t { SIZE, EXT, SIZE_LF, DATA, DATA_CR, DATA_LF, TRAIL, TRAIL_LF, DONE, BAD } state = SIZE;
+  uint32_t left = 0;
+  uint16_t extra = 0;    // bytes of extensions and trailers so far
+  uint8_t digits = 0;
+  bool blank = true;     // nothing on this trailer line yet
+  size_t over = 0;       // bytes that came after the end
+  size_t feed(const uint8_t* in, size_t n, uint8_t* out) {
+    size_t o = 0;
+    for (size_t i = 0; i < n; i++) {
+      const uint8_t c = in[i];
+      switch (state) {
+        case SIZE: {
+          const int v = hexVal((char)c);
+          if (v >= 0 && digits < 7) { left = left << 4 | (uint32_t)v; digits++; }
+          else if (digits && c == '\r') state = SIZE_LF;
+          else if (digits && (c == ';' || c == ' ' || c == '\t')) state = EXT;
+          else state = BAD;
+          break;
+        }
+        case EXT:
+          if (c == '\r') state = SIZE_LF;
+          else if (++extra > 1024) state = BAD;
+          break;
+        case SIZE_LF:
+          if (c != '\n') { state = BAD; break; }
+          state = left ? DATA : TRAIL;
+          blank = true;
+          break;
+        case DATA: {
+          const size_t k = n - i < left ? n - i : left;
+          if (out + o != in + i) memmove(out + o, in + i, k);
+          o += k;
+          left -= (uint32_t)k;
+          i += k - 1;
+          if (!left) state = DATA_CR;
+          break;
+        }
+        case DATA_CR: state = c == '\r' ? DATA_LF : BAD; break;
+        case DATA_LF:
+          state = c == '\n' ? SIZE : BAD;
+          digits = 0;
+          break;
+        case TRAIL:
+          if (c == '\r') state = TRAIL_LF;
+          else { blank = false; if (++extra > 1024) state = BAD; }
+          break;
+        case TRAIL_LF:
+          state = c != '\n' ? BAD : blank ? DONE : TRAIL;
+          blank = true;
+          break;
+        case DONE: over += n - i; return o;
+        case BAD: return o;
+      }
+    }
+    return o;
+  }
+};
+
 // ---- Reach: the lookups a page may ask a CoreScope server for. The page names one and gives a value; nothing it sends
 // is copied into the address unless it is hex, or a name with every other byte percent-encoded.
 constexpr size_t kReachPath = 480;   // 60 path codes of 3 bytes, with the commas and the address before them
