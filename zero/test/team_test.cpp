@@ -101,6 +101,26 @@ int main()
     char err[96];
     hx::Chasqui &c = *a.team();
     CHECK(c.create("Ridge", err, sizeof(err)) && c.post());
+    { // A with nobody, no marker and no GPS fix: the map stays where it was, and still takes a marker at its middle
+        a.stayAwake();
+        page.open();
+        r.pos = false;
+        turn(1100);
+        page.key('a');
+        CHECK(a.root() && page.isOpen());
+        page.key('m'), page.key(hx::K_ENTER), page.key(hx::K_ENTER);
+        CHECK(c.markCount() == 1 && c.markAt(0).lat > 38.6 && c.markAt(0).lat < 38.8);
+        turn(30000);
+        a.stayAwake();
+        if (c.markCount()) {
+            CHECK(c.unmark(c.markAt(0).id, err, sizeof(err)) && !c.markCount());
+        }
+        page.key('a');
+        turn(30000);
+        page.close();
+        r.pos = true;
+        r.sent.clear();
+    }
     in("Kai", "^P 38.70120,-121.18050 MOVE");
     in("Tomas", "^H 38.67810,-121.20530 #ff0000 ankle#");
     turn(1100);
@@ -189,6 +209,39 @@ int main()
         re.setServer("");
         page.open();
     }
+    // Delete in the team log takes the line's marker away, on the second press only
+    {
+        page.close();
+        page.open();
+        const int had = c.markCount();
+        in("Base", "^M q1z HAZ 38.5,-121.5 Washout");
+        turn(100);
+        CHECK(c.markCount() == had + 1 && c.markFor("Base", "q1z"));
+        page.key('g'); // the newest line is the marker's
+        page.key(hx::K_BKSP);
+        CHECK(c.markFor("Base", "q1z") && page.isOpen()); // asked first
+        page.key(hx::K_DOWN), page.key(hx::K_UP);
+        page.key(hx::K_BKSP);
+        CHECK(c.markFor("Base", "q1z")); // another key in between: asked again
+        page.key(hx::K_BKSP);
+        CHECK(!c.markFor("Base", "q1z") && c.markCount() == had);
+        page.key(hx::K_BKSP); // a line with no marker: back to the map, as before
+        CHECK(page.isOpen() && c.markCount() == had);
+        in("Base", "^M q2z CP 38.5,-121.5");
+        turn(100);
+        page.key('k');
+        page.key(hx::K_UP);
+        for (int i = 0; i < 40 && c.markFor("Base", "q2z"); i++) { // found in the markers list too
+            const int n = c.markCount();
+            page.key(hx::K_BKSP);
+            CHECK(c.markCount() == n);
+            page.key(hx::K_DOWN);
+            if (i == n) break;
+        }
+        CHECK(c.markFor("Base", "q2z"));
+        page.close();
+        page.open();
+    }
     // anything at all, for a long while
     const char *say[] = {"^P 89.99999,179.99999 OK", "^P -90,-180 MOVE", "^P 0.00001,0.00001 S1", "^H - x", "^H 85.1,-179.9 far", "^R 7", "^A 7 OK", "^K ENRT Kai", "^K ACK Zero",
                          "^M abc CP 38.6,-121.2 #22D3EE red#", "^M abd HAZ -89.9,0.1", "^M abc DEL", "^L a|b|c|d|e|f|g", "^U 1/1 Z=zz", "^Q WATER -", "^Q HAZ 38.1,-121.1 look", "^S OUT gone", "^T NEED rope", "hello"};
@@ -211,9 +264,10 @@ int main()
         if (rand() % 40 == 0) page.helpDown(now);
         if (rand() % 20 == 0) page.helpUp();
         if (i % 97 == 0) d.setKeys(!d.keysOn());
-        if (d.keysOn()) d.key((hz::Dashboard::Key)(rand() % 9));
+        if (d.keysOn()) d.key((hz::Dashboard::Key)(rand() % 14)), d.type((char)rand());
         d.pointTo(rand() % 1280, 60 + rand() % 660);
         if (rand() % 3 == 0) d.mouseButton(rand() % 2);
+        if (rand() % 50 == 0) d.mouseCancel();
         if (rand() % 6 == 0) d.mouseWheel(rand() % 5 - 2);
         if (d.pageShown() != 6) d.openTeamForTest(); // (P_TEAM)
         turn((uint32_t)rand() % 400);

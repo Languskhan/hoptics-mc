@@ -316,6 +316,8 @@ class Model
     virtual bool siteTests() const { return true; }  // the site check's gain test and scan work here
     virtual bool contactSaved(const uint8_t key[6]) const { (void)key; return true; } // false: heard, but not in the radio's list
     virtual bool addContact(const uint8_t key[6]) { (void)key; return false; }
+    virtual bool canFavourite(const uint8_t key[6]) const { (void)key; return false; } // it can be marked a favourite here
+    virtual bool setFavourite(const uint8_t key[6], bool on) { (void)key, (void)on; return false; }
     virtual bool wifiSupported() const { return false; }
     virtual WifiStatus wifi() const { return WifiStatus(); }
     virtual void setWifi(bool on) { (void)on; }
@@ -360,6 +362,11 @@ class Model
     // the node can be a team's command post, as the P4 Console is (Hoptics Zero)
     virtual bool chasquiPost() const { return false; }
     // where the node was set to be, when it has no GPS fix: a command post that doesn't move
+    // a position chosen by hand instead of the GPS's, for what this radio tells others (the Zero; false elsewhere)
+    virtual bool canPinPosition() const { return false; }
+    virtual bool pinnedPosition(int32_t &lat, int32_t &lon) const { (void)lat, (void)lon; return false; }
+    virtual bool pinPosition(int32_t lat, int32_t lon) { (void)lat, (void)lon; return false; }
+    virtual void unpinPosition() {}
     virtual bool fixedPosition(int32_t &lat, int32_t &lon) const { (void)lat, (void)lon; return false; }
     virtual void teamLog(const char *who, const char *text) { (void)who, (void)text; } // a command post's day file
     // what the node adds to the page's data: hardware, load, the live feed's server, and the 24-hour history (only when
@@ -427,6 +434,8 @@ class Ui
     virtual void onContactsChanged() = 0;
     // a channel slot was read and differs from before; gone: what was in it left, or another took its place
     virtual void onChannelChanged(uint8_t slot, bool gone) { (void)slot, (void)gone; }
+    // the phone app wrote in this chat, so whoever holds it has read it
+    virtual void onAnsweredElsewhere(const ConvKey &k) { (void)k; }
     virtual void toast(const char *text) = 0;
     virtual void onHeard(uint32_t id, uint8_t observers) { (void)id, (void)observers; } // a channel message you sent, on the live feed
     // a channel message you sent, heard again on the radio as repeaters passed it on: copies heard so far, and the

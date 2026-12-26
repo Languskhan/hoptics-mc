@@ -34,6 +34,9 @@ As a package (.deb): put hoptics-zero.deb on the Zero, then in its folder
 Keys (the Cardputer Zero's printed legends)
   fn + F / X / Z / C   up, down, left, right       OK (Enter)   select / send
   ESC                  back                         TAB          next item
+  ESC held 3 seconds   close Hoptics, as ctrl+Q
+  My position: More > Location > Pick my position on the map (or type it): the GPS won't change it, and a spot nearby
+  keeps your exact one to yourself. Use the GPS again lets go of it. A Chasqui team still gets the real one.
   F / X / Z / C        on any map, without fn: move it up, down, left, right (hold to keep moving)
   I / U                on any map: zoom in / out (sym and + / - too)
   fn + 1..6 (F1-F6)    Home, Map, Live, Nodes, Chats, More
@@ -92,7 +95,9 @@ Click the unread tab and the Messages page opens on the newest unread chat. Clic
 only the nodes first heard in the last hour (the New filter).
 Messages (a tab in the header too): your chats down the left, newest first, and the chosen one's latest lines on
 the right. Click a chat to read it; showing it marks it read on the Zero too. Message text shows on the TV, so
-anyone in the room can read it. "Reply on the Zero" opens the chat on the Zero, with the keys, to type an answer.
+anyone in the room can read it. To write, click the box under the conversation and type on any keyboard; Enter sends
+(up to 140 characters). With the keys already on the TV (ctrl+T) just start typing. A half-written message stays with
+its own chat, and one that can't be sent stays in the box and says why. "Reply on the Zero" opens the chat there instead.
 
 Insights (a tab in the header): two views of three charts each, Mesh and Radio (the buttons next to the title),
 updated every 5 seconds. Mesh:
@@ -155,7 +160,10 @@ command post, as the P4 Console is) or joins one with its name and code. ctrl+G 
   H NEED HELP: a tap asks first, held for 1.5 seconds it goes at once
   O the command post (ops): call the roll, ask again those who haven't answered, status names, quick reports
 The TV has it as the Team tab: drag the map, wheel to zoom, click a teammate; the list, the log and every action are
-beside it. A call for help shows over the map until someone deals with it. All of it: docs/CHASQUI.md on GitHub.
+beside it. A call for help shows over the map until someone deals with it.
+To take a marker away on the TV: click it on the map or its line in the team log (violet while it is still there), then
+Remove, or press Delete. Yours comes off everyone's map; a teammate's is only hidden on this Zero, as only they can
+remove it for everyone. With the keys on the TV you can type a name for a marker before OK places it. All of it: docs/CHASQUI.md on GitHub.
 
 Using the TV: the dashboard has five pages, Deck (the overview), Nodes (every node heard in 24 hours), Messages,
 Insights and Team, each node has its own page, and every chart opens its packets (Packets, above). Plug a USB mouse into the Zero (or use a Bluetooth one already paired) and click anything: a
@@ -166,14 +174,19 @@ on the Deck, gives them back. A USB or Bluetooth keyboard works the same way. Wi
   arrows               move the highlight (on a chart: pick a point)
   OK / Enter / Space   open or press the highlighted thing
   ESC / Backspace      back (clears a picked point first)
-  Tab                  Deck and Nodes in turn          PgUp / PgDn   page through the Nodes list
+  Tab                  the next control                PgUp / PgDn   page through a list, or zoom a map
+  letters              write a message (Messages), or name a marker being placed (Team)
+  Delete               the marker chosen, or the letter after the cursor
   F1 / F2              Deck / Nodes
 Other ctrl shortcuts (ctrl+D, ctrl+P, ...) still work while the TV has the keys.
 The Nodes page: show All, MeshCore or Meshtastic; sort by Recent, Most heard, Strongest or Name. Zero-hop advert
 and Flood advert are there too (a flood needs a second click within 5 seconds, as it crosses the whole mesh).
 A node's page: its signal over 24 hours (RSSI and SNR per quarter hour), how it reaches you (MeshCore: direct or
-through which repeater; Meshtastic: how many hops), its details, and actions: open it or message it on the Zero,
-or reset a MeshCore path.
+through which repeater; Meshtastic: how many hops), its details, and actions: message it, see it on the map, open
+it on the Zero, or reset a MeshCore path.
+The node map (See on map on a node's page, or Map on the Nodes page): every node that shares its position, by kind,
+hollow when not heard for a day. Drag it, zoom with the wheel, click a node for how far it is, its page and a message.
+With the keys: arrows move it, PgUp and PgDn zoom, Tab goes to the next node by distance, ESC lets go.
 
 The TV and the Pi desktop: with --hdmi, the TV is Hoptics' from boot and the Pi desktop isn't started, which also
 leaves Hoptics more memory. ctrl+D on the Zero, then OK, gives the TV to the desktop, along with your USB or
@@ -181,6 +194,15 @@ Bluetooth keyboard; the Zero's own keys stay with Hoptics. ctrl+D and OK again b
 closes the desktop and anything open in it. Hoptics restarts by itself each time (the radio keeps running). The
 desktop keeps the TV until you switch back or the Zero reboots. Over SSH: sudo hoptics-tv desktop, or
 sudo hoptics-tv hoptics. To keep the desktop at boot instead, leave --hdmi out: Hoptics then leaves the TV alone.
+
+Themes: Settings > Display > Theme. Eight are the Zero's own: 8-Bit, Containment, Terminal, Rainbow, Waifu, Field Ops,
+Bunker and Bluffman. The TV follows the theme picked here, straight away: its colours, picture and (8-Bit, Terminal, Bunker) letters.
+
+Your own wallpaper: Settings > Display > Wallpaper > My picture. Put a PNG named hoptics-wallpaper.png (up to 2560x1600)
+on the SD card's boot drive, the one a PC shows when the card is in it (/boot/firmware on the Zero). To change it, replace
+the file, pick None, then My picture again.
+Favourites: a contact's page has a Favourite button, on the Zero and on the TV. Favourites come first in Nodes, are never
+replaced when the radio's list is full, and can be the only ones allowed to ask for your telemetry.
 
 Map: on Wi-Fi, the street map downloads OpenStreetMap tiles as you look at an area and keeps them on the card, so
 places you've viewed work offline later (up to 500 MB). Tiles you copy to /var/lib/hoptics-zero/tiles/<z>/<x>/<y>.png
@@ -200,7 +222,8 @@ Field flasher: copy Hoptics .factory.bin builds (from the Hoptics download page)
 Plug the board into the Zero's USB, press ctrl+F, pick the build, OK, then OK again to flash. The radios Hoptics is
 using are never offered. Needs esptool (sudo apt install esptool).
 
-QR scan: needs the camera and sudo apt install rpicam-apps zbar-tools. Nothing is added until you press OK.
+QR scan: needs the camera, and two programs (rpicam-apps, zbar-tools). If they're missing, ctrl+S offers to install them.
+Nothing is added to your contacts or channels until you press OK.
 
 RTL-SDR waterfall: nothing to install. Hoptics brings its own rtl_sdr, built from the RTL-SDR Blog drivers, so the
 RTL-SDR Blog V3, V4 and V4 Lite work (Debian's rtl-sdr 0.6 can't tune the V4), as do Nooelec NESDR, generic RTL2832U
@@ -222,7 +245,7 @@ installer, which keeps your settings, data and the radio's identity. Hoptics res
 journalctl -u hoptics-update. A Zero installed before 0.11 needs this installer run once to get the updater.
 
 The home screen (the M5Stack launcher or Ground0)
-Hoptics is in the home screen's list of apps. ctrl+Q closes Hoptics and goes to the home screen; pick Hoptics there
+Hoptics is in the home screen's list of apps. ctrl+Q (or ESC held for 3 seconds) closes Hoptics and goes to the home screen; pick Hoptics there
 to come back. The radio keeps running either way, so the node stays on the mesh and the phone app stays connected.
 At boot Hoptics has the screen. To have the home screen at boot instead (Hoptics opens from it), run the installer
 with --boot launcher; --boot hoptics puts it back. Updates keep your choice.

@@ -431,6 +431,8 @@ void ZeroModel::parseContact(Reader &r, bool saved)
 {
     Full f;
     f.saved = saved;
+    const uint8_t *const rec = r.p + r.i; // the record as it came: key 32, type, flags, path length, path 64, name 32, last advert, lat, lon
+    constexpr size_t kRec = 32 + 3 + 64 + 32 + 12;
     r.bytes(f.pub, 32);
     const uint8_t type = r.u8(), flags = r.u8(), opl = r.u8();
     r.skip(64);
@@ -452,6 +454,24 @@ void ZeroModel::parseContact(Reader &r, bool saved)
         f.c.hasPos = true;
         f.c.lat = la;
         f.c.lon = lo;
+    }
+    for (size_t i = 0; r.ok && saved && i < favs.size(); i++) {
+        if (memcmp(favs[i].pub, f.pub, 32) || (inFlight && flightKind == K_CONTACTS))
+            continue;
+        const bool on = favs[i].on, late = (int32_t)(nowMs - favs[i].until) >= 0;
+        favs.erase(favs.begin() + (long)i);
+        if (late || f.c.favourite == on)
+            break;
+        std::vector<uint8_t> u = frame({CMD_ADD_UPDATE_CONTACT});
+        u.insert(u.end(), rec, rec + kRec);
+        u[1 + 33] = (uint8_t)(on ? flags | 1 : flags & ~1);
+        put32(u, lastMod);
+        queue(K_OK, u);
+        std::vector<uint8_t> g = frame({CMD_GET_CONTACT_BY_KEY}); // and read back: what shows is what the radio kept
+        g.insert(g.end(), f.pub, f.pub + 32);
+        queue(K_CONTACT, g);
+        f.c.favourite = on;
+        break;
     }
     if (inFlight && flightKind == K_CONTACTS) {
         if (incoming.size() < 2000)
@@ -656,6 +676,8 @@ void ZeroModel::onFrame(size_t link, const uint8_t *p, size_t n)
         appSend(p, n);
         if (code == RESP_OK)
             appChanged();
+        if (code == RESP_OK || code == RESP_SENT)
+            appAnswered();
         if (appFrame[0] == CMD_GET_CONTACTS && (code == RESP_CONTACTS_START || code == RESP_CONTACT))
             return; // more follow
         done();
@@ -1093,6 +1115,21 @@ void ZeroModel::appFetch()
 }
 
 // the radio said OK to the app: whatever that changed is read back, so the screens show it too
+void ZeroModel::appAnswered()
+{
+    const std::vector<uint8_t> &f = appFrame;
+    hx::ConvKey k;
+    if (f[0] == CMD_SEND_CHANNEL_TXT_MSG && f.size() > 7 && f[2] < 40) {
+        k.channel = f[2];
+    } else if (f[0] == CMD_SEND_TXT_MSG && f.size() > 13 && f[1] == 0) { // plain text, not a command to a repeater
+        k.dm = true;
+        memcpy(k.key, f.data() + 7, 6);
+    } else
+        return;
+    if (ui)
+        ui->onAnsweredElsewhere(k);
+}
+
 void ZeroModel::appChanged()
 {
     const std::vector<uint8_t> &f = appFrame;
@@ -1702,13 +1739,33 @@ bool ZeroModel::setSetting(const char *key, int32_t value)
     return true;
 }
 
+// a position chosen by hand (Settings > Location): the radio keeps it, and the GPS leaves it alone until it's let go
+bool ZeroModel::pinPosition(int32_t lat, int32_t lon)
+{
+    if (!radioUp() || q.size() > 200 || lat < -90000000 || lat > 90000000 || lon < -180000000 || lon > 180000000 || (!lat && !lon))
+        return false;
+    std::vector<uint8_t> f = frame({CMD_SET_ADVERT_LATLON});
+    put32(f, (uint32_t)lat);
+    put32(f, (uint32_t)lon);
+    queue(K_OK, f);
+    self.lat = lat, self.lon = lon;
+    setUiPref("pos_pin", 1);
+    return true;
+}
+
+void ZeroModel::unpinPosition()
+{
+    setUiPref("pos_pin", 0);
+    posSentAt = 0; // the next fix goes at once
+}
+
 // the Zero's GPS fix to the radio, which puts it in its adverts (when sharing is on) and its location answers. Sent
 // only when something can use it, at most once per the chosen interval, and only after a real move (about 10 m): each
 // one is saved to the radio's storage.
 void ZeroModel::pushPosition(uint32_t ms)
 {
-    if (!gps || !radioUp() || !other.known || !uiPref("gps_on", 1))
-        return;
+    if (!gps || !radioUp() || !other.known || !uiPref("gps_on", 1) || uiPref("pos_pin", 0))
+        return; // (chosen by hand: the GPS never replaces it)
     if (other.locPolicy == 0 && ((other.telemetry >> 2) & 3) == 0)
         return; // nothing shares the position: keep it on the Zero
     const uint32_t every = (uint32_t)std::max(10, std::min(3600, uiPref("gps_int", 60))) * 1000u;
@@ -1803,6 +1860,30 @@ bool ZeroModel::addContact(const uint8_t key[6])
 {
     const Full *f = byPrefix(key);
     return f && !f->saved && addContactKey(f->pub, f->c.name, (uint8_t)f->c.type);
+}
+
+bool ZeroModel::canFavourite(const uint8_t key[6]) const
+{
+    const Full *f = byPrefix(key);
+    return f && f->saved; // (the radio keeps the mark: only on what is in its list. A Meshtastic node isn't)
+}
+bool ZeroModel::setFavourite(const uint8_t key[6], bool on)
+{
+    Full *f = byPrefix(key);
+    if (!f || !f->saved || !radioUp())
+        return false;
+    favs.erase(std::remove_if(favs.begin(), favs.end(), [&](const Fav &x) { return !memcmp(x.pub, f->pub, 32) || (int32_t)(nowMs - x.until) >= 0; }), favs.end());
+    if (favs.size() >= 16)
+        return false;
+    Fav v;
+    memcpy(v.pub, f->pub, 32);
+    v.on = on, v.until = nowMs + 30000;
+    favs.push_back(v);
+    std::vector<uint8_t> g = frame({CMD_GET_CONTACT_BY_KEY}); // its route may have changed since: asked for first
+    g.insert(g.end(), f->pub, f->pub + 32);
+    queue(K_CONTACT, g);
+    f->c.favourite = on, cver++;
+    return true;
 }
 
 // passwords kept for repeaters and rooms while "Keep it on this radio" is on: one file only this user can read (not encrypted), a line for each:

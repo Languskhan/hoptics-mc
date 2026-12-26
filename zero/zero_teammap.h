@@ -36,9 +36,16 @@ class TeamMap : public MapPane
 {
   public:
     TeamMap(ZeroModel &m, hoptics::TileMap &t, TeamTrails &tr) : MapPane(m, t), trails(tr) {}
-    void fit();                                  // the whole team, the markers and this radio
-    std::string runnerAt(int x, int y) const;    // the teammate drawn there, "" none
-    void select(const std::string &name) { sel = name, redraw(); }
+    bool fit();                                  // the whole team, the markers and this radio. False: nothing to show, the view stays
+    // the teammate or the marker drawn there, whichever is nearer
+    struct Hit {
+        std::string runner;            // "" none
+        const hx::Chasqui::Mark *mark = nullptr;
+    };
+    Hit hit(int x, int y) const;
+    void select(const std::string &name) { sel = name, markOwner.clear(), markId.clear(), redraw(); }
+    void selectMark(const std::string &owner, const std::string &id) { sel.clear(), markOwner = owner, markId = id, redraw(); }
+    const hx::Chasqui::Mark *mark() const { return app && app->team() && !markId.empty() ? app->team()->markFor(markOwner.c_str(), markId.c_str()) : nullptr; }
     const std::string &selected() const { return sel; }
     void cross(bool on) { crossOn = on, redraw(); }
     void tick(uint32_t ms);                      // often: new tiles, the pulse round a call for help
@@ -48,7 +55,7 @@ class TeamMap : public MapPane
     std::string emptyText() const override { return "No positions yet"; }
     TeamTrails &trails;
     bool crossOn = false, pulse = false;
-    std::string sel;
+    std::string sel, markOwner, markId; // the teammate chosen, or the marker
     uint32_t pulseAt = 0;
 };
 } // namespace hz

@@ -26,6 +26,7 @@ void bootShow(const char *board, const char *version, int art); // art: which bo
 void bootStep(int step);                                        // MeshCore's start-up step that just finished, 0-8
 void bootError(const char *what, const char *todo);             // start-up stopped: why, and what to do
 void bootDone(void);
+const uint8_t *themeArt(int i, int32_t &w, int32_t &h); // a theme's own picture (HX_THEME_PACK), or null
 const uint8_t *bootArt(int i, int32_t &w, int32_t &h); // the boot pictures (RGB565, this panel's size), or null
 
 class App : public Ui
@@ -42,6 +43,8 @@ class App : public Ui
     void onDelivered(uint32_t id, bool ok) override;
     void onPacket(const Packet &p) override;
     void onContactsChanged() override { dirtyContacts = true; }
+    void onAnsweredElsewhere(const ConvKey &k) override;
+    void flush(void) { if (chatsChangedAt) saveChats(); } // on the way out: what the 30 s between saves still holds
     void onChannelChanged(uint8_t slot, bool gone) override
     {
         if (gone)
@@ -68,6 +71,8 @@ class App : public Ui
     };
     const Tool *tools = nullptr; // set before begin()
     int nTools = 0;
+    // your own picture for the wallpaper, as RGB565 (set before begin()): false when there isn't one. Null: not offered
+    bool (*ownPicture)(std::vector<uint8_t> &px, int32_t &w, int32_t &h) = nullptr;
     void setKeyNote(const char *t); // what the next key will be ("SYM", "CAPS"), in the status bar; "" nothing special
     void (*onReach)(uint32_t id) = nullptr; // opens a page that shows where a message you sent went (Hoptics Zero)
     bool teamPos(double &lat, double &lon); // where this radio is, as the team is told
@@ -113,7 +118,12 @@ class App : public Ui
         std::string from, text;
         uint32_t time = 0;
         bool mine = false;
+        std::string state; // yours: "sending...", "delivered"
     };
+    // sends a message written there; false and err says why. The chat needn't exist yet
+    static constexpr size_t kChatText = 140; // MeshCore's text limit
+    bool chatSend(const ConvKey &k, const char *text, std::string &err);
+    std::string chatTitleOf(const ConvKey &k) { return convTitle(k); }
     bool chatPeek(const ConvKey &k, size_t max, bool read, std::vector<PeekLine> &out);
     // a firmware update came in from the web page: asks on the screen before it is installed (Model::updateAnswer)
     void askUpdate(unsigned kb);
@@ -494,6 +504,9 @@ class App : public Ui
     void sendFromInput(void);
     // sends, and adds it to the conversation (shown: the text the chat shows instead, for a Chasqui line)
     uint32_t sendLine(const ConvKey &key, const char *text, const char *shown = nullptr);
+    void keepLine(const ConvKey &key, const char *text, const char *shown, uint32_t id);
+    const char *whyNotSent(const ConvKey &k) const;
+    static std::string sentState(const Line &l, bool dm);
     void openNode(const uint8_t key[6]);
     void closeNode(void);
     void nodeTelemetry(void); // ask the open node page's node for its telemetry
@@ -529,6 +542,18 @@ class App : public Ui
     void mapCentre(void);
     void mapZoom(float factor);
     void mapPan(int dx, int dy);
+    // Settings > Location: my position picked on the map (the cross in its middle) or typed, instead of the GPS's
+    bool mapPick = false;
+    lv_obj_t *mapPickBtn = nullptr, *pinInfo = nullptr, *pinText = nullptr, *pinBack = nullptr;
+    void buildPin(lv_obj_t *card);
+    void refreshPin(void);
+    void pinOnMap(void);
+    void pinPickEnd(bool set);
+    void pinTyped(void);
+    void buildPinTop(lv_obj_t *c);
+    lv_obj_t *chanKeyRow = nullptr, *chanKeyBtn = nullptr; // the private channel's key: shown when asked for
+    void chanKeyShow(bool on);
+    bool pinSet(int32_t lat, int32_t lon);
     void mapPacket(const Packet &pk);
     void mapDraw(lv_event_t *e);
     void mapTap(lv_point_t pt);

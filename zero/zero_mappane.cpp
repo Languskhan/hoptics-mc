@@ -1,5 +1,6 @@
 // Hoptics Zero: the map pane (zero_mappane.h). MIT licence, see LICENSE.
 #include "zero_mappane.h"
+#include "zero_theme.h"
 #include "zero_insights.h"
 #include "zero_model.h"
 #include <algorithm>
@@ -10,8 +11,12 @@ namespace hz
 {
 namespace
 {
-const lv_color_t BG = lv_color_hex(0x07151A), DARK = lv_color_hex(0x060C12), LINE = lv_color_hex(0x24505A), TEXT = lv_color_hex(0xFFFFFF),
-                 MUTED = lv_color_hex(0x9AA8B6);
+const lv_color_t DARK = lv_color_hex(0x060C12), TEXT = lv_color_hex(0xFFFFFF), HINT = lv_color_hex(0x9AA8B6);
+// the ground, where no street is drawn, and what is written straight on it: the theme's
+bool themed() { return paletteTheme() >= kThemePack; }
+lv_color_t ground() { return themed() ? pal.light ? pal.card2 : pal.bar : lv_color_hex(0x07151A); }
+lv_color_t rim() { return themed() ? pal.line : lv_color_hex(0x24505A); }
+lv_color_t faint() { return themed() ? pal.muted : HINT; }
 constexpr double kMaxLat = 85.05;
 constexpr int kZoomMax = 17, kZoomMin = 3;
 
@@ -145,16 +150,16 @@ void MapPane::fitTo(const Bounds &b, int maxZoom)
     if (!have)
         return redraw();
     for (z = std::min(maxZoom, kZoomMax); z > kZoomMin; z--)
-        if (fabs(worldX(b.lo2, z) - worldX(b.lo1, z)) < w * 0.78 && fabs(worldY(b.la1, z) - worldY(b.la2, z)) < h * 0.72)
+        if (fabs(worldX(b.lo2, z) - worldX(b.lo1, z)) < w * 0.78 && fabs(worldY(b.la1, z) - worldY(b.la2, z)) < (h - look.top - look.foot) * 0.72)
             break;
-    cx = (worldX(b.lo1, z) + worldX(b.lo2, z)) / 2, cy = (worldY(b.la1, z) + worldY(b.la2, z)) / 2;
+    cx = (worldX(b.lo1, z) + worldX(b.lo2, z)) / 2, cy = (worldY(b.la1, z) + worldY(b.la2, z)) / 2 - off();
     redraw();
 }
 
 void MapPane::centre(double la, double lo, int minZoom)
 {
     z = std::max(z, std::min(minZoom, kZoomMax));
-    cx = worldX(lo, z), cy = worldY(la, z);
+    cx = worldX(lo, z), cy = worldY(la, z) - off();
     have = true;
     redraw();
 }
@@ -165,8 +170,8 @@ void MapPane::request(int dx, int dy)
     v.z = (uint8_t)z;
     v.ox = (int32_t)lround(cx) - w / 2, v.oy = (int32_t)lround(cy) - h / 2;
     v.w = (int16_t)w, v.h = (int16_t)h;
-    v.style = hoptics::MapStyle::Dark;
-    v.bg = lv_color_to_u16(BG);
+    v.style = pal.light ? hoptics::MapStyle::Light : hoptics::MapStyle::Dark;
+    v.bg = lv_color_to_u16(ground());
     if (dx || dy)
         tiles.shiftAndRequest(dx, dy, v);
     else
@@ -191,7 +196,7 @@ void MapPane::zoom(int step, int atX, int atY)
     if (!have || nz == z)
         return;
     if (atX < 0)
-        atX = w / 2, atY = h / 2;
+        atX = w / 2, atY = h / 2 + off();
     const double f = pow(2.0, nz - z), px = cx - w / 2.0 + atX, py = cy - h / 2.0 + atY;
     cx = px * f - atX + w / 2.0, cy = py * f - atY + h / 2.0;
     z = nz;
@@ -251,16 +256,16 @@ void MapPane::rings(lv_layer_t *l, const lv_area_t &a, double la, double lo) con
         const int rr = (int)(step * k / kmPx);
         if (rr > 2 * w)
             break;
-        ring(l, a, mx, my, rr, 1, LINE, LV_OPA_70);
+        ring(l, a, mx, my, rr, 1, rim(), LV_OPA_70);
         if (look.big) // on the Zero the scale bar says it: the names need the room
-            words(l, a, look.small, hx::App::dist(step * k), mx + 3, my - rr + 1, MUTED);
+            words(l, a, look.small, hx::App::dist(step * k), mx + 3, my - rr + 1, faint());
     }
 }
 // names never cover a dot or each other: beside it, else above or below, else left out. The ones that must, always show
 void MapPane::tags(lv_layer_t *l, const lv_area_t &a, std::vector<Tag> &v, std::vector<lv_area_t> &taken) const
 {
     if (look.hint)
-        taken.push_back({w - sizeOf(look.small, look.hint).x - 9, 0, w, 16});
+        taken.push_back({w - sizeOf(look.small, look.hint).x - 9, look.top, w, look.top + 16});
     const size_t dots = taken.size(); // what is in it before the names
     std::stable_sort(v.begin(), v.end(), [](const Tag &p, const Tag &q) { return p.must > q.must; });
     for (const Tag &t : v) {
@@ -272,7 +277,7 @@ void MapPane::tags(lv_layer_t *l, const lv_area_t &a, std::vector<Tag> &v, std::
         for (int pass = 0; pass < (t.must ? 2 : 1) && pick < 0; pass++) // one that must show may cover a dot, never another name
             for (int k = 0; k < 4 && pick < 0; k++) {
                 const lv_area_t b = {cand[k][0], cand[k][1], cand[k][0] + W, cand[k][1] + H};
-                if (b.x1 >= 0 && b.y1 >= 0 && b.x2 < w && b.y2 < h &&
+                if (b.x1 >= 0 && b.y1 >= look.top && b.x2 < w && b.y2 < h - look.foot &&
                     std::none_of(taken.begin() + (pass ? (long)dots : 0), taken.end(), [&](const lv_area_t &q) { return over(b, q); }))
                     pick = k;
             }
@@ -291,7 +296,7 @@ void MapPane::tags(lv_layer_t *l, const lv_area_t &a, std::vector<Tag> &v, std::
 }
 void MapPane::crossHair(lv_layer_t *l, const lv_area_t &a) const
 {
-    const int X = a.x1 + w / 2, Y = a.y1 + h / 2, n = look.r + 1;
+    const int X = a.x1 + w / 2, Y = a.y1 + h / 2 + off(), n = look.r + 1;
     seg(l, X - n, Y, X + n, Y, 3, DARK, LV_OPA_COVER), seg(l, X, Y - n, X, Y + n, 3, DARK, LV_OPA_COVER);
     seg(l, X - n, Y, X + n, Y, 1, TEXT, LV_OPA_COVER), seg(l, X, Y - n, X, Y + n, 1, TEXT, LV_OPA_COVER);
 }
@@ -307,31 +312,31 @@ void MapPane::furniture(lv_layer_t *l, const lv_area_t &a, bool streets) const
     if (most > 0 && std::isfinite(most)) {
         double n = pow(10, floor(log10(most)));
         n *= most / n >= 5 ? 5 : most / n >= 2 ? 2 : 1;
-        const int px = (int)(n * unit / kmPx), x = look.big ? 16 : 5, y = h - (look.big ? 14 : 5), t = look.big ? 6 : 3, wd = look.big ? 2 : 1;
+        const int px = (int)(n * unit / kmPx), x = look.big ? 16 : 5, y = h - look.foot - (look.big ? 14 : 5), t = look.big ? 6 : 3, wd = look.big ? 2 : 1;
         char b[24];
         snprintf(b, sizeof(b), "%g %s", n, miles ? "mi" : "km");
         for (int pass = 0; pass < 2; pass++) { // dark round it, so it reads on any street
-            const lv_color_t c = pass ? TEXT : DARK;
+            const lv_color_t c = (pass != 0) == !pal.light ? TEXT : DARK;
             const int k = pass ? wd : wd + 2;
             seg(l, a.x1 + x, a.y1 + y, a.x1 + x + px, a.y1 + y, k, c, LV_OPA_COVER);
             seg(l, a.x1 + x, a.y1 + y - t, a.x1 + x, a.y1 + y, k, c, LV_OPA_COVER);
             seg(l, a.x1 + x + px, a.y1 + y - t, a.x1 + x + px, a.y1 + y, k, c, LV_OPA_COVER);
         }
-        words(l, a, look.small, b, x + px + (look.big ? 8 : 4), y - sizeOf(look.small, b).y + (look.big ? 4 : 3), TEXT);
+        words(l, a, look.small, b, x + px + (look.big ? 8 : 4), y - sizeOf(look.small, b).y + (look.big ? 4 : 3), pal.light ? DARK : TEXT);
     }
     if (look.hint) {
         const lv_point_t s = sizeOf(look.small, look.hint);
         lv_draw_rect_dsc_t d;
         lv_draw_rect_dsc_init(&d);
         d.bg_color = DARK, d.bg_opa = LV_OPA_70, d.radius = 3;
-        const lv_area_t b = {a.x2 - s.x - 8, a.y1 + 2, a.x2 - 2, a.y1 + 4 + s.y};
+        const lv_area_t b = {a.x2 - s.x - 8, a.y1 + look.top + 2, a.x2 - 2, a.y1 + look.top + 4 + s.y};
         lv_draw_rect(l, &d, &b);
-        words(l, a, look.small, look.hint, w - s.x - 6, 3, MUTED);
+        words(l, a, look.small, look.hint, w - s.x - 6, look.top + 3, HINT);
     }
     if (streets) { // the map's makers, as their licence asks
         const std::string t = "(c) OpenStreetMap";
         const lv_point_t s = sizeOf(look.small, t);
-        words(l, a, look.small, t, w - s.x - 5, h - s.y - 2, MUTED);
+        words(l, a, look.small, t, w - s.x - 5, h - look.foot - s.y - 2, faint());
     }
 }
 
@@ -339,19 +344,19 @@ void MapPane::draw(lv_layer_t *layer, const lv_area_t &a)
 {
     lv_draw_rect_dsc_t bg;
     lv_draw_rect_dsc_init(&bg);
-    bg.bg_color = BG, bg.bg_opa = LV_OPA_COVER;
+    bg.bg_color = ground(), bg.bg_opa = LV_OPA_COVER;
     lv_draw_rect(layer, &bg, &a);
     if (!have) {
         const std::string t = emptyText();
         const lv_point_t s = sizeOf(look.name, t);
-        return words(layer, a, look.name, t, (w - s.x) / 2, (h - s.y) / 2, MUTED);
+        return words(layer, a, look.name, t, (w - s.x) / 2, (h - s.y) / 2, faint());
     }
     // the street map, when it's on (More > Display). The Zero's setting is the TV's too
     bool drawn = false;
     if (model.uiPref("maptiles", 1) != 0) {
         if (uint16_t *buf = tiles.buffer((int16_t)w, (int16_t)h)) {
             if (img.data != (const uint8_t *)buf) {
-                std::fill_n(buf, (size_t)w * h, lv_color_to_u16(BG));
+                std::fill_n(buf, (size_t)w * h, lv_color_to_u16(ground()));
                 img.header.magic = LV_IMAGE_HEADER_MAGIC;
                 img.header.cf = LV_COLOR_FORMAT_RGB565;
                 img.header.w = (uint32_t)w, img.header.h = (uint32_t)h, img.header.stride = (uint32_t)w * 2;

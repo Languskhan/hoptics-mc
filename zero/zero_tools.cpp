@@ -1,5 +1,6 @@
 // Hoptics Zero: QR codes, the field flasher and the #alerts bot. MIT licence, see LICENSE.
 #include "zero_tools.h"
+#include "zero_theme.h"
 #include "hx_link.h"
 #include "hx_ui.h"
 #include "hx_sdr.h"
@@ -24,9 +25,8 @@ namespace hz
 
 namespace
 {
-const lv_color_t BG = lv_color_hex(0x0A0F14), CARD = lv_color_hex(0x131B24), LINE = lv_color_hex(0x243141),
-                 TEXT = lv_color_hex(0xE6EDF3), MUTED = lv_color_hex(0x8695A5), CYAN = lv_color_hex(0x22D3EE),
-                 GREEN = lv_color_hex(0x34D399), RED = lv_color_hex(0xF87171), AMBER = lv_color_hex(0xFBBF24);
+const lv_color_t &BG = pal.bg, &CARD = pal.card, &LINE = pal.line, &TEXT = pal.text, &MUTED = pal.muted,
+                 &CYAN = pal.cyan, &GREEN = pal.green, &RED = pal.red, &AMBER = pal.amber;
 
 } // namespace
 
@@ -186,20 +186,93 @@ void Tools::pollFds(std::vector<int> &out) const
             out.push_back(c->fd);
 }
 
+// ---- the QR scan's programs, put in by the root helper when they're missing (ctrl+U's update doesn't bring them) ----
+namespace
+{
+std::string statusField(const std::string &s, const char *key); // below, with the updater
+const char *const kQrStatus = "/var/lib/hoptics-update/tools-status"; // written by the helper (root), read here
+
+bool onPath(const char *prog)
+{
+    const char *p = getenv("PATH");
+    std::string all = p && *p ? p : "/usr/local/bin:/usr/bin:/bin";
+    all += ':';
+    for (size_t at = 0, e; (e = all.find(':', at)) != std::string::npos; at = e + 1)
+        if (e > at && access((all.substr(at, e - at) + "/" + prog).c_str(), X_OK) == 0)
+            return true;
+    return false;
+}
+
+int64_t stampOf(const char *path) // when the file was last replaced, 0 without one
+{
+    struct stat st;
+    return lstat(path, &st) == 0 && S_ISREG(st.st_mode) ? (int64_t)st.st_mtim.tv_sec * 1000000000 + st.st_mtim.tv_nsec : 0;
+}
+} // namespace
+
+bool Tools::qrReady(const char *missing)
+{
+    if (onPath("rpicam-still") && onPath("zbarimg"))
+        return true;
+    if (access((libDir() + "/hoptics-update.sh").c_str(), X_OK) != 0) {
+        note("Scan a QR code", missing);
+        return false;
+    }
+    panel("Set up the QR scan?");
+    lv_label_set_text(body, "Scanning needs two small helpers that aren't on this Zero yet: rpicam-apps (the camera) and zbar-tools (reads the "
+                            "code).\n\nOK: install them (needs internet)\nESC: not now");
+    mode = QRTOOLS_ASK;
+    return false;
+}
+
+void Tools::drawQrTools()
+{
+    std::string s;
+    if (stampOf(kQrStatus) != qrStampWas) {
+        const int fd = ::open(kQrStatus, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+        char b[512];
+        const ssize_t n = fd >= 0 ? ::read(fd, b, sizeof(b) - 1) : -1;
+        if (fd >= 0)
+            ::close(fd);
+        if (n > 0)
+            s.assign(b, (size_t)n);
+    }
+    const std::string st = statusField(s, "state");
+    if (st == "done") {
+        if (onPath("rpicam-still") && onPath("zbarimg"))
+            return startScan(); // straight on to what was asked for
+        return note("Scan a QR code", "They were installed, but can't be found. Restart the Zero, then try again.");
+    }
+    if (st == "error")
+        return note("Scan a QR code", (statusField(s, "msg") + "\nBy hand: sudo apt install rpicam-apps zbar-tools").c_str());
+    if (st.empty() && (int32_t)(nowMs - qrAskedAt) > 180000) // (an update under way goes first)
+        return note("Scan a QR code", "The installer isn't answering.\nBy hand: sudo apt install rpicam-apps zbar-tools");
+}
+
 // ---- QR scan: the camera takes one still, zbarimg reads the code ----
 void Tools::startScan()
 {
-    if (scanStage)
+    if (scanStage || !qrReady("It needs two more programs.\nsudo apt install rpicam-apps zbar-tools"))
         return;
     panel("Scan a QR code");
-    lv_label_set_text(body, "Hold the MeshCore QR code in front of the camera...\n\nESC: cancel");
+    lv_label_set_text(body, "Hold the MeshCore QR code in front of the camera, about 2 inches (5 cm) away...\n\nESC: cancel");
+    scanTries = 12;
+    mode = SCAN;
+    if (!scanShot(true))
+        note("Scan a QR code", "The camera program (rpicam-still) isn't installed.\nsudo apt install rpicam-apps zbar-tools");
+}
+
+// one picture; the next ones need less time to settle on the light
+bool Tools::scanShot(bool first)
+{
     const std::string img = dir + "/qr-scan.jpg";
     unlink(img.c_str());
     // one shell-free pipeline: rpicam-still writes the picture, then zbarimg reads it (see poll)
-    if (!spawn(scanChild, {"rpicam-still", "-n", "-t", "1500", "--width", "1280", "--height", "960", "-o", img}, 4096))
-        return scanStage = 0, note("Scan a QR code", "The camera program (rpicam-still) isn't installed.\nsudo apt install rpicam-apps zbar-tools");
+    if (!spawn(scanChild, {"rpicam-still", "-n", "-t", first ? "1500" : "700", "--width", "1280", "--height", "960", "-o", img}, 4096))
+        return false;
+    scanTries--;
     scanStage = 1;
-    mode = SCAN;
+    return true;
 }
 
 // ---- field flasher ----
@@ -407,6 +480,24 @@ bool Tools::key(uint32_t k)
             showUpdate();
         }
         return true;
+    case QRTOOLS_ASK:
+        if (ok) {
+            qrStampWas = stampOf(kQrStatus);
+            if (!askUpdater("tools"))
+                return note("Scan a QR code", "Couldn't ask the installer (is the data folder writable?)."), true;
+            qrAskedAt = nowMs;
+            panel("Setting up the QR scan");
+            lv_label_set_text(body, "Getting the camera and QR helpers. This can take a few minutes. The scan opens by itself when they're in."
+                                    "\n\nESC: carry on in the background");
+            mode = QRTOOLS;
+        } else if (back) {
+            close();
+        }
+        return true;
+    case QRTOOLS:
+        if (back)
+            close();
+        return true;
     case SCAN:
         if (back) {
             if (scanChild.pid > 0)
@@ -509,6 +600,8 @@ void Tools::poll(uint32_t ms)
                                       kind == "contact" ? types[type] : "Channel", kind == "contact" ? "  key " : "  secret ",
                                       hex.c_str());
                 mode = CONFIRM_ADD;
+            } else if (scanChild.out.empty() && scanTries > 0 && scanShot(false)) {
+                lv_label_set_text(body, "Still looking. Move the code slowly nearer and further, and tilt it if it shines...\n\nESC: cancel");
             } else {
                 note("Scan a QR code", scanChild.out.empty() ? "No QR code found in the picture. Try again closer, in good light."
                                                              : "That QR code isn't a MeshCore contact or channel.");
@@ -539,6 +632,10 @@ void Tools::poll(uint32_t ms)
     if (mode == UPDATE && (int32_t)(ms - updReadAt) > 1000) {
         updReadAt = ms;
         drawUpdate();
+    }
+    if (mode == QRTOOLS && (int32_t)(ms - qrReadAt) > 1000) {
+        qrReadAt = ms;
+        drawQrTools();
     }
     // #alerts: every 5 minutes, when turned on
     if (alerts.on) {

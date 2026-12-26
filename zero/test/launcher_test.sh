@@ -158,6 +158,24 @@ check "deb: the installer's sudo rule, word for word" "[ \"\$(grep -A0 \"^ *prin
 check "deb: the updater checks the checksum and what the package says it is" "grep -q 'get SHA256SUMS-deb.txt' '$D/hoptics-update.sh' && grep -q 'dpkg-deb --showformat' '$D/hoptics-update.sh' && grep -q -- '--no-remove' '$D/hoptics-update.sh'"
 check "deb: install.sh refuses to run over the package" "grep -q '/usr/lib/hoptics-zero/hoptics-update.sh' '$D/install.sh'"
 
+# --- the updater's "tools" word: two fixed packages, nothing removed, and no other word gets anywhere near apt
+UB="$T/ubin"; mkdir -p "$UB" "$T/uapp" "$T/uout"
+sed -e "s#^REQ=.*#REQ=$T/uapp/update-request#" -e "s#^OUT=.*#OUT=$T/uout#" -e "s#^LIB=.*#LIB=$T/ulib#" "$D/hoptics-update.sh" > "$T/upd.sh"
+printf '#!/bin/sh\necho "$*" >> "%s/apt.log"\n[ "$1" = install ] && [ -f "%s/apt-fails" ] && exit 100\nexit 0\n' "$T" "$T" > "$UB/apt-get"
+printf '#!/bin/sh\nexit 7\n' > "$UB/curl"
+chmod +x "$UB"/*
+ask() { rm -f "$T/apt.log"; printf '%s' "$1" > "$T/uapp/update-request"; PATH="$UB:$PATH" sh "$T/upd.sh" > /dev/null 2>&1; }
+ask tools
+check "updater tools: installs exactly the two, removes nothing" "grep -q '^install .*--no-remove.* rpicam-apps zbar-tools\$' '$T/apt.log' && [ \"\$(grep -c '^install' '$T/apt.log')\" = 1 ]"
+check "updater tools: says done" "[ \"\$(cat '$T/uout/tools-status')\" = state=done ]"
+check "updater tools: the request is taken away, the update's own status untouched" "[ ! -e '$T/uapp/update-request' ] && [ ! -e '$T/uout/status' ]"
+: > "$T/apt-fails"; ask tools; rm -f "$T/apt-fails"
+check "updater tools: says when it can't" "grep -qx 'state=error' '$T/uout/tools-status' && grep -q '^msg=' '$T/uout/tools-status'"
+for w in 'tools vim' 'tools;reboot' toolsx apt check ''; do
+  ask "$w"
+  check "updater: no apt for '$w'" "[ ! -e '$T/apt.log' ]"
+done
+
 # --- the uninstaller undoes what the installer adds
 for p in /usr/local/bin/hoptics-rtl-test /etc/sudoers.d/hoptics-zero applications/hoptics-zero.desktop share/images/hoptics_100.png /usr/local/bin/hoptics-open /usr/local/bin/hoptics-tv-mode tv-mode \
   /usr/local/bin/hoptics-zero-uninstall hoptics-radio.service lightdm.service.d/hoptics-tv.conf meshzero; do

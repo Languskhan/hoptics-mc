@@ -38,7 +38,10 @@ struct Radio {
     int ls = -1, c = -1, port = 0;
     std::string in;
     uint8_t slot[8][48] = {};
-    std::vector<std::string> sets;
+    std::vector<std::string> sets, places;
+    std::string person; // the one contact: key 32, type, flags, path length, path 64, name 32, last advert, lat, lon, last change
+    std::vector<std::string> updates;
+    bool refuseUpdate = false;
     Radio()
     {
         ls = socket(AF_INET, SOCK_STREAM, 0);
@@ -86,6 +89,8 @@ struct Radio {
             const uint8_t cmd = (uint8_t)f[0];
             if (cmd == 31 && (uint8_t)f[1] < 8)
                 say(std::string("\x12", 1) + f[1] + std::string((char *)slot[(uint8_t)f[1]], 48));
+            else if (cmd == 14)
+                places.push_back(f), say(std::string("\0", 1));
             else if (cmd == 32) {
                 sets.push_back(f);
                 if (mode == SILENT)
@@ -95,6 +100,18 @@ struct Radio {
                     continue;
                 }
                 memcpy(slot[(uint8_t)f[1]], f.data() + 2, 48);
+                say(std::string("\0", 1));
+            } else if (cmd == 4 && !person.empty()) {
+                say(std::string("\x02\x01\0\0\0", 5)), say("\x03" + person), say(std::string("\x04\0\0\0\0", 5));
+            } else if (cmd == 30 && !person.empty() && f.compare(1, 32, person, 0, 32) == 0)
+                say("\x03" + person);
+            else if (cmd == 9) {
+                updates.push_back(f);
+                if (refuseUpdate || f.size() != person.size() + 1) {
+                    say(std::string("\x01\x06", 2));
+                    continue;
+                }
+                person = f.substr(1);
                 say(std::string("\0", 1));
             } else
                 say(std::string("\x01\x01", 2));
@@ -107,8 +124,9 @@ struct Rig {
     RecUi ui; // outlives the model, which tells it when its link closes
     ZeroModel m{"/tmp/hz-channel-test"};
     uint32_t ms = 1000;
-    Rig()
+    explicit Rig(const std::string &person = "")
     {
+        r.person = person;
         m.addLink("cap", "tcp:127.0.0.1:" + std::to_string(r.port));
         m.setUi(&ui);
         run(6000);
@@ -144,6 +162,39 @@ int main()
         ZeroModel m("/tmp/hz-channel-test");
         m.addLink("cap", "tcp:127.0.0.1:1");
         CHECK(!m.removeChannel(0) && m.addPrivateChannel("camp", key) == -1);
+    }
+    { // a favourite: only that one bit of the contact changes, on the contact as the radio has it now
+        std::string p(32, '\x42');
+        p += std::string("\x01\x06\x03", 3) + std::string(64, '\x5c') + std::string("Dana") + std::string(28, '\0') + std::string("\x01\x02\x03\x04", 4);
+        for (int32_t v : {38680000, -121210000, 1700000000})
+            p.append((const char *)&v, 4);
+        const uint8_t who[6] = {0x42, 0x42, 0x42, 0x42, 0x42, 0x42}, nobody[6] = {9, 9, 9, 9, 9, 9};
+        Rig t(p);
+        hx::Contact c;
+        CHECK(t.m.findContact(who, c) && !c.favourite && t.m.canFavourite(who) && !t.m.canFavourite(nobody) && !t.m.setFavourite(nobody, true));
+        t.r.person[34] = 2, t.r.person[35] = 0x11; // its route changed since: the new one is kept
+        CHECK(t.m.setFavourite(who, true));
+        t.run(3000);
+        std::string want = p;
+        want[33] = 7, want[34] = 2, want[35] = 0x11;
+        CHECK(t.r.updates.size() == 1 && t.r.updates[0] == "\x09" + want && t.r.person == want);
+        CHECK(t.m.findContact(who, c) && c.favourite && c.hasPos && c.pathLen == 2);
+        CHECK(t.m.setFavourite(who, true)); // it is one already: nothing to send
+        t.run(3000);
+        CHECK(t.r.updates.size() == 1);
+        CHECK(t.m.setFavourite(who, false) && t.m.setFavourite(who, true) && t.m.setFavourite(who, false)); // changed your mind: the last one counts
+        t.run(3000);
+        CHECK(t.r.updates.size() == 2 && (uint8_t)t.r.person[33] == 6 && t.m.findContact(who, c) && !c.favourite);
+        t.r.refuseUpdate = true; // refused: what shows is what the radio kept
+        CHECK(t.m.setFavourite(who, true));
+        t.run(3000);
+        CHECK((uint8_t)t.r.person[33] == 6 && t.m.findContact(who, c) && !c.favourite);
+        t.r.refuseUpdate = false;
+        const size_t n = t.r.updates.size();
+        t.r.person.resize(140); // cut short: never sent back
+        CHECK(t.m.setFavourite(who, true));
+        t.run(3000);
+        CHECK(t.r.updates.size() == n);
     }
     { // a radio that does as asked
         Rig t;
@@ -191,6 +242,18 @@ int main()
         CHECK(t.m.removeChannel(1) && t.empty(1));
         t.run(6000);
         CHECK(t.has(1, "smf"));
+    }
+    { // a position chosen by hand: sent to the radio, checked, kept, and let go
+        Rig t;
+        int32_t la = 0, lo = 0;
+        CHECK(!t.m.pinnedPosition(la, lo));
+        CHECK(!t.m.pinPosition(0, 0) && !t.m.pinPosition(90000001, 5) && !t.m.pinPosition(5, -180000001) && t.r.places.empty());
+        CHECK(t.m.pinPosition(38581600, -121494400));
+        t.run(300);
+        CHECK(t.r.places.size() == 1 && t.r.places[0] == std::string("\x0e\x60\xb5\x4c\x02\x80\x24\xc2\xf8", 9));
+        CHECK(t.m.pinnedPosition(la, lo) && la == 38581600 && lo == -121494400);
+        t.m.unpinPosition();
+        CHECK(!t.m.pinnedPosition(la, lo));
     }
     printf(fails ? "channel tests: %d FAILED\n" : "channel tests: ok\n", fails);
     return fails ? 1 : 0;

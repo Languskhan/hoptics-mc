@@ -23,6 +23,11 @@ LV_FONT_DECLARE(hx_emoji_16)
 LV_FONT_DECLARE(hx_text_10)
 LV_FONT_DECLARE(hx_text_20)
 LV_FONT_DECLARE(hx_text_28)
+#ifdef HX_THEME_PACK
+LV_FONT_DECLARE(hx_mono_12)
+LV_FONT_DECLARE(hx_mono_14)
+LV_FONT_DECLARE(hx_mono_16)
+#endif
 }
 
 namespace hx
@@ -119,6 +124,11 @@ bool T_GLASS = false;   // the Glass themes: Midnight's colours, rounder cards w
 bool T_RAINBOW = false; // Glass rainbow: each card's edge the next colour round the wheel
 int32_t T_RADIUS = 10;  // cards' corners
 lv_color_t C_EDGE;      // the Glass themes' card edge
+#ifdef HX_THEME_PACK // the Cardputer Zero's own themes: a palette, a font and a picture each
+bool T_MONO = false;     // one colour in shades: the badges too
+bool T_BRIGHT = false;   // Rainbow: full-strength edges
+constexpr int kPack = 10, kPackN = 8; // the first one's number, and how many
+#endif
 int rainbowAt = 0;
 // the edge for a card, tile or row; in Glass rainbow, a colour of the rainbow: the next one for cards and tiles (built
 // once), and by position for list rows (rebuilt as the list changes, so a row's colour stays put)
@@ -127,10 +137,16 @@ lv_color_t edgeColor(int at = -1)
     if (!T_RAINBOW)
         return C_EDGE;
     // red, orange, yellow, green, cyan, indigo, violet: each 60% over the card colour, so they glow without glaring
+#ifdef HX_THEME_PACK
+    static const uint32_t B[7] = {0xF0384C, 0xF58220, 0xE0B400, 0x22B455, 0x1296E8, 0x5562F0, 0xB044E8};
+    if (T_BRIGHT)
+        return lv_color_hex(B[(at >= 0 ? at : rainbowAt++) % 7]);
+#endif
     static const uint32_t R[7] = {0xB84A55, 0xA8653A, 0x9E8A2C, 0x2F8F62, 0x2591AD, 0x5F63B8, 0x8A58B0};
     return lv_color_hex(R[(at >= 0 ? at : rainbowAt++) % 7]);
 }
 
+void fonts(int t);
 void palette(int t)
 {
     T_BORDERS = false;
@@ -138,6 +154,7 @@ void palette(int t)
     T_RAINBOW = false;
     T_RADIUS = 10;
     rainbowAt = 0;
+    fonts(t);
     auto set = [](uint32_t bg, uint32_t bar, uint32_t card, uint32_t card2, uint32_t line, uint32_t text, uint32_t muted,
                   uint32_t dim, uint32_t cyan, uint32_t green, uint32_t amber, uint32_t red, uint32_t violet, uint32_t pink,
                   uint32_t blue, uint32_t me, uint32_t onMe, uint32_t meMeta, uint32_t onAccent) {
@@ -189,6 +206,50 @@ void palette(int t)
         T_RADIUS = 16;
         break;
     }
+#ifdef HX_THEME_PACK
+    case 10: // 8-Bit: four shades of pea green, square, a pixel font
+        set(0xAEBE62, 0x9DAE54, 0xBCCB74, 0xA3B45A, 0x4E6632, 0x1B2D16, 0x36502A, 0x44602F, 0x223A1B, 0x2A4420, 0x36502A,
+            0x14240F, 0x2F4A25, 0x36502A, 0x2A4420, 0x36502A, 0xC6D480, 0xA9BA60, 0xC6D480);
+        T_BORDERS = true, T_MONO = true, T_RADIUS = 0;
+        break;
+    case 11: // Containment: a sealed lab, white on black with one red
+        set(0x0B0C0E, 0x111215, 0x17191D, 0x23262C, 0x4A1218, 0xF2F3F5, 0xA9ADB5, 0x858A93, 0xFF3A47, 0xE6E8EB, 0xFFB3B8,
+            0xFF2433, 0xC9CDD4, 0xFF7A83, 0xDADDE2, 0x9E1420, 0xFFFFFF, 0xFFC2C6, 0x0B0C0E);
+        T_BORDERS = true, T_RADIUS = 3;
+        break;
+    case 12: // Terminal: a console at night
+        set(0x010503, 0x020A05, 0x04110A, 0x0A2013, 0x0E5A2C, 0x7DFFA8, 0x3FC873, 0x2F9A58, 0x00FF66, 0x9CFF57, 0xE8FF5A,
+            0xFF4D6A, 0xFF5CF0, 0xFF5CF0, 0x36E6FF, 0x0B4A25, 0xC8FFDB, 0x6FE79A, 0x010503);
+        T_BORDERS = true, T_RADIUS = 0;
+        break;
+    case 13: // Rainbow
+        set(0xEAF7FF, 0xFFFFFF, 0xFFFFFF, 0xF1ECFF, 0xE3D3FF, 0x2B1B4D, 0x5A4A80, 0x74669A, 0xC2188F, 0x0B8A3E, 0xB85A00,
+            0xD81E3A, 0x6D3BE0, 0xE0257F, 0x0B6FD0, 0x6D3BE0, 0xFFFFFF, 0xE6DBFF, 0xFFFFFF);
+        T_BORDERS = T_GLASS = T_RAINBOW = T_BRIGHT = true, T_RADIUS = 16;
+        break;
+    case 14: // Waifu: pastel, with the night-shift radio operator
+        set(0xF7E3F4, 0xFFF2FA, 0xFFF8FD, 0xF6E3F5, 0xE9A9D2, 0x47295A, 0x7A5690, 0x8E6CA3, 0xD03C8C, 0x2C8A74, 0xB0621A,
+            0xD12B52, 0x7A4FD6, 0xE0559E, 0x3B78C9, 0xD6549B, 0xFFFFFF, 0xFFE0F0, 0xFFFFFF);
+        C_EDGE = lv_color_hex(0xF09CCB);
+        T_BORDERS = T_GLASS = true, T_RADIUS = 16;
+        break;
+    case 15: // Field Ops: olive, sand and orange
+        set(0x1A1E13, 0x14180E, 0x272D1C, 0x363E27, 0x59603C, 0xE9E3C6, 0xB3AE8A, 0x939070, 0xE3C75A, 0x9CC46A, 0xF0A03C,
+            0xF26A3D, 0xC2B07A, 0xD99A6C, 0x8FB3A0, 0x56602F, 0xFFF8DC, 0xD6D0A0, 0x1A1E13);
+        T_BORDERS = true, T_RADIUS = 4;
+        break;
+    case 16: // Bunker: one green tube
+        set(0x04170A, 0x031107, 0x06210F, 0x0B3319, 0x1C7A3E, 0x52F58C, 0x38C06A, 0x2C9A54, 0x6BFFA0, 0x52F58C, 0x9CFFC0,
+            0xC6FFD9, 0x44D97A, 0x7DFFAE, 0x44D97A, 0x14582D, 0xB4FFCF, 0x5CE090, 0x04170A);
+        T_BORDERS = true, T_MONO = true, T_RADIUS = 2;
+        break;
+    case 17: // Bluffman: a comic-book night, navy with yellow edges, my messages in red
+        set(0x050A1C, 0x081028, 0x0D1736, 0x16244D, 0x24386E, 0xF2F4FF, 0xA3B1D6, 0x7F8FBA, 0xFFD21F, 0x3DDC84, 0xFF9F2E,
+            0xFF5A5A, 0xA78BFA, 0xFF7AA8, 0x4DA3FF, 0xC4202A, 0xFFFFFF, 0xFFD9D6, 0x0A0F14);
+        C_EDGE = lv_color_hex(0x9E8728); // the yellow 60% over the card colour
+        T_BORDERS = T_GLASS = true, T_RADIUS = 10;
+        break;
+#endif
     default: // Midnight
         set(0x0A0F14, 0x0E151C, 0x131B24, 0x1B2531, 0x243141, 0xE6EDF3, 0x94A3B3, 0x768595, 0x22D3EE, 0x34D399, 0xFBBF24,
             0xF87171, 0xA78BFA, 0xF472B6, 0x60A5FA, 0x0E7490, 0xE6EDF3, 0xA5E9F5, 0x0A0F14);
@@ -200,6 +261,28 @@ void palette(int t)
 // messages, names and lists show 😀 👍 ❤️ instead of boxes
 const lv_font_t *F10 = &hx_text_10, *F12 = &hx_emoji_12, *F14 = &hx_emoji_14, *F16 = &hx_emoji_16, *F20 = &hx_text_20,
                 *F28 = &hx_text_28;
+
+// the theme's font. The words come from it, icons and emoji (what it hasn't got) from the usual one behind it
+void fonts(int t)
+{
+#ifdef HX_THEME_PACK
+    T_MONO = T_BRIGHT = false;
+    static lv_font_t a, b, c, d;
+    if (t == 10 || t == 12 || t == 16) {
+        const bool px = t == 10;
+        a = px ? lv_font_unscii_8 : hx_mono_12, b = px ? lv_font_unscii_8 : hx_mono_12, c = px ? lv_font_unscii_8 : hx_mono_14, d = px ? lv_font_unscii_16 : hx_mono_16;
+        a.fallback = &hx_text_10, b.fallback = &hx_emoji_12, c.fallback = &hx_emoji_14, d.fallback = &hx_emoji_16;
+        if (px) { // the small pixels stand on the usual lines, so icons beside them stay level
+            a.line_height = 12, a.base_line = 2, b.line_height = 14, b.base_line = 3, c.line_height = 16, c.base_line = 4;
+        }
+        F10 = &a, F12 = &b, F14 = &c, F16 = &d;
+        return;
+    }
+    F10 = &hx_text_10, F12 = &hx_emoji_12, F14 = &hx_emoji_14, F16 = &hx_emoji_16;
+#else
+    (void)t;
+#endif
+}
 
 int32_t W(void) { return lv_display_get_horizontal_resolution(lv_display_get_default()); }
 int32_t H(void) { return lv_display_get_vertical_resolution(lv_display_get_default()); }
@@ -290,7 +373,7 @@ lv_obj_t *pill(lv_obj_t *parent, const char *text, lv_color_t color)
     lv_obj_t *l = label(parent, F10, color, text);
     lv_obj_set_style_bg_color(l, color, 0);
     lv_obj_set_style_bg_opa(l, LV_OPA_20, 0);
-    lv_obj_set_style_radius(l, 4, 0);
+    lv_obj_set_style_radius(l, std::min<int32_t>(4, T_RADIUS), 0);
     lv_obj_set_style_pad_hor(l, 4, 0);
     lv_obj_set_style_pad_ver(l, 1, 0);
     return l;
@@ -306,7 +389,7 @@ lv_obj_t *button(lv_obj_t *parent, const char *text, lv_color_t color, int32_t w
     lv_obj_set_style_border_color(b, color, 0);
     lv_obj_set_style_border_width(b, 1, 0);
     lv_obj_set_style_border_opa(b, LV_OPA_60, 0);
-    lv_obj_set_style_radius(b, 8, 0);
+    lv_obj_set_style_radius(b, std::min<int32_t>(8, T_RADIUS), 0);
     lv_obj_t *l = label(b, F14, color, text);
     lv_obj_center(l);
     stop(b);
@@ -330,7 +413,7 @@ void styleInput(lv_obj_t *o)
     lv_obj_set_style_border_color(o, C_CYAN, LV_STATE_FOCUSED);
     lv_obj_set_style_text_color(o, C_TEXT, 0);
     lv_obj_set_style_text_font(o, F14, 0);
-    lv_obj_set_style_radius(o, 8, 0);
+    lv_obj_set_style_radius(o, std::min<int32_t>(8, T_RADIUS), 0);
     lv_obj_set_style_pad_ver(o, 6, 0);
     lv_obj_set_style_pad_hor(o, 8, 0);
 }
@@ -419,6 +502,10 @@ lv_color_t pktColor(PktType t)
 void badgeSet(lv_obj_t *b, const uint8_t *key, const char *name)
 {
     lv_color_t c = keyColor(key);
+#ifdef HX_THEME_PACK
+    if (T_MONO) // the theme has one colour: a shade of it, still each node's own
+        c = lv_color_mix(C_CYAN, C_CARD2, (uint8_t)(70 + (key[0] ^ key[1]) % 4 * 45));
+#endif
     if (!lv_color_eq(lv_obj_get_style_bg_color(b, LV_PART_MAIN), c))
         lv_obj_set_style_bg_color(b, c, 0);
     // initials: the first letter of the first two words ("Folsom Ridge" -> FR), or two letters of a single word
@@ -447,7 +534,7 @@ lv_obj_t *badge(lv_obj_t *parent, const uint8_t *key, const char *name, int32_t 
 {
     lv_obj_t *b = plain(parent);
     lv_obj_set_size(b, size, size);
-    lv_obj_set_style_radius(b, 8, 0);
+    lv_obj_set_style_radius(b, std::min<int32_t>(8, T_RADIUS), 0);
     lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
     lv_obj_center(label(b, F14, lv_color_white(), ""));
     badgeSet(b, key, name);
@@ -1555,6 +1642,22 @@ void App::openNode(const uint8_t key[6])
         lv_obj_t *tb = button(acts, asking ? "Asking..." : LV_SYMBOL_LIST " Telemetry", C_GREEN, bw, 32);
         lv_obj_add_event_cb(tb, [](lv_event_t *) { self->nodeTelemetry(); }, LV_EVENT_CLICKED, nullptr);
     }
+    if (m.canFavourite(key)) {
+        lv_obj_t *fb = button(acts, c.favourite ? LV_SYMBOL_MINUS " Unfavourite" : LV_SYMBOL_PLUS " Favourite", C_AMBER, bw, 32);
+        lv_obj_add_event_cb(
+            fb,
+            [](lv_event_t *e) {
+                Contact n;
+                if (!self->m.findContact(self->nodeOvKey, n))
+                    return;
+                const bool on = !n.favourite;
+                if (!self->m.setFavourite(self->nodeOvKey, on))
+                    return self->toast("Couldn't change it: is the radio connected?");
+                lv_label_set_text(lv_obj_get_child((lv_obj_t *)lv_event_get_current_target(e), 0), on ? LV_SYMBOL_MINUS " Unfavourite" : LV_SYMBOL_PLUS " Favourite");
+                self->toast(on ? LV_SYMBOL_OK " A favourite: first in Nodes, never replaced when the list is full" : "Not a favourite any more");
+            },
+            LV_EVENT_CLICKED, nullptr);
+    }
     lv_obj_t *rp = button(acts, LV_SYMBOL_REFRESH " Reset path", C_AMBER, bw, 32);
     lv_obj_add_event_cb(
         rp, [](lv_event_t *) { self->toast(self->m.resetPath(self->nodeOvKey) ? "Path reset: the next message floods to find a new route" : "Couldn't reset the path"); },
@@ -1811,7 +1914,7 @@ void App::buildChatOverlay(void)
     row(in, 4);
     chatInput = lv_textarea_create(in);
     lv_textarea_set_one_line(chatInput, true);
-    lv_textarea_set_max_length(chatInput, 140); // MeshCore's text limit
+    lv_textarea_set_max_length(chatInput, kChatText); // MeshCore's text limit
     lv_textarea_set_placeholder_text(chatInput, "Message");
     lv_obj_set_height(chatInput, 32);
     lv_obj_set_flex_grow(chatInput, 1);
@@ -2090,6 +2193,25 @@ static bool mentions(const std::string &text, const char *name)
 }
 
 // a bubble's last line: when, and the route it came by or what became of it
+// how a message of yours is doing, in words
+std::string App::sentState(const Line &l, bool dm)
+{
+    char b[64];
+    if (l.state == 4 && l.reps && l.hops > 0)
+        snprintf(b, sizeof(b), LV_SYMBOL_OK " %u repeat%s, %d obs", l.reps, l.reps == 1 ? "" : "s", l.hops);
+    else if (l.state == 4 && l.reps)
+        snprintf(b, sizeof(b), LV_SYMBOL_OK " heard %u repeat%s", l.reps, l.reps == 1 ? "" : "s");
+    else if (l.state == 4 && l.hops > 0)
+        snprintf(b, sizeof(b), LV_SYMBOL_OK " heard by %d observer%s", l.hops, l.hops == 1 ? "" : "s");
+    else
+        snprintf(b, sizeof(b), "%s", l.state == 2   ? LV_SYMBOL_OK " delivered"
+                                     : l.state == 3 ? (!dm || (!l.id && l.sentMs) ? LV_SYMBOL_CLOSE " not sent" : LV_SYMBOL_CLOSE " no reply")
+                                     : l.state == 4 ? LV_SYMBOL_OK " sent"
+                                     : l.state == 1 ? "sending..."
+                                                    : "");
+    return b;
+}
+
 void App::bubbleMeta(const Line &l, char *out, size_t n, lv_color_t &col)
 {
     std::string when = "now";
@@ -2100,19 +2222,8 @@ void App::bubbleMeta(const Line &l, char *out, size_t n, lv_color_t &col)
         when = clockText(tmv);
     } else if (l.time)
         when = ago(now, l.time);
-    if (l.mine && l.state == 4 && l.reps && l.hops > 0)
-        snprintf(out, n, "%s  " LV_SYMBOL_OK " %u repeat%s, %d obs", when.c_str(), l.reps, l.reps == 1 ? "" : "s", l.hops);
-    else if (l.mine && l.state == 4 && l.reps)
-        snprintf(out, n, "%s  " LV_SYMBOL_OK " heard %u repeat%s", when.c_str(), l.reps, l.reps == 1 ? "" : "s");
-    else if (l.mine && l.state == 4 && l.hops > 0)
-        snprintf(out, n, "%s  " LV_SYMBOL_OK " heard by %d observer%s", when.c_str(), l.hops, l.hops == 1 ? "" : "s");
-    else if (l.mine)
-        snprintf(out, n, "%s  %s", when.c_str(),
-                 l.state == 2   ? LV_SYMBOL_OK " delivered"
-                 : l.state == 3 ? (!chatKey.dm || (!l.id && l.sentMs) ? LV_SYMBOL_CLOSE " not sent" : LV_SYMBOL_CLOSE " no reply")
-                 : l.state == 4 ? LV_SYMBOL_OK " sent"
-                 : l.state == 1 ? "sending..."
-                                : "");
+    if (l.mine)
+        snprintf(out, n, "%s  %s", when.c_str(), sentState(l, chatKey.dm).c_str());
     else if (l.hops == -2)
         snprintf(out, n, "%s  " LV_SYMBOL_WIFI " via internet", when.c_str());
     else if (l.hops >= 0)
@@ -2296,8 +2407,7 @@ void App::sendFromInput(void)
     lv_textarea_set_text(chatInput, "");
     addLine(conv(chatKey).lines.back());
     if (!id)
-        toast(!m.radioUp() ? "Not sent: the radio isn't connected" : chatKey.dm && !m.contactSaved(chatKey.key) ? "Not sent: open it in Nodes and press Add contact first"
-                           : "Couldn't send: no route and the radio is busy, try again");
+        toast(whyNotSent(chatKey));
 }
 
 // a message from the web page (channels only, as the page sees only channels): JSON for the page
@@ -2404,7 +2514,14 @@ bool App::isRoom(const ConvKey &k) const
 
 uint32_t App::sendLine(const ConvKey &key, const char *t, const char *shown)
 {
-    uint32_t id = m.sendText(key, t);
+    const uint32_t id = m.sendText(key, t);
+    keepLine(key, t, shown, id);
+    return id;
+}
+
+// a line of yours goes into its chat (id 0: it couldn't be sent)
+void App::keepLine(const ConvKey &key, const char *t, const char *shown, uint32_t id)
+{
     Conv &c = conv(key);
     Line l;
     l.text = shown ? shown : t;
@@ -2419,7 +2536,28 @@ uint32_t App::sendLine(const ConvKey &key, const char *t, const char *shown)
         c.lines.erase(c.lines.begin());
     c.last = l.time;
     chatsChanged(true);
-    return id;
+}
+
+// a message typed on another screen (the Zero's TV). Nothing is kept when it can't go: the text stays in its box there
+bool App::chatSend(const ConvKey &k, const char *text, std::string &err)
+{
+    if (!text || !text[0] || strnlen(text, kChatText + 1) > kChatText)
+        return err = "Nothing sent: write 1 to 140 characters", false;
+    const uint32_t id = m.sendText(k, text);
+    if (!id)
+        return err = whyNotSent(k), false;
+    conv(k).title = convTitle(k);
+    keepLine(k, text, nullptr, id);
+    if (chatOpen && chatKey == k)
+        addLine(conv(k).lines.back()); // open on this screen too
+    dirtyChats = true;
+    return true;
+}
+
+const char *App::whyNotSent(const ConvKey &k) const
+{
+    return !m.radioUp() ? "Not sent: the radio isn't connected" : k.dm && !m.contactSaved(k.key) ? "Not sent: open it in Nodes and press Add contact first"
+                        : "Couldn't send: no route and the radio is busy, try again";
 }
 
 void App::onMessage(const Message &raw)
@@ -2923,24 +3061,43 @@ void App::buildChannels(lv_obj_t *parent)
     styleInput(chanName);
     textHooks(chanName);
     stop(chanName);
-    r = fieldRow(c, "Key, for a private channel only (32 characters, 0-9 and a-f)");
+    r = chanKeyRow = fieldRow(c, "The private channel's key (32 characters, 0-9 and a-f)");
     chanKeyIn = lv_textarea_create(r);
     lv_textarea_set_one_line(chanKeyIn, true);
     lv_textarea_set_max_length(chanKeyIn, 32);
     lv_textarea_set_accepted_chars(chanKeyIn, "0123456789abcdefABCDEF");
-    lv_textarea_set_placeholder_text(chanKeyIn, "Leave empty for a #channel");
+    lv_textarea_set_placeholder_text(chanKeyIn, "Ask whoever runs the channel");
     lv_obj_set_width(chanKeyIn, LV_PCT(100));
     styleInput(chanKeyIn);
     textHooks(chanKeyIn);
     stop(chanKeyIn);
     chanJoin = button(c, LV_SYMBOL_PLUS " Join", C_CYAN, LV_PCT(100), 30);
     lv_obj_add_event_cb(chanJoin, [](lv_event_t *) { self->joinFromFields(); }, LV_EVENT_CLICKED, nullptr);
+    chanKeyBtn = button(c, "", C_MUTED, LV_PCT(100), 30);
+    lv_obj_add_event_cb(
+        chanKeyBtn,
+        [](lv_event_t *) {
+            const bool on = lv_obj_has_flag(self->chanKeyRow, LV_OBJ_FLAG_HIDDEN);
+            self->chanKeyShow(on);
+            self->refocus(on ? self->chanName : self->chanKeyBtn);
+        },
+        LV_EVENT_CLICKED, nullptr);
+    chanKeyShow(false);
     chanList = plain(c);
     lv_obj_set_size(chanList, LV_PCT(100), LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(chanList, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_row(chanList, 4, 0);
     chanSig.clear();
     refreshChannels();
+}
+
+// most people join #channels, which need no key: its field stays out of the way until it's asked for
+void App::chanKeyShow(bool on)
+{
+    lv_obj_set_flag(chanKeyRow, LV_OBJ_FLAG_HIDDEN, !on);
+    if (!on)
+        lv_textarea_set_text(chanKeyIn, ""); // never a key that can't be seen
+    setButtonText(chanKeyBtn, on ? "No key: join a #channel" : "Private channel? Add its key");
 }
 
 void App::refreshChannels(void)
@@ -3051,12 +3208,23 @@ void App::joinFromFields(void)
     const bool was = std::find(had.begin(), had.end(), (uint8_t)slot) != had.end();
     joined(had, slot);
     lv_textarea_set_text(chanName, "");
-    lv_textarea_set_text(chanKeyIn, ""); // a key doesn't stay in a text field
+    chanKeyShow(false); // a key doesn't stay in a text field
     kbHide();
     ConvKey k;
     k.channel = (uint8_t)slot;
     refreshChannels();
     toast(((was ? "Already in " : LV_SYMBOL_OK " Joined ") + convTitle(k)).c_str());
+}
+
+void App::onAnsweredElsewhere(const ConvKey &k)
+{
+    for (Conv &c : convs)
+        if (c.key == k && c.unread) {
+            c.unread = 0;
+            chatsChanged();
+            dirtyChats = true;
+            refreshStatus();
+        }
 }
 
 // ================================================================= more (settings)
@@ -3401,6 +3569,8 @@ void App::buildMore(lv_obj_t *p)
     addSetting(cm, "add_full", "When the contact list is full", "Keep it as it is\nReplace the oldest (never favourites)", FULL, 2);
 
     lv_obj_t *cg = card(moreSec[M_LOCATION], "POSITION");
+    if (m.canPinPosition())
+        buildPinTop(cg);
     addSetting(cg, "gps", LV_SYMBOL_GPS " GPS", nullptr, nullptr, 0);
     static const int16_t GPSI[] = {1, 10, 60, 300, 900};
     addSetting(cg, "gps_int", "Update my position", "Every second\nEvery 10 seconds\nEvery minute\nEvery 5 minutes\nEvery 15 minutes", GPSI, 5);
@@ -3412,6 +3582,8 @@ void App::buildMore(lv_obj_t *p)
     }
     addSetting(cg, "adv_loc", LV_SYMBOL_UPLOAD " Share my position", nullptr, nullptr, 0,
                "Your adverts carry it, which puts you on other people's maps. Off keeps your location to yourself.");
+    if (m.canPinPosition())
+        buildPin(cg);
 
     lv_obj_t *cbk = card(moreSec[M_MESSAGES], "BLOCKED SENDERS");
     lv_obj_t *bkh = label(cbk, F10, C_DIM, "Their messages are dropped here: no line, sound or notice. Block someone from a message's menu.");
@@ -3654,7 +3826,11 @@ void App::buildMore(lv_obj_t *p)
 
     lv_obj_t *cs = card(moreSec[M_SCREEN], "SCREEN");
     r = fieldRow(cs, "Theme");
-    setTheme = dropdown(r, "Midnight\nDaylight\nNight red\nAmber\nGlass\nGlass violet\nGlass green\nGlass rose\nGlass gold\nGlass rainbow");
+    setTheme = dropdown(r, "Midnight\nDaylight\nNight red\nAmber\nGlass\nGlass violet\nGlass green\nGlass rose\nGlass gold\nGlass rainbow"
+#ifdef HX_THEME_PACK
+                           "\n8-Bit\nContainment\nTerminal\nRainbow\nWaifu\nField Ops\nBunker\nBluffman"
+#endif
+    );
     lv_obj_add_event_cb(
         setTheme,
         [](lv_event_t *) {
@@ -3723,9 +3899,14 @@ void App::buildMore(lv_obj_t *p)
     static const int16_t UNITS[] = {0, 1};
     addSetting(cs, "ui:units", "Distances", "Kilometres\nMiles", UNITS, 2);
     addSetting(cs, "ui:clock12", "Clock", "24-hour\n12-hour (AM / PM)", UNITS, 2);
-    static const int16_t WALL[] = {0, 1, 2, 3}, CHT[] = {0, 1};
-    addSetting(cs, "ui:wall", "Wallpaper", "None\nRidgelines\nConstellation\nAurora", WALL, 4,
-               "Behind the pages and the lock screen, dimmed to suit the theme.");
+    static const int16_t WALL[] = {0, 1, 2, 3, 4}, CHT[] = {0, 1};
+    if (ownPicture)
+        addSetting(cs, "ui:wall", "Wallpaper", "None\nRidgelines\nConstellation\nAurora\nMy picture", WALL, 5,
+                   "Behind the pages and the lock screen, dimmed to suit the theme. My picture: put hoptics-wallpaper.png on the SD "
+                   "card's boot drive (the one a PC shows), then pick it here.");
+    else
+        addSetting(cs, "ui:wall", "Wallpaper", "None\nRidgelines\nConstellation\nAurora", WALL, 4,
+                   "Behind the pages and the lock screen, dimmed to suit the theme.");
     addSetting(cs, "ui:chattext", "Chat text", "Normal\nLarge", CHT, 2);
     if (m.hasKeyLight()) {
         static const int16_t KBL[] = {0, 1, 2};
@@ -3853,6 +4034,7 @@ void App::openMore(int s)
 {
     busy = "settings page";
     chqRefreshMore(); // a team joined or left from elsewhere
+    refreshPin();
     chanArm = -1;
     chanSig.clear(); // built anew: a Leave pressed once and left alone is not waiting any more
     refreshChannels();
@@ -3912,9 +4094,11 @@ void App::refreshMoreHub(void)
     static const char *const WST[5] = {"Offline", "Joining...", "Online", "Network not found", "Couldn't join"};
     setText(moreSum[M_CONNECT][1], !m.bluetoothSupported() ? "Over Wi-Fi" : !m.wifiSupported() ? "Phone app" : w.state < 5 ? WST[w.state] : "");
     // Screen & sound: the theme, then the sound (or the screen timeout on a radio with no speaker)
-    static const char *const THEME[10] = {"Midnight", "Daylight", "Night red", "Amber", "Glass", "Glass violet", "Glass green", "Glass rose", "Glass gold", "Glass rainbow"};
+    static const char *const THEME[] = {"Midnight", "Daylight", "Night red", "Amber", "Glass", "Glass violet", "Glass green", "Glass rose", "Glass gold", "Glass rainbow",
+                                        "8-Bit", "Containment", "Terminal", "Rainbow", "Waifu", "Field Ops", "Bunker", "Bluffman"};
+    constexpr int nTheme = sizeof(THEME) / sizeof(THEME[0]);
     const int th = m.uiPref("theme", 0);
-    snprintf(a, sizeof(a), "%s theme \xC2\xB7 %d%%", THEME[th >= 0 && th < 10 ? th : 0], (m.uiPref("bright", 200) * 100 + 127) / 255);
+    snprintf(a, sizeof(a), "%s theme \xC2\xB7 %d%%", THEME[th >= 0 && th < nTheme ? th : 0], (m.uiPref("bright", 200) * 100 + 127) / 255);
     setText(moreSum[M_SCREEN][0], a);
     if (m.hasSound()) {
         static const char *const TONE[4] = {"Off", "Chirp", "Chime", "Ping"};
@@ -4070,6 +4254,7 @@ void App::addSetting(lv_obj_t *parent, const char *key, const char *labelText, c
             if (ok && (!strcmp(r.key, "ui:units") || !strcmp(r.key, "ui:clock12")))
                 self->loadUnits();
             if (ok && !strcmp(r.key, "ui:wall")) {
+                self->wpTheme = -1; // made again, so a new file of your own shows
                 const lv_image_dsc_t *wp = self->wallpaper();
                 lv_obj_set_style_bg_image_src(self->scr, wp, 0);
                 lv_obj_invalidate(self->scr);
@@ -4078,6 +4263,10 @@ void App::addSetting(lv_obj_t *parent, const char *key, const char *labelText, c
                     free(self->wpBuf);
                     self->wpBuf = nullptr;
                     self->wpPic = -1;
+                }
+                if (!wp && v == 4) {
+                    self->refreshSettings();
+                    return self->toast("No picture found: put hoptics-wallpaper.png (up to 2560x1600) on the SD card's boot drive");
                 }
             }
             self->toast(ok ? LV_SYMBOL_OK " Saved" : "Couldn't change that setting");
@@ -4118,7 +4307,10 @@ bool App::writeSetting(const char *key, int32_t v)
         m.setUiPref(key + 3, v);
         return true;
     }
-    return m.setSetting(key, v);
+    const bool ok = m.setSetting(key, v);
+    if (!strcmp(key, "adv_loc"))
+        refreshPin(); // what others see
+    return ok;
 }
 
 // the site check (hx_sitecheck.h): measured here, on the main loop, for whoever asked (this screen, the small screen of
@@ -4632,6 +4824,8 @@ void App::selectTab(int t)
     busy = "tab";
     if (t < 0 || t >= T_COUNT)
         return;
+    if (mapPick && t != T_MAP)
+        pinPickEnd(false);
     if (dmDel)
         dmDelMode(false); // left half way: the list is the usual one again
     lv_obj_add_flag(msgBox, LV_OBJ_FLAG_HIDDEN);
@@ -4994,6 +5188,16 @@ void App::buildMap(lv_obj_t *p)
     lv_obj_set_style_pad_hor(mapStrip, 6, 0);
     lv_obj_set_style_pad_ver(mapStrip, 3, 0);
     lv_obj_align(mapStrip, LV_ALIGN_BOTTOM_MID, 0, 0);
+    mapPick = false;
+    if (m.canPinPosition()) {
+        mapPickBtn = button(p, LV_SYMBOL_OK " Set here", C_CYAN, 104, 28);
+        lv_obj_align(mapPickBtn, LV_ALIGN_TOP_LEFT, 28, 6);
+        lv_obj_set_style_bg_color(mapPickBtn, C_CARD, 0);
+        lv_obj_set_style_bg_opa(mapPickBtn, LV_OPA_COVER, 0);
+        lv_obj_add_flag(mapPickBtn, LV_OBJ_FLAG_HIDDEN);
+        stop(mapPickBtn);
+        lv_obj_add_event_cb(mapPickBtn, [](lv_event_t *) { self->pinPickEnd(true); }, LV_EVENT_CLICKED, nullptr);
+    }
     mapEmpty = label(p, F12, C_MUTED,
                      "No positions yet.\nNodes appear here when their adverts carry a location. Set yours in the phone app, or let "
                      "the GPS find it.");
@@ -5157,6 +5361,140 @@ void App::mapPan(int dx, int dy)
     lv_obj_invalidate(mapObj);
 }
 
+// ---- my position, chosen by hand (hx_model.h: canPinPosition)
+// first where the position comes from and the way to change it; typing it in is further down (buildPin)
+void App::buildPinTop(lv_obj_t *c)
+{
+    pinInfo = label(c, F12, C_TEXT, "");
+    wrap(pinInfo);
+    lv_obj_t *b = button(c, LV_SYMBOL_GPS " Pick my position on the map", C_CYAN, LV_PCT(100), 30);
+    lv_obj_add_event_cb(b, [](lv_event_t *) { self->pinOnMap(); }, LV_EVENT_CLICKED, nullptr);
+    pinBack = button(c, "Use the GPS again", C_AMBER, LV_PCT(100), 30);
+    lv_obj_add_event_cb(
+        pinBack,
+        [](lv_event_t *) {
+            self->m.unpinPosition();
+            self->refreshPin();
+            self->refocus();
+            self->toast(LV_SYMBOL_GPS " The GPS sets your position again, from its next fix");
+        },
+        LV_EVENT_CLICKED, nullptr);
+}
+
+void App::buildPin(lv_obj_t *c)
+{
+    lv_obj_t *r = fieldRow(c, "Or type where you are: latitude, longitude");
+    pinText = lv_textarea_create(r);
+    lv_textarea_set_one_line(pinText, true);
+    lv_textarea_set_max_length(pinText, 32);
+    lv_textarea_set_accepted_chars(pinText, "0123456789.,- ");
+    lv_textarea_set_placeholder_text(pinText, "38.58, -121.49");
+    lv_obj_set_width(pinText, LV_PCT(100));
+    styleInput(pinText);
+    textHooks(pinText);
+    stop(pinText);
+    lv_obj_t *b = button(c, LV_SYMBOL_OK " Set this position", C_CYAN, LV_PCT(100), 30);
+    lv_obj_add_event_cb(b, [](lv_event_t *) { self->pinTyped(); }, LV_EVENT_CLICKED, nullptr);
+    lv_obj_t *l = label(c, F10, C_DIM, "Pick a spot nearby if you don't want to give away exactly where you are. It is what your adverts and your answers "
+                                       "tell others. A Chasqui team still gets your real position.");
+    wrap(l);
+    refreshPin();
+}
+
+void App::refreshPin(void)
+{
+    if (!pinInfo || !m.canPinPosition())
+        return;
+    int32_t la, lo;
+    char b[160];
+    const bool pin = m.pinnedPosition(la, lo);
+    int32_t on = 1;
+    const bool off = m.getSetting("adv_loc", on) && !on;
+    if (pin)
+        snprintf(b, sizeof(b), "Your position: the spot you chose\n%.5f, %.5f", la / 1e6, lo / 1e6);
+    else
+        snprintf(b, sizeof(b), "Your position: from the GPS");
+    if (off)
+        strncat(b, ". Your adverts leave it out, because Share my position is off.", sizeof(b) - strlen(b) - 1);
+    setText(pinInfo, b);
+    lv_obj_set_flag(pinBack, LV_OBJ_FLAG_HIDDEN, !pin);
+}
+
+bool App::pinSet(int32_t lat, int32_t lon)
+{
+    if (!m.pinPosition(lat, lon)) {
+        toast("Couldn't set it: the radio isn't answering, try again");
+        return false;
+    }
+    refreshPin();
+    int32_t on = 0;
+    toast(m.getSetting("adv_loc", on) && !on ? LV_SYMBOL_OK " Position set. Turn on Share my position to send it in adverts." : LV_SYMBOL_OK " Position set. The GPS won't change it.");
+    return true;
+}
+
+void App::pinTyped(void)
+{
+    const char *t = lv_textarea_get_text(pinText);
+    char *e = nullptr;
+    const double la = strtod(t, &e);
+    bool ok = e != t;
+    while (*e == ' ' || *e == ',')
+        e++;
+    const char *at = e;
+    const double lo = strtod(at, &e);
+    ok = ok && e != at;
+    while (*e == ' ')
+        e++;
+    if (!ok || *e || !(la >= -90 && la <= 90) || !(lo >= -180 && lo <= 180) || (la == 0 && lo == 0))
+        return toast("Type it as latitude, longitude: 38.58, -121.49");
+    if (pinSet((int32_t)lround(la * 1e6), (int32_t)lround(lo * 1e6))) {
+        lv_textarea_set_text(pinText, "");
+        kbHide();
+    }
+}
+
+void App::pinOnMap(void)
+{
+    int32_t la, lo;
+    const bool have = m.pinnedPosition(la, lo) || m.gpsFix(la, lo) || m.fixedPosition(la, lo);
+    if (have)
+        mapShowAt(la, lo);
+    else {
+        selectTab(T_MAP);
+        if (!mapFitted)
+            mapFit();
+        if (!mapFitted) { // no one is on the map yet: from far out
+            mapZ = MAP_MIN_Z;
+            geoToWorld(30, -40, mapZ, mapCX, mapCY);
+            mapScaleChanged();
+            mapFitted = true;
+        }
+    }
+    mapPick = true;
+    lv_obj_remove_flag(mapPickBtn, LV_OBJ_FLAG_HIDDEN);
+    refreshMapStrip();
+    refocus(mapPickBtn);
+    lv_obj_invalidate(mapObj);
+}
+
+void App::pinPickEnd(bool set)
+{
+    if (!mapPick)
+        return;
+    if (set) {
+        const double world = 256.0 * (double)(1u << mapZ);
+        const double la = worldToLat(mapCY, mapZ), lo = mapCX / world * 360.0 - 180.0;
+        if (!(la >= -90 && la <= 90) || !(lo >= -180 && lo <= 180) || !pinSet((int32_t)lround(la * 1e6), (int32_t)lround(lo * 1e6)))
+            return; // still picking
+    }
+    mapPick = false;
+    lv_obj_add_flag(mapPickBtn, LV_OBJ_FLAG_HIDDEN);
+    refreshMapStrip();
+    lv_obj_invalidate(mapObj);
+    if (set)
+        refocus();
+}
+
 // a heard (or sent) packet: learn its links, and send a flight along its route
 void App::mapPacket(const Packet &pk)
 {
@@ -5294,9 +5632,9 @@ void App::refreshMapStrip(void)
     char b[160];
     snprintf(b, sizeof(b), "%u/min  -  %u repeater%s active  -  %s", (unsigned)perMin[29], active, active == 1 ? "" : "s",
              mapLast.empty() ? "waiting for a packet" : mapLast.c_str());
-    setText(mapStrip, b);
+    setText(mapStrip, mapPick ? "The cross is the spot.  Enter: set   Back: cancel" : b);
     // nothing to place yet?
-    bool any = false;
+    bool any = mapPick;
     int32_t la, lo;
     if (m.gpsFix(la, lo))
         any = true;
@@ -5312,6 +5650,8 @@ void App::refreshMapStrip(void)
 
 void App::mapTap(lv_point_t pt)
 {
+    if (mapPick)
+        return; // a tap while choosing a spot opens nothing
     lv_area_t a;
     lv_obj_get_coords(mapObj, &a);
     int32_t best = 18 * 18;
@@ -5368,6 +5708,10 @@ void App::mapDraw(lv_event_t *e)
             static const hoptics::MapStyle styles[4] = {hoptics::MapStyle::Dark, hoptics::MapStyle::Light,
                                                         hoptics::MapStyle::Red, hoptics::MapStyle::Amber};
             v.style = th >= 0 && th < 4 ? styles[th] : hoptics::MapStyle::Dark;
+#ifdef HX_THEME_PACK
+            if (th == 10 || th == 13 || th == 14)
+                v.style = hoptics::MapStyle::Light;
+#endif
             v.bg = lv_color_to_u16(mapBg());
             tm.request(v); // nothing to do when the view is unchanged
             lv_draw_image_dsc_t d;
@@ -5548,6 +5892,22 @@ void App::mapDraw(lv_event_t *e)
         dot(layer, ox + mx, oy + my, 5, lv_color_white(), LV_OPA_COVER);
         dot(layer, ox + mx, oy + my, 4, C_CYAN, LV_OPA_COVER);
         text(layer, "you", ox + mx + 8, oy + my + 2, F10, C_CYAN, LV_OPA_COVER);
+    }
+
+    if (m.canPinPosition()) { // what the others are told, when it was chosen by hand
+        int32_t pla, plo, px, py;
+        if (!mapPick && m.pinnedPosition(pla, plo) && mapXY(pla, plo, px, py)) {
+            dot(layer, ox + px, oy + py, 5, lv_color_white(), LV_OPA_COVER);
+            dot(layer, ox + px, oy + py, 4, C_AMBER, LV_OPA_COVER);
+            text(layer, "shared", ox + px + 8, oy + py - 12, F10, C_AMBER, LV_OPA_COVER);
+        }
+        if (mapPick) {
+            const int32_t X = ox + w / 2, Y = oy + h / 2;
+            line(layer, X - 9, Y, X + 9, Y, 4, lv_color_black(), LV_OPA_COVER);
+            line(layer, X, Y - 9, X, Y + 9, 4, lv_color_black(), LV_OPA_COVER);
+            line(layer, X - 8, Y, X + 8, Y, 2, C_AMBER, LV_OPA_COVER);
+            line(layer, X, Y - 8, X, Y + 8, 2, C_AMBER, LV_OPA_COVER);
+        }
     }
 
     // north and the scale bar
@@ -6228,7 +6588,11 @@ void App::goBack(void)
         closeFind();
     else if (dmDel)
         dmDelMode(false);
-    else if (tab != T_HOME)
+    else if (mapPick) {
+        pinPickEnd(false);
+        selectTab(T_MORE);
+        openMore(M_LOCATION);
+    } else if (tab != T_HOME)
         selectTab(T_HOME);
 }
 
@@ -6239,14 +6603,21 @@ const lv_image_dsc_t *App::wallpaper(void)
 {
     const int pic = m.uiPref("wall", 0) - 1, theme = m.uiPref("theme", 0);
     int32_t sw = 0, sh = 0;
-    const uint8_t *src = pic >= 0 ? bootArt(pic, sw, sh) : nullptr;
     const int32_t w = W(), h = H();
-    // the picture fills the screen whatever its size (the Zero's 320x170 from the 320x240 set): scaled to cover it,
-    // centred, the overflow cut off. Sizes are checked so no index can leave either buffer
-    if (!src || sw <= 0 || sh <= 0 || sw > 4096 || sh > 4096 || w <= 0 || h <= 0 || w > 4096 || h > 4096)
-        return nullptr; // its buffer is freed where nothing shows it any more (the setting's change)
     if (wpBuf && wpPic == pic && wpTheme == theme)
         return &wpDsc;
+    std::vector<uint8_t> own;
+    const uint8_t *src = pic >= 0 && pic < 3 ? bootArt(pic, sw, sh) : nullptr;
+    if (pic == 3 && ownPicture && ownPicture(own, sw, sh) && sw > 0 && sh > 0 && own.size() >= (size_t)sw * (size_t)sh * 2)
+        src = own.data();
+    // the picture fills the screen whatever its size (the Zero's 320x170 from the 320x240 set): scaled to cover it,
+    // centred, the overflow cut off. Sizes are checked so no index can leave either buffer
+#ifdef HX_THEME_PACK
+    if (pic < 0 && theme >= kPack && theme < kPack + kPackN) // no wallpaper chosen: the theme's own
+        src = themeArt(theme - kPack, sw, sh);
+#endif
+    if (!src || sw <= 0 || sh <= 0 || sw > 4096 || sh > 4096 || w <= 0 || h <= 0 || w > 4096 || h > 4096)
+        return nullptr; // its buffer is freed where nothing shows it any more (the setting's change)
     if (!wpBuf && !(wpBuf = (uint16_t *)malloc((size_t)w * h * 2)))
         return nullptr;
     // cover: the larger of the two scales, as source pixels per screen pixel in 16.16 (the smaller ratio)
@@ -6289,7 +6660,21 @@ void App::lock(void)
     lv_obj_set_size(lockObj, W(), H());
     lv_obj_set_style_bg_color(lockObj, C_BG, 0);
     lv_obj_set_style_bg_opa(lockObj, LV_OPA_COVER, 0);
-    lv_obj_set_style_bg_image_src(lockObj, wallpaper(), 0); // none: plain (a gradient bands in 16-bit colour)
+    const lv_image_dsc_t *lockPic = wallpaper();
+#ifdef HX_THEME_PACK
+    static lv_image_dsc_t full; // the theme's own picture, at full strength: only the clock is on it
+    const int th = m.uiPref("theme", 0);
+    int32_t aw = 0, ah = 0;
+    if (const uint8_t *px = m.uiPref("wall", 0) == 0 && th >= kPack && th < kPack + kPackN ? themeArt(th - kPack, aw, ah) : nullptr; px && aw == W() && ah == H()) {
+        lv_image_cache_drop(&full);
+        full = {};
+        full.header.magic = LV_IMAGE_HEADER_MAGIC, full.header.cf = LV_COLOR_FORMAT_RGB565;
+        full.header.w = (uint32_t)aw, full.header.h = (uint32_t)ah, full.header.stride = (uint32_t)aw * 2;
+        full.data_size = (uint32_t)(aw * ah * 2), full.data = px;
+        lockPic = &full;
+    }
+#endif
+    lv_obj_set_style_bg_image_src(lockObj, lockPic, 0); // none: plain (a gradient bands in 16-bit colour)
     lv_obj_add_flag(lockObj, LV_OBJ_FLAG_CLICKABLE); // takes every tap: nothing behind it can be pressed
     lockTime = label(lockObj, &lv_font_montserrat_48, C_TEXT, "");
     lv_obj_align(lockTime, LV_ALIGN_CENTER, 0, -40);
@@ -6301,6 +6686,35 @@ void App::lock(void)
     lv_obj_align(lockInfo, LV_ALIGN_CENTER, 0, 34);
     lv_obj_t *hint = label(lockObj, F12, C_DIM, m.hasKeyboard() ? "Press a key or hold the screen to unlock" : "Hold the screen to unlock");
     lv_obj_align(hint, LV_ALIGN_BOTTOM_MID, 0, -10);
+#ifdef HX_THEME_PACK
+    if (lockPic && lockPic == &full) { // a quiet plate under the words, clear of what the picture is about
+        lv_obj_t *plate = plain(lockObj);
+        const int32_t dx = th == 14 ? -W() / 5 : th == 10 ? W() / 10 : 0; // (Waifu: she is on the right; 8-Bit: the mast is on the left)
+        lv_obj_set_size(plate, th == 14 ? 176 : th == 10 ? 200 : 216, 134);
+        lv_obj_align(plate, LV_ALIGN_CENTER, dx, 0);
+        lv_obj_set_style_bg_color(plate, C_BG, 0);
+        lv_obj_set_style_bg_opa(plate, th == 17 ? LV_OPA_TRANSP : th == 12 || th == 14 ? LV_OPA_60 : LV_OPA_80, 0); // (Bluffman: its sky is quiet there already)
+        lv_obj_set_style_radius(plate, T_RADIUS, 0);
+        lv_obj_set_style_border_width(plate, th == 17 ? 0 : 1, 0);
+        lv_obj_set_style_border_color(plate, T_GLASS ? C_CYAN : C_LINE, 0);
+        lv_obj_move_to_index(plate, 0);
+        lv_obj_align(lockTime, LV_ALIGN_CENTER, dx, -36);
+        if (th == 10) { // the clock in big square pixels too
+            lv_obj_set_style_text_font(lockTime, F16, 0);
+            lv_obj_set_style_transform_pivot_x(lockTime, LV_PCT(50), 0), lv_obj_set_style_transform_pivot_y(lockTime, LV_PCT(50), 0);
+            lv_obj_set_style_transform_scale(lockTime, 512, 0);
+        }
+        lv_obj_set_style_text_font(lockDate, F14, 0);
+        lv_obj_set_style_text_color(lockDate, C_TEXT, 0);
+        lv_obj_align(lockDate, LV_ALIGN_CENTER, dx, 4);
+        lv_obj_set_width(lockInfo, lv_obj_get_style_width(plate, LV_PART_MAIN) - 12);
+        lv_obj_set_style_text_font(lockInfo, F12, 0);
+        lv_obj_align(lockInfo, LV_ALIGN_CENTER, dx, 28);
+        lv_label_set_text(hint, m.hasKeyboard() ? "Press a key" : "Hold to unlock");
+        lv_obj_set_style_text_color(hint, C_MUTED, 0);
+        lv_obj_align(hint, LV_ALIGN_CENTER, dx, 52);
+    }
+#endif
     lv_obj_add_event_cb(lockObj, [](lv_event_t *) { self->unlock(); }, LV_EVENT_LONG_PRESSED, nullptr);
     refreshLock();
 }
@@ -6776,6 +7190,8 @@ bool App::chatPeek(const ConvKey &k, size_t max, bool read, std::vector<PeekLine
             l.text = c.lines[i].text;
             l.time = c.lines[i].time;
             l.mine = c.lines[i].mine;
+            if (l.mine)
+                l.state = sentState(c.lines[i], k.dm);
             out.push_back(l);
         }
         if (read && c.unread) {

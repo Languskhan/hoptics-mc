@@ -501,6 +501,7 @@ bool Chasqui::onMessage(int channel, const char *from, const char *text, int8_t 
     case CQ_MARK:
         markPut(who, m.id, m.kind, m.lat, m.lon, m.note, false);
         logAdd(LG_MARK, who, "Marker %s %s%s%s", CHQ_MK[m.kind], ll, m.note[0] ? " " : "", m.note);
+        logMark(who, m.id);
         break;
     case CQ_UNMARK:
         markDel(who, m.id);
@@ -527,6 +528,11 @@ bool Chasqui::onMessage(int channel, const char *from, const char *text, int8_t 
             markPut(who, id, quickKind(m.key), m.lat, m.lon, m.note[0] ? m.note : m.key, false);
         }
         logAdd(LG_REPORT, who, "%s%s%s", m.note[0] ? m.note : m.key, ll[0] ? " at " : "", ll);
+        if (m.has_pos) {
+            char id[4];
+            quickId(m.key, id);
+            logMark(who, id);
+        }
         break;
     case CQ_KNOW: {
         char me[32];
@@ -718,8 +724,10 @@ bool Chasqui::quick(int i, char *err, size_t n)
         markPut(me, id, quickKind(m.key), m.lat, m.lon, quick_[i].text, true);
         lastPos = beaconAt = h.ms(), posSent = true; // it carried your position
         posLa = m.lat, posLo = m.lon, posHave = true;
-    }
-    logAdd(LG_REPORT, "You", "%s", quick_[i].text);
+        logAdd(LG_REPORT, "You", "%s", quick_[i].text);
+        logMark(me, id);
+    } else
+        logAdd(LG_REPORT, "You", "%s", quick_[i].text);
     return true;
 }
 
@@ -776,6 +784,27 @@ bool Chasqui::mark(int kind, double la, double lo, const char *label, char *err,
     chq_clean(h.myName(), me, sizeof(me));
     markPut(me, id, kind, m.lat, m.lon, m.note, true);
     logAdd(LG_MARK, "You", "Marker %s%s%s", CHQ_MK[kind], m.note[0] ? " " : "", m.note);
+    logMark(me, id);
+    return true;
+}
+
+const Chasqui::Mark *Chasqui::markFor(const char *owner, const char *id) const
+{
+    for (int i = 0; owner && id && i < nm; i++)
+        if (!strcmp(mk[i].owner, owner) && !strcmp(mk[i].id, id))
+            return &mk[i];
+    return nullptr;
+}
+
+bool Chasqui::hideMark(const char *owner, const char *id)
+{
+    const Mark *k = markFor(owner, id);
+    if (!k || k->mine) // your own comes off every map (unmark), or it would stay on the others' with nobody to remove it
+        return false;
+    const Mark was = *k; // (owner and id may be the marker's own)
+    markDel(was.owner, was.id);
+    logAdd(LG_MARK, "You", "Hid %s's marker here", was.owner);
+    ver++;
     return true;
 }
 
@@ -912,6 +941,7 @@ void Chasqui::logAdd(uint8_t kind, const char *who, const char *fmt, ...)
     p->lh = (p->lh + 1) % kLog;
     p->ln = std::min(p->ln + 1, kLog);
     e.ms = h.ms(), e.kind = kind;
+    e.owner[0] = e.id[0] = 0;
     chq_clean(who, e.who, sizeof(e.who));
     char t[256];
     va_list ap;
@@ -921,6 +951,15 @@ void Chasqui::logAdd(uint8_t kind, const char *who, const char *fmt, ...)
     chq_clean(t, e.text, sizeof(e.text)); // cut on a whole character
     if (post())
         h.dayLog(e.who, e.text);
+}
+
+void Chasqui::logMark(const char *owner, const char *id)
+{
+    if (!p || !p->ln)
+        return;
+    Log &e = p->log[(p->lh - 1 + kLog) % kLog];
+    copy(e.owner, owner, sizeof(e.owner));
+    copy(e.id, id, sizeof(e.id));
 }
 
 const char *Chasqui::roleName(uint8_t role)

@@ -4,6 +4,7 @@
 // another radio and tracing a route need typing or long lists: they stay on the Zero (ctrl+E). Names and messages are
 // outside input: cleaned by the engine, and again by set(). MIT licence, see LICENSE.
 #include "zero_dash.h"
+#include "zero_theme.h"
 #include "zero_model.h"
 #include <algorithm>
 #include <cstdio>
@@ -14,10 +15,8 @@ namespace hz
 {
 namespace
 {
-const lv_color_t CARD = lv_color_hex(0x0A1219), LINE = lv_color_hex(0x243141), TEXT = lv_color_hex(0xE6EDF3),
-                 MUTED = lv_color_hex(0x8695A5), CYAN = lv_color_hex(0x22D3EE), GREEN = lv_color_hex(0x34D399),
-                 AMBER = lv_color_hex(0xFBBF24), RED = lv_color_hex(0xF87171), VIOLET = lv_color_hex(0xA78BFA),
-                 PINK = lv_color_hex(0xF472B6);
+const lv_color_t &CARD = pal.panel, &LINE = pal.line, &TEXT = pal.text, &MUTED = pal.muted, &CYAN = pal.cyan,
+                 &GREEN = pal.green, &AMBER = pal.amber, &RED = pal.red, &VIOLET = pal.violet, &PINK = pal.pink;
 
 void set(lv_obj_t *l, const std::string &t)
 {
@@ -108,6 +107,7 @@ void Dashboard::buildReach()
     lv_obj_set_style_border_color(mf, lv_color_mix(CYAN, LINE, 110), 0);
     if (!rMap && reach)
         rMap.reset(new ReachMap(model, hoptics::TileMap::second()));
+    frameRing(mf);
     if (rMap) {
         ReachMap::Look k;
         k.name = fBody, k.small = fSmall, k.r = px(6), k.big = true;
@@ -174,7 +174,7 @@ void Dashboard::buildReach()
     };
     static const char *const kLegend[] = {"1 hop", "2", "3", "4 or more", "not sure which repeater", "observer"};
     for (int i = 0; i < 6; i++) {
-        mark(dot(lg), i == 5 ? PINK : i == 4 ? MUTED : hopColor(i + 1), i == 5, i == 4);
+        mark(dot(lg), i == 5 ? lv_color_hex(0xF472B6) : i == 4 ? MUTED : hopColor(i + 1), i == 5, i == 4);
         lv_obj_t *l = lv_label_create(lg);
         lv_obj_set_style_text_font(l, fSmall, 0);
         lv_obj_set_style_text_color(l, TEXT, 0);
@@ -185,7 +185,7 @@ void Dashboard::buildReach()
     rCard = panel(8, 356, 440, 72);
     lv_obj_set_style_pad_all(rCard, px(7), 0);
     rCardT = mk(rCard, fBody, TEXT, 0, -px(3), px(392));
-    rCardS = mk(rCard, fSmall, TEXT, 0, px(15), px(392));
+    rCardS = mk(rCard, fSmall, TEXT, 0, px(15), px(424));
     rCardR = mk(rCard, fSmall, MUTED, 0, px(29), px(424), 2);
     lv_obj_t *cx = plain(rCard, 0, 0, px(24), px(22));
     lv_obj_align(cx, LV_ALIGN_TOP_RIGHT, 0, 0);
@@ -223,6 +223,7 @@ void Dashboard::buildReach()
             rMap->play();
     });
     rServer = mk(rBody, fSmall, MUTED, px(352), px(498), px(308), 2);
+    onPicture(rServer);
 
     // what this radio sent
     auto row = [&](lv_obj_t *c, int i, bool withDot, ReachRow &r) {
@@ -255,7 +256,7 @@ void Dashboard::buildReach()
     }
     rLogMore = more(rLogCard);
     rLogNote = mk(rLogCard, fBody, MUTED, 0, px(26), px(258), 6);
-    set(rLogNote, "Nothing sent yet since Hoptics started. Send a message or an advert on the Zero, or test this radio, and its trip shows here.");
+    set(rLogNote, "Nothing sent yet since Hoptics started. Send a message or an advert, or test this radio, and its trip shows here.");
     // who got the chosen one
     rStopCard = card(rBody, 672, 258, 276, 272, "", GREEN);
     rStopT = lv_obj_get_child(rStopCard, 1);
@@ -299,7 +300,7 @@ void Dashboard::buildReach()
     // what an action came to, across the map for a few seconds
     rNote = mk(rBody, fBody, TEXT, px(20), px(82), px(588)); // (clear of the zoom buttons)
     lv_obj_set_style_text_align(rNote, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_set_style_bg_color(rNote, lv_color_hex(0x16222E), 0);
+    lv_obj_set_style_bg_color(rNote, pal.note, 0);
     lv_obj_set_style_bg_opa(rNote, LV_OPA_COVER, 0);
     lv_obj_set_style_pad_ver(rNote, px(3), 0);
     dashLines(rNote);
@@ -520,9 +521,10 @@ void Dashboard::renderReach(bool force)
     if (s && rNo && s->no != rNo)
         rNo = 0; // it left the log
     const uint32_t no = s ? s->no : 0;
+    const bool other = s && s == ts && !test.self; // another radio's advert
+    const Spot from = other ? s->info.origin.at : reach->here();
     if (fresh || no != rShown || !rMap->fitted()) {
-        const bool other = s && s == ts && !test.self; // another radio's advert
-        rMap->set(s ? reach->trip(*s) : Trip(), other ? s->info.origin.at : reach->here(), other ? ins::screenName(test.name, 31) : "You");
+        rMap->set(s ? reach->trip(*s) : Trip(), from, other ? ins::screenName(test.name, 31) : "You");
         if (no != rShown) {
             rMap->select(-1);
             rFit = true, rStop0 = 0;
@@ -584,7 +586,7 @@ void Dashboard::renderReach(bool force)
         if (k >= stops)
             continue;
         const bool w = k < nw;
-        mark(r.dot, w ? PINK : hopColor(t.hops[(size_t)(k - nw)].d), w, !w && t.hops[(size_t)(k - nw)].guess);
+        mark(r.dot, w ? lv_color_hex(0xF472B6) : hopColor(t.hops[(size_t)(k - nw)].d), w, !w && t.hops[(size_t)(k - nw)].guess);
         set(r.name, stopName(k));
         set(r.sub, stopText(k));
         state(r.row, LV_STATE_CHECKED, k == sel);
@@ -602,6 +604,17 @@ void Dashboard::renderReach(bool force)
         note = !s->flood ? "It went along a set route, so nobody it passed is named." : "Nobody was heard passing it on yet.";
     else if (s->copies)
         note = "This radio heard it passed on " + count(s->copies, "time") + ".";
+    if (s && stops && s->error.empty() && !reach->askingFor(no)) { // how deep it went, and the farthest that is sure to have it
+        std::string who;
+        double far = 0;
+        Spot farAt;
+        for (int i = 0; i < stops; i++)
+            if (i < nw || !t.hops[(size_t)(i - nw)].guess)
+                if (const double km = kmApart(from, rMap->stopAt(i)); km > far)
+                    far = km, farAt = rMap->stopAt(i), who = stopName(i);
+        note += (note.empty() ? "" : " ") + std::string("It went ") + count((size_t)std::max(1, t.depth), "hop") + " deep" +
+                (who.empty() ? "." : ", farthest to " + who + ", " + reachWhere(from, farAt) + ".");
+    }
     if (s && !here.ok)
         note += (note.empty() ? "" : " ") + std::string("This radio's position isn't known, so there are no distances.");
     set(rStopNote, note);
@@ -612,8 +625,9 @@ void Dashboard::renderReach(bool force)
     see(rCard, sel >= 0);
     if (sel >= 0) {
         set(rCardT, stopName(sel));
-        colour(rCardT, sel < nw ? PINK : hopColor(t.hops[(size_t)(sel - nw)].d));
-        set(rCardS, stopText(sel));
+        colour(rCardT, sel < nw ? PINK : ink(hopColor(t.hops[(size_t)(sel - nw)].d)));
+        // more of it than its row has room for: a repeater's code and how far the hop to it was, an observer's region and
+        // how much weaker its copy could have been
         std::vector<int> way; // the hops there, in order
         if (sel < nw) {
             for (const std::string &c : t.watchers[(size_t)sel].path)
@@ -621,7 +635,31 @@ void Dashboard::renderReach(bool force)
         } else
             for (int h = sel - nw; h >= 0 && way.size() < 64; h = t.hops[(size_t)h].up)
                 way.insert(way.begin(), h);
-        std::string r = "The way there: You"; // a long one keeps its ends
+        // how long the way is: only when every place on it is known
+        double km = 0, leg = -1;
+        Spot prev = from;
+        for (size_t i = 0; i < way.size() + (sel < nw ? 1 : 0); i++) {
+            const bool hop = i < way.size();
+            const Spot at = !hop ? t.watchers[(size_t)sel].at : way[i] >= 0 && (size_t)way[i] < t.hops.size() ? t.hops[(size_t)way[i]].at : Spot();
+            leg = kmApart(prev, at);
+            km = leg < 0 || km < 0 ? -1 : km + leg;
+            prev = at;
+        }
+        std::string more;
+        if (sel < nw) {
+            const Watcher &w = t.watchers[(size_t)sel];
+            more = ins::screenName(w.region, 24);
+            const double spare = w.snr - snrLimit(model.radio().sf);
+            if (w.hasSnr) {
+                snprintf(b, sizeof(b), spare >= 0 ? "%.0f dB to spare" : "at the very edge", spare);
+                more = join(more, b);
+            }
+        } else if (const Hop &h = t.hops[(size_t)(sel - nw)]; !h.name.empty())
+            more = "code " + h.code;
+        if (way.size() + (sel < nw ? 1 : 0) > 1 && leg >= 0)
+            more = join(more, hx::App::dist(leg) + " from the one before");
+        set(rCardS, join(stopText(sel), more));
+        std::string r = "The way there" + (km > 0 ? ", " + hx::App::dist(km) : std::string()) + ": " + (other ? ins::screenName(test.name, 31) : "You"); // a long one keeps its ends
         for (size_t i = 0; i < way.size(); i++) {
             if (way.size() > 6 && i == 3)
                 r += " > (" + std::to_string(way.size() - 6) + " more)", i = way.size() - 3;

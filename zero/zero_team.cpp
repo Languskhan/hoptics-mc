@@ -13,6 +13,7 @@ using namespace page;
 namespace
 {
 constexpr int32_t kHoldMs = 1500;
+constexpr lv_opa_t kBarOpa = LV_OPA_50; // streets show through, the words still read
 } // namespace
 
 void TeamPage::open()
@@ -24,18 +25,20 @@ void TeamPage::open()
         app.selectTab(hx::App::T_HOME); // the page behind it draws nothing, and the Map tab lets go of the tiles
         W = lv_display_get_horizontal_resolution(lv_obj_get_display(app.root()));
         H = lv_display_get_vertical_resolution(lv_obj_get_display(app.root()));
-        mapH = H - kTop - kFoot;
         root = box(app.root(), 0, 0, W, H, BG);
         lv_obj_add_flag(root, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_add_event_cb( // it goes with the screens when they are built again (another theme)
             root, [](lv_event_t *e) { ((TeamPage *)lv_event_get_user_data(e))->root = nullptr; }, LV_EVENT_DELETE, this);
+        // the map is the whole screen; what the bars say lies over it
+        TeamMap::Look k;
+        k.name = F10, k.small = F10, k.r = 5, k.hint = "zoom: I in, U out", k.top = kTop, k.foot = kFoot;
+        map.create(root, &app, W, H, k);
         lv_obj_t *t = box(root, 0, 0, W, kTop, BAR);
+        lv_obj_set_style_bg_opa(t, kBarOpa, 0);
         top = words(t, F12, TEXT, 8, 4, W / 2, "");
         topR = words(t, F12, MUTED, W / 2, 4, W / 2 - 8, "", true);
-        TeamMap::Look k;
-        k.name = F10, k.small = F10, k.r = 5, k.hint = "zoom: I in, U out";
-        lv_obj_set_pos(map.create(root, &app, W, mapH, k), 0, kTop);
         lv_obj_t *f = box(root, 0, H - kFoot, W, kFoot, BAR);
+        lv_obj_set_style_bg_opa(f, kBarOpa, 0);
         lv_obj_set_style_border_side(f, LV_BORDER_SIDE_TOP, 0);
         lv_obj_set_style_border_width(f, 1, 0);
         lv_obj_set_style_border_color(f, LINE, 0);
@@ -46,7 +49,7 @@ void TeamPage::open()
         panel = box(root, 0, kTop, W, H - kTop, BG);
         hold = box(root, 0, H - kFoot, W, kFoot, lv_color_hex(0x7F1D1D));
         holdBar = box(hold, 0, 0, 0, kFoot, RED);
-        words(hold, F14, TEXT, 0, 12, W, "Keep holding: NEED HELP", false);
+        words(hold, F14, lv_color_white(), 0, 12, W, "Keep holding: NEED HELP", false);
         lv_obj_set_style_text_align(lv_obj_get_child(hold, 1), LV_TEXT_ALIGN_CENTER, 0);
         lv_obj_add_flag(hold, LV_OBJ_FLAG_HIDDEN);
         map.fit();
@@ -109,7 +112,7 @@ void TeamPage::draw()
     case STATUS:
         for (int st : CHQ_LABEL_ST)
             if (c->stOffered(st))
-                add(c->stName(st), st == c->myStatus() ? "now" : "", teamColor(st), st);
+                add(c->stName(st), st == c->myStatus() ? "now" : "", ink(teamColor(st)), st);
         break;
     case REPORT:
         for (int i = 0; i < c->quickCount(); i++)
@@ -124,7 +127,7 @@ void TeamPage::draw()
             const auto &u = c->runner(i);
             const std::string wh = u.hasPos ? teamWhere(app, u.lat, u.lon) : "no position", role = hx::Chasqui::roleName(u.role);
             add(u.name + (role.empty() ? "" : " (" + role + ")"),
-                std::string(c->stName(u.st)) + "  " + (wh.empty() ? "" : wh + "  ") + teamAge(u.seenMs) + (c->answered(u) ? "  " LV_SYMBOL_OK : ""), teamColor(u.st), i);
+                std::string(c->stName(u.st)) + "  " + (wh.empty() ? "" : wh + "  ") + teamAge(u.seenMs) + (c->answered(u) ? "  " LV_SYMBOL_OK : ""), ink(teamColor(u.st)), i);
         }
         break;
     case WHO:
@@ -149,7 +152,7 @@ void TeamPage::draw()
     case LOG:
         for (int i = 0; i < c->logCount(); i++) {
             const auto &l = c->logAt(i);
-            add(std::string(l.who) + ": " + l.text, teamAge(l.ms), l.kind == hx::Chasqui::LG_HELP ? RED : TEXT, i);
+            add(std::string(l.who) + ": " + l.text, teamAge(l.ms), l.kind == hx::Chasqui::LG_HELP ? RED : c->markFor(l.owner, l.id) ? VIOLET : TEXT, i); // violet: a marker still on the map
         }
         break;
     case POST: {
@@ -166,7 +169,7 @@ void TeamPage::draw()
     }
     case NAMES:
         for (int i = 0; i < CHQ_LABELS; i++)
-            add(CHQ_ST[CHQ_LABEL_ST[i]], names[i][0] ? names[i] : (i < 4 ? "as it is" : "hidden"), teamColor(CHQ_LABEL_ST[i]), i);
+            add(CHQ_ST[CHQ_LABEL_ST[i]], names[i][0] ? names[i] : (i < 4 ? "as it is" : "hidden"), ink(teamColor(CHQ_LABEL_ST[i])), i);
         add("Send to the team", edited ? "changed" : "", GREEN, 100);
         break;
     case QUICKS:
@@ -183,8 +186,8 @@ void TeamPage::draw()
     case MARK: menu("Marker, at the cross on the map", VIOLET, 2, true); break;
     case LIST: menu("Teammates", CYAN, 1, false); break;
     case WHO: menu(map.selected().c_str(), CYAN, 1, true); break;
-    case MARKS: menu("Markers   Enter: show   X: remove yours", VIOLET, 1, false); break;
-    case LOG: menu("Team log", CYAN, 1, false); break;
+    case MARKS: menu("Markers   Enter: show   Del: remove", VIOLET, 1, false); break;
+    case LOG: menu("Team log   Del: remove a marker", CYAN, 1, false); break;
     case POST: menu("Command post", AMBER, 1, true); break;
     case NAMES: menu("Status names   Enter: change", CYAN, 1, false); break;
     case QUICKS: menu("Quick reports   Enter: change", MINT, 1, false); break;
@@ -224,7 +227,7 @@ void TeamPage::bottom()
         put(line1, "You: NEED HELP", RED);
         put(line1R, c->helpAnswers() ? c->helpAnswer(c->helpAnswers() - 1) : "no answer yet", c->helpAnswers() ? GREEN : MUTED);
     } else if (u) {
-        put(line1, std::string(u->name) + "  " + c->stName(u->st), teamColor(u->st));
+        put(line1, std::string(u->name) + "  " + c->stName(u->st), ink(teamColor(u->st)));
         std::string r = u->hasPos ? teamWhere(app, u->lat, u->lon) : "no position";
         if (u->help && u->going)
             r += "  you're going";
@@ -234,12 +237,12 @@ void TeamPage::bottom()
             r += "  " + teamAge(u->seenMs);
         put(line1R, r, u->help ? TEXT : MUTED);
     } else {
-        put(line1, std::string("You  ") + c->stName(c->myStatus()), teamColor(c->myStatus()));
+        put(line1, std::string("You  ") + c->stName(c->myStatus()), ink(teamColor(c->myStatus())));
         double la, lo;
         put(line1R, app.teamPos(la, lo) ? "Tab: next teammate" : "No GPS fix", MUTED);
     }
-    lv_label_set_text(line2, c->post() ? "#22D3EE S#tatus #22D3EE R#eport #22D3EE M#ark #22D3EE L#ist #FBBF24 O#ps #F87171 H#elp"
-                                       : "#22D3EE S#tatus  #22D3EE R#eport  #22D3EE M#ark  #22D3EE P#osition  #22D3EE L#ist  #F87171 H#elp");
+    lv_label_set_text(line2, hintText(c->post() ? "#22D3EE S#tatus #22D3EE R#eport #22D3EE M#ark #22D3EE L#ist #FBBF24 O#ps #F87171 H#elp"
+                                       : "#22D3EE S#tatus  #22D3EE R#eport  #22D3EE M#ark  #22D3EE P#osition  #22D3EE L#ist  #F87171 H#elp").c_str());
 }
 
 void TeamPage::menu(const char *t, lv_color_t c, int cols, bool numbers)
@@ -337,10 +340,21 @@ bool TeamPage::key(uint32_t k)
         return true;
     }
     // a menu's letters open the others straight from it (X takes a marker away)
+    const std::string armedWas = armed; // Delete is also "back", and a marker goes for the whole team: it takes two presses
+    armed.clear();
     const bool jump = k < 0x80 && k && strchr("sSrRmMlLkKgGoO", (int)k);
     if (mode != MAP && !jump) {
         const int cols = mode == STATUS || mode == REPORT || mode == MARK ? 2 : 1, n = (int)items.size();
-        if (k == K_BACK || k == K_BKSP) {
+        if (const hx::Chasqui::Mark *m = k == K_BKSP || ((k == 'x' || k == 'X') && mode == LOG) ? listed() : nullptr) {
+            const std::string id = std::string(m->owner) + "/" + m->id;
+            if (id != armedWas) {
+                armed = id;
+                const std::string what = m->label[0] ? m->label : teamMarkWord(m->kind);
+                say(true, (m->mine ? "Delete again: remove " + what + " for the whole team" : "Delete again: hide " + what + " on this Zero").c_str(), "");
+            } else
+                unmark(*m);
+            draw();
+        } else if (k == K_BACK || k == K_BKSP) {
             go(mode == LOG && c->post() ? POST : mode == NAMES || mode == QUICKS ? POST : MAP);
         } else if (k == K_UP || k == K_DOWN) {
             const int to = at + (k == K_UP ? -cols : cols);
@@ -359,14 +373,14 @@ bool TeamPage::key(uint32_t k)
             pick(items[(size_t)at].id);
         } else if ((k == 'x' || k == 'X') && mode == MARKS && at < n) {
             char err[96] = "";
-            const std::string id = c->markAt(items[(size_t)at].id).id;
-            const bool mine = c->markAt(items[(size_t)at].id).mine;
-            say(mine && c->unmark(id.c_str(), err, sizeof(err)), "Marker removed", mine ? err : "Only markers you placed can be removed");
+            if (items[(size_t)at].id >= c->markCount())
+                return draw(), true; // gone since it was listed
+            unmark(c->markAt(items[(size_t)at].id));
             draw();
         }
         return true;
     }
-    const int step = std::max(12, mapH / 5);
+    const int step = std::max(12, (H - kTop - kFoot) / 5);
     char err[96];
     switch (k) {
     case K_UP: map.pan(0, -step); break;
@@ -410,7 +424,10 @@ bool TeamPage::key(uint32_t k)
     case 'c':
     case 'C': map.pan(step, 0); break;
     case 'a':
-    case 'A': map.fit(); break;
+    case 'A':
+        if (!map.fit())
+            say(false, "", "Nobody and no markers on the map yet, so there's nothing to centre on");
+        break;
     case 's':
     case 'S': go(STATUS); break;
     case 'r':
@@ -435,6 +452,28 @@ bool TeamPage::key(uint32_t k)
     default: break;
     }
     return true;
+}
+
+// the marker the highlighted line is about, in the markers list or the log: none if it's gone or the line isn't one
+const hx::Chasqui::Mark *TeamPage::listed()
+{
+    hx::Chasqui *c = app.team();
+    if ((mode != MARKS && mode != LOG) || at < 0 || at >= (int)items.size())
+        return nullptr;
+    const int id = items[(size_t)at].id;
+    if (mode == MARKS)
+        return id < c->markCount() ? &c->markAt(id) : nullptr;
+    return id < c->logCount() ? c->markFor(c->logAt(id).owner, c->logAt(id).id) : nullptr;
+}
+
+void TeamPage::unmark(const hx::Chasqui::Mark m) // a copy: the list it came from changes
+{
+    hx::Chasqui *c = app.team();
+    char err[96] = "";
+    if (m.mine)
+        say(c->unmark(m.id, err, sizeof(err)), "Marker removed for the whole team", err);
+    else
+        say(c->hideMark(m.owner, m.id), "Hidden on this Zero. Only its owner can remove it for everyone", "That marker is gone");
 }
 
 void TeamPage::pick(int id)

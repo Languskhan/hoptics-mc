@@ -2,6 +2,7 @@
 // highlight to the nearest control in the direction pressed. Everything clickable is reachable with the keys alone.
 // MIT licence, see LICENSE.
 #include "zero_dash.h"
+#include "zero_theme.h"
 #include "zero_model.h"
 #include <algorithm>
 #include <climits>
@@ -19,10 +20,8 @@ namespace hz
 
 namespace
 {
-const lv_color_t CARD = lv_color_hex(0x131B24), CARD2 = lv_color_hex(0x18222D), LINE = lv_color_hex(0x243141),
-                 TEXT = lv_color_hex(0xE6EDF3), MUTED = lv_color_hex(0x8695A5), CYAN = lv_color_hex(0x22D3EE),
-                 GREEN = lv_color_hex(0x34D399), AMBER = lv_color_hex(0xFBBF24), RED = lv_color_hex(0xF87171),
-                 VIOLET = lv_color_hex(0xA78BFA);
+const lv_color_t &CARD = pal.card, &CARD2 = pal.card2, &LINE = pal.line, &TEXT = pal.text, &MUTED = pal.muted,
+                 &CYAN = pal.cyan, &GREEN = pal.green, &AMBER = pal.amber, &RED = pal.red, &VIOLET = pal.violet;
 
 // shared styles (one copy for every control): the key highlight, the pointer's hover and a press
 lv_style_t stFocus, stHover, stPress, stOn, stOff;
@@ -31,30 +30,27 @@ int ringOut = 4; // how far the focus ring reaches outside a control
 
 void initDashStyles(int ring)
 {
-    static bool done = false;
-    if (done)
-        return;
-    done = true;
+    static bool made = false;
+    for (lv_style_t *s : {&stFocus, &stHover, &stPress, &stOn, &stOff}) // again when the theme changes
+        made ? lv_style_reset(s) : lv_style_init(s);
+    made = true;
     ringOut = 2 * ring + 1;
-    lv_style_init(&stFocus);
     lv_style_set_outline_width(&stFocus, ring);
     lv_style_set_outline_color(&stFocus, CYAN);
     lv_style_set_outline_opa(&stFocus, LV_OPA_COVER);
     lv_style_set_outline_pad(&stFocus, ring);
-    lv_style_init(&stHover);
-    lv_style_set_bg_color(&stHover, lv_color_hex(0x1E2A36));
+    lv_style_set_bg_color(&stHover, pal.hover);
     lv_style_set_bg_opa(&stHover, LV_OPA_90);
     lv_style_set_border_color(&stHover, lv_color_mix(CYAN, LINE, 150));
-    lv_style_init(&stPress);
-    lv_style_set_bg_color(&stPress, lv_color_hex(0x10303A));
+    lv_style_set_bg_color(&stPress, pal.press);
     lv_style_set_bg_opa(&stPress, LV_OPA_COVER);
-    lv_style_init(&stOn); // a chosen tab, filter or sort
-    lv_style_set_bg_color(&stOn, lv_color_hex(0x10303A));
+    // a chosen tab, filter or sort
+    lv_style_set_bg_color(&stOn, pal.press);
     lv_style_set_bg_opa(&stOn, LV_OPA_COVER);
     lv_style_set_border_color(&stOn, CYAN);
     lv_style_set_text_color(&stOn, CYAN);
-    lv_style_init(&stOff); // a button with nothing to do now
-    lv_style_set_bg_opa(&stOff, LV_OPA_30);
+    // a button with nothing to do now
+    lv_style_set_bg_opa(&stOff, paletteTheme() >= kThemePack ? LV_OPA_70 : LV_OPA_30);
     lv_style_set_text_opa(&stOff, LV_OPA_40);
 }
 
@@ -216,6 +212,20 @@ double distanceKm(int32_t la1, int32_t lo1, int32_t la2, int32_t lo2) // degrees
     const double a = sin(dp / 2) * sin(dp / 2) + cos(p1) * cos(p2) * sin(dl / 2) * sin(dl / 2);
     return 6371.0 * 2 * atan2(sqrt(a), sqrt(1 - a));
 }
+
+// the same chat (as ConvKey's ==, which lives with the app: this file is also built without it, for tests)
+bool sameChat(const hx::ConvKey &a, const hx::ConvKey &b)
+{
+    return a.dm == b.dm && (a.dm ? memcmp(a.key, b.key, 6) == 0 : a.channel == b.channel);
+}
+
+void keySig(std::string &s, const hx::ConvKey &k)
+{
+    char b[24];
+    snprintf(b, sizeof(b), "%d.%u.%02x%02x%02x%02x%02x%02x|", k.dm, k.channel, k.key[0], k.key[1], k.key[2], k.key[3],
+             k.key[4], k.key[5]);
+    s += b;
+}
 } // namespace
 
 // ---- names ----
@@ -302,7 +312,7 @@ lv_obj_t *Dashboard::button(lv_obj_t *parent, const char *text, lv_color_t c, in
     lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
     lv_obj_set_style_border_width(b, 1, 0);
     lv_obj_set_style_border_color(b, LINE, 0);
-    lv_obj_set_style_radius(b, px(6), 0);
+    lv_obj_set_style_radius(b, px(std::min(6, pal.radius)), 0);
     lv_obj_set_style_pad_hor(b, px(9), 0);
     lv_obj_set_style_pad_ver(b, px(4), 0);
     lv_obj_set_style_text_color(b, c, 0);
@@ -326,15 +336,42 @@ lv_obj_t *Dashboard::button(lv_obj_t *parent, const char *text, lv_color_t c, in
 void Dashboard::focus(lv_obj_t *o)
 {
     if (focused && focused != o)
-        lv_obj_remove_state(focused, LV_STATE_FOCUSED);
+        ring(focused, false);
     focused = o;
     if (o && keys)
-        lv_obj_add_state(o, LV_STATE_FOCUSED);
+        ring(o, true);
+    msgHint();
+}
+
+void Dashboard::frameRing(lv_obj_t *frame) { lv_obj_add_style(frame, &stFocus, LV_STATE_FOCUSED); }
+
+void Dashboard::ring(lv_obj_t *o, bool on)
+{
+    const bool map = (tMap && o == tMap->obj()) || (rMap && o == rMap->obj()) || (nMap && o == nMap->obj());
+    lv_obj_set_state(map ? lv_obj_get_parent(o) : o, LV_STATE_FOCUSED, on);
+}
+
+lv_obj_t *Dashboard::under(int x, int y) const
+{
+    lv_point_t p = {x, y};
+    const auto v = candidates();
+    for (lv_obj_t *o = scr ? lv_indev_search_obj(scr, &p) : nullptr; o; o = lv_obj_get_parent(o)) // what is in front, or what it is part of
+        if (std::find(v.begin(), v.end(), o) != v.end())
+            return o;
+    return nullptr;
 }
 
 std::vector<lv_obj_t *> Dashboard::candidates() const
 {
     std::vector<lv_obj_t *> v;
+    if (page == P_TEAM && tPickWhat != TP_NONE && tPick && lv_obj_is_visible(tPick)) { // a menu is open: the highlight stays in it
+        if (tPickWhat == TP_PLACE && tMap && tMap->obj())
+            v.push_back(tMap->obj());
+        for (lv_obj_t *o : tPickB)
+            if (lv_obj_is_visible(o))
+                v.push_back(o);
+        return v;
+    }
     for (int g : {(int)P_COUNT, page})
         for (lv_obj_t *o : focusable[g])
             if (lv_obj_has_flag(o, LV_OBJ_FLAG_CLICKABLE) && !lv_obj_has_state(o, LV_STATE_DISABLED) && lv_obj_is_visible(o))
@@ -362,7 +399,7 @@ int Dashboard::towards(const std::vector<lv_area_t> &v, const lv_area_t &f, int 
 // columns or rows count as straight ahead), so rows of a list and tiles in a grid move the way the eye expects
 void Dashboard::moveFocus(int dx, int dy)
 {
-    const auto v = candidates();
+    auto v = candidates();
     if (v.empty())
         return;
     if (!focused || std::find(v.begin(), v.end(), focused) == v.end()) { // nothing yet: the page's first control
@@ -373,10 +410,21 @@ void Dashboard::moveFocus(int dx, int dy)
     }
     lv_area_t f;
     lv_obj_get_coords(focused, &f);
+    // what the highlight sits on (a map behind its buttons, a card round its box) isn't "next to" it: its middle can be
+    // anywhere. It is only gone to when nothing else is that way
+    const auto behind = [&](lv_obj_t *o) {
+        lv_area_t a;
+        lv_obj_get_coords(o, &a);
+        return o != focused && a.x1 <= f.x1 && a.x2 >= f.x2 && a.y1 <= f.y1 && a.y2 >= f.y2;
+    };
+    const auto mid = std::stable_partition(v.begin(), v.end(), [&](lv_obj_t *o) { return !behind(o); });
+    const size_t front = (size_t)(mid - v.begin());
     std::vector<lv_area_t> at(v.size());
     for (size_t i = 0; i < v.size(); i++)
         lv_obj_get_coords(v[i], &at[i]);
-    const int best = towards(at, f, dx, dy); // (never the one it is on: that is no way along)
+    int best = towards({at.begin(), at.begin() + (long)front}, f, dx, dy); // (never the one it is on: that is no way along)
+    if (best < 0 && (best = towards({at.begin() + (long)front, at.end()}, f, dx, dy)) >= 0)
+        best += (int)front;
     if (best >= 0)
         focus(v[(size_t)best]);
 }
@@ -412,8 +460,9 @@ void Dashboard::setKeys(bool on)
         else
             focus(focused);
     } else if (focused) {
-        lv_obj_remove_state(focused, LV_STATE_FOCUSED);
+        ring(focused, false);
     }
+    msgHint();
     if (keysChanged)
         keysChanged(on);
 }
@@ -425,7 +474,7 @@ int Dashboard::listEdge(Key k, const lv_obj_t *top, const lv_obj_t *bottom, int 
 
 void Dashboard::key(Key k)
 {
-    if (!scr || (page == P_TEAM && teamKey(k)) || (page == P_REACH && reachKey(k)) || (page == P_INSIGHTS && insKey(k)))
+    if (!scr || (page == P_TEAM && teamKey(k)) || (page == P_REACH && reachKey(k)) || (page == P_NMAP && nodeMapKey(k)) || (page == P_INSIGHTS && insKey(k)))
         return;
     const bool onChart = focused && (focused == ui.mcRate || focused == ui.mtRate || focused == ndChart);
     const int which = focused == ui.mcRate ? 0 : focused == ui.mtRate ? 1 : 2;
@@ -434,6 +483,12 @@ void Dashboard::key(Key k)
     case K_RIGHT:
         if (onChart)
             return chartPick(which, k == K_LEFT ? -1 : 1);
+        if (focused && focused == mInput && page == P_MSGS && lv_textarea_get_text(mInput)[0]) { // along the text
+            const uint32_t was = lv_textarea_get_cursor_pos(mInput);
+            k == K_LEFT ? lv_textarea_cursor_left(mInput) : lv_textarea_cursor_right(mInput);
+            if (lv_textarea_get_cursor_pos(mInput) != was || k == K_LEFT)
+                return;
+        }
         return moveFocus(k == K_LEFT ? -1 : 1, 0);
     case K_UP:
     case K_DOWN:
@@ -453,9 +508,15 @@ void Dashboard::key(Key k)
                 tFirst += d;
                 return renderTeam(true);
             }
+            if (const int d = listEdge(k, tLogRow[0], tLogRow[kTeamLog - 1], tLog0, kTeamLog, app && app->team() ? app->team()->logCount() : 0)) {
+                tLog0 += d;
+                return renderTeam(true);
+            }
         } else if (page == P_MSGS) {
             if (const int d = listEdge(k, mRow[0], mRow[kChatRows - 1], mFirst, kChatRows, (int)mChats.size()))
                 return chatScroll(d);
+            if (k == K_UP && focused && (focused == mInput || focused == mSend)) // out of the box: the conversation above it
+                return focus(mBox);
             if (focused && focused == mBox) { // the conversation: older above, newer below, and on past its ends
                 const int was = mBack;
                 msgScroll(k == K_UP ? 1 : -1);
@@ -477,6 +538,8 @@ void Dashboard::key(Key k)
             ndPick = -1, nodeSig = 0;
             return renderNode((uint32_t)time(nullptr));
         }
+        if (page == P_MSGS && focused && focused == mInput) // out of the box first; what was written stays in it
+            return focus(mBox);
         return back();
     case K_TAB: return stepFocus(1);
     case K_PGUP:
@@ -488,18 +551,65 @@ void Dashboard::key(Key k)
             pkFirst = k == K_PGDN ? pkFirst + kPkRows : pkFirst > (size_t)kPkRows ? pkFirst - kPkRows : 0;
             pkRows(); // (it keeps the first row in range)
         } else if (page == P_MSGS) {
-            if (focused && focused == mBox)
+            if (focused && (focused == mBox || focused == mInput || focused == mSend))
                 msgScroll(k == K_PGUP ? 6 : -6);
             else
                 chatScroll(k == K_PGDN ? kChatRows : -kChatRows);
-        } else if (page == P_TEAM) {
-            tFirst = std::max(0, tFirst + (k == K_PGDN ? kTeamRows : -kTeamRows)); // (renderTeam keeps it in range)
+        } else if (page == P_TEAM) { // (renderTeam keeps them in range)
+            if (focused && std::find(tLogRow.begin(), tLogRow.end(), focused) != tLogRow.end())
+                tLog0 = std::max(0, tLog0 + (k == K_PGDN ? kTeamLog : -kTeamLog));
+            else
+                tFirst = std::max(0, tFirst + (k == K_PGDN ? kTeamRows : -kTeamRows));
             renderTeam(true);
         }
         return;
     case K_PAGE1: return show(P_DECK);
     case K_PAGE2: return show(P_NODES);
+    case K_DEL:
+    case K_HOME:
+    case K_END:
+        if (page == P_MSGS && focused && focused == mInput) {
+            if (k == K_DEL)
+                lv_textarea_delete_char_forward(mInput), msgHint();
+            else
+                lv_textarea_set_cursor_pos(mInput, k == K_HOME ? 0 : LV_TEXTAREA_CURSOR_LAST);
+        }
+        return;
     }
+}
+
+bool Dashboard::typing() const
+{
+    return keys && ((page == P_MSGS && mHave && mInput && sendChat) || (page == P_TEAM && tPickWhat == TP_PLACE));
+}
+
+bool Dashboard::type(char c)
+{
+    if (!typing() || ((uint8_t)c < 0x20 && c != '\b') || (uint8_t)c >= 0x7F)
+        return false;
+    if (page == P_TEAM) { // a name for the marker being placed; a space can't start one, so it is still OK
+        if ((c == '\b' || c == ' ') && tLabel.empty())
+            return false;
+        if (c == '\b')
+            tLabel.pop_back();
+        else if (tLabel.size() < sizeof(hx::Chasqui::Mark::label) - 1)
+            tLabel += c;
+        teamPickTitle();
+        return true;
+    }
+    if (focused != mInput) { // a letter starts a message from anywhere on the page; space and backspace keep their other use
+        if (c == '\b' || c == ' ')
+            return false;
+        focus(mInput);
+    }
+    msgDraft();
+    mSaid.clear();
+    if (c == '\b')
+        lv_textarea_delete_char(mInput);
+    else
+        lv_textarea_add_char(mInput, (uint32_t)c);
+    msgHint();
+    return true;
 }
 
 // ---- the pointer ----
@@ -557,14 +667,15 @@ void Dashboard::mouseButton(bool down)
         lv_obj_remove_flag(cursor, LV_OBJ_FLAG_HIDDEN);
     }
     if (down && ptr) // a click moves the key highlight there too, so the keys carry on from what was clicked
-        for (lv_obj_t *o : candidates()) {
-            lv_area_t a;
-            lv_obj_get_coords(o, &a);
-            if (ptX >= a.x1 && ptX <= a.x2 && ptY >= a.y1 && ptY <= a.y2) {
-                focus(o);
-                break;
-            }
-        }
+        if (lv_obj_t *o = under(ptX, ptY))
+            focus(o);
+}
+
+void Dashboard::mouseCancel()
+{
+    if (ptr && ptDown)
+        lv_indev_reset(ptr, nullptr); // what was pressed isn't clicked
+    ptDown = ptRelease = ptSeen = false;
 }
 
 void Dashboard::mouseWheel(int clicks)
@@ -580,11 +691,14 @@ void Dashboard::mouseWheel(int clicks)
         lv_obj_get_coords(tMap->obj(), &a);
         if (ptX >= a.x1 && ptX <= a.x2 && ptY >= a.y1 && ptY <= a.y2)
             return tMap->zoom(clicks > 0 ? 1 : -1, ptX - a.x1, ptY - a.y1);
-        tFirst = std::max(0, tFirst - clicks);
+        int &first = tLogRow[0] && lv_obj_get_parent(tLogRow[0]) && (lv_obj_get_coords(lv_obj_get_parent(tLogRow[0]), &a), ptY >= a.y1) ? tLog0 : tFirst;
+        first = std::max(0, first - clicks);
         return renderTeam(true);
     }
     if (page == P_REACH && clicks)
         return reachWheel(clicks);
+    if (page == P_NMAP && clicks)
+        return nodeMapWheel(clicks);
     if (page == P_MSGS && clicks && mBox) { // over the conversation: its lines; over the chats: them
         lv_area_t a;
         lv_obj_get_coords(mBox, &a);
@@ -619,7 +733,7 @@ void Dashboard::show(int p, bool remember)
                 lv_obj_add_flag(pageObj[i], LV_OBJ_FLAG_HIDDEN);
         }
     setOn(tabs[0], p == P_DECK);
-    setOn(tabs[1], p == P_NODES || p == P_NODE);
+    setOn(tabs[1], p == P_NODES || p == P_NODE || p == P_NMAP);
     setOn(tabs[2], p == P_MSGS);
     setOn(tabs[3], p == P_INSIGHTS || p == P_PKTS);
     setOn(tabs[4], p == P_TEAM);
@@ -657,6 +771,8 @@ void Dashboard::show(int p, bool remember)
         renderTeam(true);
     } else if (p == P_REACH) {
         renderReach(true);
+    } else if (p == P_NMAP) {
+        renderNodeMap(true);
     }
     // the Nodes page starts on its first node, not on the advert buttons
     if (keys && p == P_NODES && nTotal > nFirst && nRows[0].row)
@@ -689,7 +805,7 @@ void Dashboard::buildHeader()
     lv_obj_t *hdr = lv_obj_create(scr);
     lv_obj_remove_style_all(hdr);
     lv_obj_set_size(hdr, W, px(40));
-    lv_obj_set_style_bg_color(hdr, lv_color_hex(0x0E151C), 0);
+    lv_obj_set_style_bg_color(hdr, pal.bar, 0);
     lv_obj_set_style_bg_opa(hdr, LV_OPA_70, 0);
     lv_obj_set_style_border_side(hdr, LV_BORDER_SIDE_BOTTOM, 0);
     lv_obj_set_style_border_width(hdr, 1, 0);
@@ -924,6 +1040,7 @@ void Dashboard::buildNodes()
     lv_obj_set_flex_flow(adv, LV_FLEX_FLOW_ROW);
     lv_obj_set_style_pad_column(adv, px(10), 0);
     lv_obj_align(adv, LV_ALIGN_TOP_RIGHT, -px(12), px(48));
+    button(adv, LV_SYMBOL_GPS "  Map", CYAN, P, [this] { openNodeMap(""); });
     button(adv, LV_SYMBOL_WIFI "  Zero-hop advert", CYAN, P, [this] {
         nMsgAt = lv_tick_get() | 1;
         setTxt(nFoot, model.sendAdvert(false) ? "Zero-hop advert sent: radios in direct range hear it."
@@ -973,6 +1090,16 @@ void Dashboard::buildNodes()
     };
     static const Col cols[] = {{"", 6, 34},          {"NAME", 46, 300},       {"TYPE", 352, 96},  {"HEARD", 452, 84},
                                {"PACKETS", 540, 78}, {"LAST SIGNAL", 622, 142}, {"BEST SNR", 768, 76}, {"PATH", 848, 92}};
+    if (paletteTheme() >= kThemePack) { // over the theme's picture the headings need a ground too
+        lv_obj_t *g = lv_obj_create(pg);
+        lv_obj_remove_style_all(g);
+        lv_obj_set_pos(g, px(12), px(114));
+        lv_obj_set_size(g, px(936), px(20));
+        lv_obj_remove_flag(g, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_style_radius(g, px(4), 0);
+        lv_obj_set_style_bg_color(g, CARD, 0);
+        lv_obj_set_style_bg_opa(g, pal.cardOpa, 0);
+    }
     for (const Col &c : cols) {
         lv_obj_t *h = mkLabel(pg, fSmall, MUTED, c.t);
         lv_obj_set_pos(h, px(12 + c.x), px(116));
@@ -986,7 +1113,7 @@ void Dashboard::buildNodes()
         lv_obj_set_size(r.row, px(936), px(21));
         lv_obj_set_style_radius(r.row, px(4), 0);
         lv_obj_set_style_bg_color(r.row, CARD, 0);
-        lv_obj_set_style_bg_opa(r.row, i % 2 ? LV_OPA_50 : LV_OPA_80, 0);
+        lv_obj_set_style_bg_opa(r.row, paletteTheme() >= kThemePack ? pal.cardOpa - i % 2 * 24 : i % 2 ? LV_OPA_50 : LV_OPA_80, 0);
         lv_obj_remove_flag(r.row, LV_OBJ_FLAG_SCROLLABLE);
         act(r.row, P, [this, i] {
             if (nFirst + i < (int)nOrder.size())
@@ -1006,6 +1133,7 @@ void Dashboard::buildNodes()
     lv_obj_set_width(nFoot, px(930));
     lv_label_set_long_mode(nFoot, LV_LABEL_LONG_DOT);
     dashLines(nFoot);
+    onPicture(nFoot);
 }
 
 void Dashboard::renderNodes(uint32_t now)
@@ -1111,6 +1239,7 @@ void Dashboard::nodeRows(uint32_t now)
         nMsgAt = 0;
     if (!nMsgAt)
         setTxt(nFoot, b);
+    lv_obj_set_style_opa(nFoot, *lv_label_get_text(nFoot) ? LV_OPA_COVER : LV_OPA_TRANSP, 0); // (no empty bar)
 }
 
 // ---- a node: 24 h of signal, how it reaches us, details and actions ----
@@ -1191,7 +1320,7 @@ void Dashboard::buildNode()
         ndBar[i] = lv_bar_create(rc);
         lv_obj_set_size(ndBar[i], px(250), px(10));
         lv_obj_set_pos(ndBar[i], px(220), px(y + 6));
-        lv_obj_set_style_bg_color(ndBar[i], lv_color_hex(0x0E151C), LV_PART_MAIN);
+        lv_obj_set_style_bg_color(ndBar[i], pal.bar, LV_PART_MAIN);
         lv_obj_set_style_bg_opa(ndBar[i], LV_OPA_COVER, LV_PART_MAIN);
         lv_obj_set_style_radius(ndBar[i], px(5), LV_PART_MAIN);
         lv_obj_set_style_radius(ndBar[i], px(5), LV_PART_INDICATOR);
@@ -1205,7 +1334,7 @@ void Dashboard::buildNode()
     lv_label_set_long_mode(ndReachNote, LV_LABEL_LONG_WRAP);
 
     // details
-    lv_obj_t *dc = card(pg, 624, 84, 324, 292, "DETAILS", lv_color_hex(0x60A5FA));
+    lv_obj_t *dc = card(pg, 624, 84, 324, 292, "DETAILS", pal.blue);
     for (size_t i = 0; i < ndKey.size(); i++) {
         const int y = 22 + (int)i * 22;
         ndKey[i] = mkLabel(dc, fSmall, MUTED, "");
@@ -1227,9 +1356,14 @@ void Dashboard::buildNode()
     lv_obj_set_flex_flow(col, LV_FLEX_FLOW_ROW_WRAP);
     lv_obj_set_style_pad_row(col, px(6), 0);
     lv_obj_set_style_pad_column(col, px(6), 0);
-    ndChat = button(col, LV_SYMBOL_EDIT "  Message (on the Zero)", TEXT, P, [this] {
+    ndChat = button(col, LV_SYMBOL_EDIT "  Message", TEXT, P, [this] {
         hx::Contact c;
-        if (contactFor(nodeShown, c) && chatOnZero) {
+        if (contactFor(nodeShown, c) && sendChat) {
+            hx::ConvKey k;
+            k.dm = true;
+            memcpy(k.key, c.key, 6);
+            openChatHere(k, c.name);
+        } else if (contactFor(nodeShown, c) && chatOnZero) {
             chatOnZero(c.key);
             setTxt(ndNote, "The chat is open on the Zero's screen, with the keys.");
         } else {
@@ -1244,6 +1378,14 @@ void Dashboard::buildNode()
         } else {
             setTxt(ndNote, "Not in the radio's contacts any more: nothing to open.");
         }
+    });
+    ndMap = button(col, LV_SYMBOL_GPS "  See on map", CYAN, P, [this] { openNodeMap(nodeShown); });
+    ndFav = button(col, "", AMBER, P, [this] {
+        hx::Contact c;
+        if (!contactFor(nodeShown, c) || !model.setFavourite(c.key, !c.favourite))
+            return setTxt(ndNote, "Couldn't change it (is the radio connected?)");
+        setTxt(ndNote, c.favourite ? "Not a favourite any more." : "A favourite: never replaced when the radio's list is full.");
+        renderNode((uint32_t)time(nullptr));
     });
     ndPkts = button(col, LV_SYMBOL_LIST "  Its packets", TEXT, P, [this] {
         PkFilter f;
@@ -1291,6 +1433,9 @@ void Dashboard::renderNode(uint32_t now)
     };
     enable(ndChat, known && (c.type == hx::NodeType::Chat || c.type == hx::NodeType::Room || mt));
     enable(ndOpen, known);
+    enable(ndMap, known && Spot::of(c.lat / 1e6, c.lon / 1e6).ok && c.hasPos && nodeShown != insightsSelf());
+    enable(ndFav, known && model.canFavourite(c.key));
+    setTxt(lv_obj_get_child(ndFav, 0), c.favourite ? LV_SYMBOL_MINUS "  Unfavourite" : LV_SYMBOL_PLUS "  Favourite");
     enable(ndReset, known && !mt && c.pathLen >= 0);
     if (!known)
         setTxt(ndNote, "Not a contact yet: heard only. Its advert adds it.");
@@ -1454,25 +1599,11 @@ std::string screenText(const std::string &in, size_t max)
         o += "...";
     return o;
 }
-
-// the same chat (as ConvKey's ==, which lives with the app: this file is also built without it, for tests)
-bool sameChat(const hx::ConvKey &a, const hx::ConvKey &b)
-{
-    return a.dm == b.dm && (a.dm ? memcmp(a.key, b.key, 6) == 0 : a.channel == b.channel);
-}
-
-void keySig(std::string &s, const hx::ConvKey &k)
-{
-    char b[24];
-    snprintf(b, sizeof(b), "%d.%u.%02x%02x%02x%02x%02x%02x|", k.dm, k.channel, k.key[0], k.key[1], k.key[2], k.key[3],
-             k.key[4], k.key[5]);
-    s += b;
-}
 } // namespace
 
 void Dashboard::openMessages(int pr)
 {
-    mHave = false;
+    mHave = mNew = false;
     if (chats) {
         const auto v = chats(kChatsMax);
         const ChatItem *pick = nullptr;
@@ -1538,7 +1669,7 @@ void Dashboard::buildMsgs()
         lv_obj_add_style(l, &stOn, LV_STATE_CHECKED);
         act(l, P, [this, i] {
             if ((size_t)(mFirst + i) < mChats.size()) {
-                mShown = mChats[(size_t)(mFirst + i)].key, mHave = true, mBack = 0;
+                mShown = mChats[(size_t)(mFirst + i)].key, mHave = true, mNew = false, mBack = 0;
                 renderMsgs(true);
             }
         });
@@ -1561,7 +1692,7 @@ void Dashboard::buildMsgs()
     lv_obj_t *box = mLines = lv_obj_create(rc);
     lv_obj_remove_style_all(box);
     lv_obj_set_pos(box, 0, px(32));
-    lv_obj_set_size(box, px(608), px(444 - 16 - 32));
+    lv_obj_set_size(box, px(608), px(444 - 16 - 32 - 54)); // room under it to write
     lv_obj_set_flex_flow(box, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(box, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
     lv_obj_set_style_pad_row(box, px(7), 0);
@@ -1576,6 +1707,127 @@ void Dashboard::buildMsgs()
     }
     mEmpty = mkLabel(rc, fBody, MUTED, "No messages yet. They show here as they arrive.");
     lv_obj_center(mEmpty);
+
+    // writing: a click on the box, or any letter while the TV has the keys
+    lv_obj_t *in = mInput = lv_textarea_create(rc);
+    lv_obj_remove_style_all(in);
+    lv_obj_set_pos(in, 0, px(444 - 16 - 48));
+    lv_obj_set_size(in, px(516), px(30));
+    lv_textarea_set_one_line(in, true);
+    lv_obj_set_height(in, px(30)); // (one line sets a height of its own)
+    lv_textarea_set_max_length(in, (uint32_t)kTextMax);
+    lv_textarea_set_placeholder_text(in, "Write a message");
+    lv_obj_set_scrollbar_mode(in, LV_SCROLLBAR_MODE_OFF);
+    lv_obj_set_style_text_font(in, fBody, 0);
+    lv_obj_set_style_text_color(in, TEXT, 0);
+    lv_obj_set_style_text_color(in, MUTED, LV_PART_TEXTAREA_PLACEHOLDER);
+    lv_obj_set_style_bg_color(in, CARD2, 0);
+    lv_obj_set_style_bg_opa(in, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(in, 1, 0);
+    lv_obj_set_style_border_color(in, LINE, 0);
+    lv_obj_set_style_radius(in, px(std::min(6, pal.radius)), 0);
+    lv_obj_set_style_pad_hor(in, px(9), 0);
+    lv_obj_set_style_pad_ver(in, std::max(0, (px(30) - 2 - (int)lv_font_get_line_height(fBody)) / 2), 0);
+    lv_obj_set_style_border_side(in, LV_BORDER_SIDE_LEFT, (lv_style_selector_t)LV_PART_CURSOR | (lv_style_selector_t)LV_STATE_FOCUSED);
+    lv_obj_set_style_border_width(in, std::max(2, px(1)), (lv_style_selector_t)LV_PART_CURSOR | (lv_style_selector_t)LV_STATE_FOCUSED);
+    lv_obj_set_style_border_color(in, CYAN, (lv_style_selector_t)LV_PART_CURSOR | (lv_style_selector_t)LV_STATE_FOCUSED);
+    lv_obj_set_style_anim_duration(in, 0, LV_PART_CURSOR); // a steady cursor: nothing drawn twice a second
+    act(in, P, [this] {
+        if (!lv_indev_active()) // OK from the keys
+            return msgSend();
+        focus(mInput);
+        setKeys(true); // the next thing is typed here, not on the Zero
+    });
+    lv_obj_t *side = lv_obj_create(rc);
+    lv_obj_remove_style_all(side);
+    lv_obj_set_pos(side, px(526), px(444 - 16 - 48));
+    lv_obj_set_size(side, px(82), px(30));
+    lv_obj_remove_flag(side, LV_OBJ_FLAG_CLICKABLE);
+    mSend = button(side, "Send", CYAN, P, [this] { msgSend(); });
+    lv_obj_set_size(mSend, px(82), px(30));
+    lv_obj_center(lv_obj_get_child(mSend, 0));
+    mHint = mkLabel(rc, fSmall, MUTED, "");
+    lv_obj_set_pos(mHint, px(2), px(444 - 16 - 14));
+    lv_obj_set_width(mHint, px(600));
+    lv_label_set_long_mode(mHint, LV_LABEL_LONG_DOT);
+    dashLines(mHint);
+    mDraftSet = false; // (built again: the shown chat's text goes back in)
+}
+
+void Dashboard::openChatHere(const hx::ConvKey &k, const std::string &title)
+{
+    mShown = k, mHave = mNew = true, mNewTitle = title, mBack = 0;
+    show(P_MSGS);
+    focus(mInput);
+    setKeys(true);
+}
+
+void Dashboard::msgKeep()
+{
+    if (!mInput || !mDraftSet)
+        return;
+    std::string id;
+    keySig(id, mDraftFor);
+    mDrafts.erase(std::remove_if(mDrafts.begin(), mDrafts.end(), [&](auto &d) { return d.first == id; }), mDrafts.end());
+    if (const char *t = lv_textarea_get_text(mInput); t[0])
+        mDrafts.push_back({id, t});
+    if (mDrafts.size() > 50)
+        mDrafts.erase(mDrafts.begin());
+}
+
+void Dashboard::msgDraft()
+{
+    if (!mInput || (mDraftSet && mHave && sameChat(mDraftFor, mShown)) || (!mDraftSet && !mHave))
+        return;
+    msgKeep();
+    std::string id;
+    mSaid.clear();
+    mDraftSet = mHave;
+    std::string text;
+    if (mHave) {
+        mDraftFor = mShown;
+        keySig(id, mShown);
+        for (const auto &d : mDrafts)
+            if (d.first == id)
+                text = d.second;
+    }
+    lv_textarea_set_text(mInput, text.c_str());
+    msgHint();
+}
+
+void Dashboard::msgSend()
+{
+    if (!mInput || !mHave || !sendChat)
+        return;
+    msgDraft(); // the box holds this chat's text, never another's
+    const std::string t = lv_textarea_get_text(mInput);
+    if (t.find_first_not_of(' ') == std::string::npos)
+        return;
+    std::string err;
+    if (sendChat(mShown, t, err)) {
+        mSaid.clear();
+        lv_textarea_set_text(mInput, "");
+        mBack = 0; // the newest line is the one just sent
+        renderMsgs(true);
+    } else
+        mSaid = err.empty() ? "Couldn't send: try again" : err;
+    msgHint();
+}
+
+void Dashboard::msgHint()
+{
+    if (!mHint || !mInput)
+        return;
+    const size_t n = strlen(lv_textarea_get_text(mInput));
+    char b[96];
+    if (!mSaid.empty())
+        snprintf(b, sizeof(b), "%s", mSaid.c_str());
+    else if (keys && focused == mInput)
+        snprintf(b, sizeof(b), "Enter sends    Esc leaves the box, and keeps the text    %zu of %zu", n, kTextMax);
+    else
+        snprintf(b, sizeof(b), "%s", keys ? "Start typing to write" : "Click the box, or press Ctrl+T on the keyboard, then type");
+    setTxt(mHint, b);
+    lv_obj_set_style_text_color(mHint, mSaid.empty() ? MUTED : AMBER, 0);
 }
 
 void Dashboard::renderMsgs(bool force)
@@ -1588,7 +1840,8 @@ void Dashboard::renderMsgs(bool force)
         mShown = mChats[0].key, mHave = true;
     std::vector<ChatLine> lines;
     if (mHave && !(chatLines && chatLines(mShown, kLinesMax, mBack == 0, lines))) // (scrolled back: the newest aren't read yet)
-        mHave = false; // gone (cleared on the Zero)
+        mHave = mNew; // gone (cleared on the Zero), or a new one with nothing in it yet
+    msgDraft();
     auto lineSig = [](const ChatLine &l) { return std::to_string(l.t) + l.from + "|" + l.text; };
     if (mBack && !mAnchor.empty()) // new lines since: the ones in view stay where they are
         for (size_t i = lines.size(); i-- > 0;)
@@ -1615,7 +1868,7 @@ void Dashboard::renderMsgs(bool force)
     if (mHave)
         keySig(sig, mShown);
     for (const ChatLine &l : lines)
-        sig += lineSig(l) + "\n";
+        sig += lineSig(l) + "|" + l.state + "\n"; // (a delivery changes only that)
     if (!force && sig == mSig)
         return;
     mSig.swap(sig);
@@ -1657,7 +1910,7 @@ void Dashboard::renderMsgs(bool force)
             if (sameChat(c.key, mShown))
                 title = screenText(c.title, 60);
         if (title.empty())
-            title = "Chat";
+            title = mNew ? screenText(mNewTitle, 60) : "Chat";
     }
     setTxt(mTitle, title.c_str());
     if (mHave)
@@ -1674,11 +1927,16 @@ void Dashboard::renderMsgs(bool force)
         // today's lines by the clock; older ones with their date too (a 21:05 from yesterday isn't today's)
         const std::string when = m.t && m.t < now && now - m.t > 18 * 3600 ? dateText(m.t) : clockText(m.t);
         const std::string t = when + "   " + (m.mine ? std::string("You") : screenText(m.from, 32)) + ":  " +
-                              screenText(m.text, 300);
+                              screenText(m.text, 300) + (m.state.empty() ? "" : "    " + m.state);
         setTxt(l, t.c_str());
         lv_obj_set_style_text_color(l, m.mine ? lv_color_mix(CYAN, TEXT, 140) : TEXT, 0);
         lv_obj_remove_flag(l, LV_OBJ_FLAG_HIDDEN);
     }
+    for (lv_obj_t *o : {mInput, lv_obj_get_parent(mSend), mHint})
+        lv_obj_set_flag(o, LV_OBJ_FLAG_HIDDEN, !mHave || !sendChat);
+    if (keys && page == P_MSGS && focused && !lv_obj_is_visible(focused)) // what was highlighted is gone: never keys on nothing
+        focus(mBox);
+    setTxt(mEmpty, mHave ? "No messages in this chat yet." : "No messages yet. They show here as they arrive.");
     if (lines.empty())
         lv_obj_remove_flag(mEmpty, LV_OBJ_FLAG_HIDDEN);
     else

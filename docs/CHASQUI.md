@@ -149,13 +149,17 @@ The Zero can be a runner or a command post, on its own screen and on the TV (HDM
 | arrows (or F, X, Z, C), + and -, A | move, zoom, show the whole team |
 | S, R, P | your status, a quick report, share your position |
 | M | a marker at the cross on the map, with a label if you like |
-| L, K, G | teammates, markers (X removes yours), the team log |
+| L, K, G | teammates, markers (X removes yours from everyone's map, and hides a teammate's on this Zero), the team log |
 | H | **NEED HELP**: a tap asks first; hold it for 1.5 seconds and it goes at once |
 | O | the command post (Ops): call the roll, ask again, the status names, the quick reports |
 
 **On the TV:** the **Team** tab. Drag the map, zoom with the wheel, click a teammate. The team and its log are beside
 it and the actions under it (NEED HELP always asks there). With ctrl+T the keys work it too: OK on the map, then the
-arrows move it, PgUp and PgDn zoom, TAB goes to the next teammate, ESC lets go.
+arrows move it, PgUp and PgDn zoom, TAB goes to the next teammate or marker, ESC lets go.
+
+To take a marker away, click it on the map or click its line in the team log (violet while the marker is still there),
+then **Remove**, or press Delete. It asks first. Your own comes off everyone's map. A teammate's is only hidden on this
+Zero: the mesh lets nobody but its owner remove it for the whole team. While a marker is being placed, type a name for it.
 
 **As a command post** it follows the P4 Console's rules, line for line on the air:
 

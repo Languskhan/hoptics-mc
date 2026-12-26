@@ -41,7 +41,7 @@ class Tools
     {
     }
     bool open() const { return mode != NONE; }
-    bool busy() const { return mode == FLASHING || mode == WATER; } // the screen stays on
+    bool busy() const { return mode == FLASHING || mode == WATER || mode == QRTOOLS; } // the screen stays on
     // a key while a tool is open (true: it took the key). Keys: the hx::Key values and printable characters
     bool key(uint32_t k);
     void showQr();
@@ -58,7 +58,7 @@ class Tools
     void pollFds(std::vector<int> &out) const;
 
   private:
-    enum Mode { NONE, QR, SCAN, CONFIRM_ADD, FLASH_PICK, FLASH_CONFIRM, FLASHING, DONE, WATER, UPDATE, UPDATE_CONFIRM, TV };
+    enum Mode { NONE, QR, SCAN, CONFIRM_ADD, FLASH_PICK, FLASH_CONFIRM, FLASHING, DONE, WATER, UPDATE, UPDATE_CONFIRM, TV, QRTOOLS_ASK, QRTOOLS };
     struct Child {
         int pid = -1, fd = -1;
         std::string out;
@@ -90,6 +90,12 @@ class Tools
     lv_obj_t *box = nullptr, *glass = nullptr, *body = nullptr; // backdrop, card, its text
     int gw = 0, gh = 0;                                          // the card's size
     Child scanChild, flashChild, alertChild;
+    bool qrReady(const char *missing);  // the scan's two programs are here, or the helper is offered
+    void drawQrTools();
+    int64_t qrStampWas = 0;             // the helper's status before we asked: only a newer one is its answer
+    uint32_t qrAskedAt = 0, qrReadAt = 0;
+    int scanTries = 0; // pictures left to take in this scan
+    bool scanShot(bool first);
     int scanStage = 0; // 1: the camera is taking the picture, 2: zbarimg is reading it
     std::string pendKind, pendName, pendHex;
     int pendType = 1;
