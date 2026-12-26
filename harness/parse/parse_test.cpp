@@ -1,6 +1,8 @@
 // The web server's text helpers (hoptics/net/hx_parse): card paths from the page, %-escapes, and JSON read a field at a
 // time, including what a hostile page could send. Run: bash harness/parse/run.sh (ASan/UBSan, exits non-zero on failure)
 #include "hx_parse.h"
+#include "hx_reachpath.h"
+#include "../../m7/src/HopticsPure.h"
 #include "hx_text.h"
 #include "hx_litecmd.h"
 #include "hx_battery.h"
@@ -464,6 +466,47 @@ int main()
         const char cut[] = "{\"flood\":true}";
         for (size_t i = 0; i + 1 < sizeof(cut); i++)
             OK(!hxparse::advertBody(cut, cut + i, fl) && !fl);
+    }
+    { // POST /api/reach and the address it becomes: the same as the M7 dashboard's, for everything
+        char k[12], a[440], u[hxreach::kReachPath], v[hxp::kReachPath];
+        int d = 9;
+        auto rb = [&](const std::string &j) { return hxparse::reachBody(j.data(), j.data() + j.size(), k, sizeof(k), a, sizeof(a), d); };
+        bool same = true;
+        auto path = [&](const char *kind, const char *arg, int days) {
+            const bool x = hxreach::reachPath(kind, arg, days, u, sizeof(u)), y = hxp::reachPath(kind, arg, days, v, sizeof(v));
+            same = same && x == y && !strcmp(u, v) && (x || !u[0]);
+            return x;
+        };
+        const std::string key(64, 'a');
+        OK(rb("{\"k\":\"packet\",\"a\":\"8f31c02a77de41b9\"}") && !strcmp(k, "packet") && !strcmp(a, "8f31c02a77de41b9") && d == 0);
+        OK(rb("{\"k\":\"links\",\"a\":\"x\",\"d\":3}") && d == 3);
+        OK(!rb("{}") && !k[0] && !a[0] && !rb("{\"k\":\"a\"}") && !rb("{\"k\":1,\"a\":\"b\"}") && !rb("{\"k\":\"a\",\"a\":\"b\",\"d\":8}") &&
+           !rb("{\"k\":\"a\",\"k\":\"a\",\"a\":\"b\"}") && !rb("{\"k\":\"aaaaaaaaaaaaaaa\",\"a\":\"b\"}") && !rb("{\"k\":\"a\",\"a\":\"" + std::string(440, 'b') + "\"}"));
+        OK(path("packet", "8f31c02a77de41b9", 0) && !strcmp(u, "/api/packets?hash=8f31c02a77de41b9&limit=1"));
+        OK(path("links", key.c_str(), 3) && !path("links", key.c_str(), 0) && !path("links", key.c_str(), 8) && !path("links", key.c_str(), -200));
+        OK(path("find", "Old Quarry&x=\r\n", 0) == false && path("find", "Old Quarry/../&x=1", 0) && !strcmp(u, "/api/nodes/search?q=Old%20Quarry%2F%2E%2E%2F%26x%3D1"));
+        OK(path("hops", "A4,3E7B,8b06aa", 0) && !path("hops", "A4,", 0) && !path("hops", "A4&x", 0) && !path("observers", "x", 0) && path("observers", "", 0));
+        srand(7);
+        for (int i = 0; i < 200000; i++) { // anything at all: never past the end, always hex, letters, digits and the fixed parts
+            static const char *kinds[] = {"packet", "traces", "adverts", "observers", "links", "hops", "find", "", "x"};
+            char r[70];
+            const int len = rand() % 69;
+            for (int j = 0; j < len; j++)
+                r[j] = rand() % 3 ? "0123456789abcdefABCDEF,"[rand() % 23] : (char)(1 + rand() % 255);
+            r[len] = 0;
+            if (path(kinds[rand() % 9], r, rand() % 12 - 2))
+                OK(strspn(u, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/?=&%-_,") == strlen(u));
+        }
+        OK(same);
+    }
+    { // POST /api/trace
+        uint8_t c[16];
+        int k = 9;
+        auto tb = [&](const std::string &j) { return hxparse::traceBody(j.data(), j.data() + j.size(), c, k); };
+        OK(tb("{\"p\":\"a451a4\"}") && k == 3 && c[0] == 0xa4 && c[1] == 0x51 && c[2] == 0xa4);
+        OK(tb("{\"p\":\"" + std::string(32, 'f') + "\"}") && k == 16);
+        OK(!tb("{\"p\":\"" + std::string(34, 'f') + "\"}") && k == 0 && !tb("{\"p\":\"\"}") && !tb("{\"p\":\"a\"}") && !tb("{\"p\":\"zz\"}") && !tb("{\"p\":5}") && !tb("{}") &&
+           !tb("{\"p\":\"a4\",\"p\":\"a4\"}") && !tb(""));
     }
     { // POST /api/chq: the Team tab's actions
         uint8_t op = 9; int n = 9; char t[64];

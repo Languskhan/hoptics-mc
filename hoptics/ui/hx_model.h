@@ -196,6 +196,15 @@ class Model
     virtual uint32_t sendText(const ConvKey &to, const char *text) = 0; // returns an id for setDelivered(), 0 = failed
     virtual bool sendAdvert(bool flood) = 0;
     virtual bool resetPath(const uint8_t key[6]) = 0;
+    // one trace packet out along a route and back: the first key byte of each of n (1-16) repeaters on the way. False:
+    // one is still out, or it couldn't be sent. trace(): how the last one went
+    struct Trace {
+        bool busy = false, done = false;
+        uint8_t n = 0, codes[16] = {};
+        int8_t snr4[16] = {}, back4 = 0; // SNR * 4 as each repeater on the way heard it, then as this radio did
+    };
+    virtual bool sendTrace(const uint8_t *codes, int n) { (void)codes, (void)n; return false; }
+    virtual Trace trace() const { return Trace(); }
 
     // settings
     virtual bool setNodeName(const char *name) = 0;

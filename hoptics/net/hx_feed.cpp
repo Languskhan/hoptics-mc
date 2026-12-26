@@ -171,6 +171,7 @@ bool listPath(const char *ws, char *out, size_t n)
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
 #include <freertos/task.h>
+#include <new>
 
 namespace hxfeed
 {
@@ -200,6 +201,24 @@ char moved[96] = ""; // where the server said it moved to (followed for this ses
 const char *dropWhy = ""; // why the last connection ended (for the USB log)
 int dropCode = 0;          // and the error code under it, when there is one
 volatile uint32_t busy = 0; // microseconds spent reading, decrypting and picking packets out (not waiting)
+
+// Reach's lookups (ask/take): asked for by the main loop or the web server, run by the task
+constexpr size_t LOOK_MAX = 256 * 1024;       // the longest reply taken (a big server's observer list is ~110 KB)
+constexpr uint32_t LOOK_MS = 70000;           // a whole lookup: a busy server can take most of a minute to add one up
+constexpr uint32_t LOOK_KEEP_MS = 60000;      // a reply nobody fetched
+constexpr uint32_t LOOK_QUIET_MS = 15000;     // after the last lookup, before the feed takes the connection back
+struct Look {
+    enum : uint8_t { IDLE, QUEUED, BUSY, DONE, FAILED } state = IDLE;
+    uint32_t id = 0, at = 0;
+    char path[480] = "";
+    char err[64] = "";
+    char *body = nullptr;
+    size_t len = 0;
+};
+Look *looks = nullptr;          // two (Who), made with the first lookup
+volatile bool lookWaiting = false; // one is queued: the feed's connection steps aside
+uint32_t lookIds = 0;
+uint32_t lookEnd = 0;           // the task only: when the lookup being run has to be over (0: none is)
 
 // adds the time from here to the end of the scope to busy
 struct Busy {
@@ -252,6 +271,10 @@ bool readN(Client &c, uint8_t *p, size_t n, uint32_t gen0)
     while (n) {
         if (gen != gen0)
             return false;
+        if (lookEnd ? (int32_t)(millis() - lookEnd) >= 0 : lookWaiting) {
+            dropWhy = lookEnd ? "too slow" : "a lookup";
+            return false;
+        }
         if (!c.connected()) {
             dropWhy = "the connection closed";
             return false;
@@ -314,12 +337,14 @@ void base64(const uint8_t *in, int n, char *out)
 
 struct Answer {
     bool chunked = false, packed = false;
+    int code = 0;
     long len = -1; // Content-Length, -1 when not given
 };
 
-// connects, asks, and reads the answer's headers. list: the observer list, else the feed itself. nullptr when that
-// didn't work (err and st say why; a redirect it can take is left in moved)
-Client *request(uint32_t gen0, bool list, Answer &ans)
+// connects, asks, and reads the answer's headers. list: a plain GET, of the observer list or of look (a path from
+// "/api/" on, next to the feed), else the feed itself. nullptr when that didn't work (err and st say why; a redirect
+// it can take is left in moved)
+Client *request(uint32_t gen0, bool list, Answer &ans, const char *look = nullptr)
 {
     char u[96], host[64], path[64];
     xSemaphoreTake(lock, portMAX_DELAY);
@@ -327,12 +352,14 @@ Client *request(uint32_t gen0, bool list, Answer &ans)
     xSemaphoreGive(lock);
     bool tls;
     uint16_t port;
-    char ask[80];
+    static char ask[80 + sizeof(Look::path)], req[sizeof(ask) + 320]; // the task's own scratch: too big for its stack
     if (!splitUrl(u, tls, host, sizeof(host), port, path, sizeof(path)) || !listPath(path, ask, sizeof(ask))) {
         setErr("Server address not understood");
         st = State::FAILED;
         return nullptr;
     }
+    if (look) // in the list's place: "<base>/api/observers" -> "<base>/api/..."
+        snprintf(ask + strlen(ask) - strlen("/api/observers"), sizeof(Look::path), "%s", look);
     char wsPath[sizeof(path)];
     strcpy(wsPath, path);
     if (heap_caps_get_free_size(MALLOC_CAP_INTERNAL) < 10 * 1024) { // Bluetooth and Wi-Fi come first
@@ -359,7 +386,7 @@ Client *request(uint32_t gen0, bool list, Answer &ans)
         return nullptr;
     }
     uint8_t key[16];
-    char key64[28], req[352];
+    char key64[28];
     esp_fill_random(key, sizeof(key));
     base64(key, sizeof(key), key64);
     int n = list ? snprintf(req, sizeof(req),
@@ -433,6 +460,7 @@ Client *request(uint32_t gen0, bool list, Answer &ans)
             break; // end of the headers
         ln = 0;
     }
+    ans.code = code;
     if (code != (list ? 200 : 101)) {
         char e[64];
         snprintf(e, sizeof(e), "Server said: %d", code);
@@ -638,7 +666,7 @@ void session(uint32_t gen0, uint8_t *msg)
     }
     c->stop();
     delete c;
-    if (gen == gen0 && want && !relist) {
+    if (gen == gen0 && want && !relist && !lookWaiting) {
         char code[24] = "";
         if (dropCode)
             snprintf(code, sizeof(code), ", error -0x%04x", (unsigned)-dropCode);
@@ -649,14 +677,184 @@ void session(uint32_t gen0, uint8_t *msg)
     }
 }
 
+// adds a lookup's reply to its buffer (PSRAM only), which grows as needed; false: no room, or too much of it
+struct Body {
+    char *b = nullptr;
+    size_t n = 0, cap = 0;
+    const char *why = "";
+    ~Body() { free(b); }
+    bool add(const uint8_t *p, size_t k)
+    {
+        if (k > LOOK_MAX - n) {
+            why = "The reply is too large";
+            return false;
+        }
+        if (n + k + 1 > cap) {
+            size_t want = cap ? cap * 2 : 16 * 1024;
+            while (want < n + k + 1)
+                want *= 2;
+            char *g = (char *)heap_caps_realloc(b, want, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+            if (!g) {
+                why = "Not enough memory";
+                return false;
+            }
+            b = g, cap = want;
+        }
+        memcpy(b + n, p, k);
+        n += k;
+        b[n] = 0;
+        return true;
+    }
+};
+
+// the whole of a lookup's reply. False: why in out.why, or cut off
+bool readBody(Client &c, uint32_t gen0, const Answer &ans, Body &out)
+{
+    static uint8_t b[1024]; // the task's own scratch
+    if (ans.packed)
+        return false;
+    if (!ans.chunked) {
+        if (ans.len > (long)LOOK_MAX) {
+            out.why = "The reply is too large";
+            return false;
+        }
+        while (ans.len < 0 || out.n < (size_t)ans.len) {
+            size_t k = 1; // no length given: a byte at a time until the server closes
+            if (ans.len >= 0) {
+                k = (size_t)ans.len - out.n;
+                k = k < sizeof(b) ? k : sizeof(b);
+            }
+            if (!readN(c, b, k, gen0))
+                return ans.len < 0 && out.n && gen == gen0 && !c.connected();
+            if (!out.add(b, k))
+                return false;
+        }
+        return out.n > 0;
+    }
+    for (;;) { // chunks: a line with the size in hex, the bytes, an empty line; a size of 0 ends it
+        size_t len = 0;
+        int digits = 0;
+        bool ext = false;
+        for (int i = 0;; i++) {
+            uint8_t ch;
+            if (i > 128 || !readN(c, &ch, 1, gen0))
+                return false;
+            if (ch == '\n')
+                break;
+            const int h = ext ? -1 : hexVal((char)ch);
+            if (h < 0)
+                ext = true;
+            else if (++digits > 6)
+                return false;
+            else
+                len = len << 4 | (size_t)h;
+        }
+        if (!digits)
+            return false;
+        if (!len)
+            return out.n > 0;
+        while (len) {
+            const size_t k = len < sizeof(b) ? len : sizeof(b);
+            if (!readN(c, b, k, gen0) || !out.add(b, k))
+                return false;
+            len -= k;
+        }
+        if (!readN(c, b, 2, gen0) || b[0] != '\r' || b[1] != '\n')
+            return false;
+    }
+}
+
+// runs a waiting lookup. False: there was none
+bool lookup()
+{
+    char path[sizeof(Look::path)], why[sizeof(Look::err)] = "", err0[sizeof(err)];
+    Look *l = nullptr;
+    xSemaphoreTake(lock, portMAX_DELAY);
+    for (int i = 0; looks && i < 2; i++) {
+        Look &k = looks[i];
+        if ((k.state == Look::DONE || k.state == Look::FAILED) && millis() - k.at > LOOK_KEEP_MS) { // nobody came for it
+            free(k.body);
+            k.body = nullptr;
+            k.state = Look::IDLE;
+        }
+        if (k.state == Look::QUEUED && (!l || (int32_t)(k.at - l->at) < 0))
+            l = &k;
+    }
+    if (l) {
+        l->state = Look::BUSY;
+        strcpy(path, l->path);
+    }
+    lookWaiting = false;
+    for (int i = 0; looks && i < 2; i++)
+        lookWaiting = lookWaiting || looks[i].state == Look::QUEUED;
+    strcpy(err0, err); // the feed's own state is put back afterwards
+    xSemaphoreGive(lock);
+    if (!l)
+        return false;
+    const State st0 = st;
+    const uint32_t gen0 = gen;
+    Body body;
+    bool ok = false;
+    if (WiFi.status() != WL_CONNECTED)
+        snprintf(why, sizeof(why), "No Wi-Fi");
+    else {
+        lookEnd = millis() + LOOK_MS;
+        if (!lookEnd)
+            lookEnd = 1;
+        Answer ans;
+        const bool wasMoved = moved[0] != 0;
+        Client *c = request(gen0, true, ans, path);
+        if (!c && moved[0] && !wasMoved && gen == gen0) // the server moved: follow it once
+            c = request(gen0, true, ans = Answer(), path);
+        if (c) {
+            ok = readBody(*c, gen0, ans, body);
+            c->stop();
+            delete c;
+            if (!ok)
+                snprintf(why, sizeof(why), "%s", body.why[0] ? body.why : "The reply was cut off");
+        } else if (ans.code == 404)
+            snprintf(why, sizeof(why), "not found"); // the page and the screens know this one
+        else if (ans.code == 429 || ans.code == 503)
+            snprintf(why, sizeof(why), "The server is busy");
+        else {
+            xSemaphoreTake(lock, portMAX_DELAY);
+            snprintf(why, sizeof(why), "%s", err[0] ? err : "No answer from the server");
+            xSemaphoreGive(lock);
+        }
+        lookEnd = 0;
+    }
+    xSemaphoreTake(lock, portMAX_DELAY);
+    strcpy(err, err0);
+    l->at = millis();
+    l->state = ok ? Look::DONE : Look::FAILED;
+    snprintf(l->err, sizeof(l->err), "%s", why);
+    if (ok) {
+        l->body = body.b, l->len = body.n;
+        body.b = nullptr;
+    }
+    xSemaphoreGive(lock);
+    st = st0 == State::LIVE ? State::CONNECTING : st0;
+    return true;
+}
+
 void task(void *)
 {
     uint8_t *msg = nullptr; // one message as it arrives
     uint32_t backoff = 5000;
     for (;;) {
-        if (!want) {
-            st = State::OFF;
-            vTaskDelay(pdMS_TO_TICKS(500));
+        static bool quiet = true; // no lookup lately
+        static uint32_t lookAt = 0;
+        if (lookup()) {
+            quiet = false;
+            lookAt = millis();
+            continue;
+        }
+        if (!quiet && millis() - lookAt >= LOOK_QUIET_MS)
+            quiet = true;
+        if (!want || !quiet) {
+            if (!want)
+                st = State::OFF;
+            vTaskDelay(pdMS_TO_TICKS(quiet ? 500 : 50));
             continue;
         }
         if (!msg)
@@ -677,7 +875,7 @@ void task(void *)
             setErr(NO_MEMORY);
             st = State::FAILED;
             const uint32_t gen0 = gen;
-            for (int i = 0; i < 120 && gen == gen0 && want; i++)
+            for (int i = 0; i < 120 && gen == gen0 && want && !lookWaiting; i++)
                 vTaskDelay(pdMS_TO_TICKS(250));
             continue;
         }
@@ -691,19 +889,19 @@ void task(void *)
         const bool wasMoved = moved[0] != 0;
         memWait = relist = false;
         session(gen0, msg);
-        if (gen != gen0 || !want || relist)
-            continue; // settings changed, or the list is due: go again right away
+        if (gen != gen0 || !want || relist || lookWaiting)
+            continue; // settings changed, the list is due, or a lookup waits: go again right away
         if (moved[0] && !wasMoved)
             continue; // the server moved: follow it once, right away
         if (memWait) {
-            for (int i = 0; i < 120 && gen == gen0 && want; i++)
+            for (int i = 0; i < 120 && gen == gen0 && want && !lookWaiting; i++)
                 vTaskDelay(pdMS_TO_TICKS(250));
             continue;
         }
         if (millis() - t0 > 60000)
             backoff = 5000; // it was up for a while: start the wait over
         uint32_t until = millis() + backoff;
-        while ((int32_t)(until - millis()) > 0 && gen == gen0 && want)
+        while ((int32_t)(until - millis()) > 0 && gen == gen0 && want && !lookWaiting)
             vTaskDelay(pdMS_TO_TICKS(250));
         backoff = backoff < 300000 ? backoff * 2 : 300000; // 5 s, 10 s ... 5 min
     }
@@ -801,6 +999,70 @@ bool observer(int i, uint8_t key[6])
 }
 uint32_t busyUs() { return busy; }
 
+uint32_t ask(Who w, const char *u, const char *path)
+{
+    if (!u || !u[0] || strlen(u) >= sizeof(url) || !path || strncmp(path, "/api/", 5) || strlen(path) >= sizeof(Look::path))
+        return 0;
+    if (!taskUp)
+        bringUp();
+    if (!taskUp || !lock)
+        return 0;
+    uint32_t id = 0;
+    xSemaphoreTake(lock, portMAX_DELAY);
+    if (!looks) {
+        void *m = bigAlloc(2 * sizeof(Look));
+        if (m)
+            looks = new (m) Look[2];
+    }
+    if (looks && looks[w].state != Look::QUEUED && looks[w].state != Look::BUSY) {
+        if (!want && strcmp(url, u)) { // the feed is off: the task has no address yet, or an old one
+            strcpy(url, u);
+            moved[0] = 0;
+        }
+        Look &l = looks[w];
+        free(l.body);
+        l.body = nullptr;
+        l.err[0] = 0;
+        strcpy(l.path, path);
+        if (!++lookIds)
+            lookIds = 1;
+        l.id = id = lookIds;
+        l.at = millis();
+        l.state = Look::QUEUED;
+        lookWaiting = true;
+    }
+    xSemaphoreGive(lock);
+    return id;
+}
+
+int take(Who w, uint32_t id, char **body, size_t *len, char *e, size_t en)
+{
+    *body = nullptr;
+    *len = 0;
+    if (!lock) {
+        snprintf(e, en, "gone");
+        return -1;
+    }
+    int r = -1;
+    xSemaphoreTake(lock, portMAX_DELAY);
+    if (!looks || !id || looks[w].id != id || looks[w].state == Look::IDLE)
+        snprintf(e, en, "gone");
+    else if (looks[w].state == Look::QUEUED || looks[w].state == Look::BUSY)
+        r = 0;
+    else {
+        Look &l = looks[w];
+        if (l.state == Look::DONE && l.body) {
+            *body = l.body, *len = l.len;
+            l.body = nullptr;
+            r = 1;
+        } else
+            snprintf(e, en, "%s", l.err[0] ? l.err : "failed");
+        l.state = Look::IDLE;
+    }
+    xSemaphoreGive(lock);
+    return r;
+}
+
 } // namespace hxfeed
 
 #else // a PC (the screen simulator): no network
@@ -817,6 +1079,8 @@ const char *lastError() { return ""; }
 int observers() { return 0; }
 bool observer(int, uint8_t *) { return false; }
 uint32_t busyUs() { return 0; }
+uint32_t ask(Who, const char *, const char *) { return 0; }
+int take(Who, uint32_t, char **, size_t *, char *, size_t) { return -1; }
 } // namespace hxfeed
 
 #endif

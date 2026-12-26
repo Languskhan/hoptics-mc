@@ -6981,6 +6981,8 @@ void App::webJson(std::string &o, uint32_t contactsHave, uint32_t packetsHave, u
     m.pubKey(pk);
     o += ",\"key\":";
     jsHex(o, pk, 6);
+    o += ",\"pub\":"; // all of it, for Reach's lookups (every advert carries it)
+    jsHex(o, pk, 32);
     o += ",\"fw\":";
     jsStr(o, m.firmwareVersion());
     o += ",\"board\":";

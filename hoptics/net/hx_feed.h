@@ -38,6 +38,14 @@ uint32_t packets();        // received since start()
 int observers();            // observers in the picked region, 0 with no region or before the list is read
 bool observer(int i, uint8_t key[6]); // one of them; false: no such one
 const char *lastError();   // why the last attempt failed ("" when fine)
+
+// Reach's lookups (hx_reachpath.h builds the path): one GET on the feed's server, over the feed's own task, because
+// there is no room for two secure connections. The live feed steps aside for it and comes back once lookups have been
+// quiet for a while. Works with the feed switched off too. One at a time for each of PAGE and SCREEN.
+enum Who : uint8_t { PAGE = 0, SCREEN = 1 };
+uint32_t ask(Who w, const char *url, const char *path); // the lookup's number; 0: one is still running, or no server
+// 0 still working; 1 done: *body is the caller's to free(), with a NUL after its len bytes; -1 failed, why in e
+int take(Who w, uint32_t id, char **body, size_t *len, char *e, size_t en);
 uint32_t busyUs();          // microseconds the feed's task has spent working (not waiting), for the status line
 
 } // namespace hxfeed

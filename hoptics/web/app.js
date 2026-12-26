@@ -104,6 +104,41 @@ const API = DEMO ? DEMO.api : {
     const j = await r.json().catch(() => ({}));
     return r.ok ? { ok: true } : { ok: false, wait: j.wait || 0, error: j.error || "No answer (" + r.status + ")" };
   },
+  // Reach's lookups, on the server set for the live feed: the node asks it and hands its reply over (reach.js checks it)
+  async reach(k, a, d) {
+    let r;
+    for (let i = 0; ; i++) { // one at a time: another browser's may be running
+      r = await fetch("/api/reach", { method: "POST", headers: { "Content-Type": "application/json", "X-Hoptics": "1" }, body: JSON.stringify({ k, a, d: d || 0 }) });
+      if (r.status !== 429 || i > 9) break;
+      await new Promise((ok) => setTimeout(ok, 1500));
+    }
+    const why = async (x) => (await x.json().catch(() => ({}))).error || "No answer (" + x.status + ")";
+    if (!r.ok) throw new Error((await why(r)) + ".");
+    const id = (await r.json()).id;
+    for (const t0 = Date.now(); Date.now() - t0 < 100000;) {
+      await new Promise((ok) => setTimeout(ok, k === "links" ? 1200 : 400));
+      const g = await fetch("/api/reach?id=" + id, { cache: "no-store" });
+      if (g.status === 202) continue;
+      if (g.ok) try { return await g.json(); } catch (e) { throw new Error("Its reply wasn't understood."); }
+      const w = await why(g);
+      if (w === "not found") return null;
+      throw new Error(w + ".");
+    }
+    throw new Error("It took too long.");
+  },
+  async trace(codes) { // one trace packet there and back: { snr, back }, or null when none came back
+    const r = await fetch("/api/trace", { method: "POST", headers: { "Content-Type": "application/json", "X-Hoptics": "1" }, body: JSON.stringify({ p: codes.join("") }) });
+    if (!r.ok) throw new Error(((await r.json().catch(() => ({}))).error || "No answer (" + r.status + ")") + ".");
+    for (const t0 = Date.now(); Date.now() - t0 < 33000;) {
+      await new Promise((ok) => setTimeout(ok, 1500));
+      const g = await fetch("/api/trace", { cache: "no-store" });
+      if (!g.ok) continue;
+      const t = await g.json();
+      if (t.done) return { snr: t.snr, back: t.back };
+      if (!t.busy) break;
+    }
+    return null;
+  },
   update(file, progress) { return this.upload("/api/update", file, progress); },
   upload(url, file, progress) { // XHR: fetch has no upload progress
     return new Promise((done) => {
@@ -124,6 +159,7 @@ const S = {
   snap: null, chKeys: [], chKeySig: "", cv: 0, histEnd: 0, hist: null, lastUp: 0,
   packets: [], seenPk: new Map(), // newest first; seen: packet id -> entry (merges the internet's copies)
   rfSeq: 0, msgSeq: 0,
+  rfLog: [], // every packet the radio heard or sent, copies too, newest last (Reach counts the copies)
   msgs: [], seenMsg: new Map(), // id -> the message, so a sent one can take new counts
   nodes: new Map(), // 12-hex key -> {key, name, type, lat, lon, last, hops, contact, fav}
   observers: new Map(), // observer name -> {key, n}
@@ -204,7 +240,7 @@ function addMsg(m) {
 
 // a fresh snapshot from the node
 function takeSnapshot(d) {
-  if (d.up < S.lastUp) { S.cv = 0; S.rfSeq = 0; S.msgSeq = 0; S.histEnd = 0; } // the node restarted: its numbers did too
+  if (d.up < S.lastUp) { S.rfLog = []; S.cv = 0; S.rfSeq = 0; S.msgSeq = 0; S.histEnd = 0; } // the node restarted: its numbers did too
   S.lastUp = d.up || 0;
   if (d.hw) Object.assign(d.node, d.hw);
   if (d.cv !== undefined) S.cv = d.cv;
@@ -218,6 +254,7 @@ function takeSnapshot(d) {
   for (const r of (d.packets || []).slice().sort((a, b) => a.s - b.s)) {
     if (r.s <= S.rfSeq) continue;
     S.rfSeq = r.s;
+    if (r.id) { S.rfLog.push(r); if (S.rfLog.length > 800) S.rfLog.shift(); }
     addPacket({ id: r.id || "rf" + r.s, type: r.ty, flood: r.fl, path: r.p || [], hashSize: r.hs || 1, len: r.len, name: r.f, key: r.k, lat: r.lat, lon: r.lon, nodeType: r.nt },
       "rf", { t: r.t, rssi: r.rssi, snr: r.snr, mine: r.me, from: r.f, quiet: first });
   }
@@ -414,9 +451,10 @@ const ICON = {
   files: "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z",
   site: "M3 12h3l2-5 3 10 2-7 2 4h6M4 20h16",
   team: "M8 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm8 0a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM2 20c0-3 3-5 6-5s6 2 6 5m-2-4.6c1-.3 2-.4 4-.4 3 0 6 2 6 5",
+  reach: "M12 12h.01M8.5 15.5a5 5 0 0 1 0-7m7 0a5 5 0 0 1 0 7M5.6 18.4a9 9 0 0 1 0-12.8m12.8 0a9 9 0 0 1 0 12.8",
   manage: "M12 8a4 4 0 1 1 0 8 4 4 0 0 1 0-8zm0-6v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2",
 };
-const VIEWS = [["overview", "Overview"], ["live", "Live"], ["map", "Map"], ["messages", "Messages"], ["los", "Line of sight"], ["nodes", "Nodes"], ["manage", "Manage"], ["team", "Team"], ["device", "Device"], ["site", "Site check"], ["files", "Files"]];
+const VIEWS = [["overview", "Overview"], ["live", "Live"], ["map", "Map"], ["messages", "Messages"], ["reach", "Reach"], ["los", "Line of sight"], ["nodes", "Nodes"], ["manage", "Manage"], ["team", "Team"], ["device", "Device"], ["site", "Site check"], ["files", "Files"]];
 function svgIcon(d) {
   const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("fill", "none"); s.setAttribute("stroke", "currentColor"); s.setAttribute("stroke-width", "1.8"); s.setAttribute("stroke-linecap", "round"); s.setAttribute("stroke-linejoin", "round");
@@ -435,6 +473,7 @@ const UI = {
     if (location.hash !== "#" + v) history.replaceState(null, "", "#" + v);
     if (!this.built.has(v)) { this.built.add(v); V[v].build(); }
     if (v === "messages") S.unread.delete(this.chan);
+    if (V.reach.ui) V.reach.ui[v === "reach" ? "show" : "hide"]();
     this.render();
     if (v === "map" && this.map) this.map.render();
     HxScene.pause(v === "map"); // the map covers it: no drawing behind it
@@ -1916,6 +1955,25 @@ const SITE_HELP = [
     "This feature is being tested with the community. Its thresholds come from the SX1262 data sheet and published testing (CSRA's MeshCore noise-floor figures, RF Index filter sweeps), and they will be tuned from the test reports people send in: save one with the button above and post it in the Hoptics Discord. It is a guide to act on, not a lab measurement.",
   ]],
 ];
+// ------------------------------------------------------------------ Reach: where your packets go (reach.js, shared with the other dashboards)
+V.reach = {
+  ui: null,
+  build() {
+    const TY = ["REQ", "RESP", "TEXT", "ACK", "ADVERT", "GROUP", "GDATA", "ANON", "PATH", "TRACE", "MULTI", "CTRL"];
+    this.ui = HxReach.mount($("v-reach"), {
+      me: () => { const n = me(), p = myPos(); return { name: n.name, key: n.pub || n.key, lat: p ? p.lat : null, lon: p ? p.lon : null, sf: S.snap && S.snap.radio && S.snap.radio.sf }; },
+      nodes: () => [...S.nodes.values()].map((n) => ({ key: n.key, name: n.name, lat: n.lat, lon: n.lon, repeater: n.type === 2 || n.type === 3, heard: !!n.last })),
+      packets: () => S.rfLog.map((r) => ({ seq: r.s, at: r.t, tx: !!r.me, type: TY.indexOf(r.ty), flood: r.fl && r.ty !== "TRACE", snr: r.me ? null : r.snr, hash8: r.id.slice(0, 8), r })),
+      read: ({ r }) => ({ type: TY.indexOf(r.ty), flood: r.fl && r.ty !== "TRACE", path: r.fl && r.ty !== "TRACE" ? r.p.map((x) => x.toUpperCase()) : [], hash: r.id, cut: r.p.length < r.h }),
+      server: () => { const u = (S.snap && S.snap.feed && S.snap.feed.url) || ""; return u.replace(/^\w+:\/\//, "").replace(/\/.*$/, ""); },
+      setServer: async (h) => { const r = await API.settings({ feedServer: h }); if (!r.ok) throw new Error("Not saved: " + r.error); S.snap.feed = Object.assign({}, S.snap.feed, { url: h }); },
+      ask: (k, a, d) => API.reach(k, a, d),
+      advert: async () => { const r = await API.advert(true); if (!r.ok) throw new Error(r.error); },
+      trace: (c) => API.trace(c),
+    });
+  },
+  render() {},
+};
 // ------------------------------------------------------------------ Team: Chasqui, as on the radio's team page
 const CHQ_COL = ["--green", "--cyan", "--amber", "--red", "--muted", "--blue", "--blue", "--blue"], CHQ_MK = ["Rally point", "Hazard", "Water", "Medical", "Checkpoint", "Note"];
 V.team = {

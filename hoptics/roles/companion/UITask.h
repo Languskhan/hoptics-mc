@@ -146,11 +146,17 @@ class UITask : public AbstractUITask, public hx::Model
     // packet log hooks (patched MeshCore, see patches/meshcore.patch)
     void rxLog(float snr, float rssi, const uint8_t *raw, int len);
     void txLog(const uint8_t *raw, int len);
+    bool sendTrace(const uint8_t *codes, int n) override;
+    Trace trace() const override;
 
   private:
     NodePrefs *prefs = nullptr;
     SensorManager *sensors = nullptr;
     hx::App *app = nullptr;
+    // the trace that is out: matched by its two random numbers and its route (Mesh.cpp, PAYLOAD_TYPE_TRACE)
+    Trace trc;
+    uint32_t trcTag = 0, trcAuth = 0, trcAt = 0;
+    void traceBack(const uint8_t *raw, int len, float snr);
     bool ready = false;
     uint32_t contactsVer = 1;
     struct Pending {

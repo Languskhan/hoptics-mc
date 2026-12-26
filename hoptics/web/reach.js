@@ -199,6 +199,7 @@ const HxReach = (() => {
        packets()       newest last: [{ seq, at (unix s), tx, type, flood, snr, hash8 }]
        raw(seq)        Promise of the packet's bytes (Uint8Array) or null
        sha256(bytes)   Uint8Array(32)
+       read(packet)    in place of the two above: { type, flood, path (codes, upper case), hash (16 hex), cut } or null
        server()        the server's host, '' when none is set;   setServer(host)  Promise, or null when it is set elsewhere
        ask(kind, value, days)  Promise of the server's JSON; null for "not found"; throws with a plain reason
        advert()        Promise: send one flood advert (null: this radio can't from here)
@@ -223,14 +224,14 @@ const HxReach = (() => {
     async function bytes(p) {
       if (raws.has(p.seq)) return raws.get(p.seq);
       let r = null;
-      try { r = readPacket(await A.raw(p.seq), A.sha256); } catch { /* gone from the radio's memory */ }
+      try { r = A.read ? A.read(p) : readPacket(await A.raw(p.seq), A.sha256); } catch { /* gone from the radio's memory */ }
       raws.set(p.seq, r);
       if (raws.size > 1500) raws.delete(raws.keys().next().value);
       return r;
     }
     async function localReports(hash8) {
       const out = [];
-      for (const p of A.packets().filter((q) => !q.tx && q.hash8 === hash8).slice(-6)) { const r = await bytes(p); if (r) out.push({ o: 'ME', n: ME().name, s: p.snr, p: r.path }); }
+      for (const p of A.packets().filter((q) => !q.tx && q.hash8 === hash8).slice(-6)) { const r = await bytes(p); if (r && !r.cut) out.push({ o: 'ME', n: ME().name, s: p.snr, p: r.path }); }
       return out;
     }
     const look = (code) => {
@@ -317,7 +318,7 @@ const HxReach = (() => {
         if (placed(ref)) { const m = P(ref); g.beginPath(); g.arc(...m, 6, 0, 7); g.fillStyle = C.ink; g.fill(); g.beginPath(); g.arc(...m, 12, 0, 7); g.strokeStyle = C.ink; g.lineWidth = 1.6; g.stroke(); lab(ref.name, [m[0] + 5, m[1]], C.ink); }
         if (start0 && (!placed(ref) || kmBetween(ref, start0) > 0.05)) { const m = P(start0); g.beginPath(); g.arc(...m, 6, 0, 7); g.strokeStyle = C.ht; g.lineWidth = 2; g.stroke(); lab(start0.name || 'Sender', m, C.ht); }
         for (const o of f.observers) { if (!placed(o) || time < o.path.length + 0.9) continue; const p = P(o), s = o === sel ? 7 : 5; g.save(); g.translate(...p); g.rotate(Math.PI / 4); g.fillStyle = o === sel ? C.ht : C.ob; g.fillRect(-s, -s, 2 * s, 2 * s); g.restore(); lab(o.name, p, o === sel ? C.ht : C.ink); }
-        for (const n of f.hops) { if (n.me || !placed(n) || time < n.d) continue; const p = P(n); g.beginPath(); g.arc(...p, 4, 0, 7); g.fillStyle = hot && hot.includes(n.code) ? C.ht : C.c1; g.fill(); lab(n.name + (n.guess ? ' ?' : ''), p, C.mu); }
+        for (const n of f.hops) { if (n.me || !placed(n) || time < n.d) continue; const p = P(n); g.beginPath(); g.arc(...p, 4, 0, 7); g.fillStyle = hot && hot.includes(n.code) ? C.ht : C.c1; g.fill(); if (!f.observers.some((o) => o.name === n.name && time >= o.path.length + 0.9)) lab(n.name + (n.guess ? ' ?' : ''), p, C.mu); }
         const ob = f.observers.filter((o) => time >= o.path.length + 0.9), hp = f.hops.filter((n) => time >= n.d && !n.me), base = start0 || ref, far = Math.max(0, ...ob.map((o) => o.km || 0), ...hp.filter((n) => !n.guess).map((n) => kmBetween(base, n) || 0));
         nums.replaceChildren(...[[hp.length, f.mine ? 'other repeaters' : 'repeaters'], [ob.length, 'observers'], [far ? Math.round(mi ? far * 0.621371 : far) : '–', `${mi ? 'miles' : 'km'}, farthest`], [Math.max(0, ...f.hops.filter((n) => time >= n.d).map((n) => n.d)), 'hops']].map(([b, s]) => el('div', null, el('b', { text: String(b) }), el('span', { text: s }))));
         range.value = (time / last) * 1000; play.textContent = on ? 'Pause' : time >= last ? 'Replay' : 'Play';

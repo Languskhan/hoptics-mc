@@ -332,7 +332,24 @@ void UITask::loop()
             body = app->webJoin(wq.text);
         else if (wq.kind == hxweb::Query::ADVERT)
             body = app->webAdvert(wq.flood);
-        else if (wq.kind == hxweb::Query::NODE_SET) {
+        else if (wq.kind == hxweb::Query::TRACE)
+            body = sendTrace(wq.codes, wq.num) ? "{\"ok\":true}" : "{\"error\":\"A trace is still out, or the radio is busy: try again\"}";
+        else if (wq.kind == hxweb::Query::TRACE_STATE) {
+            const Trace t = trace();
+            char b[32];
+            snprintf(b, sizeof(b), "{\"busy\":%s,\"done\":%s", t.busy ? "true" : "false", t.done ? "true" : "false");
+            body = b;
+            if (t.done) {
+                body += ",\"snr\":[";
+                for (int i = 0; i < t.n; i++) {
+                    snprintf(b, sizeof(b), "%s%.2f", i ? "," : "", t.snr4[i] / 4.0);
+                    body += b;
+                }
+                snprintf(b, sizeof(b), "],\"back\":%.2f", t.back4 / 4.0);
+                body += b;
+            }
+            body += '}';
+        } else if (wq.kind == hxweb::Query::NODE_SET) {
             hx::Radio r;
             r.freq = wq.freq, r.bw = wq.bw, r.sf = wq.sf, r.cr = wq.cr, r.txPower = wq.tx;
             body = app->webSettings(wq.hasName ? wq.text : nullptr, wq.hasRadio ? &r : nullptr, wq.hash, wq.feed,
@@ -579,6 +596,7 @@ void UITask::rxLog(float snr, float rssi, const uint8_t *raw, int len)
     Seen *sn = seenAt(raw, len, feedOn); // feed off: only looked up, to count the repeats of what we sent
     if (sn && feedOn)
         sn->flags |= SEEN_RF;
+    traceBack(raw, len, snr);
     hx::Packet p;
     p.time = now();
     p.snr4 = (int8_t)(snr * 4);
@@ -595,6 +613,49 @@ void UITask::rxLog(float snr, float rssi, const uint8_t *raw, int len)
     rssiSum += (int32_t)rssi;
     rssiCount++;
     app->onPacket(p);
+}
+
+// ------------------------------------------------------------------ trace a route (Reach)
+constexpr uint32_t TRACE_MS = 30000; // no answer by then: it was lost
+bool UITask::sendTrace(const uint8_t *codes, int n)
+{
+    if (n < 1 || n > (int)sizeof(trc.codes) || trace().busy)
+        return false;
+    esp_fill_random(&trcTag, sizeof(trcTag));
+    esp_fill_random(&trcAuth, sizeof(trcAuth));
+    mesh::Packet *pkt = the_mesh.createTrace(trcTag, trcAuth, 0); // 0: one byte per repeater, which every version reads
+    if (!pkt)
+        return false;
+    trc = Trace();
+    trc.busy = true;
+    trc.n = (uint8_t)n;
+    memcpy(trc.codes, codes, n);
+    trcAt = millis();
+    the_mesh.sendDirect(pkt, codes, (uint8_t)n);
+    return true;
+}
+
+hx::Model::Trace UITask::trace() const
+{
+    Trace t = trc;
+    t.busy = trc.busy && millis() - trcAt < TRACE_MS;
+    return t;
+}
+
+// our trace, home again: [tag 4][auth 4][flags 1][route], its path holding the SNR at each repeater. Raw bytes from the
+// air: every length is checked, and the numbers and route must be the ones that went out
+void UITask::traceBack(const uint8_t *raw, int len, float snr)
+{
+    if (!trc.busy || len < 2 || ((raw[0] >> 2) & 0x0F) != PAYLOAD_TYPE_TRACE || (raw[0] & 0x03) != ROUTE_TYPE_DIRECT)
+        return;
+    const int n = raw[1], pay = 2 + n;
+    if (n != trc.n || len != pay + 9 + trc.n || memcmp(raw + pay, &trcTag, 4) || memcmp(raw + pay + 4, &trcAuth, 4) || raw[pay + 8] != 0 ||
+        memcmp(raw + pay + 9, trc.codes, trc.n))
+        return;
+    memcpy(trc.snr4, raw + 2, trc.n);
+    trc.back4 = (int8_t)std::max(-128.0f, std::min(127.0f, snr * 4));
+    trc.done = true;
+    trc.busy = false;
 }
 
 void UITask::txLog(const uint8_t *raw, int len)
