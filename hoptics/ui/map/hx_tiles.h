@@ -170,6 +170,7 @@ class TileMap
     };
 
     TileMap() = default;
+    static TileMap *make(void);
     void startWorker(void);
     void workerLoop(void);
     bool retire(uint32_t g);
