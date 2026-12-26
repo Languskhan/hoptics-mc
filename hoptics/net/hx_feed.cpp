@@ -682,6 +682,9 @@ struct Body {
     char *b = nullptr;
     size_t n = 0, cap = 0;
     const char *why = "";
+    Body() {}
+    Body(const Body &) = delete; // it owns b
+    Body &operator=(const Body &) = delete;
     ~Body() { free(b); }
     bool add(const uint8_t *p, size_t k)
     {

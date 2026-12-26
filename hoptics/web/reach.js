@@ -189,6 +189,7 @@ const HxReach = (() => {
     e.append(...kids.flat().filter((k) => k != null && k !== false));
     return e;
   }
+  let styled = false;
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   const plural = (n, w) => `${n} ${n === 1 ? w : w === 'echo' ? 'echoes' : w + 's'}`;
   const store = { get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* full or off */ } } };
@@ -206,7 +207,11 @@ const HxReach = (() => {
        trace(codes)    Promise of { snr: [dB heard by each repeater on the way], back } or null for no answer; codes: 1-byte hex
        card            class names for a card on this dashboard */
   function mount(root, A) {
-    if (!document.getElementById('hxr-css')) document.head.append(el('style', { id: 'hxr-css', text: CSS }));
+    if (!styled) {
+      styled = true;
+      try { const s = new CSSStyleSheet(); s.replaceSync(CSS); document.adoptedStyleSheets = [...document.adoptedStyleSheets, s]; } // allowed by the strictest CSP too
+      catch { document.head.append(el('style', { text: CSS })); }
+    }
     const card = A.card || 'card', box = el('div', { class: 'hxr' });
     root.replaceChildren(box);
     let open = false, tab = 'follow', token = 0, map = null, list = 'sent', picked = '', mi = store.get('hx.reach.mi', !/^(?!en-(US|GB)|my)/i.test(navigator.language || 'en-US'));
