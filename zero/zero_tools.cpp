@@ -389,6 +389,9 @@ void Tools::drawUpdate()
 
 void Tools::showUpdate()
 {
+    if (storeApp())
+        return note("Software update", "This Zero runs " HZ_VERSION ".\n\nUpdates come from the Store: open it from the home "
+                                       "screen.");
     panel("Software update");
     mode = UPDATE;
     drawUpdate();
@@ -404,6 +407,12 @@ bool Tools::askTv(const char *word)
 {
     if (tvAskedAt && (int32_t)(nowMs - tvAskedAt) < 20000) // already asked: the switch is on its way (it restarts us)
         return true;
+    if (storeApp()) { // no helper: the launcher script reads the choice when it opens Hoptics again
+        if (!writeRequest(dir + "/tv", word))
+            return false;
+        restart = true;
+        return true;
+    }
     if (!writeRequest(dir + "/tv-request", word))
         return false;
     tvAskedAt = nowMs | 1;
@@ -412,6 +421,17 @@ bool Tools::askTv(const char *word)
 
 void Tools::showTv()
 {
+    if (storeApp()) {
+        if (getenv("HOPTICS_TV_DESKTOP"))
+            return note("TV", "The Pi desktop has the TV. To use it for the Hoptics dashboard, close the desktop, then "
+                              "open Hoptics again.");
+        panel("TV");
+        mode = TV;
+        tvWant = getenv("HOPTICS_TV_ON") ? "off" : "hoptics";
+        return lv_label_set_text(body, getenv("HOPTICS_TV_ON")
+                                           ? "The Hoptics dashboard shows on a TV.\n\nOK: turn it off   ESC: cancel"
+                                           : "Show the Hoptics dashboard on a TV?\n\nOK: turn it on   ESC: cancel");
+    }
     if (access((libDir() + "/hoptics-tv.sh").c_str(), X_OK) != 0)
         return note("TV", "The TV switch needs the newest installer: run sudo ./install.sh from the newest download "
                           "once more.");

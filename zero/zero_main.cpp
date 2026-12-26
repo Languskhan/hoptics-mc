@@ -838,10 +838,10 @@ int main(int argc, char **argv)
         return 1;
     }
     // the TV switch (ctrl+D) may have given the TV to the Pi desktop: then it, and the USB keyboards, are left alone
-    gTvDesktop = !fileFb && hz::tvDesktop("/run/hoptics-tv/owner");
+    gTvDesktop = !fileFb && (hz::storeApp() ? getenv("HOPTICS_TV_DESKTOP") != nullptr : hz::tvDesktop("/run/hoptics-tv/owner"));
     // ctrl+D gave the TV to Hoptics (the desktop is stopped): open it even when the settings have no --hdmi, or the
     // TV stays black (the settings a fresh install writes have none)
-    if (!fileFb && !gTvDesktop && hdmiDev.empty() && hz::tvHoptics("/run/hoptics-tv/owner")) {
+    if (!fileFb && !gTvDesktop && hdmiDev.empty() && !hz::storeApp() && hz::tvHoptics("/run/hoptics-tv/owner")) {
         fprintf(stderr, "[zero] TV: handed to Hoptics (ctrl+D), opening it\n");
         hdmiDev = "auto";
     }
@@ -1071,7 +1071,10 @@ int main(int argc, char **argv)
     static const uint32_t kRepaint[] = {1000, 2000, 3000, 4500, 6000, 8000, 10000, 15000, 20000, 30000};
     const uint32_t startedAt = monoMs();
     size_t repaintNext = 0;
-    while (!gQuit) {
+    if (const char *n = getenv("HOPTICS_NOTICE")) // the Store edition's launcher script: why the radio isn't on
+        if (hz::storeApp() && *n)
+            tools.showNotice(std::string(n).substr(0, 300).c_str());
+    while (!gQuit && !tools.restart) {
         std::vector<pollfd> pf;
         std::vector<int> fds;
         model.pollFds(fds);
@@ -1211,7 +1214,8 @@ int main(int argc, char **argv)
             if (!fileFb && dashOn && tvCropped()) {
                 fprintf(stderr, "[zero] TV: its EDID offers nothing as big as %dx%d, so the picture is cropped. Fix: "
                                 "sudo hoptics-tv-mode 1080p, then reboot\n", gHdmi.w, gHdmi.h);
-                app.toast("TV cropped? Run sudo hoptics-tv-mode 1080p and reboot.");
+                if (!hz::storeApp()) // (the Store edition has no such command)
+                    app.toast("TV cropped? Run sudo hoptics-tv-mode 1080p and reboot.");
             }
         }
         for (uint32_t &at : tvModesetAt)
@@ -1258,5 +1262,5 @@ int main(int argc, char **argv)
         memset(gFb.mem, 0, gFb.len);
         consoleGraphics(false);
     }
-    return 0;
+    return tools.restart ? 4 : 0; // 4: the Store edition's launcher script opens Hoptics again
 }

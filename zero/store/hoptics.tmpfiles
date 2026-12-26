@@ -1,0 +1,4 @@
+# Hoptics: lets the gpio group switch the Cap LoRa-1262's 5 V rail and the video group set the screen's brightness, so
+# the app needs no root. Applied at every boot.
+z /sys/class/leds/ext_5v_out/brightness 0664 root gpio -
+z /sys/class/backlight/*/brightness 0664 root video -

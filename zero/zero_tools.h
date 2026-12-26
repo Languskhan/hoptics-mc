@@ -50,6 +50,8 @@ class Tools
     void showWaterfall();
     void showUpdate();
     void showTv();
+    void showNotice(const char *text) { note("Before you start", text); } // the Store edition's launcher script has something to say
+    bool restart = false; // the Store edition: close, and the launcher script opens Hoptics again (the TV)
     bool askTv(const char *word); // "desktop" or "hoptics" for the TV switch (a TV plugged in asks for "hoptics")
     void setSdr(const Sdr *s) { sdr = s; }
     void sdrLine(const float *db, int n, float floor); // a line from the RTL-SDR (drawn while the waterfall is open)
