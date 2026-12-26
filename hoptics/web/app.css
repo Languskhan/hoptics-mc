@@ -168,6 +168,7 @@ border:1px solid var(--line2);box-shadow:0 10px 30px rgba(0,0,0,.35);font-size:1
 .hxpic img{display:block;max-width:min(260px,100%);max-height:220px;width:auto;height:auto}
 .m .meta .rep{margin-left:auto;background:none;border:1px solid var(--line);border-radius:8px;color:var(--dim);font:inherit;font-size:11px;padding:1px 8px;cursor:pointer}
 .m .meta .rep:hover,.m .meta .rep:focus-visible{color:var(--cyan);border-color:var(--cyan)}
+.m .who{color:var(--cyan);font-weight:600}
 .m.mention .bub{border-color:var(--amber);box-shadow:0 0 0 1px color-mix(in srgb,var(--amber) 35%,transparent)}
 .m .meta .tag.at{color:var(--amber);border-color:var(--amber)}
 .m.mine{margin-left:auto;flex-direction:row-reverse}
@@ -258,3 +259,5 @@ body{text-rendering:optimizeLegibility}canvas{image-rendering:auto}
 .chqlist{display:grid;gap:6px}.chqrow{display:grid;grid-template-columns:12px minmax(0,1fr) minmax(0,.8fr) minmax(0,.8fr) minmax(0,1fr) minmax(0,1.2fr) auto;gap:8px;align-items:center;padding:6px 8px;border-radius:8px;background:var(--card2,rgba(255,255,255,.04))}
 .chqrow i{width:10px;height:10px;border-radius:50%}.chqrow.help{outline:1px solid var(--red)}.btn.danger{background:var(--red);color:#fff;border-color:var(--red)}
 @media(max-width:700px){.chqrow{grid-template-columns:12px minmax(0,1fr) minmax(0,1fr)}.chqrow>*:nth-child(n+4){grid-column:2/4}}
+
+@media (max-width:720px){.mapstats{bottom:34px}} /* clear of the map credit */

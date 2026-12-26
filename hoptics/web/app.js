@@ -180,6 +180,11 @@ function nodeFor(prefix) {
   l.sort((a, b) => far(a) - far(b) || (b.last || 0) - (a.last || 0));
   return prefix.length >= 4 && all.length === 1 ? l[0] : { ...l[0], guess: true };
 }
+function namePills(box) { // "@[Name]", the MeshCore apps' way to name someone, drawn as @Name (text only)
+  const w = document.createTreeWalker(box, NodeFilter.SHOW_TEXT), l = [];
+  while (w.nextNode()) if (/@\[[^\]\n]{1,40}\]/.test(w.currentNode.data) && !w.currentNode.parentNode.closest("a")) l.push(w.currentNode);
+  for (const t of l) t.replaceWith(...t.data.split(/(@\[[^\]\n]{1,40}\])/).filter(Boolean).map((p) => (/^@\[[^\]\n]{1,40}\]$/.test(p) ? el("span", "who", "@" + p.slice(2, -1)) : p)));
+}
 const hopName = (x) => { const n = nodeFor(x); return n && n.name ? n.name + (n.guess ? " ?" : "") : ""; };
 function upsertNode(key, patch) {
   key = key.slice(0, 12);
@@ -343,7 +348,8 @@ class SlippyMap {
     host.append(this.att);
     this.lat = this.o.lat; this.lon = this.o.lon; this.z = this.o.z; this.imgs = new Map();
     this.ptrs = new Map(); this.moved = false; this.anim = 0;
-    host.addEventListener("pointerdown", (e) => { host.setPointerCapture(e.pointerId); this.ptrs.set(e.pointerId, [e.clientX, e.clientY]); this.moved = false; this.pinch = null; });
+    const ctl = (e) => !!(e.target.closest && e.target.closest(".mapctl,.layers,.mapcard,.attrib,button,a,input")); // a press on these is theirs: capturing it would take their click
+    host.addEventListener("pointerdown", (e) => { if (ctl(e)) return; host.setPointerCapture(e.pointerId); this.ptrs.set(e.pointerId, [e.clientX, e.clientY]); this.moved = false; this.pinch = null; });
     host.addEventListener("pointermove", (e) => {
       if (!this.ptrs.has(e.pointerId)) { if (this.o.onHover) { const r = host.getBoundingClientRect(); this.o.onHover(e.clientX - r.left, e.clientY - r.top); } return; }
       const prev = this.ptrs.get(e.pointerId); this.ptrs.set(e.pointerId, [e.clientX, e.clientY]);
@@ -361,8 +367,8 @@ class SlippyMap {
       this.ptrs.delete(e.pointerId);
     };
     host.addEventListener("pointerup", up); host.addEventListener("pointercancel", (e) => this.ptrs.delete(e.pointerId));
-    host.addEventListener("wheel", (e) => { e.preventDefault(); const r = host.getBoundingClientRect(); this.zoomAt(e.deltaY < 0 ? 1 : -1, e.clientX - r.left, e.clientY - r.top); }, { passive: false });
-    host.addEventListener("dblclick", (e) => { const r = host.getBoundingClientRect(); this.zoomAt(1, e.clientX - r.left, e.clientY - r.top); });
+    host.addEventListener("wheel", (e) => { if (ctl(e)) return; e.preventDefault(); const r = host.getBoundingClientRect(); this.zoomAt(e.deltaY < 0 ? 1 : -1, e.clientX - r.left, e.clientY - r.top); }, { passive: false });
+    host.addEventListener("dblclick", (e) => { if (ctl(e)) return; const r = host.getBoundingClientRect(); this.zoomAt(1, e.clientX - r.left, e.clientY - r.top); });
     new ResizeObserver(() => this.render()).observe(host);
   }
   world(lat, lon, z = this.z) {
@@ -976,7 +982,7 @@ V.messages = {
         meta.append(rb);
       }
       if (!m.me && mentions(m.x, me().name)) { r.classList.add("mention"); meta.append(el("span", "tag at", "@ you")); }
-      const tx = el("div", "txt"); tx.append(HxRich.render(m.x)); // links open in a new tab; a picture link shows the picture
+      const tx = el("div", "txt"); tx.append(HxRich.render(m.x)); namePills(tx); // links open in a new tab; a picture link shows the picture
       bub.append(meta, tx);
       r.append(avatar(m.f, m.me ? me().name : m.f), bub); this.box.append(r);
     }
