@@ -109,7 +109,7 @@ const TeamTrails::Trail *TeamTrails::of(const char *name) const
 }
 
 // ---- the map ----
-void TeamMap::fit()
+bool TeamMap::fit()
 {
     hx::Chasqui *c = app ? app->team() : nullptr;
     Bounds b;
@@ -121,7 +121,10 @@ void TeamMap::fit()
             b.take(c->runner(i).lat, c->runner(i).lon);
     for (int i = 0; c && i < c->markCount(); i++)
         b.take(c->markAt(i).lat, c->markAt(i).lon);
+    if (b.la1 > b.la2 && fitted())
+        return false; // nobody and nothing has a place now: the map stays where it was, not blank with its keys dead
     fitTo(b, 15);
+    return fitted();
 }
 
 TeamMap::Hit TeamMap::hit(int x, int y) const

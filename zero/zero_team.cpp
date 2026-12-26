@@ -424,7 +424,10 @@ bool TeamPage::key(uint32_t k)
     case 'c':
     case 'C': map.pan(step, 0); break;
     case 'a':
-    case 'A': map.fit(); break;
+    case 'A':
+        if (!map.fit())
+            say(false, "", "Nobody and no markers on the map yet, so there's nothing to centre on");
+        break;
     case 's':
     case 'S': go(STATUS); break;
     case 'r':
