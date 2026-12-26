@@ -18,7 +18,10 @@ for f in keypair sign; do gcc -c -w "$Z/build-deps/meshcore-linux/lib/ed25519/$f
 g++ $F "$Z/test/reach_test.cpp" "$Z/zero_reach.cpp" "$Z/zero_child.cpp" $M "$Z/build-host/libed25519.a" /tmp/hz_ed_keypair.o /tmp/hz_ed_sign.o -o /tmp/hz_reach_test
 /tmp/hz_reach_test
 python3 "$Z/test/reach_py_test.py"
-# joining and leaving channels, against a stand-in radio that obeys, refuses or stays silent
+# your own wallpaper: PNG files of any kind
+g++ $F "$Z/test/picture_test.cpp" "$Z/zero_picture.cpp" -o /tmp/hz_picture_test
+python3 "$Z/test/picture_test.py" /tmp/hz_picture_test
+# favourites, and joining and leaving channels, against a stand-in radio that obeys, refuses or stays silent
 g++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Wall -I"$Z" -I"$Z/../hoptics/ui" \
   "$Z/test/channel_test.cpp" "$Z/hx_link.cpp" "$Z/hx_gps.cpp" "$Z/hx_mt.cpp" "$Z/zero_model.cpp" -o /tmp/hz_channel_test
 /tmp/hz_channel_test

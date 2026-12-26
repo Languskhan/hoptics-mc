@@ -1372,6 +1372,13 @@ void Dashboard::buildNode()
         }
     });
     ndMap = button(col, LV_SYMBOL_GPS "  See on map", CYAN, P, [this] { openNodeMap(nodeShown); });
+    ndFav = button(col, "", AMBER, P, [this] {
+        hx::Contact c;
+        if (!contactFor(nodeShown, c) || !model.setFavourite(c.key, !c.favourite))
+            return setTxt(ndNote, "Couldn't change it (is the radio connected?)");
+        setTxt(ndNote, c.favourite ? "Not a favourite any more." : "A favourite: never replaced when the radio's list is full.");
+        renderNode((uint32_t)time(nullptr));
+    });
     ndPkts = button(col, LV_SYMBOL_LIST "  Its packets", TEXT, P, [this] {
         PkFilter f;
         f.node = nodeShown;
@@ -1419,6 +1426,8 @@ void Dashboard::renderNode(uint32_t now)
     enable(ndChat, known && (c.type == hx::NodeType::Chat || c.type == hx::NodeType::Room || mt));
     enable(ndOpen, known);
     enable(ndMap, known && Spot::of(c.lat / 1e6, c.lon / 1e6).ok && c.hasPos && nodeShown != insightsSelf());
+    enable(ndFav, known && model.canFavourite(c.key));
+    setTxt(lv_obj_get_child(ndFav, 0), c.favourite ? LV_SYMBOL_MINUS "  Unfavourite" : LV_SYMBOL_PLUS "  Favourite");
     enable(ndReset, known && !mt && c.pathLen >= 0);
     if (!known)
         setTxt(ndNote, "Not a contact yet: heard only. Its advert adds it.");

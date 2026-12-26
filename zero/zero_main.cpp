@@ -30,6 +30,7 @@
 #include "zero_dash.h"
 #include "zero_fb.h"
 #include "zero_model.h"
+#include "zero_picture.h"
 #include "zero_reachpage.h"
 #include "zero_text.h"
 #include "zero_team.h"
@@ -940,6 +941,8 @@ int main(int argc, char **argv)
         {LV_SYMBOL_VIDEO " TV or Pi desktop", "ctrl+D", [] { gTools->showTv(); }},
         {LV_SYMBOL_DOWNLOAD " Update Hoptics", "ctrl+U", [] { gTools->showUpdate(); }},
     };
+    static std::vector<std::string> pictures = {"/boot/firmware/hoptics-wallpaper.png", dataDir + "/wallpaper.png"};
+    app.ownPicture = [](std::vector<uint8_t> &px, int32_t &w, int32_t &h) { return hz::pictureFrom(pictures, px, w, h); };
     app.tools = kTools, app.nTools = (int)(sizeof(kTools) / sizeof(kTools[0]));
     app.begin();
     static hz::Tools tools(model, dataDir, fwDir, alertsCfg);

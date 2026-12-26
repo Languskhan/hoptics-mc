@@ -192,6 +192,12 @@ closes the desktop and anything open in it. Hoptics restarts by itself each time
 desktop keeps the TV until you switch back or the Zero reboots. Over SSH: sudo hoptics-tv desktop, or
 sudo hoptics-tv hoptics. To keep the desktop at boot instead, leave --hdmi out: Hoptics then leaves the TV alone.
 
+Your own wallpaper: Settings > Display > Wallpaper > My picture. Put a PNG named hoptics-wallpaper.png (up to 2560x1600)
+on the SD card's boot drive, the one a PC shows when the card is in it (/boot/firmware on the Zero). To change it, replace
+the file, pick None, then My picture again.
+Favourites: a contact's page has a Favourite button, on the Zero and on the TV. Favourites come first in Nodes, are never
+replaced when the radio's list is full, and can be the only ones allowed to ask for your telemetry.
+
 Map: on Wi-Fi, the street map downloads OpenStreetMap tiles as you look at an area and keeps them on the card, so
 places you've viewed work offline later (up to 500 MB). Tiles you copy to /var/lib/hoptics-zero/tiles/<z>/<x>/<y>.png
 are used first. Map data (c) OpenStreetMap contributors.

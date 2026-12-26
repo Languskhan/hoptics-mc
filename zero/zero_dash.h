@@ -489,7 +489,7 @@ class Dashboard
     bool nodeMapKey(Key k); // true: the map has the keys, and took this one
     void nodeMapWheel(int clicks);
     std::unique_ptr<NodeMap> nMap;
-    lv_obj_t *nmName = nullptr, *nmSub = nullptr, *nmOpen = nullptr, *nmChat = nullptr, *nmHint = nullptr, *ndMap = nullptr;
+    lv_obj_t *nmName = nullptr, *nmSub = nullptr, *nmOpen = nullptr, *nmChat = nullptr, *nmHint = nullptr, *ndMap = nullptr, *ndFav = nullptr;
     bool nmKeys = false;
     int nmMoved = 0;
     uint32_t nmVer = 0, nmAt = 0;

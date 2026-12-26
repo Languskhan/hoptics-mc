@@ -68,6 +68,8 @@ class App : public Ui
     };
     const Tool *tools = nullptr; // set before begin()
     int nTools = 0;
+    // your own picture for the wallpaper, as RGB565 (set before begin()): false when there isn't one. Null: not offered
+    bool (*ownPicture)(std::vector<uint8_t> &px, int32_t &w, int32_t &h) = nullptr;
     void setKeyNote(const char *t); // what the next key will be ("SYM", "CAPS"), in the status bar; "" nothing special
     void (*onReach)(uint32_t id) = nullptr; // opens a page that shows where a message you sent went (Hoptics Zero)
     bool teamPos(double &lat, double &lon); // where this radio is, as the team is told

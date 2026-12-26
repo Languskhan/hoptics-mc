@@ -1552,6 +1552,22 @@ void App::openNode(const uint8_t key[6])
         lv_obj_t *tb = button(acts, asking ? "Asking..." : LV_SYMBOL_LIST " Telemetry", C_GREEN, bw, 32);
         lv_obj_add_event_cb(tb, [](lv_event_t *) { self->nodeTelemetry(); }, LV_EVENT_CLICKED, nullptr);
     }
+    if (m.canFavourite(key)) {
+        lv_obj_t *fb = button(acts, c.favourite ? LV_SYMBOL_MINUS " Unfavourite" : LV_SYMBOL_PLUS " Favourite", C_AMBER, bw, 32);
+        lv_obj_add_event_cb(
+            fb,
+            [](lv_event_t *e) {
+                Contact n;
+                if (!self->m.findContact(self->nodeOvKey, n))
+                    return;
+                const bool on = !n.favourite;
+                if (!self->m.setFavourite(self->nodeOvKey, on))
+                    return self->toast("Couldn't change it: is the radio connected?");
+                lv_label_set_text(lv_obj_get_child((lv_obj_t *)lv_event_get_current_target(e), 0), on ? LV_SYMBOL_MINUS " Unfavourite" : LV_SYMBOL_PLUS " Favourite");
+                self->toast(on ? LV_SYMBOL_OK " A favourite: first in Nodes, never replaced when the list is full" : "Not a favourite any more");
+            },
+            LV_EVENT_CLICKED, nullptr);
+    }
     lv_obj_t *rp = button(acts, LV_SYMBOL_REFRESH " Reset path", C_AMBER, bw, 32);
     lv_obj_add_event_cb(
         rp, [](lv_event_t *) { self->toast(self->m.resetPath(self->nodeOvKey) ? "Path reset: the next message floods to find a new route" : "Couldn't reset the path"); },
@@ -3725,9 +3741,14 @@ void App::buildMore(lv_obj_t *p)
     static const int16_t UNITS[] = {0, 1};
     addSetting(cs, "ui:units", "Distances", "Kilometres\nMiles", UNITS, 2);
     addSetting(cs, "ui:clock12", "Clock", "24-hour\n12-hour (AM / PM)", UNITS, 2);
-    static const int16_t WALL[] = {0, 1, 2, 3}, CHT[] = {0, 1};
-    addSetting(cs, "ui:wall", "Wallpaper", "None\nRidgelines\nConstellation\nAurora", WALL, 4,
-               "Behind the pages and the lock screen, dimmed to suit the theme.");
+    static const int16_t WALL[] = {0, 1, 2, 3, 4}, CHT[] = {0, 1};
+    if (ownPicture)
+        addSetting(cs, "ui:wall", "Wallpaper", "None\nRidgelines\nConstellation\nAurora\nMy picture", WALL, 5,
+                   "Behind the pages and the lock screen, dimmed to suit the theme. My picture: put hoptics-wallpaper.png on the SD "
+                   "card's boot drive (the one a PC shows), then pick it here.");
+    else
+        addSetting(cs, "ui:wall", "Wallpaper", "None\nRidgelines\nConstellation\nAurora", WALL, 4,
+                   "Behind the pages and the lock screen, dimmed to suit the theme.");
     addSetting(cs, "ui:chattext", "Chat text", "Normal\nLarge", CHT, 2);
     if (m.hasKeyLight()) {
         static const int16_t KBL[] = {0, 1, 2};
@@ -4072,6 +4093,7 @@ void App::addSetting(lv_obj_t *parent, const char *key, const char *labelText, c
             if (ok && (!strcmp(r.key, "ui:units") || !strcmp(r.key, "ui:clock12")))
                 self->loadUnits();
             if (ok && !strcmp(r.key, "ui:wall")) {
+                self->wpTheme = -1; // made again, so a new file of your own shows
                 const lv_image_dsc_t *wp = self->wallpaper();
                 lv_obj_set_style_bg_image_src(self->scr, wp, 0);
                 lv_obj_invalidate(self->scr);
@@ -4080,6 +4102,10 @@ void App::addSetting(lv_obj_t *parent, const char *key, const char *labelText, c
                     free(self->wpBuf);
                     self->wpBuf = nullptr;
                     self->wpPic = -1;
+                }
+                if (!wp && v == 4) {
+                    self->refreshSettings();
+                    return self->toast("No picture found: put hoptics-wallpaper.png (up to 2560x1600) on the SD card's boot drive");
                 }
             }
             self->toast(ok ? LV_SYMBOL_OK " Saved" : "Couldn't change that setting");
@@ -6217,14 +6243,17 @@ const lv_image_dsc_t *App::wallpaper(void)
 {
     const int pic = m.uiPref("wall", 0) - 1, theme = m.uiPref("theme", 0);
     int32_t sw = 0, sh = 0;
-    const uint8_t *src = pic >= 0 ? bootArt(pic, sw, sh) : nullptr;
     const int32_t w = W(), h = H();
+    if (wpBuf && wpPic == pic && wpTheme == theme && pic >= 0)
+        return &wpDsc;
+    std::vector<uint8_t> own;
+    const uint8_t *src = pic >= 0 && pic < 3 ? bootArt(pic, sw, sh) : nullptr;
+    if (pic == 3 && ownPicture && ownPicture(own, sw, sh) && sw > 0 && sh > 0 && own.size() >= (size_t)sw * (size_t)sh * 2)
+        src = own.data();
     // the picture fills the screen whatever its size (the Zero's 320x170 from the 320x240 set): scaled to cover it,
     // centred, the overflow cut off. Sizes are checked so no index can leave either buffer
     if (!src || sw <= 0 || sh <= 0 || sw > 4096 || sh > 4096 || w <= 0 || h <= 0 || w > 4096 || h > 4096)
         return nullptr; // its buffer is freed where nothing shows it any more (the setting's change)
-    if (wpBuf && wpPic == pic && wpTheme == theme)
-        return &wpDsc;
     if (!wpBuf && !(wpBuf = (uint16_t *)malloc((size_t)w * h * 2)))
         return nullptr;
     // cover: the larger of the two scales, as source pixels per screen pixel in 16.16 (the smaller ratio)

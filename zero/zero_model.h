@@ -12,7 +12,7 @@
 #include <string>
 #include <vector>
 
-#define HZ_VERSION "0.16.3-beta" // the one place the version is set (build.sh reads it for the Download page)
+#define HZ_VERSION "0.16.4-beta" // the one place the version is set (build.sh reads it for the Download page)
 
 namespace hz
 {
@@ -121,6 +121,8 @@ class ZeroModel : public hx::Model
     bool siteTests() const override { return false; }
     bool contactSaved(const uint8_t key[6]) const override;
     bool addContact(const uint8_t key[6]) override;
+    bool canFavourite(const uint8_t key[6]) const override;
+    bool setFavourite(const uint8_t key[6], bool on) override;
     bool savedPassword(const uint8_t key[6], char *out, size_t n) const override;
     void savePassword(const uint8_t key[6], const char *password) override;
     bool addContactKey(const uint8_t pub[32], const char *name, uint8_t type); // a MeshCore contact from a QR code
@@ -187,6 +189,13 @@ class ZeroModel : public hx::Model
         uint8_t pub[32] = {};
         bool saved = true; // in the radio's own list (false: only heard)
     };
+    // a favourite waiting for the contact as the radio has it now: the change goes back with everything else unchanged
+    struct Fav {
+        uint8_t pub[32];
+        bool on;
+        uint32_t until;
+    };
+    std::vector<Fav> favs;
     struct ChannelSlot {
         char name[32] = {};
         uint8_t secret[16] = {};

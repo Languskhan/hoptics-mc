@@ -296,6 +296,8 @@ class Model
     virtual bool siteTests() const { return true; }  // the site check's gain test and scan work here
     virtual bool contactSaved(const uint8_t key[6]) const { (void)key; return true; } // false: heard, but not in the radio's list
     virtual bool addContact(const uint8_t key[6]) { (void)key; return false; }
+    virtual bool canFavourite(const uint8_t key[6]) const { (void)key; return false; } // it can be marked a favourite here
+    virtual bool setFavourite(const uint8_t key[6], bool on) { (void)key, (void)on; return false; }
     virtual bool wifiSupported() const { return false; }
     virtual WifiStatus wifi() const { return WifiStatus(); }
     virtual void setWifi(bool on) { (void)on; }
