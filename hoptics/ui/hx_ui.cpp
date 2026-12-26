@@ -23,6 +23,11 @@ LV_FONT_DECLARE(hx_emoji_16)
 LV_FONT_DECLARE(hx_text_10)
 LV_FONT_DECLARE(hx_text_20)
 LV_FONT_DECLARE(hx_text_28)
+#ifdef HX_THEME_PACK
+LV_FONT_DECLARE(hx_mono_12)
+LV_FONT_DECLARE(hx_mono_14)
+LV_FONT_DECLARE(hx_mono_16)
+#endif
 }
 
 namespace hx
@@ -122,7 +127,6 @@ lv_color_t C_EDGE;      // the Glass themes' card edge
 #ifdef HX_THEME_PACK // the Cardputer Zero's own themes: a palette, a font and a picture each
 bool T_MONO = false;     // one colour in shades: the badges too
 bool T_BRIGHT = false;   // Rainbow: full-strength edges
-extern "C" const lv_font_t hx_mono_12, hx_mono_14, hx_mono_16, hx_emoji_12, hx_emoji_14, hx_emoji_16, hx_text_28;
 constexpr int kPack = 10, kPackN = 7; // the first one's number, and how many
 #endif
 int rainbowAt = 0;
