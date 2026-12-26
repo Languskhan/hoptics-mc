@@ -63,7 +63,9 @@ function updateVerdict(pub, n) {
   return pb > nb ? "newer" : pb < nb ? "older" : "same";
 }
 const clock = (t) => new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-function km(d) { return d < 1 ? Math.round(d * 1000) + " m" : d < 10 ? d.toFixed(1) + " km" : Math.round(d) + " km"; }
+// miles or km: the choice made on the Reach tab, else what the browser's language uses
+function inMiles() { try { const v = JSON.parse(localStorage.getItem("hx.reach.mi")); return typeof v === "boolean" ? v : /^(en-(US|GB)|my)/i.test(navigator.language || ""); } catch { return false; } }
+function km(d) { return inMiles() ? (d * 0.621371).toFixed(d < 16 ? 1 : 0) + " mi" : d < 1 ? Math.round(d * 1000) + " m" : d < 10 ? d.toFixed(1) + " km" : Math.round(d) + " km"; }
 function distKm(a, b) {
   const R = 6371, r = Math.PI / 180, dLa = (b.lat - a.lat) * r, dLo = (b.lon - a.lon) * r;
   const h = Math.sin(dLa / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLo / 2) ** 2;
