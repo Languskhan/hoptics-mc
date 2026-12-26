@@ -1207,11 +1207,21 @@ function airLastHour(){const w=windowRows(3900);return w.length?avg(w.map(r=>r.t
 function copiesNow(){const w=windowRows(3600*3);const u=w.reduce((s,r)=>s+r.uniq,0),d=w.reduce((s,r)=>s+r.dup,0);return u>=10?{per:(u+d)/u,uniq:u}:null}
 // what the neighbour count covers: a day, or less if the node restarted since
 function nbSpan(){const u=S.stats&&S.stats.uptime_s;return u>=86400||u==null?"last 24 h":"since the restart "+(u>=3600?Math.floor(u/3600)+" h":Math.max(1,Math.floor(u/60))+" min")+" ago"}
-function strongNbrs(){const now=nowEpoch();return S.nbrs.filter(n=>n.snr>=0&&(now-n.heard)<86400)}
+// Repeaters heard directly: the neighbour table (adverts and scans), and whoever handed over at least two of the packets
+// kept here (the last code of their routes, at their middle SNR), so a restart doesn't leave the list empty for hours.
+let nearC={};
+function nearby(){const l=S.pk[S.pk.length-1],k=S.nbrs.length+"|"+S.pk.length+"|"+(l?l[0]:"")+"|"+S.upAt;if(nearC.k===k&&nearC.of===S.nbrs)return nearC.v;
+  const by=new Map(),had=new Set(S.nbrs.map(n=>n.id.slice(0,2).toLowerCase()));
+  S.pk.forEach(p=>{const id=String(p[11]||"").slice(-2).toLowerCase();if(p[2]||p[4]>1||!(p[5]>0)||!/^[0-9a-f]{2}$/.test(id)||had.has(id))return;const e=by.get(id)||{s:[],t:0};e.s.push(p[8]/4);e.t=Math.max(e.t,S.upAt+p[1]);by.set(id,e)});
+  const v=S.nbrs.concat([...by].filter(([,e])=>e.s.length>1).map(([id,e])=>({id,snr:e.s.sort((a,b)=>a-b)[e.s.length>>1],heard:e.t})));nearC={k,of:S.nbrs,v};return v}
+function strongNbrs(){const now=nowEpoch();return nearby().filter(n=>n.snr>=0&&(now-n.heard)<86400)}
 function km(a,b,c,d){const R=6371,r=x=>x*Math.PI/180;const h=Math.sin(r(c-a)/2)**2+Math.cos(r(a))*Math.cos(r(c))*Math.sin(r(d-b)/2)**2;return 2*R*Math.asin(Math.sqrt(h))}
 const hasLoc=()=>S.self&&(S.self.lat||S.self.lon);
 function distTo(n){return hasLoc()&&n&&n.lat!=null?km(S.self.lat,S.self.lon,n.lat,n.lon):null}
-const fmtKm=d=>d==null?"-":d<1?Math.round(d*1000)+" m":d.toFixed(d<10?1:0)+" km";
+// miles or km: the choice made on the Reach tab
+const inMi=()=>{try{const v=JSON.parse(localStorage.getItem("hx.reach.mi"));if(typeof v==="boolean")return v}catch(e){}return/^(en-(US|GB)|my)/i.test(navigator.language||"en-US")};
+HxCharts.setMiles(inMi);
+const fmtKm=d=>d==null?"-":inMi()?(d*0.621371).toFixed(d<16?1:0)+" mi":d<1?Math.round(d*1000)+" m":d.toFixed(d<10?1:0)+" km";
 function histHours(){return S.hist.length<2?0:(S.hist[S.hist.length-1][0]-S.hist[0][0])/3600}
 // hours of samples actually recorded (the span above includes any time the node was off)
 function recentHours(){return windowRows(86400).reduce((a,r)=>a+r.dt,0)/3600}
@@ -1305,14 +1315,14 @@ const ptsOf=(rows,f)=>rows.map(r=>[r.t,f(r)]);
     if(s==="bars")return HxCharts.bars([{label:"New packets",value:recv-dup,tone:"c1"},...reasons.map(r=>({...r,tone:"c3"}))]);
     return HxCharts.flow({total:recv+err,from:"Heard",kept:{label:"New",value:recv-dup},lost:{label:"Not used",value:dup+err},reasons})},"graphs",rowsSig);
   // neighbours: SNR >= 0 good, >= -7 marginal, else poor; not heard for a day is stale. The filter above applies.
-  const nbList=()=>{const now=nowEpoch(),sig=$("nbsig").value;return S.nbrs.map(n=>({n,nd:nodeById(n.id)||nodeByPrefix(n.id.slice(0,2),"relay")||{}})).filter(({n,nd})=>nbMatch(nd.name,n.id)&&(sig===""||n.snr>=+sig)).map(({n,nd})=>{const old=now-n.heard>86400,id2=n.id.slice(0,2);
+  const nbList=()=>{const now=nowEpoch(),sig=$("nbsig").value;return nearby().map(n=>({n,nd:nodeById(n.id)||nodeByPrefix(n.id.slice(0,2),"relay")||{}})).filter(({n,nd})=>nbMatch(nd.name,n.id)&&(sig===""||n.snr>=+sig)).map(({n,nd})=>{const old=now-n.heard>86400,id2=n.id.slice(0,2);
     return{name:nd.name||"("+id2.toUpperCase()+")",snr:n.snr,tone:old?"mute":n.snr>=0?"good":n.snr>=-7?"warn":"bad",big:true,halo:true,...HxCharts.place(S.self,nd),
       rows:[["SNR",n.snr.toFixed(1)+" dB"],["Last heard",ago(now-n.heard)+" ago"]],sub:[["SNR",n.snr.toFixed(1)+" dB"],["ID",id2.toUpperCase()]],
       onClick:S.viewer?null:()=>{const t=$("trpath");if(t){t.value=id2;t.scrollIntoView({behavior:"smooth",block:"center"})}}}}).sort((a,b)=>b.snr-a.snr)};
   styleCard($("c-nbrs"),$("c-nbrs").querySelector(".scroll"),"m7nbrs",[["honey","Honeycomb"],["radar","Radar"],["bars","Signal"]],s=>{const l=nbList();
     if(s==="honey")return HxCharts.honeycomb(l);if(s==="radar")return HxCharts.radar(l,{size:380,sweep:!matchMedia("(prefers-reduced-motion: reduce)").matches});
     return HxCharts.bars(l.map(n=>({label:n.name,value:Math.max(0,n.snr+20),tone:n.tone,onClick:n.onClick})),{fmt:v=>(v-20).toFixed(1)+" dB"})},"nbrs",
-    ()=>S.nbrs.map(n=>n.id+n.snr+n.heard).join()+(S.self?S.self.lat+","+S.self.lon:"")+$("nbfilter").value+$("nbsig").value);
+    ()=>nearby().map(n=>n.id+n.snr+n.heard).join()+(S.self?S.self.lat+","+S.self.lon:"")+$("nbfilter").value+$("nbsig").value);
 }
 $("range").onchange=()=>render();addEventListener("resize",()=>render());
 
@@ -1443,7 +1453,7 @@ function renderOverview(){safe(renderLinks);
 function renderMore(st,rows,sp){const now=nowEpoch(),hr=windowRows(3600),last=S.hist[S.hist.length-1],sum=(a,f)=>a.reduce((s,r)=>s+(f(r)||0),0);
   const day=S.nodes.filter(n=>now-n.seen<86400),byType={};day.forEach(n=>{const t=TYPE_NAME[n.type]||"other";byType[t]=(byType[t]||0)+1});
   let far=null;for(const n of S.nodes){const d=distTo(n);if(d!=null&&d<2000&&(!far||d>far.d))far={d,n}}
-  const best=S.nbrs.filter(n=>now-n.heard<86400).sort((a,b)=>b.snr-a.snr)[0],bn=best&&(nodeById(best.id)||{}).name;
+  const best=nearby().filter(n=>now-n.heard<86400).sort((a,b)=>b.snr-a.snr)[0],bn=best&&(nodeById(best.id)||nodeByPrefix(best.id.slice(0,2),"relay")||{}).name;
   const recv=sum(hr,r=>r.recv),err=sum(hr,r=>r.err),mok=sum(hr,r=>r.mok),merr=sum(hr,r=>r.merr),aw=windowRows(3900),tx=avg(aw.map(r=>r.tx)),rx=avg(aw.map(r=>r.rx));
   const chat=[...S.chat.values()].filter(m=>!m.tx&&m.t>Date.now()/1000-86400),ppl=new Set(chat.map(m=>m.from)).size;
   const temp=last&&last[19]>-40&&last[19]<150?last[19]:null,heap=last&&last[18]>0?last[18]:null;
@@ -1463,7 +1473,7 @@ function renderWarnings(){
   const W=[],nb=strongNbrs(),air=airLastHour(),cp=copiesNow(),hrs=recentHours(),rep=S.repeat;
   if(!hasLoc())W.push(["info","Set this node's location","The map, distances and the too-close check need it. On the Live map, press Set this node's location and click where it is."]);
   if(rep===true&&nb.length>=3)W.push(["warn","This spot may add little coverage",`It hears ${nb.length} repeaters with strong signal. Each repeater that hears a flood packet sends it again, so one more repeater in an already-covered area mostly adds airtime and collisions. Consider observer only (Console: set repeat off), or keep repeating with a longer txdelay (see Advisor).`]);
-  if(rep===false&&S.nbrs.length<=1&&!(S.self&&S.self.role==="room"))W.push(["warn","You may be the only link here",`Repeat is off and this node hears ${S.nbrs.length} other repeater${S.nbrs.length===1?"":"s"}. If nothing else covers this area, turning repeat on helps people nearby.`]);
+  if(rep===false&&nearby().length<=1&&!(S.self&&S.self.role==="room"))W.push(["warn","You may be the only link here",`Repeat is off and this node hears ${nearby().length} other repeater${nearby().length===1?"":"s"}. If nothing else covers this area, turning repeat on helps people nearby.`]);
   if(hasLoc()&&rep!==false){const seen=new Set(),close=[...S.nodes,...S.region].filter(n=>n.type===2&&n.lat!=null&&!S.self.id.startsWith(n.id)&&distTo(n)<1&&(!n.region||nowEpoch()-n.seen<7*86400)&&!seen.has(n.id)&&seen.add(n.id));
     if(close.length)W.push(["warn","Another repeater is very close",close.map(n=>esc(n.name||n.id)+" ("+fmtKm(distTo(n))+")").join(", ")+". Two repeaters this close cover nearly the same area; one could switch to observer only."])}
   if(air!=null&&air>25)W.push(["bad","Busy channel",`The radio was busy ${air.toFixed(1)} % of the last hour. Above about 25 % packets start to collide. The Advisor's timing changes help; if other repeaters cover this spot, repeat off helps most.`]);
@@ -1546,7 +1556,7 @@ function drawPath(path){if(!mapReady)return;const pts=path.map((h,i)=>nodeByPref
 function sigPill(snr){return snr>=5?'<span class="pill ok">strong</span>':snr>=0?'<span class="pill mid">good</span>':'<span class="pill bad">weak</span>'}
 function nbMatch(name,id){const q=$("nbfilter").value.trim().toLowerCase();return!q||String(name||"").toLowerCase().includes(q)||String(id).toLowerCase().startsWith(q)}
 function renderNbrs(){const now=nowEpoch(),sig=$("nbsig").value;
-  $("nbody").innerHTML=S.nbrs.slice().sort((a,b)=>b.snr-a.snr).filter(n=>{const nd=nodeById(n.id)||nodeByPrefix(n.id.slice(0,2),"relay")||{};return nbMatch(nd.name,n.id)&&(sig===""||n.snr>=+sig)}).map(n=>{const nd=nodeById(n.id)||nodeByPrefix(n.id.slice(0,2),"relay")||{};
+  $("nbody").innerHTML=nearby().slice().sort((a,b)=>b.snr-a.snr).filter(n=>{const nd=nodeById(n.id)||nodeByPrefix(n.id.slice(0,2),"relay")||{};return nbMatch(nd.name,n.id)&&(sig===""||n.snr>=+sig)}).map(n=>{const nd=nodeById(n.id)||nodeByPrefix(n.id.slice(0,2),"relay")||{};
     return`<tr><td>${esc(nd.name||"(unknown)")}</td><td class="mono">${n.id.slice(0,2).toUpperCase()}</td><td>${n.snr.toFixed(1)}</td><td>${sigPill(n.snr)}</td><td>${fmtKm(distTo(nd))}</td><td>${ago(now-n.heard)} ago</td><td><button class="b" data-tr="${esc(n.id.slice(0,2))}" title="Ping: a trace there and back, with the signal each way">Ping</button></td></tr>`}).join("")||'<tr><td colspan="7" class="dim">No neighbours heard yet. Press Scan now, or wait for adverts.</td></tr>';
   $("allbody").innerHTML=S.nodes.slice().sort((a,b)=>b.seen-a.seen).filter(n=>nbMatch(n.name,n.id)).map(n=>`<tr><td>${esc(n.name||"-")}</td><td>${ADV[n.type]||n.type}</td><td class="mono">${n.id.slice(0,2).toUpperCase()}</td><td>${n.hops}</td><td>${(+n.snr).toFixed(1)}</td><td>${fmtKm(distTo(n))}</td><td>${ago(now-n.seen)} ago</td></tr>`).join("")||'<tr><td colspan="7" class="dim">No adverts heard yet.</td></tr>';refreshStyled("nbrs")}
 // remote admin (chat identity signs in to another repeater or room)
@@ -1934,7 +1944,7 @@ function roleImpact(t){const nb=strongNbrs().length,air=airLastHour(),W=[];
   if(t.repeat===true){if(nb>=3)W.push(["warn",`This spot already hears ${nb} repeaters with strong signal; another one here mostly adds airtime and collisions.`]);
     if(air!=null&&air>25)W.push(["bad",`The channel is busy (${air.toFixed(0)} % airtime). Repeating adds to it.`]);
     if(!W.length)W.push(["ok","Nothing here suggests repeating would crowd the channel."])}
-  if(t.repeat===false){if(S.nbrs.length<=1)W.push(["warn",`This node hears ${S.nbrs.length} other repeater${S.nbrs.length===1?"":"s"} directly. If nothing else covers this area, people nearby lose a link.`]);
+  if(t.repeat===false){if(nearby().length<=1)W.push(["warn",`This node hears ${nearby().length} other repeater${nearby().length===1?"":"s"} directly. If nothing else covers this area, people nearby lose a link.`]);
     else W.push(["ok","Other repeaters are heard here, so turning repeat off shouldn't leave anyone stranded."])}
   if(t.id==="room")W.push(["info","MeshCore advises running a room server and a busy repeater on separate devices. This build keeps the observer; check repeat stays off in a crowded spot."]);
   if(t.web)W.push(["warn","This build has the Hoptics-MC page instead of this dashboard, and stops uploading to MQTT. You can come back from its Device tab (Firmware update). A companion keeps its own name and radio settings: check them on its page after the switch."]);else if(!t.dash)W.push(["bad","This build has no Hoptics dashboard and no web update. It stops uploading to MQTT. Coming back to Hoptics needs a USB cable and the install page."]);
