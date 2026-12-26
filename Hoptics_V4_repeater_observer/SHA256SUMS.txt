@@ -1,0 +1,2 @@
+ce5ec4944630e9fa9bc243bbfb4e4e921d7bbbf366dec7989fc9fc520a592de3  Hoptics_V4_repeater_observer.factory.bin
+4128dce0a51c55a5027a3300f32b0df14b83702c6dbf98d5bae3c2798303d023  Hoptics_V4_repeater_observer.update.bin
