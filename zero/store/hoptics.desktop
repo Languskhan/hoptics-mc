@@ -4,3 +4,5 @@ Exec=/usr/bin/hoptics
 Terminal=false
 Icon=share/images/hoptics_100.png
 Type=Application
+# Ground0: stop the mesh daemon (MeshZero) while Hoptics is open, and start it again after
+X-Ground0-Radio=free
