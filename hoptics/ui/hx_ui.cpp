@@ -5185,20 +5185,29 @@ void App::mapPacket(const Packet &pk)
                 hix.push_back(e);
             }
     }
-    auto byHash = [&](const uint8_t *h, int hs, Contact &out) {
+    // fits: how many contacts the code could mean; with more than one, out is only the latest heard
+    auto byHash = [&](const uint8_t *h, int hs, Contact &out, int &fits) {
         hs = std::min(hs, 6);
+        fits = 0;
         const HashEnt *best = nullptr;
         for (const auto &e : hix)
-            if (!memcmp(e.key, h, hs) && (!best || e.lastHeard > best->lastHeard))
-                best = &e;
+            if (!memcmp(e.key, h, hs)) {
+                fits++;
+                if (!best || e.lastHeard > best->lastHeard)
+                    best = &e;
+            }
         if (best && m.contactAt(best->idx, out) && !memcmp(out.key, h, hs))
             return true;
         bool found = false; // the index is out of date: search them all, as before
+        fits = 0;
         uint32_t bestHeard = 0;
         Contact x;
         for (size_t i = 0; i < m.contactCount(); i++)
-            if (m.contactAt(i, x) && !memcmp(x.key, h, hs) && (!found || x.lastHeard > bestHeard))
-                out = x, bestHeard = x.lastHeard, found = true;
+            if (m.contactAt(i, x) && !memcmp(x.key, h, hs)) {
+                fits++;
+                if (!found || x.lastHeard > bestHeard)
+                    out = x, bestHeard = x.lastHeard, found = true;
+            }
         return found;
     };
     Flight f;
@@ -5220,23 +5229,27 @@ void App::mapPacket(const Packet &pk)
     const int hs = std::max<int>(1, pk.hashSize);
     const int hops = std::min<int>(pk.pathLen, (int)sizeof(pk.path) / hs);
     Contact prev;
-    bool havePrev = false;
+    bool havePrev = false; // prev is known for certain enough to draw a link from it
     std::string route;
     for (int h = 0; h < hops; h++) {
         Contact r;
-        if (!byHash(pk.path + h * hs, hs, r)) {
+        int fits = 0;
+        if (!byHash(pk.path + h * hs, hs, r, fits)) {
             havePrev = false;
             continue;
         }
         markHot(r.key);
-        if (havePrev)
+        const bool one = fits == 1; // a guess teaches no link
+        if (havePrev && one)
             learnLink(prev.key, r.key, 0);
-        prev = r, havePrev = true;
+        prev = r, havePrev = one;
         if (r.hasPos)
             add(r.lat, r.lon);
         if (!route.empty())
             route += " > ";
         route += r.name[0] ? r.name : "?";
+        if (r.name[0] && (!one || hs < 2))
+            route += "?"; // the code is too short, or fits more than one
     }
     if (pk.viaNet) { // from the live feed: the route ends at the observer that heard it, not here
         Contact o;

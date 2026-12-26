@@ -168,13 +168,19 @@ const S = {
   beams: [], paused: false,
 };
 const me = () => (S.snap && S.snap.node) || {};
+HxCharts.setMiles(inMiles);
 const myPos = () => { const n = me(); return n.lat !== undefined && n.lat !== null ? { lat: n.lat, lon: n.lon } : null; };
-function nodeFor(prefix) { // a path hash (1-3 bytes) or a key prefix: the best known node it can be
+// a path hash (1-3 bytes) or a key prefix: the node it is, or the likeliest (a repeater before anything else, then the
+// nearest, then the latest heard) with guess set: certain only when 2 bytes or more fit one known node and no other
+function nodeFor(prefix) {
   if (!prefix) return null;
-  let best = null;
-  for (const n of S.nodes.values()) if (n.key.startsWith(prefix)) { if (!best || (n.type === 2 && best.type !== 2) || (n.lat !== undefined && best.lat === undefined) || (n.last || 0) > (best.last || 0)) best = n; }
-  return best;
+  const all = [...S.nodes.values()].filter((n) => n.key.startsWith(prefix)), rep = all.filter((n) => n.type === 2 || n.type === 3), l = rep.length ? rep : all;
+  if (!l.length) return null;
+  const at = myPos(), far = (n) => { const d = at && n.lat !== undefined && n.lat !== null ? distKm(at, n) : NaN; return Number.isFinite(d) ? d : 1e6; };
+  l.sort((a, b) => far(a) - far(b) || (b.last || 0) - (a.last || 0));
+  return prefix.length >= 4 && all.length === 1 ? l[0] : { ...l[0], guess: true };
 }
+const hopName = (x) => { const n = nodeFor(x); return n && n.name ? n.name + (n.guess ? " ?" : "") : ""; };
 function upsertNode(key, patch) {
   key = key.slice(0, 12);
   let n = S.nodes.get(key);
@@ -619,7 +625,7 @@ V.overview = {
     // busiest repeaters
     const rep = new Map();
     for (const p of lastHour()) for (const x of p.path) rep.set(x, (rep.get(x) || 0) + 1);
-    hbars(this.busy, [...rep.entries()].sort((a, b) => b[1] - a[1]).slice(0, 7).map(([x, v]) => { const n = nodeFor(x); return { n: n && n.name ? n.name : x.toUpperCase(), v, c: "--green", title: x }; }), "--green");
+    hbars(this.busy, [...rep.entries()].sort((a, b) => b[1] - a[1]).slice(0, 7).map(([x, v]) => { return { n: hopName(x) || x.toUpperCase(), v, c: "--green", title: x }; }), "--green");
     // noise 24 h
     const step = h.step || 300, end = h.end || now, nz = [], rs = [];
     (h.noise || []).forEach((v, i, a) => nz.push([end - (a.length - 1 - i) * step, v || null]));
@@ -692,7 +698,7 @@ V.live = {
       const td2 = el("td"); td2.append(who);
       const td3 = el("td"), hp = el("span", "hops");
       td3.append(el("span", "muted", (p.flood ? "flood " : "direct ") + p.path.length + " hop" + (p.path.length === 1 ? "" : "s") + " "));
-      for (const x of p.path.slice(0, 5)) { const n = nodeFor(x), s = el("span", "", n && n.name ? n.name.slice(0, 10) : x.toUpperCase()); s.title = x; hp.append(s); }
+      for (const x of p.path.slice(0, 5)) { const n = nodeFor(x), s = el("span", "", n && n.name ? n.name.slice(0, 10) + (n.guess ? " ?" : "") : x.toUpperCase()); s.title = x; hp.append(s); }
       if (p.path.length > 5) hp.append(el("span", "", "+" + (p.path.length - 5)));
       td3.append(hp);
       const td4 = el("td", "hide-s");
@@ -709,7 +715,7 @@ V.live = {
         const kv = el("div", "kvlist");
         const add = (k, v) => kv.append(el("span", "", k), el("span", "", v));
         add("Type", PT_NAME[p.type] || p.type); add("Size", p.len + " bytes"); add("Route", (p.flood ? "Flood" : "Direct") + ", " + p.hashSize + "-byte hop hashes");
-        add("Path", p.path.length ? p.path.map((x) => { const n = nodeFor(x); return x.toUpperCase() + (n && n.name ? " (" + n.name + ")" : ""); }).join(" → ") : "none");
+        add("Path", p.path.length ? p.path.map((x) => { const n = hopName(x); return x.toUpperCase() + (n ? " (" + n + ")" : ""); }).join(" → ") : "none");
         if (p.obs.size) add("Observers", [...p.obs].join(", "));
         if (p.lat !== undefined) add("Position", p.lat.toFixed(4) + ", " + p.lon.toFixed(4));
         box.append(kv); dd.append(box); dr.append(dd); this.tb.append(dr);
