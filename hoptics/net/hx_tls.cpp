@@ -170,10 +170,28 @@ bool load(Preferences &nv)
 }
 
 // ---- a session per socket
+// The server is one task that answers one connection at a time, so a handshake must never wait for the browser: Chrome
+// holds one half done for up to 10 s while it decides about a certificate it doesn't trust, and everyone else's requests
+// waited with it. A new socket is taken as a session at once, and its handshake goes a bit further each time the server
+// finds something to read on it. The server then expects a request: until there is one it is handed WAITING, a request
+// of our own whose handler (hxtls::waiting, in hx_web) answers nothing.
 struct Sess {
     mbedtls_ssl_context ssl;
     int fd;
+    bool done;      // the handshake is over
+    bool talked;    // a request's first byte has been read
+    bool idle;      // WAITING was handed to the server, and its handler hasn't run yet
+    uint32_t since; // when the browser's first byte came
+    uint32_t ms;    // spent on the handshake so far
 };
+constexpr uint32_t HANDSHAKE_MS = 30000; // from the first byte to the last; the oldest silent sockets go sooner when all are taken
+const char WAITING[] = "GET " HXTLS_WAITING " HTTP/1.1\r\nHost: -\r\n\r\n"; // (the server wants at least one header)
+
+void blocking(int fd, bool on)
+{
+    const int f = lwip_fcntl(fd, F_GETFL, 0);
+    lwip_fcntl(fd, F_SETFL, on ? f & ~O_NONBLOCK : f | O_NONBLOCK);
+}
 
 int bioSend(void *c, const unsigned char *b, size_t n)
 {
@@ -194,9 +212,9 @@ void freeSess(void *c)
 {
     Sess *s = (Sess *)c;
     mbedtls_ssl_free(&s->ssl);
-    free(s);
-    if (st.open)
+    if (s->done && st.open)
         st.open--;
+    free(s);
 }
 
 bool handshakeOver(const mbedtls_ssl_context &ssl)
@@ -210,12 +228,91 @@ bool handshakeOver(const mbedtls_ssl_context &ssl)
 #endif
 }
 
+// as far as the handshake gets with what the browser has sent. 0: it is over, WANT_READ: the browser's turn, else failed
+int shake(Sess *s)
+{
+    // the key maths at 240 MHz, a third of the time it takes at 80 (the speed with the screen dark, and always on the
+    // bare boards): a burst of a second or so costs next to no battery
+    hxcpu::boost(true);
+    const uint32_t t0 = millis();
+    if (!s->since)
+        s->since = t0 | 1;
+    int r;
+    // one step at a time, with a tick for other tasks between steps: a whole handshake is over a second of key maths
+    // (several at 80 MHz, and a browser opens a few connections in a row), and without a break the idle task on
+    // this core starved and the task watchdog restarted the node
+    for (;;) {
+        r = (int32_t)(millis() - s->since) > (int32_t)HANDSHAKE_MS ? MBEDTLS_ERR_SSL_TIMEOUT : mbedtls_ssl_handshake_step(&s->ssl);
+        if (!r && handshakeOver(s->ssl))
+            break;
+        if (r == MBEDTLS_ERR_SSL_WANT_WRITE && millis() - t0 > 2000) // our side of it fits a fresh socket's buffer many times over
+            r = MBEDTLS_ERR_SSL_TIMEOUT;
+        if (r && r != MBEDTLS_ERR_SSL_WANT_WRITE)
+            break;
+        vTaskDelay(1);
+    }
+    hxcpu::boost(false);
+    s->ms += millis() - t0;
+    // the server task's stack, measured as the other tasks' are: the handshake and the heaviest requests (backup,
+    // restore, files) all run on it, so a board close to running out says so in the log before it fails
+    const uint32_t left = uxTaskGetStackHighWaterMark(nullptr);
+    if (!st.stackLeft || left < st.stackLeft) {
+        st.stackLeft = left;
+        if (left < 1024)
+            hxlog::line("web page: its task is low on stack (%u bytes left)", (unsigned)left);
+    }
+    if (r == MBEDTLS_ERR_SSL_WANT_READ)
+        return r;
+    if (!r) {
+        s->done = true;
+        st.open++;
+        st.handshakes++;
+        st.lastMs = s->ms;
+        if (s->ms > st.maxMs)
+            st.maxMs = s->ms;
+        return 0;
+    }
+    st.failed++;
+    st.lastErr = r;
+    // the device log says why a browser couldn't connect (at most a line every 30 s: a port scan mustn't fill it)
+    static uint32_t saidAt = 0;
+    if (!saidAt || (int32_t)(millis() - saidAt) > 30000) {
+        saidAt = millis() | 1;
+        hxlog::line("web page: a secure connection failed (-0x%04X, %u KB RAM and %u KB PSRAM free, %u MHz, %u B stack left)",
+                    (unsigned)-r, (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
+                    (unsigned)(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024), (unsigned)getCpuFrequencyMhz(),
+                    (unsigned)st.stackLeft);
+    }
+    return r;
+}
+
+// nothing to answer yet: the server goes back to its other sockets
+int wait(Sess *s, char *buf, size_t len)
+{
+    if (len < sizeof(WAITING) - 1)
+        return HTTPD_SOCK_ERR_FAIL;
+    memcpy(buf, WAITING, sizeof(WAITING) - 1);
+    s->idle = true;
+    return sizeof(WAITING) - 1;
+}
+
 int onRecv(httpd_handle_t hd, int fd, char *buf, size_t len, int)
 {
     Sess *s = (Sess *)httpd_sess_get_transport_ctx(hd, fd);
     if (!s)
         return HTTPD_SOCK_ERR_FAIL;
+    if (!s->done) {
+        const int h = shake(s);
+        if (h)
+            return h == MBEDTLS_ERR_SSL_WANT_READ ? wait(s, buf, len) : (int)HTTPD_SOCK_ERR_FAIL;
+    }
     const int r = mbedtls_ssl_read(&s->ssl, (unsigned char *)buf, len);
+    if (!s->talked) {
+        if (r == MBEDTLS_ERR_SSL_WANT_READ) // connected ahead of time: browsers do, and may ask much later or never
+            return wait(s, buf, len);
+        s->talked = true;
+        blocking(fd, true); // from here on reads wait, for the server's timeout at most
+    }
     if (r >= 0)
         return r;
     if (r == MBEDTLS_ERR_SSL_WANT_READ || r == MBEDTLS_ERR_SSL_WANT_WRITE)
@@ -333,69 +430,30 @@ int onOpen(void *server, int fd)
         return ESP_ERR_NO_MEM;
     s->fd = fd;
     mbedtls_ssl_init(&s->ssl);
-    int r = mbedtls_ssl_setup(&s->ssl, &conf);
-    if (!r) {
-        mbedtls_ssl_set_bio(&s->ssl, s, bioSend, bioRecv, nullptr);
-        // the key maths at 240 MHz, a third of the time it takes at 80 (the speed with the screen dark, and always on the
-        // bare boards). This server answers one browser connection at a time, so a slow handshake holds up the requests
-        // of a browser already signed in; a burst of a second or so costs next to no battery
-        hxcpu::boost(true);
-        const uint32_t t0 = millis();
-        // one step at a time, with a tick for other tasks between steps: a whole handshake is over a second of key maths
-        // (several at 80 MHz, and a browser opens a few connections in a row), and without a break the idle task on
-        // this core starved and the task watchdog restarted the node. The socket has the server's timeouts; a browser
-        // that stalls is dropped after 10 s
-        for (;;) {
-            r = mbedtls_ssl_handshake_step(&s->ssl);
-            if (!r && handshakeOver(s->ssl))
-                break;
-            if (r && r != MBEDTLS_ERR_SSL_WANT_READ && r != MBEDTLS_ERR_SSL_WANT_WRITE)
-                break;
-            if (millis() - t0 > 10000) {
-                r = MBEDTLS_ERR_SSL_TIMEOUT;
-                break;
-            }
-            vTaskDelay(1);
-        }
-        hxcpu::boost(false);
-        // the server task's stack, measured as the other tasks' are: the handshake and the heaviest requests (backup,
-        // restore, files) all run on it, so a board close to running out says so in the log before it fails
-        const uint32_t left = uxTaskGetStackHighWaterMark(nullptr);
-        if (!st.stackLeft || left < st.stackLeft) {
-            st.stackLeft = left;
-            if (left < 1024)
-                hxlog::line("web page: its task is low on stack (%u bytes left)", (unsigned)left);
-        }
-        const uint32_t ms = millis() - t0;
-        if (!r) {
-            st.handshakes++;
-            st.lastMs = ms;
-            if (ms > st.maxMs)
-                st.maxMs = ms;
-        }
-    }
+    const int r = mbedtls_ssl_setup(&s->ssl, &conf);
     if (r) {
         st.failed++;
         st.lastErr = r;
-        // the device log says why a browser couldn't connect (at most a line every 30 s: a port scan mustn't fill it)
-        static uint32_t saidAt = 0;
-        if (!saidAt || (int32_t)(millis() - saidAt) > 30000) {
-            saidAt = millis() | 1;
-            hxlog::line("web page: a secure connection failed (-0x%04X, %u KB RAM and %u KB PSRAM free, %u MHz, %u B stack left)",
-                        (unsigned)-r, (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
-                        (unsigned)(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024), (unsigned)getCpuFrequencyMhz(),
-                        (unsigned)st.stackLeft);
-        }
         mbedtls_ssl_free(&s->ssl);
         free(s);
         return ESP_FAIL; // the server closes the socket
     }
-    st.open++;
+    mbedtls_ssl_set_bio(&s->ssl, s, bioSend, bioRecv, nullptr);
+    blocking(fd, false);
     httpd_sess_set_transport_ctx(hd, fd, s, freeSess);
     httpd_sess_set_recv_override(hd, fd, onRecv);
     httpd_sess_set_send_override(hd, fd, onSend);
     httpd_sess_set_pending_override(hd, fd, onPending);
     return ESP_OK;
+}
+
+bool waiting(void *server, int fd)
+{
+    Sess *s = (Sess *)httpd_sess_get_transport_ctx((httpd_handle_t)server, fd);
+    const bool was = s && s->idle;
+    if (was)
+        s->idle = false;
+    return was;
 }
 } // namespace hxtls
 
@@ -414,5 +472,6 @@ const uint8_t *certDer(size_t &len)
 void forget() {}
 Stats stats() { return Stats(); }
 int onOpen(void *, int) { return -1; }
+bool waiting(void *, int) { return false; }
 } // namespace hxtls
 #endif

@@ -55,6 +55,9 @@ jobs:
         timeout-minutes: 5
         run: bash harness/feed/run.sh
 
+      - name: The kits' HTTPS server, with browsers that stall (ASan/UBSan)
+        run: bash harness/tls/run.sh
+
       - name: Site check analysis, hostile readings included (ASan/UBSan)
         run: bash harness/sitecheck/run.sh
 
