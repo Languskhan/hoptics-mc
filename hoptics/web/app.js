@@ -147,7 +147,7 @@ const API = DEMO ? DEMO.api : {
       x.setRequestHeader("Content-Type", "application/octet-stream");
       x.setRequestHeader("X-Hoptics", "1");
       x.upload.onprogress = (e) => e.lengthComputable && progress(e.loaded / e.total);
-      x.onload = () => { let j = {}; try { j = JSON.parse(x.responseText); } catch (e) { } done(x.status === 200 ? { ok: true } : { ok: false, status: x.status, error: j.error || "No answer (" + x.status + ")" }); };
+      x.onload = () => { let j = {}; try { j = JSON.parse(x.responseText); } catch (e) { } done(x.status === 200 ? { ok: true, confirm: j.confirm === true } : { ok: false, status: x.status, error: j.error || "No answer (" + x.status + ")" }); };
       x.onerror = () => done({ ok: false, error: "The connection dropped" });
       x.send(file);
     });
