@@ -23,6 +23,11 @@ struct Stats {
     uint32_t stackLeft = 0;         // the web server task's least free stack seen, in bytes (0: not measured yet)
 };
 Stats stats();
-// esp_http_server open_fn (hx_web): a TLS handshake on each new socket, then the socket's reads and writes go through it
+// esp_http_server open_fn (hx_web): from here on a socket's reads and writes go through TLS. It never waits for the
+// browser: see Sess in hx_tls.cpp
 int onOpen(void *server, int fd);
+// the path of the request the server is handed while a browser has yet to ask for something, and whether this one is that
+// (its handler then answers nothing). A browser asking for the path itself gets false
+#define HXTLS_WAITING "/~waiting"
+bool waiting(void *server, int fd);
 } // namespace hxtls

@@ -1218,6 +1218,14 @@ esp_err_t onOldPath(httpd_req_t *r)
     return httpd_resp_send(r, nullptr, 0);
 }
 
+// a connection that has nothing to answer yet (hx_tls)
+esp_err_t onWaiting(httpd_req_t *r)
+{
+    if (hxtls::waiting(r->handle, httpd_req_to_sockfd(r)))
+        return ESP_OK;
+    return httpd_resp_send_err(r, HTTPD_404_NOT_FOUND, nullptr);
+}
+
 // HTTPS: anything on port 80 goes to the same place on https://
 esp_err_t onPlain(httpd_req_t *r)
 {
@@ -1276,7 +1284,7 @@ bool start(uint16_t port, const char *tlsHost)
     c.stack_size = 6144;
     c.max_open_sockets = 7; // a browser opens up to 6 at once; fewer made it drop live requests (page flapping)
     c.lru_purge_enable = true;
-    c.max_uri_handlers = 36; // 3 files, 28 API calls, the certificate, 2 old page addresses, and room to spare
+    c.max_uri_handlers = 37; // 3 files, 28 API calls, the certificate, hx_tls's wait, 2 old page addresses, and room to spare
     c.recv_wait_timeout = 10; // an update arrives over a slow link sometimes
     c.max_resp_headers = 12;
     c.core_id = secure ? 0 : tskNO_AFFINITY; // HTTPS: handshakes are heavy maths, kept off the core the screen and radio run on
@@ -1324,8 +1332,9 @@ bool start(uint16_t port, const char *tlsHost)
     for (const auto &u : old)
         httpd_register_uri_handler(srv, &u);
     if (secure) {
-        const httpd_uri_t cert = {"/hoptics.crt", HTTP_GET, onCert, nullptr};
+        const httpd_uri_t cert = {"/hoptics.crt", HTTP_GET, onCert, nullptr}, wait = {HXTLS_WAITING, HTTP_GET, onWaiting, nullptr};
         httpd_register_uri_handler(srv, &cert);
+        httpd_register_uri_handler(srv, &wait);
         if (!startPlain())
             hxlog::line("web page: port 80 didn't start (type https:// yourself)");
     }
