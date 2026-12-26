@@ -36,6 +36,7 @@ jobs:
           python harness/launcher_test.py
           node harness/web/core_test.js
           node harness/web/theme_feed_test.js
+          node harness/web/reach_test.js
           node harness/web/manage_test.js
           node harness/web/scene_test.js
           for f in hoptics/web/*.js; do node --check "$f"; done

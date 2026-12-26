@@ -107,6 +107,7 @@ bool post(const char* text, char* err, size_t err_len) {
   char u[sizeof(url)];
   { ALock l; strlcpy(u, url, sizeof(u)); }
   if (!u[0]) return true;
+  regionClose();   // one TLS client at a time
   WiFiClientSecure tls;
 #if ESP_ARDUINO_VERSION_MAJOR >= 3
   tls.setCACertBundle(rootca_crt_bundle_start, bundle_len);
