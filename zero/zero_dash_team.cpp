@@ -130,7 +130,11 @@ void Dashboard::buildTeam()
     };
     zbtn(LV_SYMBOL_PLUS, [this] { if (tMap) tMap->zoom(1); });
     zbtn(LV_SYMBOL_MINUS, [this] { if (tMap) tMap->zoom(-1); });
-    zbtn("Fit", [this] { if (tMap) teamSelect("", false), tMap->fit(); });
+    zbtn("Fit", [this] { if (tMap) {
+            teamSelect("", false);
+            if (!tMap->fit())
+                teamDid(false, "", "Nobody and no markers on the map yet, so there's nothing to fit");
+        } });
 
     auto panel = [&](int x, int y, int w, int h, lv_color_t c) {
         lv_obj_t *o = plain(mf, px(x), px(y), px(w), px(h));

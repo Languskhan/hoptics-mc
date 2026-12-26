@@ -36,7 +36,7 @@ class TeamMap : public MapPane
 {
   public:
     TeamMap(ZeroModel &m, hoptics::TileMap &t, TeamTrails &tr) : MapPane(m, t), trails(tr) {}
-    void fit();                                  // the whole team, the markers and this radio
+    bool fit();                                  // the whole team, the markers and this radio. False: nothing to show, the view stays
     // the teammate or the marker drawn there, whichever is nearer
     struct Hit {
         std::string runner;            // "" none

@@ -101,6 +101,26 @@ int main()
     char err[96];
     hx::Chasqui &c = *a.team();
     CHECK(c.create("Ridge", err, sizeof(err)) && c.post());
+    { // A with nobody, no marker and no GPS fix: the map stays where it was, and still takes a marker at its middle
+        a.stayAwake();
+        page.open();
+        r.pos = false;
+        turn(1100);
+        page.key('a');
+        CHECK(a.root() && page.isOpen());
+        page.key('m'), page.key(hx::K_ENTER), page.key(hx::K_ENTER);
+        CHECK(c.markCount() == 1 && c.markAt(0).lat > 38.6 && c.markAt(0).lat < 38.8);
+        turn(30000);
+        a.stayAwake();
+        if (c.markCount()) {
+            CHECK(c.unmark(c.markAt(0).id, err, sizeof(err)) && !c.markCount());
+        }
+        page.key('a');
+        turn(30000);
+        page.close();
+        r.pos = true;
+        r.sent.clear();
+    }
     in("Kai", "^P 38.70120,-121.18050 MOVE");
     in("Tomas", "^H 38.67810,-121.20530 #ff0000 ankle#");
     turn(1100);
