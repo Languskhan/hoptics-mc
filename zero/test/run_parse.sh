@@ -61,6 +61,9 @@ g++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Wa
 # the framebuffer copy: the fast path matches the per-pixel one
 g++ -std=c++17 -O2 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Wall -DLV_CONF_INCLUDE_SIMPLE -I"$Z" -I"$Z/../hoptics/config" -I"$Z/build-deps/lvgl" "$Z/test/fb_test.cpp" -o /tmp/hz_fb_test
 /tmp/hz_fb_test
+# ESC held closes Hoptics
+g++ $F "$Z/test/hold_test.cpp" -o /tmp/hz_hold_test
+/tmp/hz_hold_test
 # the TV switch's root helper, against a stand-in systemctl (no root needed)
 bash "$Z/test/tv_test.sh"
 sh "$Z/test/tick_lint.sh"

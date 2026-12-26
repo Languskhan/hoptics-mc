@@ -29,6 +29,7 @@
 #include "hx_sdr.h"
 #include "zero_dash.h"
 #include "zero_fb.h"
+#include "zero_hold.h"
 #include "zero_model.h"
 #include "zero_picture.h"
 #include "zero_reachpage.h"
@@ -60,6 +61,7 @@
 namespace
 {
 volatile sig_atomic_t gQuit = 0;
+hz::EscHold gEsc; // held: closes Hoptics
 void onSignal(int) { gQuit = 1; }
 
 uint32_t monoMs()
@@ -582,6 +584,7 @@ void onKey(hx::App &app, hz::ZeroModel &model, int code, bool zeroKbd = false)
 // a device went, or the kernel dropped some of its events: whatever it held down may never be let go
 void letGo(bool mouse)
 {
+    gEsc.up();
     gShift = gCtrl = gAlt = gSym = gSymOnce = false;
     if (gTeam)
         gTeam->helpUp(); // its H can't be let go any more: ask, never send
@@ -632,6 +635,10 @@ void readKeys(hx::App &app, hz::ZeroModel &model)
             if (e.type != EV_KEY)
                 continue;
             const bool down = e.value != 0;
+            if (e.code != KEY_ESC && e.value == 1)
+                gEsc.up(); // another key with it: not a hold
+            else if (e.code == KEY_ESC)
+                down ? gEsc.down(monoMs()) : gEsc.up();
             switch (e.code) {
             case KEY_LEFTSHIFT:
             case KEY_RIGHTSHIFT: gShift = down; continue;
@@ -1093,6 +1100,10 @@ int main(int argc, char **argv)
             lv_obj_invalidate(lv_display_get_layer_top(disp));
         }
         readKeys(app, model);
+        if (gEsc.hint(monoMs()))
+            app.toast("Keep holding ESC to close Hoptics");
+        if (gEsc.close(monoMs()))
+            gQuit = 1; // as ctrl+Q
         // tests on a PC: keys from stdin (1-6 tabs, u d l r arrows, f z x c the letters, e enter, b back, a advert, p snapshot; the TV: T keys
         // to the TV and back, x tab, < > page up and down, P its snapshot, @X,Y; points there, [ ] press and release, + - the wheel)
         if (fileFb)
