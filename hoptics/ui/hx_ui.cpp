@@ -127,7 +127,7 @@ lv_color_t C_EDGE;      // the Glass themes' card edge
 #ifdef HX_THEME_PACK // the Cardputer Zero's own themes: a palette, a font and a picture each
 bool T_MONO = false;     // one colour in shades: the badges too
 bool T_BRIGHT = false;   // Rainbow: full-strength edges
-constexpr int kPack = 10, kPackN = 7; // the first one's number, and how many
+constexpr int kPack = 10, kPackN = 8; // the first one's number, and how many
 #endif
 int rainbowAt = 0;
 // the edge for a card, tile or row; in Glass rainbow, a colour of the rainbow: the next one for cards and tiles (built
@@ -242,6 +242,12 @@ void palette(int t)
         set(0x04170A, 0x031107, 0x06210F, 0x0B3319, 0x1C7A3E, 0x52F58C, 0x38C06A, 0x2C9A54, 0x6BFFA0, 0x52F58C, 0x9CFFC0,
             0xC6FFD9, 0x44D97A, 0x7DFFAE, 0x44D97A, 0x14582D, 0xB4FFCF, 0x5CE090, 0x04170A);
         T_BORDERS = true, T_MONO = true, T_RADIUS = 2;
+        break;
+    case 17: // Bluffman: a comic-book night, navy with yellow edges, my messages in red
+        set(0x050A1C, 0x081028, 0x0D1736, 0x16244D, 0x24386E, 0xF2F4FF, 0xA3B1D6, 0x7F8FBA, 0xFFD21F, 0x3DDC84, 0xFF9F2E,
+            0xFF5A5A, 0xA78BFA, 0xFF7AA8, 0x4DA3FF, 0xC4202A, 0xFFFFFF, 0xFFD9D6, 0x0A0F14);
+        C_EDGE = lv_color_hex(0x9E8728); // the yellow 60% over the card colour
+        T_BORDERS = T_GLASS = true, T_RADIUS = 10;
         break;
 #endif
     default: // Midnight
@@ -3789,7 +3795,7 @@ void App::buildMore(lv_obj_t *p)
     r = fieldRow(cs, "Theme");
     setTheme = dropdown(r, "Midnight\nDaylight\nNight red\nAmber\nGlass\nGlass violet\nGlass green\nGlass rose\nGlass gold\nGlass rainbow"
 #ifdef HX_THEME_PACK
-                           "\n8-Bit\nContainment\nTerminal\nRainbow\nWaifu\nField Ops\nBunker"
+                           "\n8-Bit\nContainment\nTerminal\nRainbow\nWaifu\nField Ops\nBunker\nBluffman"
 #endif
     );
     lv_obj_add_event_cb(
@@ -4056,7 +4062,7 @@ void App::refreshMoreHub(void)
     setText(moreSum[M_CONNECT][1], !m.bluetoothSupported() ? "Over Wi-Fi" : !m.wifiSupported() ? "Phone app" : w.state < 5 ? WST[w.state] : "");
     // Screen & sound: the theme, then the sound (or the screen timeout on a radio with no speaker)
     static const char *const THEME[] = {"Midnight", "Daylight", "Night red", "Amber", "Glass", "Glass violet", "Glass green", "Glass rose", "Glass gold", "Glass rainbow",
-                                        "8-Bit", "Containment", "Terminal", "Rainbow", "Waifu", "Field Ops", "Bunker"};
+                                        "8-Bit", "Containment", "Terminal", "Rainbow", "Waifu", "Field Ops", "Bunker", "Bluffman"};
     constexpr int nTheme = sizeof(THEME) / sizeof(THEME[0]);
     const int th = m.uiPref("theme", 0);
     snprintf(a, sizeof(a), "%s theme \xC2\xB7 %d%%", THEME[th >= 0 && th < nTheme ? th : 0], (m.uiPref("bright", 200) * 100 + 127) / 255);
@@ -6630,9 +6636,9 @@ void App::lock(void)
         lv_obj_set_size(plate, th == 14 ? 176 : th == 10 ? 200 : 216, 134);
         lv_obj_align(plate, LV_ALIGN_CENTER, dx, 0);
         lv_obj_set_style_bg_color(plate, C_BG, 0);
-        lv_obj_set_style_bg_opa(plate, th == 12 || th == 14 ? LV_OPA_60 : LV_OPA_80, 0);
+        lv_obj_set_style_bg_opa(plate, th == 17 ? LV_OPA_TRANSP : th == 12 || th == 14 ? LV_OPA_60 : LV_OPA_80, 0); // (Bluffman: its sky is quiet there already)
         lv_obj_set_style_radius(plate, T_RADIUS, 0);
-        lv_obj_set_style_border_width(plate, 1, 0);
+        lv_obj_set_style_border_width(plate, th == 17 ? 0 : 1, 0);
         lv_obj_set_style_border_color(plate, T_GLASS ? C_CYAN : C_LINE, 0);
         lv_obj_move_to_index(plate, 0);
         lv_obj_align(lockTime, LV_ALIGN_CENTER, dx, -36);

@@ -8,7 +8,7 @@
 
 namespace hz
 {
-constexpr int kThemePack = 10, kThemePackN = 7; // hx_ui's own themes come first; these seven are the Zero's (HX_THEME_PACK)
+constexpr int kThemePack = 10, kThemePackN = 8; // hx_ui's own themes come first; these eight are the Zero's (HX_THEME_PACK)
 
 struct Palette {
     lv_color_t bg, bar, card, card2, line, text, muted;

@@ -30,7 +30,7 @@ int main()
     std::vector<uint8_t> aurora, px;
     tvBackground(0, 320, 180, aurora);
     CHECK(aurora.size() == 320 * 180 * 2, "size");
-    for (int t : {-5, 9, 17, 999, 2147483647}) // no such theme, or one with no look of its own here
+    for (int t : {-5, 9, kThemePack + kThemePackN, 999, 2147483647}) // no such theme, or one with no look of its own here
     {
         setPalette(t);
         CHECK(lv_color_eq(pal.card, std_), "theme %d", t);

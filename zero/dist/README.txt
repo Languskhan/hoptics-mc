@@ -194,8 +194,8 @@ closes the desktop and anything open in it. Hoptics restarts by itself each time
 desktop keeps the TV until you switch back or the Zero reboots. Over SSH: sudo hoptics-tv desktop, or
 sudo hoptics-tv hoptics. To keep the desktop at boot instead, leave --hdmi out: Hoptics then leaves the TV alone.
 
-Themes: Settings > Display > Theme. Seven are the Zero's own: 8-Bit, Containment, Terminal, Rainbow, Waifu, Field Ops and
-Bunker. The TV follows the theme picked here, straight away: its colours, picture and (8-Bit, Terminal, Bunker) letters.
+Themes: Settings > Display > Theme. Eight are the Zero's own: 8-Bit, Containment, Terminal, Rainbow, Waifu, Field Ops,
+Bunker and Bluffman. The TV follows the theme picked here, straight away: its colours, picture and (8-Bit, Terminal, Bunker) letters.
 
 Your own wallpaper: Settings > Display > Wallpaper > My picture. Put a PNG named hoptics-wallpaper.png (up to 2560x1600)
 on the SD card's boot drive, the one a PC shows when the card is in it (/boot/firmware on the Zero). To change it, replace

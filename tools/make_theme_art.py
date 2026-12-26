@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The Cardputer Zero's theme backgrounds, drawn from scratch in code (320 x 170), and the TV's (960 x 540): no outside artwork.
 
-usage: make_theme_art.py OUTDIR   -> OUTDIR/{8bit,containment,terminal,rainbow,waifu,fieldops,bunker}.png and OUTDIR/tv/ the same
+usage: make_theme_art.py OUTDIR   -> OUTDIR/{8bit,containment,terminal,rainbow,waifu,fieldops,bunker,bluffman}.png and OUTDIR/tv/ the same
 Needs cairocffi and Pillow. MIT licence.
 """
 import math, os, random, sys
@@ -314,8 +314,77 @@ def bunker():
     return im
 
 
+GLYPHS = {  # block capitals as pen strokes in a box 1 wide and 1 high (0 at the top)
+    "B": [[(0, 0), (0, 1), (.8, 1), (1, .85), (1, .62), (.8, .5), (0, .5)], [(.8, .5), (.95, .38), (.95, .14), (.8, 0), (0, 0), (0, .5)]],
+    "L": [[(0, 0), (0, 1), (.95, 1)]], "U": [[(0, 0), (0, .85), (.2, 1), (.8, 1), (1, .85), (1, 0)]],
+    "F": [[(0, 1), (0, 0), (.95, 0)], [(0, .5), (.8, .5)]], "M": [[(0, 1), (0, 0), (.6, .6), (1.2, 0), (1.2, 1)]],
+    "A": [[(0, 1), (0, .2), (.25, 0), (.75, 0), (1, .2), (1, 1)], [(0, .6), (1, .6)]], "N": [[(0, 1), (0, 0), (1, 1), (1, 0)]],
+    "E": [[(.95, 0), (0, 0), (0, 1), (.95, 1)], [(0, .5), (.8, .5)]], "D": [[(0, 0), (0, 1), (.7, 1), (1, .8), (1, .2), (.7, 0), (0, 0), (0, 1)]],
+    "I": [[(0, 0), (0, 1)]], "C": [[(1, .2), (.8, 0), (.2, 0), (0, .2), (0, .8), (.2, 1), (.8, 1), (1, .8)]],
+    "S": [[(1, .16), (.8, 0), (.2, 0), (0, .16), (0, .38), (.2, .5), (.8, .5), (1, .62), (1, .84), (.8, 1), (.2, 1), (0, .84)]],
+    "&": [[(1, 1), (.15, .3), (.15, .12), (.35, 0), (.6, .12), (.6, .28), (0, .65), (0, .85), (.2, 1), (.6, 1), (1, .6)]]}
+
+
+def lettering(p, word, x, y, w, h, gap, lw, col):
+    """A word in block capitals, climbing and leaning like a comic's title, over its own black shadow."""
+    for dx, dy, width, c in ((1.6, 1.6, lw + 3, 0x02040C), (0, 0, lw + 2.6, 0x02040C), (0, 0, lw, col)):
+        p.c.save(), p.c.set_line_cap(C.LINE_CAP_SQUARE), p.c.set_line_join(C.LINE_JOIN_MITER), p.c.set_miter_limit(1.8), p.c.translate(x + dx, y + dy)
+        p.c.transform(C.Matrix(1, -.12, -.2, 1, 0, 0))
+        at = 0
+        for ch in word:
+            for line in GLYPHS.get(ch, []):
+                p.c.move_to(at + line[0][0] * w, line[0][1] * h)
+                for u, v in line[1:]:
+                    p.c.line_to(at + u * w, v * h)
+            at += {"I": 0, "M": 1.2 * w, " ": w * .3}.get(ch, w) + gap
+        p.stroke(c, width), p.c.restore()
+
+
+def bluffman():
+    """A comic-book night: printed dots in a blue sky, a dark town with lit windows, the mesh strung over its roofs."""
+    p, rnd = Pen(0x071034), random.Random(11)
+    p.grad(0, 0, 0, H, [(0, 0x060D2C), (.5, 0x0F2868), (1, 0x1F4AA6)]), p.c.paint()
+    for j in range(H // 5 + 1):  # the dots grow toward the ground
+        t = max(0.0, (j * 5 - 55) / 115)
+        for i in range(W // 5 + 2):
+            if t > 0:
+                p.oval(i * 5 + j % 2 * 2.5, j * 5, .3 + 1.6 * t, .3 + 1.6 * t), p.fill(0x3F78D8, .45)
+
+    def houses(x, wide, tall, col, lit):
+        while x < W:
+            w = rnd.randint(*wide)
+            h = tall(abs(x + w / 2 - 160) / 160) + rnd.randint(0, 8)
+            p.c.rectangle(x, H - h, w + .5, h), p.fill(col)
+            if rnd.random() < .5:
+                p.c.rectangle(x + w * .2, H - h - 5, w * .6, 6), p.fill(col)
+            for y in range(int(H - h) + 5, H - 3, 6):
+                for a in range(int(x) + 3, int(x + w) - 4, 5):
+                    if rnd.random() < lit and not (y < 148 and 60 < a < 260):  # none behind the lock screen's words
+                        p.c.rectangle(a, y, 2, 3), p.fill(0xFFD21F, .92)
+            x += w
+    houses(-4, (16, 28), lambda e: 24 + 30 * e, 0x0C1F57, .1)
+    houses(-6, (20, 34), lambda e: 11 + 58 * e ** 1.5, 0x050A1C, .36)
+    nodes = [(262, 18), (286, 11), (301, 29), (276, 42), (296, 57), (256, 58), (302, 84), (280, 86)]
+    for x, y in (nodes[7], nodes[6]):  # masts under two of them
+        p.poly([(x - 3.5, 118), (x, y), (x + 3.5, 118)]), p.stroke(0x050A1C, 1.4)
+        for k in range(1, 4):
+            p.c.move_to(x - k * .9, y + k * 11), p.c.line_to(x + k * .9, y + k * 11), p.stroke(0x050A1C, 1.1)
+    for lw, a in ((5, .13), (3, .25), (1.2, 1)):
+        for i, j in ((0, 1), (1, 2), (0, 3), (1, 3), (2, 3), (2, 4), (3, 4), (3, 5), (0, 5), (4, 6), (4, 7), (5, 7), (6, 7)):
+            p.c.move_to(*nodes[i]), p.c.line_to(*nodes[j])
+        p.stroke(0x7FD0FF, lw, a)
+    for x, y in nodes:
+        p.oval(x, y, 6, 6), p.fill(0xFFD21F, .25)
+        p.oval(x, y, 4, 4), p.fill(0x050A1C)
+        p.oval(x, y, 2.8, 2.8), p.fill(0xFFD21F)
+    if not TV:  # (the TV's cards would cover the title)
+        lettering(p, "BLUFFMAN", 14, 27, 6, 14, 4, 2.7, 0xFFD21F)
+        lettering(p, "& MEDICUS", 16, 52, 4.6, 9, 3.4, 1.9, 0xFF4A4A)
+    return p.image()
+
+
 if __name__ == "__main__":
-    for n, f in (("8bit", eight_bit), ("containment", containment), ("terminal", terminal), ("rainbow", rainbow), ("waifu", waifu), ("fieldops", field_ops), ("bunker", bunker)):
+    for n, f in (("8bit", eight_bit), ("containment", containment), ("terminal", terminal), ("rainbow", rainbow), ("waifu", waifu), ("fieldops", field_ops), ("bunker", bunker), ("bluffman", bluffman)):
         TV = False
         f().save(f"{sys.argv[1]}/{n}.png")
         TV = True

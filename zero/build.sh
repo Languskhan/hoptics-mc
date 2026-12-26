@@ -42,14 +42,14 @@ mkdir -p "$B/boot"
   "$R"/assets/boot_bg_constellation_320x240.png "$R"/assets/boot_bg_aurora_320x240.png > /dev/null
 # the themes' own pictures (zero/themes, drawn by tools/make_theme_art.py)
 if [ ! -f "$B/boot/hx_themes.h" ] || [ -n "$(find "$Z/themes" -newer "$B/boot/hx_themes.h" -name '*.png')" ]; then
-  T="$Z/themes"; python3 "$R/tools/png_to_lvgl.py" "$B/boot/hx_themes.h" "$T/8bit.png" "$T/containment.png" "$T/terminal.png" "$T/rainbow.png" "$T/waifu.png" "$T/fieldops.png" "$T/bunker.png" > /dev/null
+  T="$Z/themes"; python3 "$R/tools/png_to_lvgl.py" "$B/boot/hx_themes.h" "$T/8bit.png" "$T/containment.png" "$T/terminal.png" "$T/rainbow.png" "$T/waifu.png" "$T/fieldops.png" "$T/bunker.png" "$T/bluffman.png" > /dev/null
   sed -i 's/HOPTICS_BOOT_BG/HX_THEME/g; s/hoptics_boot_bg/hx_theme_art/g' "$B/boot/hx_themes.h"
 fi
 # and their TV pictures, kept as the PNGs they are
 if [ ! -f "$B/boot/hx_tvthemes.h" ] || [ -n "$(find "$Z/themes/tv" -newer "$B/boot/hx_tvthemes.h" -name '*.png')" ]; then
   python3 - "$Z/themes/tv" > "$B/boot/hx_tvthemes.h.new" <<'PY'
 import sys
-N = "8bit containment terminal rainbow waifu fieldops bunker".split()
+N = "8bit containment terminal rainbow waifu fieldops bunker bluffman".split()
 D = [open(f"{sys.argv[1]}/{n}.png", "rb").read() for n in N]
 print("#pragma once\n#include <cstddef>\n#include <cstdint>")
 for i, d in enumerate(D):

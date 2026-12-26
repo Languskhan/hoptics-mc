@@ -27,7 +27,7 @@ namespace hz
 {
 namespace
 {
-// the standard look, then the seven of hx_ui's theme pack in their order (the same colours as the Zero's screens).
+// the standard look, then the eight of hx_ui's theme pack in their order (the same colours as the Zero's screens).
 // bg bar card card2 line text muted | cyan green amber red blue violet lilac mint pink | panel hover press note dim
 // | helpRow
 constexpr int kCols = 22;
@@ -62,14 +62,19 @@ const uint32_t kCol[1 + kThemePackN][kCols] = {
     // Bunker: one green tube
     {0x04170A, 0x031107, 0x06210F, 0x0B3319, 0x1C7A3E, 0x52F58C, 0x38C06A,
      0x6BFFA0, 0x44D97A, 0xB4FFD0, 0xD6FFE4, 0x35C474, 0x2BA65C, 0x7DFFAE, 0x7DFFAE, 0x7DFFAE,
-     0x04170A, 0x0B3319, 0x14582D, 0x0B3319, 0x38C06A, 0x176435}};
+     0x04170A, 0x0B3319, 0x14582D, 0x0B3319, 0x38C06A, 0x176435},
+    // Bluffman: a comic-book night, navy and yellow
+    {0x050A1C, 0x081028, 0x0D1736, 0x16244D, 0x3A4F8E, 0xF2F4FF, 0xA3B1D6,
+     0xFFD21F, 0x3DDC84, 0xFF9F2E, 0xFF5A5A, 0x4DA3FF, 0xA78BFA, 0xC4B5FD, 0x6EE7B7, 0xFF7AA8,
+     0x081028, 0x1D2E5E, 0x2A3F78, 0x16244D, 0xA3B1D6, 0x5A1620}};
 struct Shape {
     int radius;
     uint8_t cardOpa;
     bool light;
 };
 const Shape kShape[1 + kThemePackN] = {{12, LV_OPA_80, false}, {0, 235, true},  {3, 224, false}, {2, 217, false},
-                                       {16, 235, true},        {16, 230, true}, {4, 224, false}, {6, 217, false}};
+                                       {16, 235, true},        {16, 230, true}, {4, 224, false}, {6, 217, false},
+                                       {10, 236, false}};
 int now = -1;
 
 bool inPack(int t) { return t >= kThemePack && t < kThemePack + kThemePackN; }
