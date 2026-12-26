@@ -213,6 +213,7 @@ const HxReach = (() => {
        server()        the server's host, '' when none is set;   setServer(host)  Promise, or null when it is set elsewhere
        ask(kind, value, days)  Promise of the server's JSON; null for "not found"; throws with a plain reason
        advert()        Promise: send one flood advert (null: this radio can't from here)
+       last(packet)    optional and quick: the code (upper case) of the repeater a heard packet came from, or ''
        trace(codes)    Promise of { snr: [dB heard by each repeater on the way], back } or null for no answer; codes: 1-byte hex
        card            class names for a card on this dashboard */
   function mount(root, A) {
@@ -521,18 +522,20 @@ const HxReach = (() => {
     function traceTab(body, live) {
       let way = [], busy = false;
       const me = ME(), all = A.nodes().filter((n) => n.repeater && n.key.length >= 2).sort((a, b) => (kmBetween(me, a) ?? 1e9) - (kmBetween(me, b) ?? 1e9)), nm = (n) => (txt(n.name, 32) || n.key.slice(0, 4).toUpperCase()) + (n.guess ? ' ?' : '');
-      let reps = all.filter((n) => n.heard).slice(0, 40);
+      let reps = all.filter((n) => n.heard).slice(0, 40), near = -1;   // near: how many of them were heard directly; -1: not known yet
       // the last code on a packet's route is the repeater this radio heard it from: those come first, a trace has to start with one
       async function nearby() {
         const codes = new Map();
-        for (const p of A.packets().filter((q) => !q.tx && q.flood).slice(-30)) { const r = await bytes(p), c = r?.path[r.path.length - 1]; if (!live()) return; if (c && !r.cut && !me.key.startsWith(c)) codes.set(c, (codes.get(c) || 0) + 1); }
+        for (const p of A.packets().filter((q) => !q.tx && q.flood).slice(A.last ? -300 : -30)) { const r = A.last ? null : await bytes(p), c = A.last ? A.last(p) : r && !r.cut && r.path[r.path.length - 1]; if (!live()) return; if (c && !me.key.startsWith(c)) codes.set(c, (codes.get(c) || 0) + 1); }
         const first = lastHops(codes, all);
+        near = first.length;
         reps = [...first, ...reps.filter((n) => !first.some((f) => f.key === n.key))].slice(0, 40);
         way = way.map((n) => reps.find((r) => r.key === n.key)).filter(Boolean);
         paint();
       }
       const chips = el('div', { class: 'rw', style: 'margin:10px 0;max-height:300px;overflow:auto' }), say = el('p', { class: 'mu', 'aria-live': 'polite' }), legs = el('ul'), send = el('button', { class: 'go', type: 'button', text: 'Send one trace' });
-      const paint = () => { chips.replaceChildren(...reps.map((n) => { const i = way.indexOf(n); return el('button', { type: 'button', 'aria-pressed': i >= 0, text: (i >= 0 ? `${i + 1}. ` : '') + nm(n), onclick: () => { if (busy) return; if (i >= 0) way.splice(i, 1); else if (way.length < 6) way.push(n); paint(); } }); })); send.disabled = busy || !way.length; if (!busy) say.textContent = way.length ? `You, ${way.map(nm).join(', ')}, and back.` : reps.length ? 'Pick a repeater to begin.' : 'No repeater has been heard yet.'; };
+      const paint = () => { const chip = (n) => { const i = way.indexOf(n); return el('button', { type: 'button', 'aria-pressed': i >= 0, text: (i >= 0 ? `${i + 1}. ` : '') + nm(n), onclick: () => { if (busy) return; if (i >= 0) way.splice(i, 1); else if (way.length < 6) way.push(n); paint(); } }); }, part = (t, l) => (l.length ? [el('p', { class: 'mu', style: 'flex:1 0 100%;margin:4px 0 0', text: t }), ...l.map(chip)] : []);
+        chips.replaceChildren(...(near < 0 ? part('Finding out which ones this radio hears directly…', reps) : [...part('Heard directly: start with one of these', reps.slice(0, near)), ...part('Heard through others: only after one of the above', reps.slice(near))])); send.disabled = busy || !way.length; if (!busy) say.textContent = way.length ? `You, ${way.map(nm).join(', ')}, and back.` : reps.length ? 'Pick a repeater to begin.' : 'No repeater has been heard yet.'; };
       send.addEventListener('click', async () => {
         const w = [...way], stops = [...w, ...w.slice(0, -1).reverse()], sf = ME().sf; busy = true; paint(); legs.replaceChildren(); say.textContent = 'Sent. Waiting for it to come back…';
         try {
@@ -544,7 +547,7 @@ const HxReach = (() => {
           say.textContent = `It made the whole trip. Weakest step: ${low.toFixed(2)} dB, ${(low - SNR_LIMIT[sf]).toFixed(1)} dB above what SF${sf} can read.`;
         } catch (e) { busy = false; paint(); say.textContent = `That didn't work: ${e.message}`; }
       });
-      body.append(el('div', { class: 'h' }, el('div', { class: card + ' hxc' }, el('h3', { text: 'Trace a route' }), el('p', { class: 'mu', text: 'Pick up to 6 repeaters in order. One small packet goes out along them and back. Start with one near the front of the list: those were heard directly.' }), chips, el('div', { class: 'rw' }, send, el('button', { type: 'button', text: 'Clear', onclick: () => { if (!busy) { way = []; legs.replaceChildren(); paint(); } } }))), el('div', { class: card + ' hxc' }, el('h3', { text: 'Signal at every step' }), say, legs))); paint(); nearby();
+      body.append(el('div', { class: 'h' }, el('div', { class: card + ' hxc' }, el('h3', { text: 'Trace a route' }), el('p', { class: 'mu', text: 'Pick up to 6 repeaters in order. One small packet goes out along them and back.' }), chips, el('div', { class: 'rw' }, send, el('button', { type: 'button', text: 'Clear', onclick: () => { if (!busy) { way = []; legs.replaceChildren(); paint(); } } }))), el('div', { class: card + ' hxc' }, el('h3', { text: 'Signal at every step' }), say, legs))); paint(); nearby();
     }
 
     // -------------------------------------------- the shell

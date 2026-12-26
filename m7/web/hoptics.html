@@ -1626,7 +1626,8 @@ function reachPage(){if(reachUi)return reachUi;
     me:()=>({name:S.self&&S.self.name,key:S.self&&S.self.id,lat:hasLoc()?S.self.lat:null,lon:hasLoc()?S.self.lon:null,sf:S.sf}),
     nodes:()=>{const own=S.nodes.map(n=>({key:n.id,name:n.name,lat:n.lat,lon:n.lon,repeater:n.type===2||n.type===3,heard:true})),had=new Set(own.map(n=>n.key));
       return own.concat((S.region||[]).filter(n=>!had.has(n.id)).map(n=>({key:n.id,name:n.name,lat:n.lat,lon:n.lon,repeater:n.type===2||n.type===3})))},
-    packets:()=>S.pk.map(p=>({seq:p[0],at:S.upAt+p[1],tx:!!p[2],type:p[3],flood:(p[4]===0||p[4]===1)&&p[3]!==9,snr:p[8]/4,hash8:flip(p[10])})),
+    packets:()=>S.pk.map(p=>({seq:p[0],at:S.upAt+p[1],tx:!!p[2],type:p[3],flood:(p[4]===0||p[4]===1)&&p[3]!==9,snr:p[8]/4,hash8:flip(p[10]),last:fold(lastHop(p)).toUpperCase()})),
+    last:p=>p.last,
     raw:async q=>{const j=await api("/api/hx?k=raw&seq="+q);return j.raw?unhex(j.raw):null},
     sha256:b=>SHA.sha256(b),server:srv,
     setServer:async h=>{const r=await post("/api/hx/region-src",{url:"https://"+h});if(!r.ok)throw new Error("Not saved: "+await why(r));S.regionInfo={count:0,age:-1,err:"",src:"https://"+h};regShown=null;setTimeout(pollRegion,40000)},
