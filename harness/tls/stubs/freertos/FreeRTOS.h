@@ -11,3 +11,4 @@ typedef uint32_t TickType_t;
 #define tskNO_AFFINITY 0x7fffffff
 #define tskIDLE_PRIORITY 0
 #define portMAX_DELAY 0xffffffffu
+#define pdMS_TO_TICKS(ms) ((TickType_t)(ms))

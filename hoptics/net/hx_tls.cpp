@@ -210,6 +210,7 @@ int bioRecv(void *c, unsigned char *b, size_t n)
 
 // TEST BUILD ONLY: which step of the server waits, for how long and for whom
 const char *lastOp = "-"; int lastFd = -1, lastR = 0; uint32_t lastEnd = 0; int diagLines = 0;
+const char *volatile curOp = nullptr; volatile int curFd = -1; volatile uint32_t curT0 = 0; // the step the server is in now
 int peer(int fd)
 {
     struct sockaddr_storage a; socklen_t n = sizeof(a);
@@ -221,19 +222,82 @@ struct Diag {
     const char *op; int fd; uint32_t t0; int r = 0; bool d = false, t = false; int e = 0;
     Diag(const char *o, int f) : op(o), fd(f), t0(millis())
     {
+        curT0 = t0; curFd = f; curOp = o;
         if (lastEnd && t0 - lastEnd > 1500 && diagLines++ < 60)
             hxlog::line("diag: gap %u ms after %s fd %d r %d, now %s fd %d .%d", (unsigned)(t0 - lastEnd), lastOp, lastFd, lastR, o, f, peer(f));
     }
     ~Diag()
     {
+        curOp = nullptr;
         lastEnd = millis(); lastOp = op; lastFd = fd; lastR = r;
         if (lastEnd - t0 > 700 && diagLines++ < 60)
             hxlog::line("diag: %s fd %d .%d took %u ms r %d e %d done %d talked %d nb %d", op, fd, peer(fd), (unsigned)(lastEnd - t0), r, e, d, t, (lwip_fcntl(fd, F_GETFL, 0) & O_NONBLOCK) != 0);
     }
 };
 
+// TEST BUILD ONLY: a watcher on the other core that looks, every 50 ms, at how many bytes each open connection has
+// waiting in its socket. Bytes that wait 10 s mean the server wasn't woken; no bytes waiting during a stall mean the
+// browser's request reached the board late (Wi-Fi). It only counts bytes (FIONREAD): it reads nothing.
+constexpr int WATCH = 8;
+volatile int watchFd[WATCH] = {-1, -1, -1, -1, -1, -1, -1, -1};
+uint32_t waitFrom[WATCH] = {0};
+int waitBytes[WATCH] = {0};
+bool waitSaid[WATCH] = {false};
+int watchLines = 0;
+
+void watchAdd(int fd)
+{
+    for (int i = 0; i < WATCH; i++)
+        if (watchFd[i] < 0) {
+            waitFrom[i] = 0;
+            watchFd[i] = fd;
+            return;
+        }
+}
+void watchDrop(int fd)
+{
+    for (int i = 0; i < WATCH; i++)
+        if (watchFd[i] == fd)
+            watchFd[i] = -1;
+}
+void watcher(void *)
+{
+    for (;;) {
+        vTaskDelay(pdMS_TO_TICKS(50));
+        const uint32_t now = millis();
+        for (int i = 0; i < WATCH; i++) {
+            const int fd = watchFd[i];
+            int n = 0;
+            if (fd < 0 || lwip_ioctl(fd, FIONREAD, &n) != 0 || n <= 0) {
+                if (waitFrom[i] && now - waitFrom[i] > 700 && watchLines++ < 80)
+                    hxlog::line("diag: watch fd %d had %d bytes waiting %u ms before the server took them", fd, waitBytes[i],
+                                (unsigned)(now - waitFrom[i]));
+                waitFrom[i] = 0;
+                waitSaid[i] = false;
+                continue;
+            }
+            if (!waitFrom[i]) {
+                waitFrom[i] = now | 1;
+                waitSaid[i] = false;
+            }
+            waitBytes[i] = n;
+            if (!waitSaid[i] && now - waitFrom[i] > 1500 && watchLines++ < 80) {
+                waitSaid[i] = true;
+                const char *in = curOp;
+                if (in)
+                    hxlog::line("diag: watch fd %d has %d bytes waiting 1.5 s; the server is busy in %s fd %d for %u ms", fd, n, in, curFd,
+                                (unsigned)(now - curT0));
+                else
+                    hxlog::line("diag: watch fd %d has %d bytes waiting 1.5 s; the server is IDLE (%u ms since %s fd %d)", fd, n,
+                                (unsigned)(now - lastEnd), lastOp, lastFd);
+            }
+        }
+    }
+}
+
 void freeSess(void *c)
 {
+    watchDrop(((Sess *)c)->fd);
     lastOp = "free"; lastFd = ((Sess *)c)->fd; lastEnd = millis();
     Sess *s = (Sess *)c;
     mbedtls_ssl_free(&s->ssl);
@@ -439,6 +503,8 @@ bool begin(const char *host)
     mbedtls_ssl_conf_session_cache(&conf, &cache, mbedtls_ssl_cache_get, mbedtls_ssl_cache_set);
 #endif
     ok = true;
+    if (xTaskCreatePinnedToCore(watcher, "hx-tlswatch", 3072, nullptr, 1, nullptr, 1) != pdPASS) // TEST BUILD ONLY
+        hxlog::line("diag: watcher didn't start");
     hxlog::line("web page: HTTPS, fingerprint %.23s...", fp);
     return true;
 }
@@ -487,6 +553,7 @@ int onOpen(void *server, int fd)
     httpd_sess_set_recv_override(hd, fd, onRecv);
     httpd_sess_set_send_override(hd, fd, onSend);
     httpd_sess_set_pending_override(hd, fd, onPending);
+    watchAdd(fd);
     return ESP_OK;
 }
 
