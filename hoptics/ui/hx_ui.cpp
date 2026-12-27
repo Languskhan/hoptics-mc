@@ -4743,6 +4743,19 @@ void App::refocus(lv_obj_t *prefer)
 }
 
 // ================================================================= map
+// one packet on its way across the map
+struct MapFlight { // (hx_ui.h names it, for App::flightPlace)
+    int32_t lat[10], lon[10];
+    uint8_t n = 0;
+    uint32_t start = 0; // lv tick
+    lv_color_t color;
+    // its stops on the screen, worked out once per view (pan, zoom) instead of on every frame and strip
+    int32_t x[10], y[10];
+    double vx = 0, vy = 0;
+    int vz = -1, vw = 0, vh = 0;
+    bool on = false; // all its stops are on the map's plane
+};
+using Flight = MapFlight;
 namespace
 {
 // a link between two hops the mesh has used: learned from the paths of the packets heard
@@ -4753,13 +4766,6 @@ struct MapLink {
     uint32_t last = 0;  // lv tick
     int8_t snr4 = 0;    // last packet's SNR (links to this radio)
 };
-// one packet on its way across the map
-struct Flight {
-    int32_t lat[10], lon[10];
-    uint8_t n = 0;
-    uint32_t start = 0; // lv tick
-    lv_color_t color;
-};
 // a node a packet passed through recently (glow, "active" count)
 struct Hot {
     uint8_t key[6];
@@ -4769,7 +4775,7 @@ std::vector<MapLink> mapLinks;
 std::vector<Hot> mapHot;
 Flight flights[8];
 int flightNext = 0;
-constexpr uint32_t SEG_MS = 320, FADE_MS = 1400, RIPPLE_MS = 700;
+constexpr uint32_t SEG_MS = 320, FADE_MS = 1400;
 bool mapDragged = false;
 
 bool zeroKey(const uint8_t *k)
@@ -5019,12 +5025,28 @@ void App::buildMap(lv_obj_t *p)
             [](lv_timer_t *) {
                 if (self->tab != T_MAP || !self->awake || self->topOverlay() || !self->mapObj)
                     return;
-                uint32_t t = lv_tick_get();
-                for (auto &f : flights)
-                    if (f.n && t - f.start < (f.n - 1) * SEG_MS + FADE_MS) {
-                        lv_obj_invalidate(self->mapObj);
-                        return;
+                // only the part of the map the lines cover is drawn again (the rest of the map is left as it is), and a
+                // line that has just ended gets one more pass to wipe it. The whole map is redrawn when a packet
+                // arrives (where the flight is added), so names and glows that change with it are always current
+                const uint32_t t = lv_tick_get();
+                lv_area_t c, box = {INT32_MAX, INT32_MAX, INT32_MIN, INT32_MIN};
+                lv_obj_get_coords(self->mapObj, &c);
+                for (auto &f : flights) {
+                    if (!f.n || t - f.start >= (f.n - 1) * SEG_MS + FADE_MS + 1000 || !self->flightPlace(f))
+                        continue;
+                    for (int i = 0; i < f.n; i++) {
+                        box.x1 = std::min(box.x1, c.x1 + f.x[i]), box.x2 = std::max(box.x2, c.x1 + f.x[i]);
+                        box.y1 = std::min(box.y1, c.y1 + f.y[i]), box.y2 = std::max(box.y2, c.y1 + f.y[i]);
                     }
+                }
+                if (box.x1 > box.x2)
+                    return;
+                constexpr int32_t PAD = 12; // the line's width and the glow around a node it passes
+                box.x1 -= PAD, box.y1 -= PAD, box.x2 += PAD, box.y2 += PAD;
+                box.x1 = std::max(box.x1, c.x1), box.y1 = std::max(box.y1, c.y1);
+                box.x2 = std::min(box.x2, c.x2), box.y2 = std::min(box.y2, c.y2);
+                if (box.x1 <= box.x2 && box.y1 <= box.y2)
+                    lv_obj_invalidate_area(self->mapObj, &box);
             },
             33, nullptr);
 }
@@ -5049,6 +5071,20 @@ double worldToLat(double y, int z)
 }
 } // namespace
 
+// a flight's stops on the screen, worked out again only when the view has moved or zoomed. False: not on the map's plane
+bool App::flightPlace(Flight &f) const
+{
+    if (!mapObj)
+        return false;
+    const int32_t w = lv_obj_get_width(mapObj), h = lv_obj_get_height(mapObj);
+    if (f.vz != mapZ || f.vx != mapCX || f.vy != mapCY || f.vw != w || f.vh != h) {
+        f.vz = mapZ, f.vx = mapCX, f.vy = mapCY, f.vw = w, f.vh = h;
+        f.on = true;
+        for (int i = 0; i < f.n && f.on; i++)
+            f.on = mapXY(f.lat[i], f.lon[i], f.x[i], f.y[i]);
+    }
+    return f.on;
+}
 bool App::mapXY(int32_t lat, int32_t lon, int32_t &x, int32_t &y) const
 {
     if (!mapObj)
@@ -5452,45 +5488,50 @@ void App::mapDraw(lv_event_t *e)
         line(layer, ox + x1, oy + y1, ox + x2, oy + y2, l.n >= 20 ? 3 : l.n >= 5 ? 2 : 1, col, opa);
     }
 
-    // packets in flight: the route so far fades, the head is a bright comet, a ripple where it lands
+    // packets in flight: a line that draws itself along the route, hop by hop, then fades once it has arrived. A dark
+    // edge under a bright core keeps it clear on any street map or theme; a short white lead shows which way it goes.
+    // Plain lines only (no dots or rings): cheap to draw many times a second
+    auto stroke = [&](int32_t x1, int32_t y1, int32_t x2, int32_t y2, int32_t w, lv_color_t c, lv_opa_t o) {
+        lv_draw_line_dsc_t d;
+        lv_draw_line_dsc_init(&d);
+        d.p1.x = ox + x1, d.p1.y = oy + y1, d.p2.x = ox + x2, d.p2.y = oy + y2;
+        d.width = w, d.color = c, d.opa = o;
+        d.round_start = d.round_end = 1; // the legs join without gaps
+        lv_draw_line(layer, &d);
+    };
     for (auto &f : flights) {
         if (!f.n)
             continue;
-        uint32_t el = t - f.start, travel = (f.n - 1) * SEG_MS;
+        const uint32_t el = t - f.start, travel = (f.n - 1) * SEG_MS;
         if (el >= travel + FADE_MS) {
             f.n = 0;
             continue;
         }
-        int32_t px[10], py[10];
-        bool ok = true;
-        for (int i = 0; i < f.n && ok; i++)
-            ok = mapXY(f.lat[i], f.lon[i], px[i], py[i]);
-        if (!ok)
+        if (!flightPlace(f))
             continue;
-        uint32_t seg = std::min<uint32_t>(el / SEG_MS, f.n - 1);
-        for (uint32_t i = 0; i < seg && i + 1 < f.n; i++) {
-            uint32_t since = el - (i + 1) * SEG_MS; // ms since this leg was finished
-            lv_opa_t o = (lv_opa_t)(since >= FADE_MS ? 0 : 200 - 200 * since / FADE_MS);
-            if (o > 8)
-                line(layer, ox + px[i], oy + py[i], ox + px[i + 1], oy + py[i + 1], 2, f.color, o);
+        const uint32_t seg = std::min<uint32_t>(el / SEG_MS, f.n - 1); // the leg the head is on
+        const bool there = seg + 1 >= f.n;
+        const uint32_t since = there ? el - travel : 0;
+        const lv_opa_t o = (lv_opa_t)(255 - 255 * since / FADE_MS);
+        if (o < 12)
+            continue;
+        int32_t hx = f.x[seg], hy = f.y[seg]; // the head
+        if (!there) {
+            const int32_t fr = (int32_t)(el % SEG_MS) * 256 / (int32_t)SEG_MS;
+            hx += (f.x[seg + 1] - f.x[seg]) * fr / 256, hy += (f.y[seg + 1] - f.y[seg]) * fr / 256;
         }
-        if (seg + 1 < f.n) {
-            float fr = (el % SEG_MS) / (float)SEG_MS;
-            int32_t hx = px[seg] + (int32_t)((px[seg + 1] - px[seg]) * fr), hy = py[seg] + (int32_t)((py[seg + 1] - py[seg]) * fr);
-            // the tail: three steps back along the leg, fading
-            for (int k = 3; k >= 1; k--) {
-                float tf = std::max(0.0f, fr - 0.12f * k);
-                int32_t tx = px[seg] + (int32_t)((px[seg + 1] - px[seg]) * tf), ty = py[seg] + (int32_t)((py[seg + 1] - py[seg]) * tf);
-                line(layer, ox + tx, oy + ty, ox + hx, oy + hy, 2 + (3 - k), f.color, (lv_opa_t)(90 + 40 * (3 - k)));
-            }
-            line(layer, ox + px[seg], oy + py[seg], ox + hx, oy + hy, 2, f.color, LV_OPA_60);
-            dot(layer, ox + hx, oy + hy, 7, f.color, LV_OPA_30);
-            dot(layer, ox + hx, oy + hy, 3, lv_color_white(), LV_OPA_COVER);
-        } else {
-            uint32_t r = el - travel;
-            if (r < RIPPLE_MS)
-                ring(layer, ox + px[f.n - 1], oy + py[f.n - 1], 4 + (int32_t)(r * 18 / RIPPLE_MS), 2, f.color,
-                     (lv_opa_t)(220 - 220 * r / RIPPLE_MS));
+        const lv_color_t edge = lv_color_black();
+        for (int pass = 0; pass < 2; pass++) { // the dark edge under everything first, then the bright core
+            for (uint32_t i = 0; i < seg; i++)
+                pass ? stroke(f.x[i], f.y[i], f.x[i + 1], f.y[i + 1], 3, f.color, o)
+                     : stroke(f.x[i], f.y[i], f.x[i + 1], f.y[i + 1], 6, edge, (lv_opa_t)(o * 3 / 5));
+            if (!there)
+                pass ? stroke(f.x[seg], f.y[seg], hx, hy, 3, f.color, o)
+                     : stroke(f.x[seg], f.y[seg], hx, hy, 6, edge, (lv_opa_t)(o * 3 / 5));
+        }
+        if (!there) { // the lead: the last stretch before the head in white
+            const int32_t lx = hx - (hx - f.x[seg]) / 4, ly = hy - (hy - f.y[seg]) / 4;
+            stroke(lx, ly, hx, hy, 3, lv_color_white(), LV_OPA_COVER);
         }
     }
 
