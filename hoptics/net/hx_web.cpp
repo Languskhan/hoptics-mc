@@ -1285,7 +1285,7 @@ bool start(uint16_t port, const char *tlsHost)
     c.max_open_sockets = 7; // a browser opens up to 6 at once; fewer made it drop live requests (page flapping)
     c.lru_purge_enable = true;
     c.max_uri_handlers = 37; // 3 files, 28 API calls, the certificate, hx_tls's wait, 2 old page addresses, and room to spare
-    c.recv_wait_timeout = 10; // an update arrives over a slow link sometimes
+    c.recv_wait_timeout = 2; // TEST BUILD ONLY: was 10, to see whether the 10 s stalls follow it
     c.max_resp_headers = 12;
     c.core_id = secure ? 0 : tskNO_AFFINITY; // HTTPS: handshakes are heavy maths, kept off the core the screen and radio run on
     c.task_priority = tskIDLE_PRIORITY + 3;
