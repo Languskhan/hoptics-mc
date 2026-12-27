@@ -471,7 +471,8 @@ void UITask::onDiscoveredContact(ContactInfo &contact, bool is_new, uint8_t path
     if (is_new && contact.type >= ADV_TYPE_CHAT && contact.type <= ADV_TYPE_SENSOR) {
         if (nHeard >= MAX_HEARD)
             heardDrop(0); // the oldest
-        heard[nHeard++] = contact;
+        if (nHeard < MAX_HEARD) // always true after the drop; also lets cppcheck see the bound
+            heard[nHeard++] = contact;
     }
     contactsVer++;
     if (ready)
