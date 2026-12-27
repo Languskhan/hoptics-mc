@@ -4863,6 +4863,15 @@ void dot(lv_layer_t *layer, int32_t x, int32_t y, int32_t r, lv_color_t c, lv_op
 }
 void ring(lv_layer_t *layer, int32_t x, int32_t y, int32_t r, int32_t w, lv_color_t c, lv_opa_t opa)
 {
+    // LVGL draws the screen a strip at a time and works an arc out over every pixel of its box in the strip, even where
+    // the circle doesn't pass: a big range ring cost most of a map frame. Skip the strips it misses entirely (all of the
+    // strip outside the ring, or all of it inside the hole), with 2 px to spare for the smoothed edge
+    const lv_area_t &k = layer->_clip_area;
+    const int64_t nx = x < k.x1 ? k.x1 - x : x > k.x2 ? x - k.x2 : 0, ny = y < k.y1 ? k.y1 - y : y > k.y2 ? y - k.y2 : 0;
+    const int64_t fx = std::max<int64_t>(x - k.x1, k.x2 - x), fy = std::max<int64_t>(y - k.y1, k.y2 - y);
+    const int64_t out = (int64_t)r + 2, in = (int64_t)r - w - 2;
+    if (nx * nx + ny * ny > out * out || (in > 0 && fx * fx + fy * fy < in * in))
+        return;
     lv_draw_arc_dsc_t d;
     lv_draw_arc_dsc_init(&d);
     d.center.x = x;

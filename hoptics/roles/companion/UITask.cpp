@@ -1517,8 +1517,10 @@ void UITask::wifiStart(void)
     if (!hooked) { // why a join fails (shown in Settings, and on USB)
         hooked = true;
         WiFi.onEvent([](arduino_event_id_t, arduino_event_info_t info) {
+            const uint8_t was = wifiReason;
             wifiReason = info.wifi_sta_disconnected.reason;
-            hxlog::line("wifi dropped, reason %u, %d dBm", (unsigned)wifiReason, (int)info.wifi_sta_disconnected.rssi);
+            if (wifiReason != was) // once per reason: "not found" every 3 s filled the kept log and pushed out the rest
+                hxlog::line("wifi dropped, reason %u, %d dBm", (unsigned)wifiReason, (int)info.wifi_sta_disconnected.rssi);
         }, ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
         WiFi.onEvent([](arduino_event_id_t, arduino_event_info_t) { wifiReason = 0; }, ARDUINO_EVENT_WIFI_STA_GOT_IP);
     }
@@ -1665,8 +1667,10 @@ void UITask::wifiTick(void)
     const bool up = wifiOn && WiFi.status() == WL_CONNECTED;
     if (up != wifiWasUp) {
         wifiWasUp = up;
-        if (up)
+        if (up) {
             hxlog::line("wifi connected, %d dBm, heap %u", (int)WiFi.RSSI(), (unsigned)ESP.getFreeHeap()); // no addresses in the log
+            wifiRetryMs = 60000;
+        }
         wifiDownSince = ms;
     }
     if (up && !ntpStarted) {
@@ -1677,11 +1681,20 @@ void UITask::wifiTick(void)
         return;
     lastClockCheck = ms;
     webTick();
+    // the network isn't in range (out and about): the Wi-Fi library would look for it every 3 s for as long as it's away,
+    // keeping the radio busy next to Bluetooth and draining the battery. After 15 s of looking, rest until the slow retry
+    constexpr uint8_t NO_AP_FOUND = 201; // WIFI_REASON_NO_AP_FOUND
+    if (wifiOn && !up && wifiReason == NO_AP_FOUND && WiFi.getAutoReconnect() && ms - wifiDownSince > 15000) {
+        WiFi.setAutoReconnect(false);
+        hxlog::line("wifi: the network isn't in range, looking again in %lu s", (unsigned long)(wifiRetryMs / 1000));
+    }
     // the Wi-Fi library gives up after some failures (a refused password, even a passing one, when the router is busy):
-    // while it is on and not joined, start again each minute
-    if (wifiOn && !up && ms - wifiDownSince > 60000) {
+    // while it is on and not joined, start again each minute (each 1, 2, 4, 5 minutes while the network isn't in range)
+    if (wifiOn && !up && ms - wifiDownSince > wifiRetryMs) {
         wifiDownSince = ms;
-        hxlog::line("wifi not joined for a minute: trying again");
+        wifiRetryMs = wifiReason == NO_AP_FOUND ? std::min<uint32_t>(wifiRetryMs * 2, 300000) : 60000;
+        if (wifiReason != NO_AP_FOUND)
+            hxlog::line("wifi not joined for a minute: trying again");
         wifiStart();
     }
     const time_t sys = time(nullptr);

@@ -187,6 +187,7 @@ class UITask : public AbstractUITask, public hx::Model
     void wifiTick(void);
     bool wifiWasUp = false;
     uint32_t wifiDownSince = 0;
+    uint32_t wifiRetryMs = 60000; // the slow retry: 1 min, longer while the network isn't in range (up to 5)
     // GPS: some boards come with either of two GPS chips that talk at different speeds (T-Deck Plus: u-blox at 38400 or
     // Quectel L76K at 9600). When everything the GPS sends fails its checksum, the next speed is tried and the one that
     // works is kept ("gps_baud")
