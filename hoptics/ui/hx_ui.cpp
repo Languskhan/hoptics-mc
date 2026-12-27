@@ -2489,7 +2489,9 @@ void App::onMessage(const Message &raw)
         wake();
     // a sound for messages heard on the radio (not the internet feed's copies), as set under More > Sound
     const int tone = m.uiPref("snd", 1);
-    if (tone > 0 && !quiet && !msg.viaNet && (msg.conv.dm || m.uiPref("snd_all", 1)))
+    // snd_all: 0 direct messages only, 1 every message, 2 direct messages and mentions of this node
+    const int who = m.uiPref("snd_all", 1);
+    if (tone > 0 && !quiet && !msg.viaNet && (msg.conv.dm || who == 1 || (who == 2 && mentions(l.text, m.nodeName()))))
         m.playSound(tone, m.uiPref("vol", 60));
     if (visible) {
         addLine(c.lines.back());
@@ -3686,9 +3688,9 @@ void App::buildMore(lv_obj_t *p)
 
     if (m.hasSound()) {
         lv_obj_t *cv = card(moreSec[M_SCREEN], "SOUND");
-        static const int16_t SND[] = {0, 1, 2, 3}, SALL[] = {0, 1};
+        static const int16_t SND[] = {0, 1, 2, 3}, SALL[] = {0, 2, 1}; // stored values kept: 0 and 1 mean what they always did
         addSetting(cv, "ui:snd", LV_SYMBOL_BELL " Message sound", "Off\nChirp\nChime\nPing", SND, 4);
-        addSetting(cv, "ui:snd_all", "Play it for", "Direct messages only\nAll messages", SALL, 2,
+        addSetting(cv, "ui:snd_all", "Play it for", "Direct messages only\nDirect messages and mentions\nAll messages", SALL, 3,
                    "Messages from the internet feed stay quiet.");
         lv_obj_t *vr = fieldRow(cv, LV_SYMBOL_VOLUME_MAX " Volume");
         setVol = lv_slider_create(vr);
