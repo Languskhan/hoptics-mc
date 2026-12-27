@@ -461,6 +461,19 @@ void UITask::onChannelMessageRecv(mesh::Packet *pkt, ChannelDetails &ch, const c
 
 void UITask::onDiscoveredContact(ContactInfo &contact, bool is_new, uint8_t path_len, const uint8_t *path)
 {
+    // is_new: MeshCore didn't keep it (BaseChatMesh::onAdvertRecv); otherwise it's in the contacts now
+    int at = -1;
+    for (int i = 0; i < nHeard; i++)
+        if (heard[i].id.matches(contact.id))
+            at = i;
+    if (at >= 0)
+        heardDrop(at);
+    if (is_new && contact.type >= ADV_TYPE_CHAT && contact.type <= ADV_TYPE_SENSOR) {
+        if (nHeard >= MAX_HEARD)
+            heardDrop(0); // the oldest
+        if (nHeard < MAX_HEARD) // always true after the drop; also lets cppcheck see the bound
+            heard[nHeard++] = contact;
+    }
     contactsVer++;
     if (ready)
         app->onContactsChanged();
@@ -1002,9 +1015,69 @@ void toContact(const ContactInfo &c, hx::Contact &o)
 }
 } // namespace
 
-size_t UITask::contactCount() const { return (size_t)the_mesh.getNumContacts(); }
+void UITask::heardDrop(int i) const
+{
+    if (i < 0 || i >= nHeard)
+        return;
+    for (int j = i + 1; j < nHeard; j++)
+        heard[j - 1] = heard[j];
+    nHeard--;
+}
+// a heard node saved another way (the phone app) leaves the list: checked only when the contact count changes, as
+// contactCount() is called once per row by the screens
+void UITask::heardPrune() const
+{
+    const int n = the_mesh.getNumContacts();
+    if (n == heardAt)
+        return;
+    heardAt = n;
+    for (int i = nHeard - 1; i >= 0; i--)
+        if (the_mesh.lookupContactByPubKey(heard[i].id.pub_key, PUB_KEY_SIZE))
+            heardDrop(i);
+}
+size_t UITask::contactCount() const
+{
+    heardPrune();
+    return (size_t)the_mesh.getNumContacts() + (size_t)nHeard;
+}
+bool UITask::contactSaved(const uint8_t key[6]) const
+{
+    if (the_mesh.lookupContactByPubKey(key, 6))
+        return true;
+    for (int i = 0; i < nHeard; i++)
+        if (!memcmp(heard[i].id.pub_key, key, 6))
+            return false; // heard, not kept: Add contact
+    return true;
+}
+bool UITask::addContact(const uint8_t key[6])
+{
+    if (the_mesh.lookupContactByPubKey(key, 6))
+        return false;
+    for (int i = 0; i < nHeard; i++) {
+        if (memcmp(heard[i].id.pub_key, key, 6))
+            continue;
+        // MeshCore's own add (as the app's CMD_ADD_UPDATE_CONTACT does): a free slot, or the oldest if the list is
+        // full and "When the contact list is full" allows it; false when there's no room
+        if (!the_mesh.addContact(heard[i]))
+            return false;
+        heardDrop(i);
+        heardAt = -1;
+        the_mesh.dirty_contacts_expiry = the_mesh.futureMillis(5000); // saved with the next lazy contacts write
+        contactsVer++;
+        return true;
+    }
+    return false;
+}
 bool UITask::contactAt(size_t i, hx::Contact &out) const
 {
+    const size_t saved = (size_t)the_mesh.getNumContacts();
+    if (i >= saved) {
+        i -= saved;
+        if (i >= (size_t)nHeard)
+            return false;
+        toContact(heard[i], out);
+        return true;
+    }
     ContactInfo c;
     // slots 0..MAX_ANON_CONTACTS-1 are reserved blanks for anonymous requests
     if (!the_mesh.getContactByIdx(MAX_ANON_CONTACTS + i, c))
