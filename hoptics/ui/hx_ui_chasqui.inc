@@ -589,6 +589,8 @@ void App::openChq(void)
         closeChat();
     if (rm)
         closeRemote();
+    if (rc)
+        closeReach();
     chqOpen = true;
     chqDrawnVer = chq->version() - 1; // drawn afresh
     chqRender();

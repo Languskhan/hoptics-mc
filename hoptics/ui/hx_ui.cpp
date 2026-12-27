@@ -4637,8 +4637,14 @@ void App::selectTab(int t)
     lv_obj_add_flag(msgBox, LV_OBJ_FLAG_HIDDEN);
     if (chatOpen)
         closeChat();
-    if (rc) // Reach covers the whole screen: a tab key (Home, Chats, Map...) leaves it
+    // Reach, a repeater's Manage page and the Chasqui team page cover the whole screen: a tab key (Home, Chats, Map...)
+    // leaves them, as Back does, instead of changing the page hidden under them
+    if (rc)
         closeReach();
+    if (rm)
+        closeRemote();
+    if (chqOpen)
+        closeChq();
     if (!lv_obj_has_flag(nodeOv, LV_OBJ_FLAG_HIDDEN))
         lv_obj_add_flag(nodeOv, LV_OBJ_FLAG_HIDDEN);
     if (statOpen >= 0) {
