@@ -123,10 +123,13 @@ bool sendBody(const char *p, const char *end, int &channel, bool &room, uint8_t 
 // applied). hash: the path hash size, 0-2 (1, 2 or 3 bytes). feed: true or false, the node's own connection to the live
 // feed. feedServer: the CoreScope server's address, up to 95 plain characters with no spaces, quotes or backslashes, ""
 // to remove it (its shape is checked when it is applied); on its own or with feed only, so a refused address can't
-// leave half a change behind. A field given twice, or of the wrong kind: false
+// leave half a change behind. feedRegion: "SMF" or "SMF,RNO", only those regions' observers, "" for all (hx_region.h);
+// on its own, or with feedServer or feed. A field given twice, or of the wrong kind: false
 struct Settings {
     bool hasName = false, hasRadio = false, hasServer = false;
     char server[96] = "";
+    bool hasRegion = false;
+    char region[32] = ""; // hxregion::TEXT_MAX, tidied up
     char name[32] = "";
     float freq = 0, bw = 0;
     uint8_t sf = 0, cr = 0;
@@ -135,6 +138,11 @@ struct Settings {
     int8_t feed = -1; // -1: not given, 0 off, 1 on
 };
 bool settingsBody(const char *p, const char *end, Settings &out);
+// POST /api/reach: {"k":"<lookup>","a":"<its hash, key, codes or name>","d":<days 0-7>} (d may be left out). Only the
+// shape is checked here; hxreach::reachPath decides what each lookup may hold. False: not that, or one is too long
+bool reachBody(const char *p, const char *end, char *kind, size_t kn, char *arg, size_t an, int &days);
+// POST /api/trace: {"p":"<2 hex digits for each of 1-16 repeaters, there and back>"}. n: how many
+bool traceBody(const char *p, const char *end, uint8_t codes[16], int &n);
 // POST /api/advert: {"flood":true} (out to the whole mesh) or {"flood":false} (zero hop: only nodes in direct range).
 // False: not that shape, or flood given twice or not true/false
 bool advertBody(const char *p, const char *end, bool &flood);

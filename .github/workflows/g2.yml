@@ -17,10 +17,10 @@ name: Build Station G2 roles
 on:
   push:
     branches: [main]
-    paths: ['hoptics/**', 'patches/**', 'platformio.local.ini', 'MESHCORE_PIN', 'm7/**', 'tools/tx_cap.py', '.github/workflows/g2.yml']
+    paths: ['hoptics/**', 'patches/**', 'platformio.local.ini', 'MESHCORE_PIN', 'm7/**', 'tools/tx_cap.py', '.github/workflows/g2.yml', 'tools/cert_retry.py']
   pull_request:
     types: [opened, synchronize, reopened, labeled]
-    paths: ['.github/workflows/g2.yml', 'm7/**', 'hoptics/**', 'platformio.local.ini', 'tools/tx_cap.py']
+    paths: ['.github/workflows/g2.yml', 'tools/cert_retry.py', 'm7/**', 'hoptics/**', 'platformio.local.ini', 'tools/tx_cap.py']
   workflow_dispatch:
 
 permissions:
@@ -118,6 +118,9 @@ jobs:
         run: |
           python tools/tx_cap.py mc
           grep -q "MAX_LORA_TX_POWER=19" mc/variants/station_g2/platformio.ini || { echo "::error::the G2's TX limit isn't 19 any more: check it before building"; exit 1; }
+
+      - name: Certificate download that tries again (tools/cert_retry.py)
+        run: python tools/cert_retry.py mc
 
       - uses: actions/cache@v4
         with:

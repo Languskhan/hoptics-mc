@@ -34,6 +34,7 @@ As a package (.deb): put hoptics-zero.deb on the Zero, then in its folder
 Keys (the Cardputer Zero's printed legends)
   fn + F / X / Z / C   up, down, left, right       OK (Enter)   select / send
   ESC                  back                         TAB          next item
+  ESC held 3 seconds   close Hoptics, as ctrl+Q
   My position: More > Location > Pick my position on the map (or type it): the GPS won't change it, and a spot nearby
   keeps your exact one to yourself. Use the GPS again lets go of it. A Chasqui team still gets the real one.
   F / X / Z / C        on any map, without fn: move it up, down, left, right (hold to keep moving)
@@ -244,7 +245,7 @@ installer, which keeps your settings, data and the radio's identity. Hoptics res
 journalctl -u hoptics-update. A Zero installed before 0.11 needs this installer run once to get the updater.
 
 The home screen (the M5Stack launcher or Ground0)
-Hoptics is in the home screen's list of apps. ctrl+Q closes Hoptics and goes to the home screen; pick Hoptics there
+Hoptics is in the home screen's list of apps. ctrl+Q (or ESC held for 3 seconds) closes Hoptics and goes to the home screen; pick Hoptics there
 to come back. The radio keeps running either way, so the node stays on the mesh and the phone app stays connected.
 At boot Hoptics has the screen. To have the home screen at boot instead (Hoptics opens from it), run the installer
 with --boot launcher; --boot hoptics puts it back. Updates keep your choice.

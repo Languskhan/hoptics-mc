@@ -138,7 +138,8 @@ class App : public Ui
     std::string webSend(uint8_t channel, const char *text); // a channel message from the web page: JSON answer
     std::string webJoin(const char *name);                  // join a #channel from the web page: JSON answer
     // the node's name, radio and path hash size from the web page (nullptr / -1: unchanged), all or nothing
-    std::string webSettings(const char *name, const Radio *radio, int hash, int feed = -1, const char *feedServer = nullptr);
+    std::string webSettings(const char *name, const Radio *radio, int hash, int feed = -1, const char *feedServer = nullptr,
+                            const char *feedRegion = nullptr);
     // this node's advert from the web page: flood or zero hop, at most one flood a minute and one zero hop in 10 s
     std::string webAdvert(bool flood);
     bool isRoom(const ConvKey &k) const;                    // a direct chat with a room server
@@ -346,6 +347,49 @@ class App : public Ui
     void chqAnswer(bool yes);
     void chqMapDraw(lv_layer_t *layer, int32_t ox, int32_t oy);
     void chqSay(bool ok, const char *okText, const char *err);
+    // Reach (hx_ui_reach.inc): its page, made on open, and what this radio sent to the whole mesh with the copies it heard
+    // of each (the live list is too short to count them on a busy mesh)
+    struct Reach;
+    struct RcSent {
+        uint8_t hash[8] = {};
+        uint32_t t = 0; // 0: an empty place
+        PktType type = PktType::Other;
+        uint8_t heard = 0, nBy = 0;
+        hxr::Heard by[6]; // the routes of the copies
+    };
+    static constexpr int kRcSent = 12;
+    RcSent rcSent[kRcSent];
+    int rcSentAt = 0;
+    bool rcDirty = false;
+    Reach *rc = nullptr;
+    lv_obj_t *rcOv = nullptr, *rcTitle = nullptr, *rcTabs = nullptr, *rcBody = nullptr;
+    void buildReach(void);
+    void openReach(const RcSent *s = nullptr);
+    void closeReach(void);
+    bool rcBack(void);
+    void rcPacket(const Packet &pk);
+    const RcSent *rcSentFor(const Line &l, bool dm) const;
+    hxr::Place rcMe(void);
+    bool rcMineOpen(void) const;
+    void rcBuild(const uint8_t hash[8], hxr::Trip &t);
+    void rcOpen(const uint8_t hash[8], PktType type, uint32_t at);
+    void rcDraw(lv_event_t *e);
+    void rcCaption(void);
+    void rcPick(int by);
+    void rcRender(void);
+    void rcShow(int page);
+    lv_obj_t *rcViewPage(void);
+    void rcPacketsPage(void);
+    void rcTestPage(void);
+    void rcTestStart(void);
+    void rcTestTick(uint32_t t);
+    void rcHearsPage(void);
+    void rcTracePage(void);
+    void rcTraceSend(void);
+    void rcWay(size_t i); // a repeater picked for the route, or taken out again
+    bool rcView(void) const;
+    const char *rcVerdict(void) const;
+    void rcTick(uint32_t t);
     // keys on the menu (the rail in landscape, the tabs in portrait) instead of the page
     bool railFocus = false;
     // map: nodes at their positions, packets animated along their route, links learned from the paths
@@ -396,7 +440,7 @@ class App : public Ui
     // Wi-Fi and the street map (Settings)
     lv_obj_t *wfSwitch = nullptr, *wfStatus = nullptr, *wfList = nullptr, *wfSsid = nullptr, *wfPass = nullptr;
     lv_obj_t *mapTilesSw = nullptr, *mapSaved = nullptr;
-    lv_obj_t *feedSw = nullptr, *feedStatus = nullptr, *feedUrl = nullptr; // the live feed
+    lv_obj_t *feedSw = nullptr, *feedStatus = nullptr, *feedUrl = nullptr, *feedArea = nullptr; // the live feed
     lv_obj_t *webSw = nullptr, *webStatus = nullptr, *webPin = nullptr;     // the web page
     uint32_t pktSeq = 0, lineSeq = 0;
     void feedServerFromField(void);

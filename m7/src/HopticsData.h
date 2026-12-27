@@ -94,6 +94,15 @@ enum : uint8_t { ALERT_SILENT = 1, ALERT_DAILY = 2, ALERT_NEW = 4, ALERT_SPOT = 
 void spotCheck();
 void alertsBegin();
 void alertsTick();   // from the region task only
+// Reach's server lookups (HopticsReach.cpp): the page asks, the region task fetches, the page takes the reply once
+void reachBegin();
+uint32_t reachAsk(const char* kind, const char* arg, int days, char* err, size_t err_len);   // 0: not taken, reason in err
+int reachTake(uint32_t id, char** body, size_t* len, char* err, size_t err_len);   // 0 working, 1 done (free body), -1 failed
+void reachTick();    // from the region task only
+void regionWake();   // run the region task's next pass now
+// the region task's one connection to the region's server: GET base+path, kept open between requests (HopticsReach.cpp)
+bool regionGet(const char* base, const char* path, size_t cap, uint32_t wait_ms, char** out, size_t* len, char* err, size_t err_len);
+void regionClose();  // before anything else on that task opens a connection
 bool alertsWanted(uint8_t kind);
 void alert(uint8_t kind, const char* text);
 void alertName(char* dst, size_t n, const char* name);  // a node name made safe for Discord

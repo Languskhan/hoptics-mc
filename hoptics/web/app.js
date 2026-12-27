@@ -104,6 +104,41 @@ const API = DEMO ? DEMO.api : {
     const j = await r.json().catch(() => ({}));
     return r.ok ? { ok: true } : { ok: false, wait: j.wait || 0, error: j.error || "No answer (" + r.status + ")" };
   },
+  // Reach's lookups, on the server set for the live feed: the node asks it and hands its reply over (reach.js checks it)
+  async reach(k, a, d) {
+    let r;
+    for (let i = 0; ; i++) { // one at a time: another browser's may be running
+      r = await fetch("/api/reach", { method: "POST", headers: { "Content-Type": "application/json", "X-Hoptics": "1" }, body: JSON.stringify({ k, a, d: d || 0 }) });
+      if (r.status !== 429 || i > 9) break;
+      await new Promise((ok) => setTimeout(ok, 1500));
+    }
+    const why = async (x) => (await x.json().catch(() => ({}))).error || "No answer (" + x.status + ")";
+    if (!r.ok) throw new Error((await why(r)) + ".");
+    const id = (await r.json()).id;
+    for (const t0 = Date.now(); Date.now() - t0 < 100000;) {
+      await new Promise((ok) => setTimeout(ok, k === "links" ? 1200 : 400));
+      const g = await fetch("/api/reach?id=" + id, { cache: "no-store" });
+      if (g.status === 202) continue;
+      if (g.ok) try { return await g.json(); } catch (e) { throw new Error("Its reply wasn't understood."); }
+      const w = await why(g);
+      if (w === "not found") return null;
+      throw new Error(w + ".");
+    }
+    throw new Error("It took too long.");
+  },
+  async trace(codes) { // one trace packet there and back: { snr, back }, or null when none came back
+    const r = await fetch("/api/trace", { method: "POST", headers: { "Content-Type": "application/json", "X-Hoptics": "1" }, body: JSON.stringify({ p: codes.join("") }) });
+    if (!r.ok) throw new Error(((await r.json().catch(() => ({}))).error || "No answer (" + r.status + ")") + ".");
+    for (const t0 = Date.now(); Date.now() - t0 < 33000;) {
+      await new Promise((ok) => setTimeout(ok, 1500));
+      const g = await fetch("/api/trace", { cache: "no-store" });
+      if (!g.ok) continue;
+      const t = await g.json();
+      if (t.done) return { snr: t.snr, back: t.back };
+      if (!t.busy) break;
+    }
+    return null;
+  },
   update(file, progress) { return this.upload("/api/update", file, progress); },
   upload(url, file, progress) { // XHR: fetch has no upload progress
     return new Promise((done) => {
@@ -124,6 +159,7 @@ const S = {
   snap: null, chKeys: [], chKeySig: "", cv: 0, histEnd: 0, hist: null, lastUp: 0,
   packets: [], seenPk: new Map(), // newest first; seen: packet id -> entry (merges the internet's copies)
   rfSeq: 0, msgSeq: 0,
+  rfLog: [], // every packet the radio heard or sent, copies too, newest last (Reach counts the copies)
   msgs: [], seenMsg: new Map(), // id -> the message, so a sent one can take new counts
   nodes: new Map(), // 12-hex key -> {key, name, type, lat, lon, last, hops, contact, fav}
   observers: new Map(), // observer name -> {key, n}
@@ -132,13 +168,24 @@ const S = {
   beams: [], paused: false,
 };
 const me = () => (S.snap && S.snap.node) || {};
+HxCharts.setMiles(inMiles);
 const myPos = () => { const n = me(); return n.lat !== undefined && n.lat !== null ? { lat: n.lat, lon: n.lon } : null; };
-function nodeFor(prefix) { // a path hash (1-3 bytes) or a key prefix: the best known node it can be
+// a path hash (1-3 bytes) or a key prefix: the node it is, or the likeliest (a repeater before anything else, then the
+// nearest, then the latest heard) with guess set: certain only when 2 bytes or more fit one known node and no other
+function nodeFor(prefix) {
   if (!prefix) return null;
-  let best = null;
-  for (const n of S.nodes.values()) if (n.key.startsWith(prefix)) { if (!best || (n.type === 2 && best.type !== 2) || (n.lat !== undefined && best.lat === undefined) || (n.last || 0) > (best.last || 0)) best = n; }
-  return best;
+  const all = [...S.nodes.values()].filter((n) => n.key.startsWith(prefix)), rep = all.filter((n) => n.type === 2 || n.type === 3), l = rep.length ? rep : all;
+  if (!l.length) return null;
+  const at = myPos(), far = (n) => { const d = at && n.lat !== undefined && n.lat !== null ? distKm(at, n) : NaN; return Number.isFinite(d) ? d : 1e6; };
+  l.sort((a, b) => far(a) - far(b) || (b.last || 0) - (a.last || 0));
+  return prefix.length >= 4 && all.length === 1 ? l[0] : { ...l[0], guess: true };
 }
+function namePills(box) { // "@[Name]", the MeshCore apps' way to name someone, drawn as @Name (text only)
+  const w = document.createTreeWalker(box, NodeFilter.SHOW_TEXT), l = [];
+  while (w.nextNode()) if (/@\[[^\]\n]{1,40}\]/.test(w.currentNode.data) && !w.currentNode.parentNode.closest("a")) l.push(w.currentNode);
+  for (const t of l) t.replaceWith(...t.data.split(/(@\[[^\]\n]{1,40}\])/).filter(Boolean).map((p) => (/^@\[[^\]\n]{1,40}\]$/.test(p) ? el("span", "who", "@" + p.slice(2, -1)) : p)));
+}
+const hopName = (x) => { const n = nodeFor(x); return n && n.name ? n.name + (n.guess ? " ?" : "") : ""; };
 function upsertNode(key, patch) {
   key = key.slice(0, 12);
   let n = S.nodes.get(key);
@@ -204,7 +251,7 @@ function addMsg(m) {
 
 // a fresh snapshot from the node
 function takeSnapshot(d) {
-  if (d.up < S.lastUp) { S.cv = 0; S.rfSeq = 0; S.msgSeq = 0; S.histEnd = 0; } // the node restarted: its numbers did too
+  if (d.up < S.lastUp) { S.rfLog = []; S.cv = 0; S.rfSeq = 0; S.msgSeq = 0; S.histEnd = 0; } // the node restarted: its numbers did too
   S.lastUp = d.up || 0;
   if (d.hw) Object.assign(d.node, d.hw);
   if (d.cv !== undefined) S.cv = d.cv;
@@ -218,6 +265,7 @@ function takeSnapshot(d) {
   for (const r of (d.packets || []).slice().sort((a, b) => a.s - b.s)) {
     if (r.s <= S.rfSeq) continue;
     S.rfSeq = r.s;
+    if (r.id) { S.rfLog.push(r); if (S.rfLog.length > 800) S.rfLog.shift(); }
     addPacket({ id: r.id || "rf" + r.s, type: r.ty, flood: r.fl, path: r.p || [], hashSize: r.hs || 1, len: r.len, name: r.f, key: r.k, lat: r.lat, lon: r.lon, nodeType: r.nt },
       "rf", { t: r.t, rssi: r.rssi, snr: r.snr, mine: r.me, from: r.f, quiet: first });
   }
@@ -232,6 +280,16 @@ function takeSnapshot(d) {
 const Feed = {
   ws: null, url: "", backoff: 3000, timer: 0, sim: null, fails: 0, opened: false,
   want() { return store("feed") !== "0"; },
+  // the region filter set on the node: only its observers' packets count. The node reads which observers those are
+  // (the server's list is closed to other sites' pages); until it has, with its own feed on, nothing gets in here
+  region: "", allow: new Set(), obsRaw: "",
+  filter(f) {
+    this.region = (f && f.region) || "";
+    const raw = (this.region && f.obs) || "";
+    if (raw === this.obsRaw) return;
+    this.obsRaw = raw; this.allow = new Set(String(raw).toLowerCase().match(/[0-9a-f]{12}/g) || []);
+  },
+  allows(oid) { return !this.region || this.allow.has(oid.slice(0, 12).toLowerCase()); },
   start(url) {
     if (!this.want() || !url) { this.stop(); return; }
     if (this.url === url) return; // already on it: connected, waiting to retry, or refused
@@ -267,6 +325,7 @@ const Feed = {
     const p = decodePacket(unhex(raw));
     if (!p) return;
     const obs = String(pick(j, "observer_name") || "").slice(0, 32), oid = String(pick(j, "observer_id") || "");
+    if (!this.allows(oid)) return;
     if (obs && oid.length >= 12) { S.observers.set(obs, { key: oid.slice(0, 12).toLowerCase() }); upsertNode(oid, { observer: true }); }
     const snr = pick(j, "snr");
     S.feedCount++;
@@ -289,7 +348,8 @@ class SlippyMap {
     host.append(this.att);
     this.lat = this.o.lat; this.lon = this.o.lon; this.z = this.o.z; this.imgs = new Map();
     this.ptrs = new Map(); this.moved = false; this.anim = 0;
-    host.addEventListener("pointerdown", (e) => { host.setPointerCapture(e.pointerId); this.ptrs.set(e.pointerId, [e.clientX, e.clientY]); this.moved = false; this.pinch = null; });
+    const ctl = (e) => !!(e.target.closest && e.target.closest(".mapctl,.layers,.mapcard,.attrib,button,a,input")); // a press on these is theirs: capturing it would take their click
+    host.addEventListener("pointerdown", (e) => { if (ctl(e)) return; host.setPointerCapture(e.pointerId); this.ptrs.set(e.pointerId, [e.clientX, e.clientY]); this.moved = false; this.pinch = null; });
     host.addEventListener("pointermove", (e) => {
       if (!this.ptrs.has(e.pointerId)) { if (this.o.onHover) { const r = host.getBoundingClientRect(); this.o.onHover(e.clientX - r.left, e.clientY - r.top); } return; }
       const prev = this.ptrs.get(e.pointerId); this.ptrs.set(e.pointerId, [e.clientX, e.clientY]);
@@ -307,8 +367,8 @@ class SlippyMap {
       this.ptrs.delete(e.pointerId);
     };
     host.addEventListener("pointerup", up); host.addEventListener("pointercancel", (e) => this.ptrs.delete(e.pointerId));
-    host.addEventListener("wheel", (e) => { e.preventDefault(); const r = host.getBoundingClientRect(); this.zoomAt(e.deltaY < 0 ? 1 : -1, e.clientX - r.left, e.clientY - r.top); }, { passive: false });
-    host.addEventListener("dblclick", (e) => { const r = host.getBoundingClientRect(); this.zoomAt(1, e.clientX - r.left, e.clientY - r.top); });
+    host.addEventListener("wheel", (e) => { if (ctl(e)) return; e.preventDefault(); const r = host.getBoundingClientRect(); this.zoomAt(e.deltaY < 0 ? 1 : -1, e.clientX - r.left, e.clientY - r.top); }, { passive: false });
+    host.addEventListener("dblclick", (e) => { if (ctl(e)) return; const r = host.getBoundingClientRect(); this.zoomAt(1, e.clientX - r.left, e.clientY - r.top); });
     new ResizeObserver(() => this.render()).observe(host);
   }
   world(lat, lon, z = this.z) {
@@ -403,9 +463,10 @@ const ICON = {
   files: "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z",
   site: "M3 12h3l2-5 3 10 2-7 2 4h6M4 20h16",
   team: "M8 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm8 0a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM2 20c0-3 3-5 6-5s6 2 6 5m-2-4.6c1-.3 2-.4 4-.4 3 0 6 2 6 5",
+  reach: "M12 12h.01M8.5 15.5a5 5 0 0 1 0-7m7 0a5 5 0 0 1 0 7M5.6 18.4a9 9 0 0 1 0-12.8m12.8 0a9 9 0 0 1 0 12.8",
   manage: "M12 8a4 4 0 1 1 0 8 4 4 0 0 1 0-8zm0-6v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2",
 };
-const VIEWS = [["overview", "Overview"], ["live", "Live"], ["map", "Map"], ["messages", "Messages"], ["los", "Line of sight"], ["nodes", "Nodes"], ["manage", "Manage"], ["team", "Team"], ["device", "Device"], ["site", "Site check"], ["files", "Files"]];
+const VIEWS = [["overview", "Overview"], ["live", "Live"], ["map", "Map"], ["messages", "Messages"], ["reach", "Reach"], ["los", "Line of sight"], ["nodes", "Nodes"], ["manage", "Manage"], ["team", "Team"], ["device", "Device"], ["site", "Site check"], ["files", "Files"]];
 function svgIcon(d) {
   const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("fill", "none"); s.setAttribute("stroke", "currentColor"); s.setAttribute("stroke-width", "1.8"); s.setAttribute("stroke-linecap", "round"); s.setAttribute("stroke-linejoin", "round");
@@ -424,6 +485,7 @@ const UI = {
     if (location.hash !== "#" + v) history.replaceState(null, "", "#" + v);
     if (!this.built.has(v)) { this.built.add(v); V[v].build(); }
     if (v === "messages") S.unread.delete(this.chan);
+    if (V.reach.ui) V.reach.ui[v === "reach" ? "show" : "hide"]();
     this.render();
     if (v === "map" && this.map) this.map.render();
     HxScene.pause(v === "map"); // the map covers it: no drawing behind it
@@ -569,7 +631,7 @@ V.overview = {
     // busiest repeaters
     const rep = new Map();
     for (const p of lastHour()) for (const x of p.path) rep.set(x, (rep.get(x) || 0) + 1);
-    hbars(this.busy, [...rep.entries()].sort((a, b) => b[1] - a[1]).slice(0, 7).map(([x, v]) => { const n = nodeFor(x); return { n: n && n.name ? n.name : x.toUpperCase(), v, c: "--green", title: x }; }), "--green");
+    hbars(this.busy, [...rep.entries()].sort((a, b) => b[1] - a[1]).slice(0, 7).map(([x, v]) => { return { n: hopName(x) || x.toUpperCase(), v, c: "--green", title: x }; }), "--green");
     // noise 24 h
     const step = h.step || 300, end = h.end || now, nz = [], rs = [];
     (h.noise || []).forEach((v, i, a) => nz.push([end - (a.length - 1 - i) * step, v || null]));
@@ -642,7 +704,7 @@ V.live = {
       const td2 = el("td"); td2.append(who);
       const td3 = el("td"), hp = el("span", "hops");
       td3.append(el("span", "muted", (p.flood ? "flood " : "direct ") + p.path.length + " hop" + (p.path.length === 1 ? "" : "s") + " "));
-      for (const x of p.path.slice(0, 5)) { const n = nodeFor(x), s = el("span", "", n && n.name ? n.name.slice(0, 10) : x.toUpperCase()); s.title = x; hp.append(s); }
+      for (const x of p.path.slice(0, 5)) { const n = nodeFor(x), s = el("span", "", n && n.name ? n.name.slice(0, 10) + (n.guess ? " ?" : "") : x.toUpperCase()); s.title = x; hp.append(s); }
       if (p.path.length > 5) hp.append(el("span", "", "+" + (p.path.length - 5)));
       td3.append(hp);
       const td4 = el("td", "hide-s");
@@ -659,7 +721,7 @@ V.live = {
         const kv = el("div", "kvlist");
         const add = (k, v) => kv.append(el("span", "", k), el("span", "", v));
         add("Type", PT_NAME[p.type] || p.type); add("Size", p.len + " bytes"); add("Route", (p.flood ? "Flood" : "Direct") + ", " + p.hashSize + "-byte hop hashes");
-        add("Path", p.path.length ? p.path.map((x) => { const n = nodeFor(x); return x.toUpperCase() + (n && n.name ? " (" + n.name + ")" : ""); }).join(" → ") : "none");
+        add("Path", p.path.length ? p.path.map((x) => { const n = hopName(x); return x.toUpperCase() + (n ? " (" + n + ")" : ""); }).join(" → ") : "none");
         if (p.obs.size) add("Observers", [...p.obs].join(", "));
         if (p.lat !== undefined) add("Position", p.lat.toFixed(4) + ", " + p.lon.toFixed(4));
         box.append(kv); dd.append(box); dr.append(dd); this.tb.append(dr);
@@ -920,7 +982,7 @@ V.messages = {
         meta.append(rb);
       }
       if (!m.me && mentions(m.x, me().name)) { r.classList.add("mention"); meta.append(el("span", "tag at", "@ you")); }
-      const tx = el("div", "txt"); tx.append(HxRich.render(m.x)); // links open in a new tab; a picture link shows the picture
+      const tx = el("div", "txt"); tx.append(HxRich.render(m.x)); namePills(tx); // links open in a new tab; a picture link shows the picture
       bub.append(meta, tx);
       r.append(avatar(m.f, m.me ? me().name : m.f), bub); this.box.append(r);
     }
@@ -1547,6 +1609,20 @@ V.device = {
       this.srvDirty = false; toast(u ? "Server saved" : "Server removed"); setTimeout(() => location.reload(), 900);
     };
     sr.append(this.srv, smf, ss); net.append(sr);
+    // a server can cover many regions: only the observers in these ones. Kept on the node, for its feed and this page's
+    const rr = el("div"); rr.style.cssText = sr.style.cssText;
+    this.reg = el("input", "search"); this.reg.maxLength = 31; this.reg.placeholder = "Every region (or SMF, or SMF,RNO)"; this.reg.setAttribute("aria-label", "Only these regions"); this.reg.autocapitalize = "characters"; this.reg.spellcheck = false; this.reg.style.flex = "1 1 220px";
+    this.reg.oninput = () => { this.regDirty = true; };
+    const rs = el("button", "btn sm primary", "Save region"); rs.onclick = async () => {
+      const r = this.reg.value.toUpperCase().split(/[ ,]+/).filter(Boolean);
+      if (r.length > 8 || r.some((c) => !/^[A-Z0-9]{3}$/.test(c))) { toast("Regions are 3-letter codes, like SMF or SMF,RNO"); return; }
+      if (DEMO) { toast("Not in the demo"); return; }
+      rs.disabled = true; const a = await API.settings({ feedRegion: r.join(",") }); rs.disabled = false;
+      if (!a.ok) { toast("Not saved: " + a.error); return; }
+      // loaded again, so what other regions already sent leaves the page
+      this.regDirty = false; toast(r.length ? "Only " + r.join(", ") + " from now on" : "Every region"); setTimeout(() => location.reload(), 900);
+    };
+    rr.append(this.reg, rs); net.append(rr);
     const fw = card("Firmware update", "c6", el("span", "dim", "over Wi-Fi, on trial"));
     this.fwInfo = fw.appendChild(el("div", "kvlist"));
     const note = el("p", "muted", "Choose the file ending in .update.bin for this board. The node checks it, then asks on its own screen before installing, so someone has to be at the node to tap Install (on a bare Heltec board: to click its button twice). It then restarts into the update and keeps it after a healthy minute; if it doesn't start properly, the node goes back to the build it has now by itself.");
@@ -1723,7 +1799,7 @@ V.device = {
     this.load.set([{ name: "Screen", color: "--violet", data: xy(h.lvgl, (v) => v) }]);
     this.net.replaceChildren();
     const box = el("div", "kvlist");
-    for (const [k, v] of [["Server", (d.feed && d.feed.url) || "none set: enter your region's below"], ["In this browser", !Feed.want() || !(d.feed && d.feed.url) ? "off" : S.feedState === "refused" ? "refused: the server doesn't accept browsers from other sites (turn it on on the node itself below)" : S.feedState], ["Packets this visit", String(S.feedCount)], ["On the node itself", d.feed && d.feed.device ? (d.feed.error ? "on, not connected: " + d.feed.error : "on") : "off (saves the node's processor)"]]) box.append(el("span", "", k), el("span", "", v));
+    for (const [k, v] of [["Server", (d.feed && d.feed.url) || "none set: enter your region's below"], ["Region", !(d.feed && d.feed.region) ? "all the server has" : d.feed.region + (d.feed.obs ? ": " + d.feed.obs.length / 12 + " observers" : d.feed.device ? ": reading the observer list" : ": turn the feed on on the node, which reads who is in it. Until then nothing is shown")], ["In this browser", !Feed.want() || !(d.feed && d.feed.url) ? "off" : S.feedState === "refused" ? "refused: the server doesn't accept browsers from other sites (turn it on on the node itself below)" : S.feedState], ["Packets this visit", String(S.feedCount)], ["On the node itself", d.feed && d.feed.device ? (d.feed.error ? "on, not connected: " + d.feed.error : "on") : "off (saves the node's processor)"]]) box.append(el("span", "", k), el("span", "", v));
     this.net.append(el("p", "muted", "The page connects your browser to the CoreScope server itself, so the internet feed costs the node nothing. Channel messages are decoded here with the channels the node shares with this page."), box);
     this.net.firstChild.style.cssText = "margin:0 0 10px;font-size:12.5px";
     this.feedBtn.textContent = Feed.want() ? "Turn the internet feed off here" : "Turn the internet feed on here";
@@ -1731,6 +1807,7 @@ V.device = {
     this.net.append(this.feedBtn.parentNode);
     this.feedBtn.disabled = this.nodeFeedBtn.disabled = !(d.feed && d.feed.url);
     if (!this.srvDirty && document.activeElement !== this.srv) this.srv.value = (d.feed && d.feed.url) || "";
+    if (!this.regDirty && document.activeElement !== this.reg) this.reg.value = (d.feed && d.feed.region) || "";
     this.fwHow(n.slot === "Launcher");
     kv(this.fwInfo, [["Running", (n.fw || "-") + (n.built ? ", built " + n.built : "")], ["App slot", n.slot],
       ["State", n.trial === undefined ? "" : n.trial ? "on trial: kept after a healthy minute" : "kept"]]);
@@ -1890,6 +1967,25 @@ const SITE_HELP = [
     "This feature is being tested with the community. Its thresholds come from the SX1262 data sheet and published testing (CSRA's MeshCore noise-floor figures, RF Index filter sweeps), and they will be tuned from the test reports people send in: save one with the button above and post it in the Hoptics Discord. It is a guide to act on, not a lab measurement.",
   ]],
 ];
+// ------------------------------------------------------------------ Reach: where your packets go (reach.js, shared with the other dashboards)
+V.reach = {
+  ui: null,
+  build() {
+    const TY = ["REQ", "RESP", "TEXT", "ACK", "ADVERT", "GROUP", "GDATA", "ANON", "PATH", "TRACE", "MULTI", "CTRL"];
+    this.ui = HxReach.mount($("v-reach"), {
+      me: () => { const n = me(), p = myPos(); return { name: n.name, key: n.pub || n.key, lat: p ? p.lat : null, lon: p ? p.lon : null, sf: S.snap && S.snap.radio && S.snap.radio.sf }; },
+      nodes: () => [...S.nodes.values()].map((n) => ({ key: n.key, name: n.name, lat: n.lat, lon: n.lon, repeater: n.type === 2 || n.type === 3, heard: !!n.last })),
+      packets: () => S.rfLog.map((r) => ({ seq: r.s, at: r.t, tx: !!r.me, type: TY.indexOf(r.ty), flood: r.fl && r.ty !== "TRACE", snr: r.me ? null : r.snr, hash8: r.id.slice(0, 8), r })),
+      read: ({ r }) => ({ type: TY.indexOf(r.ty), flood: r.fl && r.ty !== "TRACE", path: r.fl && r.ty !== "TRACE" ? r.p.map((x) => x.toUpperCase()) : [], hash: r.id, cut: r.p.length < r.h }),
+      server: () => { const u = (S.snap && S.snap.feed && S.snap.feed.url) || ""; return u.replace(/^\w+:\/\//, "").replace(/\/.*$/, ""); },
+      setServer: async (h) => { const r = await API.settings({ feedServer: h }); if (!r.ok) throw new Error("Not saved: " + r.error); S.snap.feed = Object.assign({}, S.snap.feed, { url: h }); },
+      ask: (k, a, d) => API.reach(k, a, d),
+      advert: async () => { const r = await API.advert(true); if (!r.ok) throw new Error(r.error); },
+      trace: (c) => API.trace(c),
+    });
+  },
+  render() {},
+};
 // ------------------------------------------------------------------ Team: Chasqui, as on the radio's team page
 const CHQ_COL = ["--green", "--cyan", "--amber", "--red", "--muted", "--blue", "--blue", "--blue"], CHQ_MK = ["Rally point", "Hazard", "Water", "Medical", "Checkpoint", "Note"];
 V.team = {
@@ -2118,6 +2214,7 @@ const Poll = {
       takeSnapshot(d);
       S.polledAt = Date.now(); // (the Firmware update card waits for data fetched after its upload)
       if (first) showApp();
+      Feed.filter(d.feed); // before the feed starts, so nothing slips in unfiltered
       Feed.start(d.feed && d.feed.url); // no server set: stops
       UI.render();
     } catch (e) {

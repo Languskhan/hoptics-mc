@@ -1,6 +1,7 @@
 // libFuzzer: the web server's text helpers (hoptics/net/hx_parse) on random input, under ASan/UBSan. Everything here
 // reads what a browser or a backup file sends. Run: bash harness/fuzz/run.sh [seconds]
 #include "hx_parse.h"
+#include "hx_reachpath.h"
 #include "hx_text.h"
 #include "hx_litecmd.h"
 #include "hx_battery.h"
@@ -45,6 +46,18 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
         hxparse::sendBody(p, end, ch, room, key, t, sizeof(t), tooLong);
         bool fl = false;
         hxparse::advertBody(p, end, fl);
+        { // Reach: a lookup, the address it becomes, and a trace's route
+            char k[12], a[440], u[hxreach::kReachPath];
+            int d;
+            if (hxparse::reachBody(p, end, k, sizeof(k), a, sizeof(a), d) && hxreach::reachPath(k, a, d, u, sizeof(u)) && strncmp(u, "/api/", 5))
+                __builtin_trap();
+            hxreach::reachPath("find", p, 0, u, sizeof(u));
+            hxreach::reachPath("hops", p, 0, u, sizeof(u));
+            uint8_t c[16];
+            int n;
+            if (hxparse::traceBody(p, end, c, n) && (n < 1 || n > 16))
+                __builtin_trap();
+        }
         { // the Team tab's actions: what it takes is always in range and terminated
             uint8_t op; int num; char ct[64];
             if (hxparse::chqBody(p, end, op, num, ct, sizeof(ct)) && (op == hxparse::CHQ_NONE || op > hxparse::CHQ_REPEAT || num < 0 || num > 15 ||
@@ -62,7 +75,10 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
             for (const char *c = st.server; *c; c++) // it goes into the page's policy header and JSON: plain characters only
                 if ((unsigned char)*c <= 0x20 || (unsigned char)*c >= 0x7f || *c == '"' || *c == '\\')
                     __builtin_trap();
-            if (st.hash > 2 || (!st.hasName && !st.hasRadio && !st.hasServer && st.hash < 0 && st.feed < 0))
+            for (const char *c = st.region; *c; c++) // into JSON as it is
+                if (!((*c >= 'A' && *c <= 'Z') || (*c >= '0' && *c <= '9') || *c == ','))
+                    __builtin_trap();
+            if (st.hash > 2 || (!st.hasName && !st.hasRadio && !st.hasServer && !st.hasRegion && st.hash < 0 && st.feed < 0))
                 __builtin_trap();
         }
         hxparse::sendBody(p, end, ch, room, key, small, sizeof(small), tooLong);

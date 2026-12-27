@@ -41,7 +41,8 @@ const HxCharts = (() => {
     const p = (hi - lo) * pad;
     return [lo - p, hi + p];
   }
-  const kmText = (km) => (km == null ? "—" : km < 10 ? km.toFixed(1) + " km" : Math.round(km) + " km");
+  let miles = null; // a page that lets people pick miles says so with setMiles(() => true or false)
+  const kmText = (km) => (km == null ? "—" : miles && miles() ? (km * 0.621371).toFixed(km < 16 ? 1 : 0) + " mi" : km < 10 ? km.toFixed(1) + " km" : Math.round(km) + " km");
   const empty = (text) => h("div", { class: "hc-empty", text });
 
   // ---- floating tip shared by the charts
@@ -370,5 +371,5 @@ const HxCharts = (() => {
   style.id = "hx-charts-css"; style.textContent = CSS;
   (document.head || document.documentElement).append(style);
 
-  return { h, clear, num, col, timeChart, bars, ring, radar, heatmap, flow, honeycomb, linkScatter, styled, place, km, bearing };
+  return { setMiles: (f) => { miles = f; }, h, clear, num, col, timeChart, bars, ring, radar, heatmap, flow, honeycomb, linkScatter, styled, place, km, bearing };
 })();

@@ -2,8 +2,8 @@
 """Gzip m7/web/hoptics.html into a C header for the firmware (HX_PAGE_GZ, HX_PAGE_GZ_LEN), with Leaflet beside it
 (HX_LEAFLET_JS_GZ, HX_LEAFLET_CSS_GZ, from m7/web/vendor/leaflet), which the node serves at /hoptics/leaflet-1.9.4.js|css.
 
-The page's <script src="hx-shared.js"></script> line is replaced by the shared themes and charts
-(hoptics/web/themes.js and charts.js, also used by the Hoptics-MC companion page), inlined, so the
+The page's <script src="hx-shared.js"></script> line is replaced by the shared themes, charts and
+Reach page (hoptics/web/themes.js, charts.js and reach.js, also used by the Hoptics-MC companion page), inlined, so the
 node still serves one self-contained page. The CSP's script-src 'unsafe-inline' is then replaced by the SHA-256 of
 each inline script, so the browser runs only the page's own scripts: anything injected into the page won't run.
   make_page.py SRC.html DST.h          -> the C header
@@ -23,7 +23,7 @@ def page(src):
     html = pathlib.Path(src).read_text(encoding='utf-8')
     if html.count(MARK) != 1:
         sys.exit('make_page.py: expected exactly one %s in %s' % (MARK, src))
-    js = '\n'.join((ROOT / 'hoptics' / 'web' / f).read_text(encoding='utf-8') for f in ('themes.js', 'charts.js'))
+    js = '\n'.join((ROOT / 'hoptics' / 'web' / f).read_text(encoding='utf-8') for f in ('themes.js', 'charts.js', 'reach.js'))
     js = js.replace('</script', '<\\/script')
     html = html.replace(MARK, '<script>\n' + js + '\n</script>')
     return lock_scripts(html)

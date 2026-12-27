@@ -18,6 +18,7 @@
 #include <esp_random.h>
 #include "hx_hal.h"
 #include "hx_ui.h"
+#include "hx_reachnet.h"
 #ifdef HOPTICS_CITY
 #include "hx_city.h"
 #endif
@@ -102,6 +103,8 @@ class UITask : public AbstractUITask, public hx::Model
     hx::FeedStatus feed() const override;
     void setFeed(bool on) override;
     bool setFeedServer(const char *url) override; // "" removes it and turns the feed off
+    bool setFeedRegion(const char *r) override;   // only these regions' observers; "" for all
+    void feedRegion(char *r, size_t n) const;     // the saved ones
     void feedServer(char *url, size_t n) const;   // the saved server, "" when none is set
     bool webSupported() const override { return true; }
     hx::WebStatus web() const override;
@@ -144,11 +147,25 @@ class UITask : public AbstractUITask, public hx::Model
     // packet log hooks (patched MeshCore, see patches/meshcore.patch)
     void rxLog(float snr, float rssi, const uint8_t *raw, int len);
     void txLog(const uint8_t *raw, int len);
+    bool sendTrace(const uint8_t *codes, int n) override;
+    Trace trace() const override;
+#ifndef HOPTICS_LITE
+    bool reachSupported() const override { return true; }
+    bool reachPacket(const uint8_t hash[8]) override;
+    bool reachLinks() override;
+    const hxr::Result *reach() const override { return asker ? &asker->res : nullptr; }
+    void reachDrop() override;
+#endif
 
   private:
     NodePrefs *prefs = nullptr;
     SensorManager *sensors = nullptr;
     hx::App *app = nullptr;
+    // the trace that is out: matched by its two random numbers and its route (Mesh.cpp, PAYLOAD_TYPE_TRACE)
+    Trace trc;
+    hxreachnet::Asker *asker = nullptr; // Reach's questions to the server, made with the first (about 9 KB, in PSRAM)
+    uint32_t trcTag = 0, trcAuth = 0, trcAt = 0;
+    void traceBack(const uint8_t *raw, int len, float snr);
     bool ready = false;
     uint32_t contactsVer = 1;
     struct Pending {

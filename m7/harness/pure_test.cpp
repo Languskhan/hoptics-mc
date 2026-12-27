@@ -243,6 +243,64 @@ int main() {
     }
     hxp::dutyLimitPermille((float)(rng() % 2000000) / 1000.0f, (float)(rng() % 3000) / 10.0f);
   }
+  {  // Reach: only the known lookups, and nothing from the page reaches the address unchecked
+    char p[hxp::kReachPath];
+    const char* H = "8F31c02a77de41b9";
+    const std::string K(64, 'a');
+    CHECK(hxp::reachPath("packet", H, 0, p, sizeof(p)) && !strcmp(p, "/api/packets?hash=8F31c02a77de41b9&limit=1"));
+    CHECK(hxp::reachPath("traces", H, 0, p, sizeof(p)) && !strcmp(p, "/api/traces/8F31c02a77de41b9"));
+    CHECK(hxp::reachPath("links", K.c_str(), 3, p, sizeof(p)) && std::string(p) == "/api/nodes/" + K + "/reach?days=3");
+    CHECK(hxp::reachPath("adverts", K.c_str(), 0, p, sizeof(p)));
+    CHECK(hxp::reachPath("observers", "", 0, p, sizeof(p)));
+    CHECK(hxp::reachPath("hops", "A4,7C21,0A1b2C", 0, p, sizeof(p)) && !strcmp(p, "/api/resolve-hops?hops=A4,7C21,0A1b2C"));
+    CHECK(hxp::reachPath("find", "Bob's G2/../&x=1", 0, p, sizeof(p)) && !strcmp(p, "/api/nodes/search?q=Bob%27s%20G2%2F%2E%2E%2F%26x%3D1"));
+    for (const char* bad : {"", "8F31", "8F31c02a77de41b9a", "8F31c02a77de41bg", "../../../../../e", "8F31c02a77de41b?"}) CHECK(!hxp::reachPath("traces", bad, 0, p, sizeof(p)) && !p[0]);
+    for (const char* bad : {"", ",", "A4,", ",A4", "A", "A4A", "A4A4A4A4", "A4 ,B5", "A4,,B5", "A4&x"}) CHECK(!hxp::reachPath("hops", bad, 0, p, sizeof(p)) && !p[0]);
+    for (int d : {-1, 0, 8, 300}) CHECK(!hxp::reachPath("links", K.c_str(), d, p, sizeof(p)));
+    for (const char* bad : {"", "a", "a\nb", "a\x7f"}) CHECK(!hxp::reachPath("find", bad, 0, p, sizeof(p)));
+    CHECK(!hxp::reachPath("find", std::string(65, 'x').c_str(), 0, p, sizeof(p)));
+    CHECK(hxp::reachPath("find", std::string(64, '\xff').c_str(), 0, p, sizeof(p)));
+    CHECK(!hxp::reachPath("stats", "", 0, p, sizeof(p)) && !hxp::reachPath("", "", 0, p, sizeof(p)) && !hxp::reachPath("packet", H, 0, p, 100));
+    std::string many = "A1B2C3", more;
+    for (int i = 1; i < 60; i++) many += ",A1B2C3";
+    CHECK(hxp::reachPath("hops", many.c_str(), 0, p, sizeof(p)));
+    CHECK(!hxp::reachPath("hops", (many + ",A1").c_str(), 0, p, sizeof(p)));
+    const char* kinds[] = {"packet", "traces", "adverts", "observers", "links", "hops", "find"};
+    for (int it = 0; it < 200000; it++) {
+      std::string a(rng() % 90, ' ');
+      for (auto& ch : a) ch = "0123456789abcdefABCDEF,,%/?&.g\n\xc3"[rng() % 32];
+      if (hxp::reachPath(kinds[rng() % 7], a.c_str(), (int)(rng() % 10), p, sizeof(p)))
+        if (strncmp(p, "/api/", 5) || strlen(p) >= sizeof(p) || strpbrk(p, " \n#") || strstr(p, "..")) fails++;
+    }
+  }
+  {   // chunked bodies: any split, in place; then damaged ones, which must stay inside their buffer
+    const auto run = [&](const std::string& in, size_t step, std::string& got) {
+      hxp::Dechunk d;
+      got.clear();
+      for (size_t i = 0; i < in.size(); i += step) {
+        const size_t n = std::min(step, in.size() - i);
+        std::vector<uint8_t> b(in.begin() + i, in.begin() + i + n);
+        const size_t w = d.feed(b.data(), n, b.data());
+        if (w > n) { fails++; break; }
+        got.append((const char*)b.data(), w);
+      }
+      return d;
+    };
+    std::string g;
+    const std::string ok = "5\r\nhello\r\n1;x=y\r\n!\r\n00A\r\n0123456789\r\n0\r\nX-T: 1\r\n\r\n";
+    for (size_t s = 1; s <= ok.size(); s++) { const auto d = run(ok, s, g); CHECK(d.state == hxp::Dechunk::DONE && !d.over && g == "hello!0123456789"); }
+    CHECK(run("0\r\n\r\nHTTP/1.1", 99, g).over == 8 && g.empty());
+    CHECK(run("5\r\nhel", 99, g).state == hxp::Dechunk::DATA);
+    for (const char* bad : {"\r\n", "g\r\n", "-1\r\n", "5\nhello", "12345678\r\n", "2\r\nabc\r\n", "2\r\nab\n0", ";\r\n", " 5\r\n"}) CHECK(run(bad, 3, g).state == hxp::Dechunk::BAD);
+    CHECK(run("1;" + std::string(1100, 'x'), 64, g).state == hxp::Dechunk::BAD);
+    CHECK(run("0\r\n" + std::string(1100, 'x'), 64, g).state == hxp::Dechunk::BAD);
+    for (int it = 0; it < 100000; it++) {
+      std::string a = ok;
+      for (int k = 0; k < 3; k++) a[rng() % a.size()] = "0123fF\r\n;x \xff"[rng() % 12];
+      run(a, 1 + rng() % 20, g);
+      if (g.size() > a.size()) fails++;
+    }
+  }
   printf("pure_test: %d checks, %d failed\n", checks, fails);
   return fails ? 1 : 0;
 }

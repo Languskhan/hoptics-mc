@@ -2,6 +2,7 @@
 // The screens never touch MeshCore directly: each role (companion, repeater, room server, observer) implements
 // this interface, and the PC harness implements it with demo data. MIT licence, see LICENSE.
 #pragma once
+#include "hx_reach.h"
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -123,6 +124,8 @@ struct WifiStatus {
 struct FeedStatus {
     enum State : uint8_t { OFF, NO_WIFI, CONNECTING, LIVE, FAILED } state = OFF;
     char server[96] = {};
+    char region[32] = {};  // only these regions' observers ("SMF", "SMF,RNO"), "" for all
+    int observers = 0;     // how many that is, 0 until the server's list has been read
     uint32_t packets = 0;  // received since it was turned on
     uint32_t messages = 0; // channel messages it brought that the radio had not heard
     char error[64] = {};   // why it is not connected
@@ -194,6 +197,23 @@ class Model
     virtual uint32_t sendText(const ConvKey &to, const char *text) = 0; // returns an id for setDelivered(), 0 = failed
     virtual bool sendAdvert(bool flood) = 0;
     virtual bool resetPath(const uint8_t key[6]) = 0;
+    // one trace packet out along a route and back: the first key byte of each of n (1-16) repeaters on the way. False:
+    // one is still out, or it couldn't be sent. trace(): how the last one went
+    struct Trace {
+        bool busy = false, done = false;
+        uint8_t n = 0, codes[16] = {};
+        int8_t snr4[16] = {}, back4 = 0; // SNR * 4 as each repeater on the way heard it, then as this radio did
+    };
+    virtual bool sendTrace(const uint8_t *codes, int n) { (void)codes, (void)n; return false; }
+    virtual Trace trace() const { return Trace(); }
+
+    // Reach (hx_reach.h): where a packet went and who hears this node, from the live feed's server. One question at a time:
+    // false when none is set, or one is running. reach(): the last question and its answer so far
+    virtual bool reachSupported() const { return false; } // false: the screens have no Reach page (Zero has its own)
+    virtual bool reachPacket(const uint8_t hash[8]) { (void)hash; return false; }
+    virtual bool reachLinks() { return false; }
+    virtual const hxr::Result *reach() const { return nullptr; }
+    virtual void reachDrop() {}
 
     // settings
     virtual bool setNodeName(const char *name) = 0;
@@ -354,6 +374,7 @@ class Model
     virtual void webExtras(std::string &out, uint32_t histHave) const { (void)out, (void)histHave; }
     virtual void setFeed(bool on) { (void)on; }
     virtual bool setFeedServer(const char *url) { (void)url; return false; } // "" removes it; false: not an address it can use
+    virtual bool setFeedRegion(const char *r) { (void)r; return false; } // "SMF" or "SMF,RNO", "" for all; false: not that
     virtual int wifiScanResults(WifiNet *out, int max)
     {
         (void)out, (void)max;

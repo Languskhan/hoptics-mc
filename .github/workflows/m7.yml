@@ -4,9 +4,9 @@ name: Build Hoptics-MC M7
 on:
   push:
     branches: [main, beta, m7-stable]   # m7-stable publishes to m7-builds (Stable); main and beta to m7-beta (Beta)
-    paths: ['m7/**', 'hoptics/web/themes.js', 'hoptics/web/charts.js', '.github/workflows/m7.yml']
+    paths: ['m7/**', 'hoptics/web/themes.js', 'hoptics/web/charts.js', 'hoptics/web/reach.js', '.github/workflows/m7.yml', 'tools/cert_retry.py']
   pull_request:             # compile and test only: nothing is published from a pull request
-    paths: ['m7/**', 'hoptics/web/themes.js', 'hoptics/web/charts.js', '.github/workflows/m7.yml']
+    paths: ['m7/**', 'hoptics/web/themes.js', 'hoptics/web/charts.js', 'hoptics/web/reach.js', '.github/workflows/m7.yml', 'tools/cert_retry.py']
   workflow_dispatch:
 
 permissions:
@@ -19,6 +19,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Parser tests (ASan/UBSan)
         run: bash m7/harness/run.sh
+      - name: Reach page tests
+        run: node harness/web/reach_test.js
 
   build:
     name: ${{ matrix.env }}
@@ -54,6 +56,11 @@ jobs:
           for p in ../m7/patches/*.patch; do git apply --whitespace=nowarn "$p"; done
           cp ../m7/src/* src/helpers/esp32/
           python ../m7/tools/make_page.py ../m7/web/hoptics.html src/helpers/esp32/HopticsPage.h
+          # the build stops if its own single try at this file fails: fetch it first, with retries
+          mkdir -p ssl_certs && curl -fsSL --retry 6 --retry-all-errors --retry-delay 5 -o ssl_certs/cacert.pem https://curl.se/ca/cacert.pem || true
+
+      - name: Certificate download that tries again (tools/cert_retry.py)
+        run: python tools/cert_retry.py mc
 
       - uses: actions/cache@v4
         with:

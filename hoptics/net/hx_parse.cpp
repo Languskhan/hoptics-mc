@@ -1,5 +1,6 @@
 // Hoptics-MC text helpers (see hx_parse.h). MIT licence.
 #include "hx_parse.h"
+#include "hx_region.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -470,11 +471,19 @@ bool settingsBody(const char *p, const char *end, Settings &out)
             out.hasServer = true;
             for (const char *c = out.server; *c; c++)
                 bad |= (unsigned char)*c <= 0x20 || (unsigned char)*c >= 0x7f || *c == '"' || *c == '\\';
+        } else if (is(k, "feedRegion")) {
+            char typed[64] = "";
+            static_assert(sizeof(out.region) == hxregion::TEXT_MAX, "a region list must fit");
+            if (out.hasRegion || v.kind != 's' || (v.n && !text(v, typed, sizeof(typed))) || !hxregion::clean(typed, out.region)) {
+                bad = true;
+                return;
+            }
+            out.hasRegion = true;
         }
     });
-    if (out.hasServer && (out.hasName || out.hasRadio || out.hash >= 0))
+    if ((out.hasServer || out.hasRegion) && (out.hasName || out.hasRadio || out.hash >= 0))
         bad = true;
-    if (!parsed || bad || (!out.hasName && !out.hasRadio && !out.hasServer && out.hash < 0 && out.feed < 0)) {
+    if (!parsed || bad || (!out.hasName && !out.hasRadio && !out.hasServer && !out.hasRegion && out.hash < 0 && out.feed < 0)) {
         out = Settings();
         return false;
     }
@@ -529,6 +538,51 @@ bool advertBody(const char *p, const char *end, bool &flood)
     });
     if (!parsed || bad || seen != 1) {
         flood = false;
+        return false;
+    }
+    return true;
+}
+
+bool reachBody(const char *p, const char *end, char *kind, size_t kn, char *arg, size_t an, int &days)
+{
+    int k1 = 0, a1 = 0, d1 = 0;
+    bool bad = false;
+    days = 0;
+    kind[0] = arg[0] = 0;
+    const bool parsed = object(p, end, [&](const Value &k, const Value &v) {
+        if (is(k, "k"))
+            bad = bad || k1++ || !text(v, kind, kn);
+        else if (is(k, "a"))
+            bad = bad || a1++ || !text(v, arg, an);
+        else if (is(k, "d")) {
+            const long d = integer(v, 0, 7, -1);
+            bad = bad || d1++ || d < 0;
+            days = d < 0 ? 0 : (int)d;
+        }
+    });
+    if (!parsed || bad || k1 != 1 || a1 != 1) {
+        kind[0] = arg[0] = 0;
+        days = 0;
+        return false;
+    }
+    return true;
+}
+
+bool traceBody(const char *p, const char *end, uint8_t codes[16], int &n)
+{
+    int seen = 0;
+    bool bad = false;
+    n = 0;
+    const bool parsed = object(p, end, [&](const Value &k, const Value &v) {
+        if (!is(k, "p"))
+            return;
+        if (seen++ || v.kind != 's' || !v.n || v.n > 32 || v.n % 2 || !hex(v, codes, v.n / 2))
+            bad = true;
+        else
+            n = (int)(v.n / 2);
+    });
+    if (!parsed || bad || seen != 1) {
+        n = 0;
         return false;
     }
     return true;

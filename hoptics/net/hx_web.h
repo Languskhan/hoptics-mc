@@ -14,8 +14,9 @@ namespace hxweb
 struct Query {
     // SITE: the site check; REMOTE: an action on a repeater / room server being managed (action, key, text: its
     // password or command); REMOTE_STATE: where that stands
+    // TRACE: one trace packet along a route; TRACE_STATE: how it went
     // CHQ: the Team tab's picture; CHQ_DO: one of its actions (op, num and text, as hxparse::chqBody reads them)
-    enum Kind : uint8_t { NONE, STATE, LOG, SEND, JOIN, BACKUP, RESTORE, SITE, SITE_RUN, REMOTE, REMOTE_STATE, NODE_SET, ADVERT, CHQ, CHQ_DO } kind = NONE;
+    enum Kind : uint8_t { NONE, STATE, LOG, SEND, JOIN, BACKUP, RESTORE, SITE, SITE_RUN, REMOTE, REMOTE_STATE, NODE_SET, ADVERT, CHQ, CHQ_DO, TRACE, TRACE_STATE } kind = NONE;
     uint8_t op = 0; // CHQ_DO
     int num = 0;    // CHQ_DO
     enum Action : uint8_t { A_NONE, A_LOGIN, A_STATUS, A_NEIGH, A_ACL, A_TELEM, A_CMD, A_CLOSE };
@@ -41,6 +42,9 @@ struct Query {
     int8_t tx = 0, hash = -1;
     int8_t feed = -1;   // NODE_SET: the node's own live feed (-1: unchanged, 0 off, 1 on)
     bool hasServer = false; // NODE_SET: the feed's server is in text ("" removes it); never with hasName
+    bool hasRegion = false; // NODE_SET: the feed's region filter is in region ("" for all)
+    char region[32] = "";
+    uint8_t codes[16] = {}; // TRACE: the first key byte of each repeater on the way, there and back (num of them)
     bool flood = false; // ADVERT: to the whole mesh (true) or zero hop
 };
 
