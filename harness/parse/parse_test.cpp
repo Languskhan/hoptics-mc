@@ -589,6 +589,31 @@ int main()
         OK(!strcmp(b, "\xEF\xBF\xBD"));
         hxtext::cleanInto("anything", 100, b, 1, false);
         OK(b[0] == 0);
+        { // drawable: a name as a font can draw it (the Reach map's boxes)
+            auto latin = [](uint32_t c) { return c < 0x180; };                              // like the 10 px font
+            auto emoji = [](uint32_t c) { return c < 0x180 || (c >= 0x1F300 && c <= 0x1FAFF) || c == 0xFE0F; }; // 12 px
+            const char *nz = "\xC6\x9D\xF0\x9D\x92\x9B\xF0\x9D\x9F\x9E\xE1\xB4\x8B \xC2\xB7 \xF0\x9F\xAA\xB4"; // Ɲ𝒛𝟞ᴋ · 🪴
+            OK(hxtext::drawable(nz, latin) == "Nz6K");                          // the plant dropped, then the dot left over
+            OK(hxtext::drawable(nz, emoji) == "Nz6K \xC2\xB7 \xF0\x9F\xAA\xB4");
+            OK(hxtext::drawable("\xF0\x9F\x97\x9D\xEF\xB8\x8F Key", latin) == "Key");  // 🗝️: the emoji and its selector
+            OK(hxtext::drawable("\xF0\x9F\x97\x9D\xEF\xB8\x8F Key", emoji) == "\xF0\x9F\x97\x9D\xEF\xB8\x8F Key");
+            OK(hxtext::drawable("\xF0\x9D\x90\x81\xF0\x9D\x90\x8B\xF0\x9D\x90\x94\xF0\x9D\x90\x85\xF0\x9D\x90\x85\xF0\x9D\x90\x92", latin) == "BLUFFS");
+            OK(hxtext::drawable("\xEF\xBC\xB3\xEF\xBC\xAD\xEF\xBC\xA6 \xE2\x93\x87\xF0\x9F\x85\xB4\xF0\x9F\x84\xBF", latin) == "SMF REP"); // full width, then Ⓡ, 🅴 and 🄿
+            OK(hxtext::drawable("caf\xC3\xA9  \xE4\xB8\xAD\xE6\x96\x87", latin) == "caf\xC3\xA9");  // kept, spaces, CJK dropped
+            OK(hxtext::drawable("\xF0\x9F\x90\xB3\xF0\x9F\x90\xB3", latin).empty());  // nothing left: the caller shows a code
+            OK(hxtext::drawable("- X -", latin) == "X" && hxtext::drawable("\xC2\xB7", latin).empty());
+            OK(hxtext::drawable("a\xC0\xAF" "b\xED\xA0\x80" "c\xF4\x90\x80\x80" "d\xF0\x9F", latin) == "abcd"); // malformed bytes go
+            OK(hxtext::drawable(nullptr, latin).empty() && hxtext::drawable("a\tb\x7f", latin) == "ab");
+            for (uint32_t c = 0x80; c < 0x110000; c++) { // every character it makes plain is printable ASCII
+                const uint32_t a = hxtext::plainOf(c);
+                OK(!a || (a > 0x20 && a < 0x7F));
+            }
+            for (int x = 0; x < 256; x++) // short hostile inputs come out well-formed
+                for (int y = 0; y < 256; y++) {
+                    const char s3[4] = {(char)x, (char)y, (char)0x80, 0};
+                    OK(wf(hxtext::drawable(s3, latin)) && wf(hxtext::drawable(s3, emoji)));
+                }
+        }
         // every 1- and 2-byte input, and 3-byte ones from a spread of leads, come out well-formed
         for (int x = 0; x < 256; x++)
             for (int y = 0; y < 256; y++) {
