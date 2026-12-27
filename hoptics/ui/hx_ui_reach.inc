@@ -12,6 +12,7 @@ struct App::Reach {
     int page = P_PACKETS;
     // a packet open on the map
     bool view = false;
+    bool direct = false; // opened straight onto this packet (a message's "Where it went"): Back leaves Reach
     uint8_t hash[8] = {};
     PktType type = PktType::Other;
     uint32_t at = 0;
@@ -205,8 +206,11 @@ void App::openReach(const RcSent *s)
 {
     if (!rcOv)
         return;
-    if (chatOpen)
+    rcFromChat = chatOpen;
+    if (chatOpen) {
+        rcChat = chatKey;
         closeChat();
+    }
     if (!rc) {
         rc = new Reach;
         std::string d;
@@ -214,8 +218,10 @@ void App::openReach(const RcSent *s)
         if (m.loadData("reach_test", d) && d.size() < 80 && sscanf(d.c_str(), "%d %d %d %d %d %d", &v, &a, &b, &c, &km, &asked) == 6 && v == 1)
             rc->last[0] = a, rc->last[1] = b, rc->last[2] = c, rc->last[3] = km, rc->last[4] = asked, rc->haveLast = true;
     }
-    if (s)
+    if (s) {
         rcOpen(s->hash, s->type, s->t);
+        rc->direct = rc->view;
+    }
     lv_obj_remove_flag(rcOv, LV_OBJ_FLAG_HIDDEN);
     lv_obj_move_foreground(rcOv);
     lv_obj_move_foreground(toastBox);
@@ -233,12 +239,13 @@ void App::closeReach(void)
     lv_obj_clean(rcTabs);
     delete rc;
     rc = nullptr;
+    rcFromChat = false;
     refocus();
 }
 
 bool App::rcBack(void) // a packet's map goes back to the list; false: close
 {
-    if (!rc || !rc->view)
+    if (!rc || !rc->view || rc->direct)
         return false;
     rc->view = false;
     m.reachDrop();

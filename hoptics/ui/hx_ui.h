@@ -352,6 +352,8 @@ class App : public Ui
     int rcSentAt = 0;
     bool rcDirty = false;
     Reach *rc = nullptr;
+    ConvKey rcChat;          // the conversation Reach was opened from ("Where it went"): Back returns to it
+    bool rcFromChat = false;
     lv_obj_t *rcOv = nullptr, *rcTitle = nullptr, *rcTabs = nullptr, *rcBody = nullptr;
     void buildReach(void);
     void openReach(const RcSent *s = nullptr);

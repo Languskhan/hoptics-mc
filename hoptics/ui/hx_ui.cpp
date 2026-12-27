@@ -4637,6 +4637,8 @@ void App::selectTab(int t)
     lv_obj_add_flag(msgBox, LV_OBJ_FLAG_HIDDEN);
     if (chatOpen)
         closeChat();
+    if (rc) // Reach covers the whole screen: a tab key (Home, Chats, Map...) leaves it
+        closeReach();
     if (!lv_obj_has_flag(nodeOv, LV_OBJ_FLAG_HIDDEN))
         lv_obj_add_flag(nodeOv, LV_OBJ_FLAG_HIDDEN);
     if (statOpen >= 0) {
@@ -6210,8 +6212,13 @@ void App::goBack(void)
     else if (chatOpen)
         closeChat();
     else if (rc) {
-        if (!rcBack())
+        if (!rcBack()) {
+            const bool toChat = rcFromChat;
+            const ConvKey k = rcChat;
             closeReach();
+            if (toChat)
+                openChat(k); // back where "Where it went" was tapped
+        }
     } else if (rm)
         closeRemote();
     else if (chqOv && topOverlay() == chqOv)
