@@ -57,7 +57,7 @@ class Fake : public hx::Model
                  {"Citrus Ridge Rptr", hx::NodeType::Repeater, 1, 300, 38.62, -121.30},
                  {"Hilltop Base", hx::NodeType::Chat, 0, 90, 38.58, -121.44},
                  {"Auburn W6EK", hx::NodeType::Repeater, 2, 1200, 38.90, -121.07},
-                 {"SacMesh Room", hx::NodeType::Room, 1, 2400, 0, 0},
+                 {"Valley Room", hx::NodeType::Room, 1, 2400, 0, 0},
                  {"Trail Tracker", hx::NodeType::Chat, 3, 600, 38.75, -121.10},
                  {"Weather Stn", hx::NodeType::Sensor, 1, 5000, 38.66, -121.20},
                  {"Dennis Mobile", hx::NodeType::Chat, -1, 9000, 0, 0},
@@ -294,7 +294,7 @@ class Fake : public hx::Model
     }
     // the live feed: on, connected
     bool feedOn = true;
-    std::string feedSrv = "scope.sacmesh.org", feedReg = "SMF";
+    std::string feedSrv = "corescope.example", feedReg = "DEMO";
     bool feedSupported() const override { return true; }
     hx::FeedStatus feed() const override
     {
