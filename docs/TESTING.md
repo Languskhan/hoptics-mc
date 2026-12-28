@@ -197,7 +197,11 @@ where to download one, are in [Map packs](MAPPACKS.md). In short:
 1. **Get a pack** for your area from <https://download.tiles.coalition.space/bundles> (a US state is a few hundred
    MB and goes to street level).
 2. **Put it on a FAT32 card** as `/<name>.pmtiles`, or at `/maps/<name>/<name>.pmtiles` as the bundles ship it.
-   Cards over 32 GB are usually exFAT and must be formatted FAT32 first. Radio off while you swap the card.
+   Cards over 32 GB are usually exFAT and must be formatted FAT32 first.
+   - **T-Deck Plus, V4-R8 Kit V2:** radio off, card out, copy it across, card back in. Any size.
+   - **ThinkNode M9:** the card is built in, so upload it on the web page's **Files** tab over Wi-Fi. Start with a
+     small pack (tens of MB): the card bus tops out at 4 MHz, so a state-sized one takes a long time.
+   - **Cardputer Zero:** copy it into `/var/lib/hoptics-zero/tiles/` on its card.
 3. **Start the radio and open the map.** Above the scale bar it should name the pack and its zoom levels, e.g.
    `alabama  z0-15`.
 
@@ -210,6 +214,8 @@ Worth trying, and worth reporting either way:
   freely again.
 - **How long a pack takes to start up**, and whether panning feels slower than the old folder tiles.
 - **A big pack** (several hundred MB and up) on a slow card: does the map stutter?
+- **On the M9**, how long a pack of a known size takes to upload on the Files tab — that number is worth having,
+  since nobody has measured it yet and it decides what size to tell people to use.
 - **Anything odd in the log** when the pack is opened.
 
 If a pack will not load, the same line turns amber and says why in a few words; the log has the longer version.
@@ -249,4 +255,5 @@ What the lines mean:
 - Map packs: one at a time. With more than one `.pmtiles` on the card, the first found is used.
 - microSD cards: FAT32 only (this Arduino core has no exFAT: format cards over 32 GB as FAT32). The card runs at
   4 MHz for now (the V4-R8 kit's card only read reliably that slowly), so big uploads take a while. Put a card in
-  or take it out with the radio off. The Heltec V4 Expansion Kit has no card slot.
+  or take it out with the radio off; the ThinkNode M9's card is built in, so files go on it over Wi-Fi
+  (web page, Files tab). The Heltec V4 Expansion Kit has no card slot.

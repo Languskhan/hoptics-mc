@@ -10,14 +10,18 @@ are out.
 
 **Status: beta.** Please report problems in the Hoptics Discord.
 
-| | Needs |
-|---|---|
-| Boards | any Hoptics-MC board with a microSD card slot: T-Deck Plus, ThinkNode M9, Heltec V4-R8 TFT kit |
-| Card | FAT32, any size |
-| Cardputer Zero | yes, in the folder it reads tiles from; no card needed |
+| Board | Card | How a pack gets on it |
+|---|---|---|
+| T-Deck Plus | removable | card reader on a computer |
+| Heltec V4-R8 Kit V2 | removable | card reader on a computer |
+| ThinkNode M9 | **built in** | the web page's **Files** tab, over Wi-Fi |
+| Cardputer Zero | removable | card reader, into its tiles folder |
 
-The bare Heltec boards, the RC32 and the Station G2 have no card slot, so no packs. They still fetch and keep
-tiles over Wi-Fi as before.
+The card must be **FAT32**, any size. The bare Heltec boards, the RC32 and the Station G2 have no card, so no
+packs; they still fetch and keep tiles over Wi-Fi as before.
+
+Which route you have decides how big a pack is sensible, so it is worth reading the next section before you
+download one.
 
 ## Getting a pack
 
@@ -30,8 +34,10 @@ monthly, for US states, Canada, Europe and the whole world.
 - **Your own area:** <https://download.tiles.coalition.space> — draw a box on the map, choose how far in you want
   to go, and it builds the file.
 
-Pick the zoom range with your card in mind. Each level closer in is roughly four times the size of the one before,
-so "the whole US at street level" is tens of gigabytes while one state is a few hundred megabytes.
+Pick the zoom range with your card, and your way of loading it, in mind. Each level closer in is roughly four
+times the size of the one before, so "the whole US at street level" is tens of gigabytes while one state is a few
+hundred megabytes and one county at street level is tens of megabytes. On a board whose card is built in, that
+difference is the difference between minutes and an afternoon.
 
 > ℹ️ Please don't bulk-download tiles from OpenStreetMap's own servers to build a pack. Their terms forbid it, and
 > it is the reason Hoptics only ever fetches the tiles for the view you are looking at. The links above serve
@@ -43,7 +49,7 @@ The card must be **FAT32**. Cards over 32 GB are usually sold formatted exFAT, w
 those as FAT32 first. (Windows hides FAT32 for large cards in the normal format dialog; a tool such as
 `Rufus`, or `mkfs.vfat -F 32` on Linux, will do it.)
 
-Then put the file in any one of these places:
+The file goes in any one of these places, under any name ending in `.pmtiles`:
 
 ```
 /alabama.pmtiles                       <- simplest: straight on the card
@@ -51,10 +57,41 @@ Then put the file in any one of these places:
 /maps/alabama/alabama.pmtiles          <- how the ready-made bundles are laid out
 ```
 
-Any file name works, as long as it ends in `.pmtiles`. Put the card in and restart the radio.
-
 **One pack at a time.** If there is more than one `.pmtiles` on the card, Hoptics uses the first it finds. Keep
-the one you want and move the rest off the card.
+the one you want and move the rest off.
+
+### A removable card: T-Deck Plus, Heltec V4-R8 Kit V2
+
+Switch the radio off, take the card out, copy the file across on a computer, put it back, switch on. Any size of
+pack is fine this way, because the copying happens at the card reader's speed and not the radio's.
+
+### A built-in card: ThinkNode M9
+
+The M9's card cannot come out, so the pack goes over Wi-Fi: the radio's web page, **Files** tab, **Upload**, into
+the top folder or into `maps/`. Then restart the radio.
+
+⚠️ **Size the pack for this.** The card bus runs at 4 MHz at best, which is an absolute ceiling of about
+500 KB a second before HTTPS and the radio's own work are taken off it — so the real rate is lower, and a
+state-sized pack of a few hundred MB is a long sit. A box drawn round the area you actually travel, at the zoom
+you actually need, is usually tens of MB and goes on in minutes.
+
+Upload a small pack first and time it: that gives you a rate to multiply, which beats any estimate here. If the
+upload is interrupted the part-written file is removed, so you start that file again rather than ending up with a
+broken one.
+
+If the device log shows a line like `sd: answered at 1000 kHz`, the card did not come up at full speed and
+everything above will be several times slower again.
+
+### Cardputer Zero
+
+Its card is removable and it reads tiles from a folder rather than the card's root. With the card in a reader,
+copy the pack to the `tiles` folder inside its data directory — on a standard install that is:
+
+```
+/var/lib/hoptics-zero/tiles/alabama.pmtiles
+```
+
+`maps/` and `maps/<folder>/` under there work too. Restart Hoptics Zero afterwards.
 
 ## How you know it worked
 
@@ -69,7 +106,8 @@ instead, in a few words — `Map pack: damaged index`, `Map pack: unsupported ti
 memory`. The device log has the longer version.
 
 If you see nothing at all about a pack, the card itself was not read. Check Settings: it will say there is no
-microSD card, which on a big card almost always means it is still exFAT.
+microSD card, which on a big card almost always means it is still exFAT. On the M9, whose card is built in and
+always there, that line means the card did not mount at all — worth reporting.
 
 ## What changes when a pack is in use
 
