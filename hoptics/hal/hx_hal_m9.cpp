@@ -30,7 +30,7 @@ class Panel : public lgfx::LGFX_Device
         b.spi_host = SPI2_HOST; // the global SPI (FSPI) the LR1110 uses: one owner of pins 38/40/47
         b.spi_mode = 0;
         b.freq_write = 40000000;
-        b.freq_read = 16000000;
+        b.freq_read = 6000000; // the ST7789's reads top out near 6.6 MHz (screenCheck reads its status)
         b.spi_3wire = false;
         b.use_lock = false;
         b.dma_channel = 0;
@@ -47,7 +47,7 @@ class Panel : public lgfx::LGFX_Device
         p.panel_width = 240;
         p.panel_height = 320;
         p.offset_rotation = 0;
-        p.readable = false;
+        p.readable = true; // screenCheck() reads the panel's status registers
         p.invert = true;
         p.rgb_order = false;
         p.dlen_16bit = false;
@@ -74,6 +74,34 @@ bool panelInit(void)
     panelUp = true;
     hxlog::line("display up");
     return true;
+}
+// Since 0.3.9 some M9s turn to a light background with orange accents until a restart: that is every colour
+// inverted, so the ST7789 has lost its INVON (this panel needs inversion on; p.invert above). A reset or power dip
+// would leave it asleep and dark instead, so it looks like a stray INVOFF (0x20) reaching it over the bus it shares
+// with the LR1110 and the card. Every 2 s, from the main loop (the one task that draws), read the panel's display
+// image mode (RDDIM 0x0D, bit 5 = inversion on): if it went off, say so in the log and set it again. The power-mode
+// register (RDDPM 0x0A) must read as "booster and display on" for the answer to be trusted, so a panel that can't
+// be read back (no MISO) never floods the log, and inversion is sent again regardless, which is harmless.
+void screenCheck(void)
+{
+    static uint32_t last = 0;
+    static int reported = 0;
+    static bool said = false;
+    if (!panelUp || millis() - last < 2000)
+        return;
+    last = millis();
+    const uint8_t pm = tft.readCommand8(0x0A), im = tft.readCommand8(0x0D);
+    const bool trusted = (pm & 0x84) == 0x84; // booster on, display on
+    if (!said) {
+        said = true;
+        hxlog::line("screen check: RDDPM 0x%02X RDDIM 0x%02X (%s)", pm, im, trusted ? "readable" : "can't read back, resending only");
+    }
+    if (trusted && !(im & 0x20)) {
+        if (reported++ < 20) // a few is evidence; hundreds would bury everything else in the log
+            hxlog::line("screen: colour inversion was OFF (RDDPM 0x%02X RDDIM 0x%02X), up %lus: set again", pm, im,
+                        (unsigned long)(millis() / 1000));
+    }
+    tft.invertDisplay(true);
 }
 volatile bool kbEvent = false;
 void IRAM_ATTR kbIsr() { kbEvent = true; }
@@ -182,6 +210,7 @@ bool takeTouched(void) { return false; }
 
 uint32_t readKey(void)
 {
+    screenCheck(); // polled by the main loop many times a second; the check itself runs every 2 s
     if (!kbAddr) {
         kbProbe();
         return 0;

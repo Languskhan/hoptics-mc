@@ -3816,8 +3816,9 @@ void App::buildMore(lv_obj_t *p)
     addSetting(cs, "ui:chattext", "Chat text", "Normal\nLarge", CHT, 2);
     if (m.hasKeyLight()) {
         static const int16_t KBL[] = {0, 1, 2};
+        // Alt+B is the T-Deck keyboard's own shortcut: the M9's keypad has none, so it isn't offered there
         addSetting(cs, "ui:kblight", "Keyboard light", "Off\nWhile typing\nWhile the screen is on", KBL, 3,
-                   "Alt+B on the keyboard also turns it on and off.");
+                   strstr(m.boardName(), "T-Deck") ? "Alt+B on the keyboard also turns it on and off." : nullptr);
         r = fieldRow(cs, "Keyboard brightness");
         setKbBright = lv_slider_create(r);
         lv_slider_set_range(setKbBright, 10, 255);
