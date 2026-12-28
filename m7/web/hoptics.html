@@ -1122,7 +1122,7 @@ $("bkfile").onchange=async e=>{const f=e.target.files[0];e.target.value="";if(!f
     m.textContent=bad.length?"Restored, except: "+bad.join(", ")+". Restart to use the new settings.":"Restored "+keys.length+" settings. Restart the node (button below) to use them."}catch(x){m.textContent="Restore stopped: "+x.message}};
 
 // ================================================================ tabs
-const TABS=[["overview","Overview"],["graphs","Graphs"],["map","Live map"],["nbrs","Neighbours"],["packets","Packets"],["reach","Reach"],["chat","Chat"],["team","Team"],["insights","Insights"],["mqtt","MQTT"],["advisor","Advisor"],["console","Console"],["system","System"]];
+const TABS=[["overview","Overview"],["graphs","Graphs"],["map","Live map"],["nbrs","Neighbours"],["packets","Packets"],["reach","Reach"],["chat","Chat"],["team","Chasqui"],["insights","Insights"],["mqtt","MQTT"],["advisor","Advisor"],["console","Console"],["system","System"]];
 let tab="overview";
 TABS.forEach(([id,label])=>{const b=document.createElement("button");b.textContent=label;b.onclick=()=>setTab(id);b.id="b-"+id;$("tabs").appendChild(b)});
 function setTab(id){if(!TABS.some(t=>t[0]===id)||(S.viewer&&!VIEW_TABS.includes(id)))id="overview";tab=id;TABS.forEach(([t])=>{$("t-"+t).classList.toggle("on",t===id);$("b-"+t).classList.toggle("on",t===id)});
