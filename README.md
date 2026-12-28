@@ -56,8 +56,9 @@ build by channel (Stable, Beta, Testing) and checks each file before it installs
   sends the browser on to https://. Browsers warn on the first visit; trust the node's certificate once
   (`/hoptics.crt`, for `hoptics-xxxx.local`) to make the warning go away. See [Security](#security).
 - **microSD card** (T-Deck Plus, ThinkNode M9, V4-R8 Kit V2; FAT32): the street map keeps its tiles on the card
-  (up to 1 GB) and shows ready-made map packs from it (Meshtastic's `maps/<style>/z/x/y.png` or `map/`, MeshCore's
-  `tiles/`); the web page gets a **Files** tab (browse, download, upload, new folder, delete) and a **Backup** of
+  (up to 1 GB) and shows ready-made map packs from it, either a single-file **PMTiles** pack (a whole region in one
+  file, so the map works with Wi-Fi off anywhere in it: see [Map packs](docs/MAPPACKS.md)) or a folder of tiles
+  (Meshtastic's `maps/<style>/z/x/y.png` or `map/`, MeshCore's `tiles/`); the web page gets a **Files** tab (browse, download, upload, new folder, delete) and a **Backup** of
   the settings, channels and contacts (kept on the card, and brought back from there or from a file); the device
   log is kept on the card too. Without a card everything works as before.
 - **City locator** (T-Deck Plus, ThinkNode M9, V4-R8 Kit V2: the boards with a GPS and a card): shows which city,

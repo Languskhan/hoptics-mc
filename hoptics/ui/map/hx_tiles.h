@@ -93,6 +93,8 @@ struct MapStatus {
     uint32_t capKB = 0; // the most saved tiles may take
     // a single-file map pack (.pmtiles) in use, and the zoom levels it holds: the UI says so on the map and stops
     // the zoom leaving them when there is no Wi-Fi to fill the gap
+    bool cardSlot = false;        // this board takes a microSD card
+    char packProblem[48] = {};    // a pack file was found but could not be used, in words for the user
     bool packOpen = false;
     uint8_t packMinZ = 0, packMaxZ = 0;
     char packName[40] = {};

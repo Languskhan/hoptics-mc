@@ -4333,6 +4333,10 @@ void App::refreshWifi(void)
             snprintf(b, sizeof(b), "Map pack on the card: %s, zoom %u-%u\nSaved on %s: %u tiles, %u KB", st.packName,
                      (unsigned)st.packMinZ, (unsigned)st.packMaxZ, st.onCard ? "the card" : "this radio",
                      (unsigned)st.savedTiles, (unsigned)st.savedKB);
+        else if (st.cardSlot && !st.onCard) // the commonest cause is a big card formatted exFAT at the factory
+            snprintf(b, sizeof(b), "Saved on this radio: %u tiles, %u KB\nNo microSD card. Hoptics reads FAT32 cards;"
+                                   " cards over 32 GB are usually exFAT and need formatting as FAT32.",
+                     (unsigned)st.savedTiles, (unsigned)st.savedKB);
         else
             snprintf(b, sizeof(b), "Saved on %s: %u tiles, %u KB", st.onCard ? "the card" : "this radio",
                      (unsigned)st.savedTiles, (unsigned)st.savedKB);
@@ -5606,7 +5610,9 @@ void App::mapDraw(lv_event_t *e)
         text(layer, credit, ox + w - cs.x - 6, by - 7, F10, C_TEXT, LV_OPA_70);
         const hoptics::MapStatus st = hoptics::TileMap::get().status();
         // which storage the map is coming from, so an empty or tiny map is never a mystery
-        if (st.packOpen) {
+        if (st.packProblem[0]) // a pack was there but unusable: say so, or it looks like nothing happened
+            text(layer, st.packProblem, ox + 8, by - 20, F10, C_AMBER, LV_OPA_80);
+        else if (st.packOpen) {
             char sb[72];
             if (mapOverPack(st))
                 snprintf(sb, sizeof(sb), LV_SYMBOL_SD_CARD " %s  z%u-%u", st.packName, (unsigned)st.packMinZ,

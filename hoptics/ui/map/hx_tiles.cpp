@@ -451,6 +451,8 @@ namespace
 {
 // Defined once per platform further down, beside that platform's pack. False when no pack is open.
 bool packInfo(uint8_t *minz, uint8_t *maxz, const char **name, float *w, float *so, float *e, float *n);
+const char *packProblem(void); // empty when there is nothing to report
+bool cardSlot(void);
 } // namespace
 
 MapStatus TileMap::status(void)
@@ -464,6 +466,8 @@ MapStatus TileMap::status(void)
     s.online = online();
     s.onCard = onCard();
     s.capKB = (uint32_t)(capBytes() / 1024);
+    s.cardSlot = cardSlot();
+    snprintf(s.packProblem, sizeof(s.packProblem), "%s", packProblem());
     const char *pn = nullptr;
     s.packOpen = packInfo(&s.packMinZ, &s.packMaxZ, &pn, &s.packW, &s.packS, &s.packE, &s.packN);
     if (s.packOpen && pn)
@@ -993,6 +997,7 @@ struct PmPack {
     uint8_t *dir = nullptr; // index scratch: the root stays unpacked in it, the last leaf after it
     bool open = false;
     char name[48] = {};
+    char problem[48] = {}; // why the pack on the card could not be used, for the map to show
 };
 PmPack pm;
 constexpr size_t kPmDirBytes = 64 * 1024;
@@ -1031,6 +1036,7 @@ bool pmOpen(const char *path)
         pm.dir = (uint8_t *)bigAlloc(kPmDirBytes);
     if (!pm.fil || !pm.dir) {
         ILOG_WARN("Hoptics map: not enough memory for a PMTiles pack's index");
+        snprintf(pm.problem, sizeof(pm.problem), "Map pack: not enough memory");
         return false;
     }
     pmt::Status st = pmt::Status::ReadFailed;
@@ -1049,14 +1055,19 @@ bool pmOpen(const char *path)
         // the name, not the path: a path can say where the user is
         const char *base = strrchr(path, '/');
         ILOG_WARN("Hoptics map: %s can't be used - %s", base ? base + 1 : path, pmt::statusText(st));
+        snprintf(pm.problem, sizeof(pm.problem), "Map pack: %s", pmt::statusShort(st));
         return false;
     }
     packDisplayName(pm.name, sizeof(pm.name), path);
+    pm.problem[0] = 0;
     pm.open = true;
     ILOG_INFO("Hoptics map: pack %s, zoom %u-%u, %lu tiles", pm.name, pm.ar.minZoom(), pm.ar.maxZoom(),
               (unsigned long)pm.ar.tileCount());
     return true;
 }
+
+const char *packProblem(void) { return pm.problem; }
+bool cardSlot(void) { return hxsd::hasSlot(); }
 
 bool packInfo(uint8_t *minz, uint8_t *maxz, const char **name, float *w, float *so, float *e, float *n)
 {
@@ -1553,6 +1564,7 @@ struct PmPackHost {
     std::vector<uint8_t> dir;
     bool open = false;
     std::string name;
+    std::string problem; // why a pack file here could not be used
 };
 PmPackHost pmh;
 std::mutex pmhLock; // the two views share one open file
@@ -1631,16 +1643,25 @@ void findPacks(void)
     const std::string base(shown);
     if (st != pmt::Status::Ok) {
         ILOG_WARN("Hoptics map: %s can't be used - %s", base.c_str(), pmt::statusText(st));
+        pmh.problem = std::string("Map pack: ") + pmt::statusShort(st);
         fclose(f);
         pmh.dir.clear();
         return;
     }
     pmh.f = f;
     pmh.name = base;
+    pmh.problem.clear();
     pmh.open = true;
     ILOG_INFO("Hoptics map: pack %s, zoom %u-%u, %lu tiles", base.c_str(), pmh.ar.minZoom(), pmh.ar.maxZoom(),
               (unsigned long)pmh.ar.tileCount());
 }
+
+const char *packProblem(void)
+{
+    std::lock_guard<std::mutex> lk(pmhLock);
+    return pmh.problem.c_str();
+}
+bool cardSlot(void) { return false; } // the Zero keeps its tiles in a folder, so there is no card to advise about
 
 bool packInfo(uint8_t *minz, uint8_t *maxz, const char **name, float *w, float *so, float *e, float *n)
 {

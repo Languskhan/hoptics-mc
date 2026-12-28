@@ -68,7 +68,8 @@ enum class Status : uint8_t {
     ReadFailed,    // the Source could not deliver the bytes
 };
 
-const char *statusText(Status s); // short, user-facing, naming no path
+const char *statusText(Status s);  // user-facing, naming no path: for the log, where there is room
+const char *statusShort(Status s); // the same in a few words, for a line on the map
 
 class Archive
 {

@@ -12,6 +12,7 @@ namespace hxsd
 {
 bool begin(void);   // main loop, once the screen is up (its driver starts the shared bus): mounts the card if one is in
 bool mounted(void);
+bool hasSlot(void); // this board has a card slot: a hint about FAT32 is worth showing when nothing mounts
 void tick(void);    // main loop, every pass: the card job another task is waiting on, if any
 uint64_t totalBytes(void);
 uint64_t freeBytes(void); // as of the last job (FAT keeps the count, so it costs nothing to read again)

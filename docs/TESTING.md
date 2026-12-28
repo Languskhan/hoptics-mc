@@ -189,6 +189,32 @@ For the maintainers: save the files into one folder and run `python3 tools/sitec
 for a summary (per board: how the floor compares with physics, the amplifier test, verdicts, signals found,
 before/after pairs).
 
+## Testing map packs (new)
+
+A map pack puts a whole region's map on the card, so the map works with Wi-Fi off. Full instructions, including
+where to download one, are in [Map packs](MAPPACKS.md). In short:
+
+1. **Get a pack** for your area from <https://download.tiles.coalition.space/bundles> (a US state is a few hundred
+   MB and goes to street level).
+2. **Put it on a FAT32 card** as `/<name>.pmtiles`, or at `/maps/<name>/<name>.pmtiles` as the bundles ship it.
+   Cards over 32 GB are usually exFAT and must be formatted FAT32 first. Radio off while you swap the card.
+3. **Start the radio and open the map.** Above the scale bar it should name the pack and its zoom levels, e.g.
+   `alabama  z0-15`.
+
+Worth trying, and worth reporting either way:
+
+- **Turn Wi-Fi off and pan around your area.** The map should keep drawing, everywhere in the pack.
+- **Zoom all the way in and all the way out.** With Wi-Fi off it should stop at the pack's own levels and say so,
+  rather than showing empty squares.
+- **Look somewhere the pack does not cover.** The line should say it doesn't cover there, and the zoom should move
+  freely again.
+- **How long a pack takes to start up**, and whether panning feels slower than the old folder tiles.
+- **A big pack** (several hundred MB and up) on a slow card: does the map stutter?
+- **Anything odd in the log** when the pack is opened.
+
+If a pack will not load, the same line turns amber and says why in a few words; the log has the longer version.
+Post that line, the pack's file name and where you got it.
+
 ## Reporting a problem
 
 Post it in **#bug-reports** on the [Hoptics Discord](https://discord.gg/sPsYFkdVFq) (one post per problem), or open a
@@ -220,6 +246,7 @@ What the lines mean:
 - The live feed only shows what the region's observers hear, a few seconds late, and only on the radio and its web
   page (not in the phone app). It is receive only.
 - Only the companion role so far: repeater, room server and observer builds are planned.
+- Map packs: one at a time. With more than one `.pmtiles` on the card, the first found is used.
 - microSD cards: FAT32 only (this Arduino core has no exFAT: format cards over 32 GB as FAT32). The card runs at
   4 MHz for now (the V4-R8 kit's card only read reliably that slowly), so big uploads take a while. Put a card in
   or take it out with the radio off. The Heltec V4 Expansion Kit has no card slot.

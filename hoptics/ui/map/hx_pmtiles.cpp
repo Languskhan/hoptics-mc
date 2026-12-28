@@ -85,6 +85,33 @@ const char *statusText(Status s)
     return "unknown";
 }
 
+// The map has one short line to say this in, on a screen as narrow as 320 px, so these stay to a few words and
+// the log keeps the fuller wording above.
+const char *statusShort(Status s)
+{
+    switch (s) {
+    case Status::Ok:
+        return "ok";
+    case Status::NotPmTiles:
+        return "not a map pack";
+    case Status::BadVersion:
+        return "unsupported version";
+    case Status::BadHeader:
+        return "damaged header";
+    case Status::NeedInflate:
+        return "index can't be unpacked";
+    case Status::Unsupported:
+        return "unsupported tile format";
+    case Status::BadDirectory:
+        return "damaged index";
+    case Status::NotFound:
+        return "no tile there";
+    case Status::ReadFailed:
+        return "can't be read";
+    }
+    return "unknown";
+}
+
 bool Archive::tileId(uint8_t z, uint32_t x, uint32_t y, uint64_t *id)
 {
     if (z > 31)

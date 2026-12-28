@@ -141,6 +141,7 @@ bool begin(void)
 }
 
 bool mounted(void) { return up; }
+bool hasSlot(void) { return CS >= 0; }
 uint64_t totalBytes(void) { return (uint64_t)clusters * cluster; }
 uint64_t freeBytes(void) { return (uint64_t)freeClusters * cluster; }
 uint32_t clusterBytes(void) { return cluster; }
