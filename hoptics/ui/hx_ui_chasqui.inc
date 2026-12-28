@@ -554,6 +554,13 @@ void App::buildChq(void)
         lv_obj_add_event_cb(dm, [](lv_event_t *) { self->chqAskBox(CA_MARK); }, LV_EVENT_CLICKED, nullptr);
     }
 
+    // leaving, at the foot of the page: the same question and the same work as the one on More > Messages, which is
+    // a long way from here when you are on the team page
+    lv_obj_t *lvc = card(chqBody, "LEAVE");
+    wrap(label(lvc, F10, C_DIM, "The team's channel is removed from this radio. You need the code to join again."));
+    lv_obj_t *lvb = button(lvc, LV_SYMBOL_CLOSE " Leave team", C_RED, LV_PCT(100), 32);
+    lv_obj_add_event_cb(lvb, [](lv_event_t *) { self->chqAskBox(CA_LEAVE); }, LV_EVENT_CLICKED, nullptr);
+
     // the box that asks (over everything, like "Apply radio change?")
     chqBox = plain(scr);
     lv_obj_set_size(chqBox, W(), H());
