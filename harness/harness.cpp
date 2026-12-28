@@ -697,6 +697,92 @@ static void shot(const char *name)
 }
 
 #ifndef HX_HARNESS_NO_MAIN // the browser demo (demo/) reuses the fake model above and has its own main
+// random taps, holds, drags, keys and traffic: looks for crashes only (build it with ASan/UBSan).
+// HX_MONKEY=<seed> harness_land 320 240 dir; HX_MONKEY_S = seconds (45)
+static lv_point_t mkAt;
+static bool mkDown = false;
+static int monkey(hx::App &app, uint32_t seed)
+{
+    using HA = hx::HarnessAccess;
+    uint32_t x = seed * 2654435761u | 1;
+    auto rnd = [&](uint32_t n) { x ^= x << 13; x ^= x >> 17; x ^= x << 5; return x % n; };
+    lv_indev_t *in = lv_indev_create();
+    lv_indev_set_type(in, LV_INDEV_TYPE_POINTER);
+    lv_indev_set_read_cb(in, [](lv_indev_t *, lv_indev_data_t *d) { d->point = mkAt; d->state = mkDown ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED; });
+    const uint32_t keys[] = {hx::K_UP, hx::K_DOWN, hx::K_LEFT, hx::K_RIGHT, hx::K_ENTER, hx::K_ENTER, hx::K_BACK, hx::K_HOME, hx::K_BKSP, hx::K_TAB, hx::K_QUICK};
+    uint8_t key[16];
+    for (int i = 0; i < 16; i++)
+        key[i] = (uint8_t)(i * 7 + 3);
+    char code[34], err[96];
+    chq_code_make(key, code);
+    const time_t end = time(nullptr) + (getenv("HX_MONKEY_S") ? atoi(getenv("HX_MONKEY_S")) : 45);
+    unsigned long n = 0, joins = 0, leaves = 0;
+    for (; time(nullptr) < end; n++) {
+        const uint32_t what = rnd(100);
+        app.touched();
+        if (what < 45) { // a tap, a hold or a drag
+            mkAt.x = (int)rnd(WD), mkAt.y = (int)rnd(HT);
+            mkDown = true;
+            pump(rnd(8) ? 40 : 700);
+            if (!rnd(4))
+                for (int i = 0; i < 4; i++) {
+                    mkAt.y = LV_CLAMP(0, mkAt.y + (int)rnd(81) - 40, HT - 1);
+                    mkAt.x = LV_CLAMP(0, mkAt.x + (int)rnd(41) - 20, WD - 1);
+                    pump(20);
+                }
+            mkDown = false;
+            pump(40);
+        } else if (what < 75)
+            app.key(rnd(5) ? keys[rnd(sizeof(keys) / sizeof(keys[0]))] : rnd(2) ? hx::K_GOTO + rnd(6) : 32 + rnd(95));
+        else if (what < 85) {
+            hx::Packet k;
+            k.type = (hx::PktType)rnd(8), k.direct = rnd(2), k.pathLen = (uint8_t)rnd(6), k.rssi = -60 - (int)rnd(70), k.snr4 = (int)rnd(80) - 40, k.time = NOW, k.len = 60;
+            for (int h = 0; h < k.pathLen; h++)
+                k.path[h] = (uint8_t)rnd(256);
+            strncpy(k.from, rnd(2) ? "Auburn W6EK" : "Nobody", sizeof(k.from) - 1);
+            app.onPacket(k);
+        } else if (what < 92) {
+            hx::Message mm;
+            mm.conv.channel = (int)rnd(3);
+            mm.time = NOW;
+            strncpy(mm.from, "Trail Tracker", sizeof(mm.from) - 1);
+            mm.text = rnd(2) ? "Radio check @[Me] https://example.com/a.jpg" : "\xF0\x9F\x98\x80 hi";
+            app.onMessage(mm);
+        } else if (what < 95) {
+            if (HA::chq(app).on()) { // out through the question box, as a finger does
+                HA::chqAsk(app, 4);
+                pump(30);
+                if (HA::chqAsking(app) && HA::chqAskKind(app) == 4)
+                    HA::chqAnswer(app, true), leaves++;
+            } else if (rnd(2) ? HA::chq(app).join("Ridge Team", code, err, sizeof(err)) : HA::chq(app).create("Ridge Team", err, sizeof(err)))
+                joins++;
+        } else if (what < 98) { // straight to a page blind taps seldom find, or an answer from a repeater (its bytes are anyone's)
+            hx::Contact ct;
+            if (gFake->contactCount())
+                gFake->contactAt(rnd((uint32_t)gFake->contactCount()), ct);
+            uint8_t lpp[64];
+            for (auto &b : lpp)
+                b = (uint8_t)rnd(256);
+            switch (rnd(9)) {
+            case 0: HA::chqOpen(app); break;
+            case 1: HA::reach(app); break;
+            case 2: HA::remote(app, ct.key); break;
+            case 3: HA::node(app, ct.key); break;
+            case 4: HA::more(app, (int)rnd(6)); break;
+            case 5: HA::stat(app, (int)rnd(4)); break;
+            case 6: app.onRemoteLogin(ct.key, rnd(4) != 0, (uint8_t)rnd(4)); break;
+            case 7: app.onRemoteTelemetry(ct.key, lpp, (int)rnd(sizeof(lpp) + 1)); break;
+            default: app.onRemoteReply(ct.key, rnd(2) ? "> 910.525,62.5,7,5" : "Unknown command"); break;
+            }
+        }
+        else
+            fakeMs += rnd(120000); // the screen locks, timers run out
+        pump(20);
+    }
+    printf("monkey %lu: %lu steps, %lu teams joined, %lu left, no crash\n", (unsigned long)seed, n, joins, leaves);
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     if (argc > 2) {
@@ -742,6 +828,8 @@ int main(int argc, char **argv)
     app.begin();
     pump(100);
     shot("01_home");
+    if (const char *seed = getenv("HX_MONKEY"))
+        return monkey(app, (uint32_t)atoi(seed));
 
     // traffic
     struct P {
