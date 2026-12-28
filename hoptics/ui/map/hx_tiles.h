@@ -96,6 +96,8 @@ struct MapStatus {
     bool packOpen = false;
     uint8_t packMinZ = 0, packMaxZ = 0;
     char packName[40] = {};
+    // the area it covers, in degrees: outside it the pack has nothing, so its zoom range means nothing either
+    float packW = 0, packS = 0, packE = 0, packN = 0;
 };
 
 class TileMap

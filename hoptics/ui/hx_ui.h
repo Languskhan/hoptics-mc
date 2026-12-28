@@ -7,6 +7,8 @@
 #include <string>
 #include <vector>
 
+namespace hoptics { struct MapStatus; } // hx_ui.cpp includes map/hx_tiles.h for the whole thing
+
 namespace hx
 {
 // the screen work running last (set as each heavy step starts), so a slow pass can say what it was doing
@@ -527,6 +529,7 @@ class App : public Ui
     void setRail(bool on);
     void mapFit(void);
     void mapCentre(void);
+    bool mapOverPack(const hoptics::MapStatus &ms) const; // the view's middle is inside the map pack's area
     void mapZoom(float factor);
     void mapPan(int dx, int dy);
     void mapPacket(const Packet &pk);

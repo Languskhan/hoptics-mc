@@ -5138,20 +5138,38 @@ void App::mapShowAt(int32_t lat, int32_t lon)
 }
 
 // one zoom level in (factor < 1) or out, about the centre
+// Is the middle of the view inside the pack's area? A pack covers one region, so someone looking somewhere else
+// has no tiles from it at any zoom: its zoom range must not hold them there, and the map must not claim it is
+// being drawn from it.
+bool App::mapOverPack(const hoptics::MapStatus &ms) const
+{
+    if (!ms.packOpen)
+        return false;
+    const double lat = worldToLat(mapCY, mapZ);
+    const double lon = mapCX / (256.0 * (double)(1u << mapZ)) * 360.0 - 180.0;
+    if (lat < ms.packS || lat > ms.packN)
+        return false;
+    if (ms.packE < ms.packW) // the area runs across the date line, so it is the outside of the gap
+        return lon >= ms.packW || lon <= ms.packE;
+    return lon >= ms.packW && lon <= ms.packE;
+}
+
 void App::mapZoom(float factor)
 {
     int lo = MAP_MIN_Z, hi = MAP_MAX_Z;
     // With a map pack on the card and no Wi-Fi to fill in the rest, the levels the pack holds are all there are:
     // going past them would show empty squares and look like a fault, so stop at the edge and say why.
     const hoptics::MapStatus ms = hoptics::TileMap::get().status();
-    if (ms.packOpen && !ms.online) {
+    const bool packLimits = ms.packOpen && !ms.online && mapOverPack(ms);
+    if (packLimits) {
         lo = std::max(lo, (int)ms.packMinZ);
         hi = std::min(hi, (int)ms.packMaxZ);
     }
     const int want = mapZ + (factor < 1 ? 1 : -1);
     const int z = std::max(lo, std::min(hi, want));
     if (z == mapZ) {
-        if (ms.packOpen && !ms.online && (want > hi || want < lo))
+        // only when the pack is what stopped it: at the map's own limits there is nothing to explain
+        if (packLimits && (want > hi || want < lo))
             toast(want > hi ? LV_SYMBOL_SD_CARD " The map pack stops at this zoom. Wi-Fi would fetch closer in."
                             : LV_SYMBOL_SD_CARD " The map pack starts at this zoom. Wi-Fi would fetch wider out.");
         return;
@@ -5589,8 +5607,12 @@ void App::mapDraw(lv_event_t *e)
         const hoptics::MapStatus st = hoptics::TileMap::get().status();
         // which storage the map is coming from, so an empty or tiny map is never a mystery
         if (st.packOpen) {
-            char sb[64];
-            snprintf(sb, sizeof(sb), LV_SYMBOL_SD_CARD " %s  z%u-%u", st.packName, (unsigned)st.packMinZ, (unsigned)st.packMaxZ);
+            char sb[72];
+            if (mapOverPack(st))
+                snprintf(sb, sizeof(sb), LV_SYMBOL_SD_CARD " %s  z%u-%u", st.packName, (unsigned)st.packMinZ,
+                         (unsigned)st.packMaxZ);
+            else // saying which pack is loaded is no help when you are looking somewhere it does not reach
+                snprintf(sb, sizeof(sb), LV_SYMBOL_SD_CARD " %s doesn't cover here", st.packName);
             text(layer, sb, ox + 8, by - 20, F10, C_MUTED, LV_OPA_70); // a line above the scale bar, clear of it
         }
         const char *note = nullptr;

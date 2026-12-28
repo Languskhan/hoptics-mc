@@ -450,7 +450,7 @@ void TileMap::setEnabled(bool on)
 namespace
 {
 // Defined once per platform further down, beside that platform's pack. False when no pack is open.
-bool packInfo(uint8_t *minz, uint8_t *maxz, const char **name);
+bool packInfo(uint8_t *minz, uint8_t *maxz, const char **name, float *w, float *so, float *e, float *n);
 } // namespace
 
 MapStatus TileMap::status(void)
@@ -465,7 +465,7 @@ MapStatus TileMap::status(void)
     s.onCard = onCard();
     s.capKB = (uint32_t)(capBytes() / 1024);
     const char *pn = nullptr;
-    s.packOpen = packInfo(&s.packMinZ, &s.packMaxZ, &pn);
+    s.packOpen = packInfo(&s.packMinZ, &s.packMaxZ, &pn, &s.packW, &s.packS, &s.packE, &s.packN);
     if (s.packOpen && pn)
         snprintf(s.packName, sizeof(s.packName), "%s", pn);
     if (s.online && s.problem == MapStatus::OFFLINE)
@@ -1058,13 +1058,17 @@ bool pmOpen(const char *path)
     return true;
 }
 
-bool packInfo(uint8_t *minz, uint8_t *maxz, const char **name)
+bool packInfo(uint8_t *minz, uint8_t *maxz, const char **name, float *w, float *so, float *e, float *n)
 {
     if (!pm.open)
         return false;
     *minz = pm.ar.minZoom();
     *maxz = pm.ar.maxZoom();
     *name = pm.name;
+    *w = (float)pm.ar.west();
+    *so = (float)pm.ar.south();
+    *e = (float)pm.ar.east();
+    *n = (float)pm.ar.north();
     return true;
 }
 
@@ -1638,7 +1642,7 @@ void findPacks(void)
               (unsigned long)pmh.ar.tileCount());
 }
 
-bool packInfo(uint8_t *minz, uint8_t *maxz, const char **name)
+bool packInfo(uint8_t *minz, uint8_t *maxz, const char **name, float *w, float *so, float *e, float *n)
 {
     std::lock_guard<std::mutex> lk(pmhLock);
     if (!pmh.open)
@@ -1646,6 +1650,10 @@ bool packInfo(uint8_t *minz, uint8_t *maxz, const char **name)
     *minz = pmh.ar.minZoom();
     *maxz = pmh.ar.maxZoom();
     *name = pmh.name.c_str(); // owned by pmh, which stays open; status() copies it before anything can close it
+    *w = (float)pmh.ar.west();
+    *so = (float)pmh.ar.south();
+    *e = (float)pmh.ar.east();
+    *n = (float)pmh.ar.north();
     return true;
 }
 

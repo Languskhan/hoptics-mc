@@ -511,6 +511,7 @@ struct HarnessAccess {
     static double mapX(App &a) { return a.mapCX; }
     static double mapY(App &a) { return a.mapCY; }
     static int mapZoomLevel(App &a) { return a.mapZ; }
+    static void mapGo(App &a, int32_t lat, int32_t lon) { a.mapShowAt(lat, lon); }
     static int mapZ(App &a) { return a.mapZ; }
     static void mapTo(App &a, double x, double y) { a.mapCX = x, a.mapCY = y, a.mapScaleChanged(); }
     static int sec(App &a) { return a.moreOpen; }
@@ -1547,7 +1548,18 @@ int main(int argc, char **argv)
             app.key('i'); // with Wi-Fi back, the pack's top is no longer the limit
             pump(50);
             ZCLAMP(HA::mapZoomLevel(app) == bottom + 1);
-            printf("map pack zoom clamp: ok (z%d-%d)\n", bottom, top);
+            // ...and somewhere the pack does not reach, its zoom range must not hold the view: there are no
+            // tiles from it there at any level, so clamping would only take the map's other uses away.
+            hoptics::TileMap::hostSetOnline(false);
+            HA::mapGo(app, 51500000, -128000); // London, nowhere near a Sacramento pack
+            pump(50);
+            for (int i = 0; i < 14; i++)
+                app.key('u'); // right out, far past the pack's widest level
+            pump(50);
+            // the discriminating check: with the pack's range wrongly applied here it would stop at packMinZ
+            ZCLAMP(HA::mapZoomLevel(app) < (int)ps.packMinZ);
+            hoptics::TileMap::hostSetOnline(true);
+            printf("map pack zoom clamp: ok (z%d-%d, free outside the pack)\n", bottom, top);
         }
     }
 #undef ZCLAMP

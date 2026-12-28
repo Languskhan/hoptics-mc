@@ -51,6 +51,20 @@ mkdir -p shots/320x240 shots/240x320
 $B/harness_land 320 240 shots/320x240 > /dev/null
 $B/harness_port 240 320 shots/240x320 > /dev/null
 echo done
+
+# A second pass reading a PMTiles pack instead of the z/x/y folder, which is the only way the pack's own paths
+# (its reader, the storage line on the map and the zoom clamp) get exercised. Skipped with a note when the
+# reference writer is not installed, since it is only needed to build the test pack.
+if python3 -c "import pmtiles" 2>/dev/null; then
+  mkdir -p $B/packsrc
+  [ -f $B/packsrc/sacramento.pmtiles ] || python3 pmtiles/make_pmtiles.py --from $B/tiles --out $B/packsrc/sacramento.pmtiles > /dev/null
+  rm -rf $B/tc_land
+  mkdir -p shots/pack
+  HX_TILE_SRC=$B/packsrc $B/harness_land 320 240 shots/pack | grep -E "map pack|FAIL" || true
+  rm -rf $B/tc_land
+else
+  echo "map packs: skipped (pip install pmtiles to run them)"
+fi
 # reused Live rows must match a freshly built list, pixel for pixel
 python3 - <<'PY'
 import sys
