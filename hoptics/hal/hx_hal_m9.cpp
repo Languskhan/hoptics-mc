@@ -102,7 +102,9 @@ void screenCheck(void)
             hxlog::line("screen: colour inversion was OFF (RDDPM 0x%02X RDDIM 0x%02X), up %lus: set again", pm, im,
                         (unsigned long)(millis() / 1000));
     }
-    tft.invertDisplay(true);
+    // LovyanGFX sends INVON for (setting ^ p.invert): with p.invert = true, false is the panel's normal, inverted
+    // state (INVON). true would send INVOFF, the very fault this puts right.
+    tft.invertDisplay(false);
 }
 volatile bool kbEvent = false;
 void IRAM_ATTR kbIsr() { kbEvent = true; }
