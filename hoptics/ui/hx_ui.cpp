@@ -6488,7 +6488,7 @@ void App::keyLightTick(uint32_t t)
         return;
     const int mode = m.uiPref("kblight", 1);
     const bool on = awake && (mode == 2 || (mode == 1 && lastTyped && (int32_t)(t - lastTyped) < 10000));
-    const int level = on ? std::clamp(m.uiPref("kbbright", 128), 10, 255) : 0;
+    const int level = on ? std::max(10, std::min(255, m.uiPref("kbbright", 128))) : 0; // no std::clamp: the board builds as C++11
     if (level != keyLight) { // only when it changes (it is a message to the keyboard's own chip)
         keyLight = level;
         m.setKeyLight((uint8_t)level);
