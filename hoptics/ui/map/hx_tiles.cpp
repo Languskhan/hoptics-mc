@@ -65,6 +65,23 @@ constexpr uint32_t kMinKeepSecs = 7 * 24 * 3600; // policy minimum before an exp
 constexpr uint32_t kBlock = 4096;                // flash file system block
 constexpr char kMagic[4] = {'H', 'M', 'T', '1'};
 
+// The name to show for a pack: the file's own name without its folders or the ".pmtiles" on the end, which is the
+// same for every pack and only eats the width the map has for it.
+void packDisplayName(char *dst, size_t cap, const char *path)
+{
+    if (!cap)
+        return;
+    const char *slash = strrchr(path, '/');
+    const char *base = slash ? slash + 1 : path;
+    size_t n = strlen(base);
+    if (n > 8)
+        n -= 8; // ".pmtiles", already matched by isPmtilesName
+    if (n >= cap)
+        n = cap - 1;
+    memcpy(dst, base, n);
+    dst[n] = 0;
+}
+
 // ".pmtiles" at the end, either case; written out rather than using strcasecmp, which is not declared the same
 // way on every build this file goes into
 bool isPmtilesName(const char *name)
@@ -430,6 +447,12 @@ void TileMap::setEnabled(bool on)
         gen++;
 }
 
+namespace
+{
+// Defined once per platform further down, beside that platform's pack. False when no pack is open.
+bool packInfo(uint8_t *minz, uint8_t *maxz, const char **name);
+} // namespace
+
 MapStatus TileMap::status(void)
 {
     MapStatus s;
@@ -441,6 +464,10 @@ MapStatus TileMap::status(void)
     s.online = online();
     s.onCard = onCard();
     s.capKB = (uint32_t)(capBytes() / 1024);
+    const char *pn = nullptr;
+    s.packOpen = packInfo(&s.packMinZ, &s.packMaxZ, &pn);
+    if (s.packOpen && pn)
+        snprintf(s.packName, sizeof(s.packName), "%s", pn);
     if (s.online && s.problem == MapStatus::OFFLINE)
         s.problem = MapStatus::NONE; // Wi-Fi came up; the worker retries shortly
     return s;
@@ -1024,11 +1051,20 @@ bool pmOpen(const char *path)
         ILOG_WARN("Hoptics map: %s can't be used - %s", base ? base + 1 : path, pmt::statusText(st));
         return false;
     }
-    const char *base = strrchr(path, '/');
-    snprintf(pm.name, sizeof(pm.name), "%s", base ? base + 1 : path);
+    packDisplayName(pm.name, sizeof(pm.name), path);
     pm.open = true;
     ILOG_INFO("Hoptics map: pack %s, zoom %u-%u, %lu tiles", pm.name, pm.ar.minZoom(), pm.ar.maxZoom(),
               (unsigned long)pm.ar.tileCount());
+    return true;
+}
+
+bool packInfo(uint8_t *minz, uint8_t *maxz, const char **name)
+{
+    if (!pm.open)
+        return false;
+    *minz = pm.ar.minZoom();
+    *maxz = pm.ar.maxZoom();
+    *name = pm.name;
     return true;
 }
 
@@ -1586,8 +1622,9 @@ void findPacks(void)
     pmt::Source src{pmhRead, f, size};
     pmt::Inflate inf{pmhGunzip, nullptr};
     const pmt::Status st = pmh.ar.open(src, inf, pmh.dir.data(), pmh.dir.size());
-    const size_t slash = path.rfind('/');
-    const std::string base = slash == std::string::npos ? path : path.substr(slash + 1);
+    char shown[48];
+    packDisplayName(shown, sizeof(shown), path.c_str());
+    const std::string base(shown);
     if (st != pmt::Status::Ok) {
         ILOG_WARN("Hoptics map: %s can't be used - %s", base.c_str(), pmt::statusText(st));
         fclose(f);
@@ -1599,6 +1636,17 @@ void findPacks(void)
     pmh.open = true;
     ILOG_INFO("Hoptics map: pack %s, zoom %u-%u, %lu tiles", base.c_str(), pmh.ar.minZoom(), pmh.ar.maxZoom(),
               (unsigned long)pmh.ar.tileCount());
+}
+
+bool packInfo(uint8_t *minz, uint8_t *maxz, const char **name)
+{
+    std::lock_guard<std::mutex> lk(pmhLock);
+    if (!pmh.open)
+        return false;
+    *minz = pmh.ar.minZoom();
+    *maxz = pmh.ar.maxZoom();
+    *name = pmh.name.c_str(); // owned by pmh, which stays open; status() copies it before anything can close it
+    return true;
 }
 
 bool packTile(uint8_t z, uint32_t x, uint32_t y, Blob &out)

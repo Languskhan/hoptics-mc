@@ -4327,10 +4327,15 @@ void App::wifiConnectFromFields(void)
 void App::refreshWifi(void)
 {
     if (mapSaved) {
-        char b[96];
+        char b[192]; // two lines once a pack's name and zooms are in it
         const hoptics::MapStatus st = hoptics::TileMap::get().status();
-        snprintf(b, sizeof(b), "Saved on %s: %u tiles, %u KB", st.onCard ? "the card" : "this radio", (unsigned)st.savedTiles,
-                 (unsigned)st.savedKB);
+        if (st.packOpen) // a pack is the map's main source; saved tiles only fill in around it
+            snprintf(b, sizeof(b), "Map pack on the card: %s, zoom %u-%u\nSaved on %s: %u tiles, %u KB", st.packName,
+                     (unsigned)st.packMinZ, (unsigned)st.packMaxZ, st.onCard ? "the card" : "this radio",
+                     (unsigned)st.savedTiles, (unsigned)st.savedKB);
+        else
+            snprintf(b, sizeof(b), "Saved on %s: %u tiles, %u KB", st.onCard ? "the card" : "this radio",
+                     (unsigned)st.savedTiles, (unsigned)st.savedKB);
         setText(mapSaved, b);
     }
     if (!wfStatus)
@@ -5135,9 +5140,22 @@ void App::mapShowAt(int32_t lat, int32_t lon)
 // one zoom level in (factor < 1) or out, about the centre
 void App::mapZoom(float factor)
 {
-    const int z = std::max(MAP_MIN_Z, std::min(MAP_MAX_Z, mapZ + (factor < 1 ? 1 : -1)));
-    if (z == mapZ)
+    int lo = MAP_MIN_Z, hi = MAP_MAX_Z;
+    // With a map pack on the card and no Wi-Fi to fill in the rest, the levels the pack holds are all there are:
+    // going past them would show empty squares and look like a fault, so stop at the edge and say why.
+    const hoptics::MapStatus ms = hoptics::TileMap::get().status();
+    if (ms.packOpen && !ms.online) {
+        lo = std::max(lo, (int)ms.packMinZ);
+        hi = std::min(hi, (int)ms.packMaxZ);
+    }
+    const int want = mapZ + (factor < 1 ? 1 : -1);
+    const int z = std::max(lo, std::min(hi, want));
+    if (z == mapZ) {
+        if (ms.packOpen && !ms.online && (want > hi || want < lo))
+            toast(want > hi ? LV_SYMBOL_SD_CARD " The map pack stops at this zoom. Wi-Fi would fetch closer in."
+                            : LV_SYMBOL_SD_CARD " The map pack starts at this zoom. Wi-Fi would fetch wider out.");
         return;
+    }
     const double k = z > mapZ ? 2.0 : 0.5;
     mapCX *= k;
     mapCY *= k;
@@ -5569,6 +5587,12 @@ void App::mapDraw(lv_event_t *e)
         lv_text_get_size(&cs, credit, F10, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
         text(layer, credit, ox + w - cs.x - 6, by - 7, F10, C_TEXT, LV_OPA_70);
         const hoptics::MapStatus st = hoptics::TileMap::get().status();
+        // which storage the map is coming from, so an empty or tiny map is never a mystery
+        if (st.packOpen) {
+            char sb[64];
+            snprintf(sb, sizeof(sb), LV_SYMBOL_SD_CARD " %s  z%u-%u", st.packName, (unsigned)st.packMinZ, (unsigned)st.packMaxZ);
+            text(layer, sb, ox + 8, by - 20, F10, C_MUTED, LV_OPA_70); // a line above the scale bar, clear of it
+        }
         const char *note = nullptr;
         if (st.pending && st.problem == hoptics::MapStatus::BUSY)
             note = LV_SYMBOL_WARNING " Map server busy, trying again";

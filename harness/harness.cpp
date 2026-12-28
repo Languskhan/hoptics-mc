@@ -510,6 +510,7 @@ struct HarnessAccess {
     static int tab(App &a) { return a.tab; }
     static double mapX(App &a) { return a.mapCX; }
     static double mapY(App &a) { return a.mapCY; }
+    static int mapZoomLevel(App &a) { return a.mapZ; }
     static int mapZ(App &a) { return a.mapZ; }
     static void mapTo(App &a, double x, double y) { a.mapCX = x, a.mapCY = y, a.mapScaleChanged(); }
     static int sec(App &a) { return a.moreOpen; }
@@ -1523,6 +1524,33 @@ int main(int argc, char **argv)
     app.key(hx::K_ENTER);
     pump(100);
     shot("18e_map_zoomed_out");
+
+    // With a map pack on the card and no Wi-Fi, the zoom stops at the levels the pack holds instead of running on
+    // into empty squares. The pack the harness loads (when HX_TILE_SRC points at one) covers z8-13.
+#define ZCLAMP(c) do { if (!(c)) { printf("FAIL map pack zoom: %s\n", #c); return 1; } } while (0)
+    {
+        using HA = hx::HarnessAccess;
+        const hoptics::MapStatus ps = hoptics::TileMap::get().status();
+        if (ps.packOpen) {
+            hoptics::TileMap::hostSetOnline(false);
+            for (int i = 0; i < 12; i++)
+                app.key('i'); // zoom in, well past the pack's top
+            pump(50);
+            const int top = HA::mapZoomLevel(app);
+            ZCLAMP(top == (int)ps.packMaxZ);
+            for (int i = 0; i < 24; i++)
+                app.key('u'); // and back out, well past its widest
+            pump(50);
+            const int bottom = HA::mapZoomLevel(app);
+            ZCLAMP(bottom == (int)ps.packMinZ);
+            hoptics::TileMap::hostSetOnline(true);
+            app.key('i'); // with Wi-Fi back, the pack's top is no longer the limit
+            pump(50);
+            ZCLAMP(HA::mapZoomLevel(app) == bottom + 1);
+            printf("map pack zoom clamp: ok (z%d-%d)\n", bottom, top);
+        }
+    }
+#undef ZCLAMP
     // the live feed: a packet only the observers heard, its route ending at the observer, not here
     app.key(hx::K_UP); // back onto +
     app.key(hx::K_ENTER);
