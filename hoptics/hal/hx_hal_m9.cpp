@@ -90,7 +90,8 @@ void screenCheck(void)
     if (!panelUp || millis() - last < 2000)
         return;
     last = millis();
-    const uint8_t pm = tft.readCommand8(0x0A), im = tft.readCommand8(0x0D);
+    // LovyanGFX 1.2.7 reads through the panel (it takes the bus and the chip-select itself): one byte each
+    const uint8_t pm = (uint8_t)tft.getPanel()->readCommand(0x0A, 0, 1), im = (uint8_t)tft.getPanel()->readCommand(0x0D, 0, 1);
     const bool trusted = (pm & 0x84) == 0x84; // booster on, display on
     if (!said) {
         said = true;
