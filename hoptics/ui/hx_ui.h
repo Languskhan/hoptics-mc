@@ -321,6 +321,14 @@ class App : public Ui
     bool chqHeld = false; // NEED HELP went by holding the button: the click that follows the release doesn't ask
     int chqAsk = 0; // what the box asks: one of ChqAsk
     enum ChqAsk { CA_NONE, CA_HELP, CA_ROLL, CA_ALARM, CA_LEAVE, CA_MARK };
+    // Joining, creating and leaving each move a channel and then write flash three times. Done straight from the
+    // button's event callback that is on top of LVGL's dispatch stack, and the filesystem's own frames overflow
+    // loopTask (8 KB, and the heartbeat sees barely more than that free): the radio panics and comes back in the
+    // team it was asked to leave. The callback only records the job here; chqTick does it on the next pass of the
+    // main loop, where the stack is the loop's own.
+    int chqDo = 0; // one of ChqDo
+    enum ChqDo { CD_NONE, CD_LEAVE, CD_JOIN, CD_CREATE };
+    char chqDoName[32] = {0}, chqDoCode[34] = {0};
     bool chqOpen = false;
     uint32_t chqDrawnVer = 0, chqDrawnAt = 0, chqHelpSeen = 0, chqHelpSounded = 0, chqSoundAt = 0, chqRollShown = 0;
     void chqStart(void);
