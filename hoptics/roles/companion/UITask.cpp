@@ -43,7 +43,7 @@
 // The screen runs in Arduino's loop task. Its 8 KB default ran out in LVGL's layout and focus chains when the
 // More tab opened (stack canary, loopTask); 16 KB is the usual fix (arduino-esp32's SET_LOOP_TASK_STACK_SIZE).
 // The status line reports what is left, so a creeping need shows before it crashes.
-SET_LOOP_TASK_STACK_SIZE(16 * 1024);
+SET_LOOP_TASK_STACK_SIZE(24 * 1024); // 16 KB still ran out joining a Chasqui team from More > Messages
 
 #ifndef HOPTICS_VERSION
 #define HOPTICS_VERSION "0.1.0"

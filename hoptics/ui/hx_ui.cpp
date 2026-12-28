@@ -2493,13 +2493,19 @@ void App::onMessage(const Message &raw)
     const int who = m.uiPref("snd_all", 1);
     if (tone > 0 && !quiet && !msg.viaNet && (msg.conv.dm || who == 1 || (who == 2 && mentions(l.text, m.nodeName()))))
         m.playSound(tone, m.uiPref("vol", 60));
+    // what this channel is allowed to put on the screen (More > Messages > Notifications)
+    const int ntf = channelNotif(msg.conv);
+    const bool mentioned = mentions(l.text, m.nodeName());
+    const bool mayPopUp = ntf == 0 || (ntf == 1 && mentioned);
     if (visible) {
         addLine(c.lines.back());
     } else if (quiet) {
         // the team page redraws itself (App::chqTick)
+    } else if (!mayPopUp) {
+        c.unread++; // still unread, and still in the chat and the status bar: only the note is kept back
     } else {
         c.unread++;
-        std::string b = mentions(l.text, m.nodeName()) ? "@ " : ""; // a mention of this node says so first
+        std::string b = mentioned ? "@ " : ""; // a mention of this node says so first
         b += msg.viaNet ? LV_SYMBOL_WIFI " " : LV_SYMBOL_ENVELOPE " ";
         if (!msg.conv.dm)
             b += c.title + " ";
@@ -2980,8 +2986,86 @@ void App::refreshChannels(void)
             bt, [](lv_event_t *e) { self->leavePressed((int)(intptr_t)lv_obj_get_user_data((lv_obj_t *)lv_event_get_current_target(e)) - 1); },
             LV_EVENT_CLICKED, nullptr);
     }
+    refreshNotif();
     if (tab == T_MORE && moreOpen == M_MESSAGES && !topOverlay())
         refocus(here ? chanJoin : f);
+}
+
+// ------------------------------------------------------------------ More > Messages: notifications
+// During a busy hour a channel can cover the screen with notes. Each channel says for itself whether a message pops
+// up: every one, only the ones naming this node, or none at all. Direct messages always come through.
+// Stored per channel as notif_<slot> (0 follows the default, then 1 / 2 / 3 for all / mentions / none), so a channel
+// that is left and rejoined in the same slot keeps what was set for it.
+void App::buildNotif(lv_obj_t *parent)
+{
+    lv_obj_t *c = card(parent, "NOTIFICATIONS");
+    wrap(label(c, F10, C_DIM, "Which channel messages pop up on the screen. Direct messages always do. The sound follows "
+                              "Screen & sound; this is the note itself."));
+    static const int16_t NTF[] = {0, 1, 2};
+    addSetting(c, "ui:notif", "Channels, unless set below", "All messages\nOnly mentions of me\nNone", NTF, 3);
+    notifDefault = nullptr;
+    notifList = plain(c);
+    lv_obj_set_size(notifList, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(notifList, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(notifList, 4, 0);
+    notifSig.clear();
+    refreshNotif();
+}
+
+void App::refreshNotif(void)
+{
+    if (!notifList)
+        return;
+    std::string sig = "|";
+    Channel ch;
+    for (size_t i = 0; i < m.channelCount(); i++)
+        if (m.channelAt(i, ch) && ch.name[0])
+            sig += std::to_string(ch.index) + " " + convTitle([&] { ConvKey k; k.channel = ch.index; return k; }()) + "|";
+    if (sig == notifSig)
+        return;
+    notifSig = sig;
+    lv_obj_clean(notifList);
+    for (size_t i = 0; i < m.channelCount(); i++) {
+        if (!m.channelAt(i, ch) || !ch.name[0])
+            continue;
+        ConvKey k;
+        k.channel = ch.index;
+        lv_obj_t *r = fieldRow(notifList, convTitle(k).c_str());
+        lv_obj_t *d = dropdown(r, "As set above\nAll messages\nOnly mentions of me\nNone");
+        char key[16];
+        snprintf(key, sizeof(key), "notif_%u", (unsigned)ch.index);
+        int v = m.uiPref(key, 0);
+        lv_dropdown_set_selected(d, (uint32_t)(v >= 0 && v <= 3 ? v : 0));
+        lv_obj_set_user_data(d, (void *)(intptr_t)(ch.index + 1)); // 0 would be "no channel"
+        lv_obj_add_event_cb(
+            d,
+            [](lv_event_t *e) {
+                if (self->loadingSettings)
+                    return;
+                lv_obj_t *dd = (lv_obj_t *)lv_event_get_current_target(e);
+                const int at = (int)(intptr_t)lv_obj_get_user_data(dd) - 1;
+                if (at < 0 || at > 255)
+                    return;
+                char kb[16];
+                snprintf(kb, sizeof(kb), "notif_%u", (unsigned)at);
+                self->m.setUiPref(kb, (int)lv_dropdown_get_selected(dd));
+            },
+            LV_EVENT_VALUE_CHANGED, nullptr);
+    }
+}
+
+// what this conversation may do on the screen: a direct message always pops up, a channel follows its own setting
+int App::channelNotif(const ConvKey &k) const
+{
+    if (k.dm)
+        return 0;
+    char key[16];
+    snprintf(key, sizeof(key), "notif_%u", (unsigned)k.channel);
+    const int per = m.uiPref(key, 0);
+    if (per >= 1 && per <= 3)
+        return per - 1;
+    const int def = m.uiPref("notif", 0);
+    return def >= 0 && def <= 2 ? def : 0;
 }
 
 // the pressed one asks to be pressed again; the others go back to their own words
@@ -3387,6 +3471,7 @@ void App::buildMore(lv_obj_t *p)
                "goes deaf near strong transmitters: try it before buying a filter.");
 
     buildChannels(moreSec[M_MESSAGES]);
+    buildNotif(moreSec[M_MESSAGES]);
     lv_obj_t *cm = card(moreSec[M_MESSAGES], "MESSAGES AND CONTACTS");
     addSetting(cm, "multi_acks", LV_SYMBOL_OK " Send receipts twice", nullptr, nullptr, 0,
                "Direct messages show as delivered more reliably on a weak or busy mesh, for a little more airtime.");
@@ -3733,6 +3818,24 @@ void App::buildMore(lv_obj_t *p)
         static const int16_t KBL[] = {0, 1, 2};
         addSetting(cs, "ui:kblight", "Keyboard light", "Off\nWhile typing\nWhile the screen is on", KBL, 3,
                    "Alt+B on the keyboard also turns it on and off.");
+        r = fieldRow(cs, "Keyboard brightness");
+        setKbBright = lv_slider_create(r);
+        lv_slider_set_range(setKbBright, 10, 255);
+        lv_obj_set_width(setKbBright, LV_PCT(94));
+        lv_obj_set_style_bg_color(setKbBright, C_CARD2, LV_PART_MAIN);
+        lv_obj_set_style_bg_color(setKbBright, C_CYAN, LV_PART_INDICATOR);
+        lv_obj_set_style_bg_color(setKbBright, C_CYAN, LV_PART_KNOB);
+        stop(setKbBright);
+        lv_obj_add_event_cb(
+            setKbBright,
+            [](lv_event_t *) {
+                if (self->loadingSettings)
+                    return;
+                const int v = lv_slider_get_value(self->setKbBright);
+                self->m.setUiPref("kbbright", v);
+                self->keyLight = -1; // let keyLightTick push the new level straight away
+            },
+            LV_EVENT_VALUE_CHANGED, nullptr);
     }
     // every offset in use, in minutes (half and quarter hours included), with places that use it
     static const struct {
@@ -4541,6 +4644,8 @@ void App::refreshSettings(void)
     if (feedArea)
         lv_textarea_set_text(feedArea, m.feed().region);
     lv_slider_set_value(setBright, m.uiPref("bright", 200), LV_ANIM_OFF);
+    if (setKbBright)
+        lv_slider_set_value(setKbBright, m.uiPref("kbbright", 128), LV_ANIM_OFF);
     if (setVol)
         lv_slider_set_value(setVol, m.uiPref("vol", 60), LV_ANIM_OFF);
     int32_t addMode = 0;
@@ -4634,6 +4739,8 @@ void App::selectTab(int t)
     busy = "tab";
     if (t < 0 || t >= T_COUNT)
         return;
+    if (t != T_MAP)
+        mapPanMode = false; // panning belongs to the map: leaving it gives the arrows back
     if (dmDel)
         dmDelMode(false); // left half way: the list is the usual one again
     lv_obj_add_flag(msgBox, LV_OBJ_FLAG_HIDDEN);
@@ -6381,7 +6488,7 @@ void App::keyLightTick(uint32_t t)
         return;
     const int mode = m.uiPref("kblight", 1);
     const bool on = awake && (mode == 2 || (mode == 1 && lastTyped && (int32_t)(t - lastTyped) < 10000));
-    const int level = on ? std::max(30, m.uiPref("bright", 200) / 2) : 0;
+    const int level = on ? std::clamp(m.uiPref("kbbright", 128), 10, 255) : 0;
     if (level != keyLight) { // only when it changes (it is a message to the keyboard's own chip)
         keyLight = level;
         m.setKeyLight((uint8_t)level);
@@ -6415,8 +6522,20 @@ void App::key(uint32_t k)
         toastUntil = 0, toastIsMsg = false;
         return lv_obj_add_flag(toastBox, LV_OBJ_FLAG_HIDDEN);
     }
-    if (k >= K_GOTO && k < K_GOTO + T_COUNT)
-        return selectTab((int)(k - K_GOTO));
+    if (k >= K_GOTO && k < K_GOTO + T_COUNT) {
+        const int want = (int)(k - K_GOTO);
+        // the map key again, with the map already open: the d-pad pans the map instead of stepping between controls
+        if (want == T_MAP && tab == T_MAP && !topOverlay()) {
+            mapPanMode = !mapPanMode;
+            if (mapPanMode) {
+                if (lv_obj_t *f = lv_group_get_focused(group))
+                    lv_obj_remove_state(f, LV_STATE_FOCUS_KEY); // the ring would look like the arrows still move it
+                return toast(LV_SYMBOL_DIRECTORY " Panning: the arrows move the map. Map key or OK to stop");
+            }
+            return toast(LV_SYMBOL_OK " The arrows move between the controls again");
+        }
+        return selectTab(want);
+    }
     if (k == K_ADVERT || k == K_ADVERT_FLOOD) {
         const bool flood = k == K_ADVERT_FLOOD;
         return toast(m.sendAdvert(flood) ? (flood ? LV_SYMBOL_GPS " Advert sent to the mesh"
@@ -6449,8 +6568,26 @@ void App::key(uint32_t k)
         }
         setRail(false); // anything else: off the menu, and the key does what it does on the page
     }
-    if (tab == T_MAP && !topOverlay()) { // the keys with the Zero's arrows on them (F up, X down, Z left, C right) move the map without fn
+    if (tab == T_MAP && !topOverlay()) {
+        // while panning (the map key turns it on), the d-pad moves the map; OK or Back gives the controls back
+        if (mapPanMode) {
+            switch (k) {
+            case K_UP: return mapPan(0, -1);
+            case K_DOWN: return mapPan(0, 1);
+            case K_LEFT: return mapPan(-1, 0);
+            case K_RIGHT: return mapPan(1, 0);
+            case K_ENTER: case '\r': case '\n':
+                mapPanMode = false;
+                return toast(LV_SYMBOL_OK " The arrows move between the controls again");
+            case K_BACK:
+                mapPanMode = false;
+                return;
+            default: break;
+            }
+        }
+        // D is above X on the keyboard, so D / X / Z / C read as up / down / left / right; F is the Zero's own arrow keycap
         switch (k) {
+        case 'd': case 'D': return mapPan(0, -1);
         case 'f': case 'F': return mapPan(0, -1);
         case 'x': case 'X': return mapPan(0, 1);
         case 'z': case 'Z': return mapPan(-1, 0);
@@ -6536,13 +6673,20 @@ void App::key(uint32_t k)
                 lv_obj_get_coords(f, &a);
                 const int32_t more = down ? lv_obj_get_scroll_bottom(sc) : lv_obj_get_scroll_top(sc);
                 const int32_t step = std::min<int32_t>(more, std::max<int32_t>(20, lv_area_get_height(&v) * 3 / 4));
-                const bool restOfThis = down ? a.y2 > v.y2 : a.y1 < v.y1; // the focused one goes on past the edge
+                // the focused one goes on past the edge, by enough to be worth reading: a stop that the focus just
+                // scrolled flush with the edge sits a pixel or two over it, and must not cost another press
+                const bool restOfThis = down ? a.y2 > v.y2 + 4 : a.y1 < v.y1 - 4;
                 bool shows = false;
                 if (n) {
                     lv_obj_get_coords(n, &b);
                     shows = b.y2 > v.y1 && b.y1 < v.y2;
                 }
-                if (more > 0 && (restOfThis || !shows)) {
+                // Page the view only to finish reading the focused item, or when there is no further stop that way.
+                // When there is one, the focus goes straight to it: LV_OBJ_FLAG_SCROLL_ON_FOCUS (set by stop()) brings
+                // it into view, so one press always moves the selection. Paging on `!shows` instead made a page with a
+                // tall card between stops (Manage > Status) scroll all the way to the end before anything could be picked.
+                (void)shows;
+                if (more > 0 && (restOfThis || !n)) {
                     lv_obj_scroll_by(sc, 0, down ? -step : step, LV_ANIM_ON);
                     return;
                 }

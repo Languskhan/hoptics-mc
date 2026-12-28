@@ -2,6 +2,8 @@
 // 2.4" ST7789 240x320 shown in landscape, on the one SPI bus it shares with the LR1110 and the microSD (FSPI).
 // No touch: a keyboard + d-pad on a companion MCU (STC8H) on its own I2C bus (Wire1, SDA 20 / SCL 21, 0x6C or 0x6D),
 // with a key-ready interrupt on GPIO 12. Backlight GPIO 17 and the peripheral rail GPIO 18 are active-low.
+// The keypad backlight is a plain host GPIO (46), active-high (Meshtastic's STC8HKeyboard drives it the same way),
+// so it dims with PWM on its own LEDC channel.
 #if defined(THINKNODE_M9) && defined(HOPTICS_UI)
 #include "hx_log.h"
 #include "hx_hal.h"
@@ -117,8 +119,18 @@ uint8_t kbReadReg(uint8_t reg)
 const char *boardName(void) { return "Elecrow ThinkNode M9"; }
 bool hasTouch(void) { return false; }
 bool hasKeyboard(void) { return true; }
-bool hasKeyLight(void) { return false; }
-void setKeyLight(uint8_t) {}
+bool hasKeyLight(void) { return true; }
+// The keypad LED is active-high on a plain GPIO: PWM on LEDC channel 2 (channel 1 is the screen's backlight).
+void setKeyLight(uint8_t v)
+{
+    static bool attached = false;
+    if (!attached) {
+        ledcSetup(2, 5000, 8);
+        ledcAttachPin(PIN_KB_LED, 2);
+        attached = true;
+    }
+    ledcWrite(2, v);
+}
 
 void splash(void)
 {
@@ -149,7 +161,7 @@ bool begin(void)
     pinMode(PIN_KB_INT, INPUT);
     attachInterrupt(PIN_KB_INT, kbIsr, RISING);
     pinMode(PIN_KB_LED, OUTPUT);
-    digitalWrite(PIN_KB_LED, LOW);
+    setKeyLight(0); // off until the UI's keyboard-light setting says otherwise (keyLightTick)
     setBacklight(200);
     return true;
 }

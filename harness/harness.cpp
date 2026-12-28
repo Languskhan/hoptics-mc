@@ -661,6 +661,9 @@ struct HarnessAccess {
     static void chqAnswer(App &a, bool y) { a.chqAnswer(y); }
     static bool chqAsking(App &a) { return a.chqBox && !lv_obj_has_flag(a.chqBox, LV_OBJ_FLAG_HIDDEN); }
     static int chqAskKind(App &a) { return a.chqAsk; }
+    static lv_obj_t *focusedObj(App &a) { return lv_group_get_focused(a.group); }
+    static bool panMode(App &a) { return a.mapPanMode; }
+    static void mapCentreAt(App &a, double &x, double &y) { x = a.mapCX, y = a.mapCY; }
     static void chqFields(App &a, const char *name, const char *code)
     {
         lv_textarea_set_text(a.chqName, name);
@@ -1321,6 +1324,21 @@ int main(int argc, char **argv)
         shot("21b_manage_logging_in");
         pump(1600);
         shot("21c_manage_status");
+        {   // the d-pad on Manage > Status moves the selection on each press (it used to scroll the whole page first)
+            lv_obj_t *start = HA::focusedObj(app);
+            int moved = 0;
+            for (int i = 0; i < 6; i++) {
+                lv_obj_t *was = HA::focusedObj(app);
+                app.key(hx::K_DOWN);
+                pump(120);
+                if (HA::focusedObj(app) != was)
+                    moved++;
+            }
+            if (moved < 3 || HA::focusedObj(app) == start) { printf("manage: Down didn't move through the buttons (%d of 6)\n", moved); return 1; }
+            for (int i = 0; i < 6; i++)
+                app.key(hx::K_UP);
+            pump(120);
+        }
         HA::remoteAsk(app, 4); // telemetry
         pump(1200);
         HA::remoteScroll(app, 170);
@@ -2045,6 +2063,29 @@ int main(int argc, char **argv)
         app.selectTab(hx::App::T_MAP);
         pump(300);
         shot("32_map_miles");
+    {   // the map key on the map: the d-pad pans; OK gives the controls back; D pans up
+        using HA = hx::HarnessAccess;
+        app.selectTab(hx::App::T_MAP);
+        pump(200);
+        double x0, y0, x1, y1;
+        HA::mapCentreAt(app, x0, y0);
+        app.key(hx::K_GOTO + hx::App::T_MAP);
+        if (!HA::panMode(app)) { printf("map: the map key didn't start panning\n"); return 1; }
+        app.key(hx::K_UP);
+        app.key(hx::K_LEFT);
+        pump(200);
+        HA::mapCentreAt(app, x1, y1);
+        if (x1 == x0 && y1 == y0) { printf("map: the d-pad didn't pan\n"); return 1; }
+        app.key(hx::K_ENTER);
+        if (HA::panMode(app)) { printf("map: OK didn't stop panning\n"); return 1; }
+        HA::mapCentreAt(app, x0, y0);
+        app.key('d');
+        pump(200);
+        HA::mapCentreAt(app, x1, y1);
+        if (y1 >= y0) { printf("map: D didn't pan up\n"); return 1; }
+        app.selectTab(hx::App::T_HOME);
+        if (HA::panMode(app)) { printf("map: panning outlived the map\n"); return 1; }
+    }
         H::node(app, model.contacts[0].key);
         pump(200);
         shot("32b_node_miles");
