@@ -1777,7 +1777,7 @@ function chqCodeParse(s){const v=[];for(let c of String(s)){if(c==="-"||c===" ")
   for(const x of v){acc=((acc<<5)|x)&0xffff;bits+=5;if(bits>=8){bits-=8;key[o++]=(acc>>bits)&255}}
   return o===16&&(acc&((1<<bits)-1))===0?key:null}
 // ---- chq pure end
-// ================================================================ Chasqui command post (the Team tab, admin only)
+// ================================================================ Chasqui command post (the Chasqui tab, admin only)
 // The team's private channel, in the same lines as the handhelds and the P4 Console. The team code (the channel key)
 // is kept in this browser only, like the hashtag channels: the node never stores it and gets it only with each
 // message it sends, as the Chat tab does. The page follows the team while it is open, and catches up from the node's
