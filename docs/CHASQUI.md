@@ -185,6 +185,27 @@ radio's screen: the code never goes to the page.
 
 The P4 Console's web dashboard has a **Chasqui team** card for the command post (see the console's `docs/chasqui.md`).
 
+## A command post on the Hoptics dashboard (ThinkNode M7, Station G2, RC32, bare Heltec V4)
+
+The observer and repeater dashboard (`http://<node>/hoptics`, dashboard 0.6.8 and later) has a **Team** tab that makes
+the node a command post. These boards have no team screen, so the team is made or joined on the page: **Create**
+gives a code for the radios, or **Join** takes a code from a radio or the console. Then:
+
+- runners on a map and in a table: status (with the team's names for it), last heard, position, signal and roll call
+- calls for help at the top, with **Answer** (`^K ACK`), who is on the way, and the nearest teammate and medic
+  (roles: Runner, Lead, Medic, Sweep, Driver, kept in the browser)
+- **Roll call**, then **Ask again** for those who haven't answered
+- **Share position** (the node's own), markers dropped by coordinates or a click on the map (remove your own)
+- **Team setup** (the creator only): the status buttons' names and the quick reports, sent as on the console
+- new runners get "the command post hears you" while the page is open, and the team's setup (10 minutes apart at most)
+- the ops log, and a TEAM lamp and a beep for a call for help or a medic request
+
+The team code is kept in that browser only, like the dashboard's hashtag channels: the node never stores it and
+gets it only with each line it sends (one at a time, 6 s apart). The page follows the team while it is open, and
+catches up from the node's last 1024 packets when it opens again; it is admin only, and viewers never see it. A
+**mesh link** that carries channel messages carries the team's lines too (still encrypted), so only link to a mesh
+you'd share the team's airtime with.
+
 ## Radios on older firmware
 
 Hoptics-MC 0.3.5 and the P4 Console 0.5.2 add quick reports (`^Q`), the team's list of them (`^U`), answers to a
