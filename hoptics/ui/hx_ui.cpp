@@ -1852,7 +1852,22 @@ void App::buildChatOverlay(void)
 
 namespace
 {
-enum MsgAct { A_REPLY, A_PRIVATE, A_NODE, A_RESEND, A_DELETE, A_CLOSE, A_PATH, A_BLOCK, A_REACH };
+enum MsgAct { A_REPLY, A_PRIVATE, A_NODE, A_RESEND, A_DELETE, A_CLOSE, A_PATH, A_BLOCK, A_REACH, A_REACT, A_REACT_BACK, A_REACT_PICK };
+// Reactions. MeshCore has no reaction field, so one travels as text, written the way the MeshCore
+// apps and the Scope page write it: the mention of whoever is being reacted to, then the emoji on
+// its own. In a direct chat there is only one other person, so the emoji goes alone. Every reaction
+// is a message and a packet of airtime, like any other. Written as UTF-8 bytes so no compiler's
+// idea of the source encoding can change them; all six are in the emoji font (hoptics/ui/fonts).
+static const char *const REACTS[] = {
+    "\xF0\x9F\x91\x8D",             // thumbs up
+    "\xF0\x9F\x98\x82",             // tears of joy
+    "\xF0\x9F\xA4\x98",             // horns
+    "\xE2\x9D\xA4\xEF\xB8\x8F",   // red heart
+    "\xF0\x9F\x99\x8F",             // folded hands
+    "\xF0\x9F\x98\xAE",             // open mouth
+};
+
+// Names inside a mention are cleaned by hxtext::mention (hoptics/ui/hx_text.h), which the PC tests cover.
 }
 
 void App::openMsgMenu(uint32_t seq, bool showPath)
@@ -1985,6 +2000,8 @@ void App::openMsgMenu(uint32_t seq, bool showPath)
         first = act(LV_SYMBOL_EDIT " Reply", C_CYAN, A_REPLY);
     if (!l->mine && !chatKey.dm && msgFromKnown)
         act(LV_SYMBOL_ENVELOPE " Private", C_CYAN, A_PRIVATE);
+    if (!l->mine && (chatKey.dm || !l->from.empty()) && !isRoom(chatKey))
+        act("\xF0\x9F\x91\x8D React", C_CYAN, A_REACT);   // thumbs up, as REACTS[0]
     if (msgFromKnown)
         act(LV_SYMBOL_LIST " Node info", C_BLUE, A_NODE);
     if (!l->mine && !showPath && pathFor(l->seq))
@@ -2003,6 +2020,30 @@ void App::openMsgMenu(uint32_t seq, bool showPath)
     refocus(first ? first : cl);
 }
 
+// The emoji row, in place of the message menu's buttons. The keyboard boards have no touch screen,
+// so the first pick takes the focus and Back returns to the menu.
+void App::reactPicks(void)
+{
+    lv_obj_clean(msgBtns);
+    auto act = [this](const char *txt, lv_color_t col, int a, int32_t w) {
+        lv_obj_t *bt = button(msgBtns, txt, col, w, 30);
+        lv_obj_set_user_data(bt, (void *)(intptr_t)a);
+        lv_obj_add_event_cb(
+            bt, [](lv_event_t *e) { self->msgAction((int)(intptr_t)lv_obj_get_user_data((lv_obj_t *)lv_event_get_current_target(e))); },
+            LV_EVENT_CLICKED, nullptr);
+        return bt;
+    };
+    lv_obj_t *first = nullptr;
+    for (int i = 0; i < (int)(sizeof(REACTS) / sizeof(REACTS[0])); i++) {
+        lv_obj_t *bt = act(REACTS[i], C_CYAN, A_REACT_PICK + i, LV_PCT(31));
+        if (!first)
+            first = bt;
+    }
+    act("Back", C_MUTED, A_REACT_BACK, LV_PCT(100));
+    lv_obj_scroll_to_y(msgCard, 0, LV_ANIM_OFF);
+    refocus(first);
+}
+
 void App::closeMsgMenu(void)
 {
     lv_obj_add_flag(msgBox, LV_OBJ_FLAG_HIDDEN);
@@ -2017,9 +2058,25 @@ void App::msgAction(int a)
         return closeMsgMenu();
     const Line l = *it;
     lv_obj_add_flag(msgBox, LV_OBJ_FLAG_HIDDEN); // (its buttons stay until the next message's: one is running this)
+    // One of the emoji: a reaction is an ordinary message, so it is sent and shown like one.
+    if (a >= A_REACT_PICK && a < A_REACT_PICK + (int)(sizeof(REACTS) / sizeof(REACTS[0]))) {
+        const char *e = REACTS[a - A_REACT_PICK];
+        const std::string t = chatKey.dm ? std::string(e) : "@[" + hxtext::mention(l.from) + "]" + e;
+        const uint32_t id = sendLine(chatKey, t.c_str());
+        addLine(conv(chatKey).lines.back());
+        toast(id ? "Reaction sent" : "Couldn't send: the radio is busy, try again");
+        return refocus(chatInput);
+    }
     switch (a) {
+    case A_REACT: // the picks take over the menu's buttons, so the message stays above them
+        lv_obj_remove_flag(msgBox, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_move_foreground(msgBox);
+        reactPicks();
+        return;
+    case A_REACT_BACK:
+        return openMsgMenu(msgSeq);
     case A_REPLY: { // the MeshCore apps' mention: @[Name], at the start of the message
-        std::string t = "@[" + l.from + "] ";
+        std::string t = "@[" + hxtext::mention(l.from) + "] ";
         const char *had = lv_textarea_get_text(chatInput);
         if (had && strncmp(had, t.c_str(), t.size()))
             t += had;

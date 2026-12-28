@@ -600,6 +600,27 @@ int main()
                 }
             }
     }
+    { // hx_text: a name as it goes inside a mention, @[Name] (reply and react in chat)
+        OK(hxtext::mention("Towdog") == "Towdog");
+        OK(hxtext::mention("") == "");
+        OK(hxtext::mention("MC\xF0\x9F\xA6\x86Solar") == "MC\xF0\x9F\xA6\x86Solar");   // an emoji in a name
+        // a sender can't close the mention early, or start another
+        OK(hxtext::mention("a]b[c") == "abc");
+        OK(hxtext::mention("x] \xF0\x9F\x91\x8D @[y") == "x \xF0\x9F\x91\x8D @y");
+        // ...or carry a second line into the message
+        OK(hxtext::mention("one\ntwo") == "onetwo");
+        OK(hxtext::mention("a\r\n\x7F\x01" "b") == "ab");   // split: \x01b would be one greedy escape
+        OK(hxtext::mention("   ") == "");
+        OK(hxtext::mention("trailing   ") == "trailing");
+        // 32 characters at most, counted as characters and cut between them
+        OK(hxtext::mention(std::string(99, 'x')).size() == 32);
+        std::string many;
+        for (int i = 0; i < 40; i++)
+            many += "\xF0\x9F\x91\x8D";
+        const std::string cut = hxtext::mention(many);
+        OK(cut.size() == 32 * 4);                     // whole emoji only, none cut through
+        OK(cut == many.substr(0, 32 * 4));
+    }
     printf("hx_parse: %d checks passed\n", n);
     return 0;
 }

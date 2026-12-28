@@ -276,6 +276,7 @@ class App : public Ui
     void newDirect(void); // to Nodes, showing people: pick one, then Message
     void closeMsgMenu(void);
     void msgAction(int a);
+    void reactPicks(void); // the emoji row, in place of the message menu's buttons
     ConvKey chatKey;
     bool chatOpen = false;
     // the last conversation a message came in on (tap its toast, or press R, to open it)

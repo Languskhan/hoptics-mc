@@ -86,4 +86,26 @@ inline void cleanInto(const char *s, size_t max, char *out, size_t n, bool lines
     }
     memcpy(out, c.c_str(), c.size() + 1);
 }
+// A name as it goes inside a mention, @[Name]: no brackets or control characters, 32 characters at
+// most. The name comes off the radio, so without this a sender could end the mention early, or
+// carry a newline into the message and make one line pretend to be another. Run clean() first for
+// well-formed UTF-8; this cuts on a character, never through a UTF-8 sequence.
+inline std::string mention(const std::string &in)
+{
+    std::string o;
+    unsigned chars = 0;
+    for (unsigned char c : in) {
+        if (c == '[' || c == ']' || c < 0x20 || c == 0x7F)
+            continue;
+        if ((c & 0xC0) != 0x80) {
+            if (chars >= 32)
+                break;
+            chars++;
+        }
+        o += (char)c;
+    }
+    while (!o.empty() && o.back() == ' ')
+        o.pop_back();
+    return o;
+}
 } // namespace hxtext

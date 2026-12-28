@@ -911,6 +911,29 @@ int main(int argc, char **argv)
     shot("06d_chat_msg_menu_keys");
     app.key(hx::K_BACK);
     pump(200);
+    // someone else's message: its menu offers React, and React opens the emoji to pick from
+    app.key(hx::K_UP);
+    app.key(hx::K_UP);
+    pump(200);
+    app.key(hx::K_ENTER);
+    pump(200);
+    if (!hx::HarnessAccess::msgOpen(app)) {
+        printf("FAIL OK on someone else's message with the keys\n");
+        return 1;
+    }
+    shot("06d2_chat_msg_menu_theirs");
+    app.key(hx::K_RIGHT); // Reply -> React, the next button across
+    app.key(hx::K_ENTER);
+    pump(200);
+    if (!hx::HarnessAccess::msgOpen(app)) {
+        printf("FAIL React must keep the message box open, with the emoji to pick from\n");
+        return 1;
+    }
+    shot("06d3_chat_react_picks");
+    app.key(hx::K_BACK);
+    pump(200);
+    app.key(hx::K_BACK);
+    pump(200);
     if (hx::HarnessAccess::msgOpen(app) || hx::HarnessAccess::tab(app) != hx::App::T_CHATS || !hx::HarnessAccess::chatIsOpen(app)) {
         printf("FAIL Back on the message menu must close only the menu\n");
         return 1;
