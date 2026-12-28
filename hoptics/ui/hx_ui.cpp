@@ -318,6 +318,7 @@ void setButtonText(lv_obj_t *b, const char *t)
         lv_label_set_text(l, t);
 }
 void textHooks(lv_obj_t *ta); // the on-screen keyboard's hooks (after `self`, below)
+lv_obj_t *rcRow(lv_obj_t *parent, int32_t h); // a row to tap (hx_ui_reach.inc)
 void styleInput(lv_obj_t *o)
 {
     if (lv_obj_check_type(o, &lv_textarea_class))
@@ -594,7 +595,7 @@ void App::applyTheme(int t)
     lv_style_reset(&stFocus);
     lv_style_set_outline_width(&stFocus, 2);
     lv_style_set_outline_color(&stFocus, C_CYAN);
-    lv_style_set_outline_pad(&stFocus, 1);
+    lv_style_set_outline_pad(&stFocus, -2); // inside: drawn outside, what fills its parent lost most of it
     lv_obj_t *old = scr;
     int keepTab = tab;
     build();
@@ -650,7 +651,7 @@ void App::build(void)
     lv_obj_set_style_border_color(status, C_LINE, 0);
     lv_obj_set_style_pad_hor(status, 6, 0);
     row(status, 6);
-    lv_obj_t *dot = plain(status);
+    lv_obj_t *dot = stDot = plain(status);
     lv_obj_set_size(dot, 8, 8);
     lv_obj_set_style_radius(dot, 4, 0);
     lv_obj_set_style_bg_color(dot, C_CYAN, 0);
@@ -722,6 +723,7 @@ void App::build(void)
 
     setRows.clear(); // the settings rows belong to the screens being built now
     setScope = setPin = nullptr;
+    appInfo = mapTilesSw = mapSaved = statFrom = nullptr;
     // pages
     content = plain(scr);
     lv_obj_set_size(content, W() - RAIL_W, H() - STATUS_H - NAV_H);
@@ -738,6 +740,7 @@ void App::build(void)
     buildStatOverlay();
     buildNodeOverlay(); // after the stat overlay: a node opened from a stat list draws on top of it
     buildRemoteOverlay(); // and managing a repeater, opened from its node page, on top of that
+    buildReach();
     chqOpen = false;
     chqBoxKind = chqBoxLabel = nullptr;
     buildChq(); // the team page, and the box it asks in
@@ -925,7 +928,9 @@ void App::refreshHome(void)
     Radio r = m.radio();
     static const char *roles[] = {"Companion", "Repeater", "Room server", "Observer", "Repeater + observer", "Field station"};
     snprintf(b, sizeof(b), "%s  -  %.3f MHz  SF%u  BW%g  CR%u  %d dBm", roles[(int)m.role()], r.freq, r.sf, r.bw, r.cr, r.txPower);
-    setText(hSub, b);
+    const bool up = m.radioUp();
+    setText(hSub, up ? b : LV_SYMBOL_WARNING " Radio not connected. Still trying.");
+    lv_obj_set_style_text_color(hSub, up ? C_MUTED : C_RED, 0);
     uint32_t now = m.now();
     size_t heard = 0, reps = 0;
     Contact c;
@@ -969,9 +974,11 @@ void App::refreshStatus(void)
 {
     const char *place = m.cityName(); // inside a city or town (city locator): its name in place of the node's
     setText(stName, place && place[0] ? place : m.nodeName());
-    char b[64];
-    size_t n = 0;
-    b[0] = 0;
+    const lv_color_t dc = m.radioUp() ? C_CYAN : C_RED;
+    if (!lv_color_eq(lv_obj_get_style_bg_color(stDot, LV_PART_MAIN), dc))
+        lv_obj_set_style_bg_color(stDot, dc, 0);
+    char b[96];
+    size_t n = snprintf(b, sizeof(b), "%s%s", keyNote, keyNote[0] ? "  " : "");
     if (m.repeatEnabled())
         n += snprintf(b + n, sizeof(b) - n, LV_SYMBOL_LOOP " ");
     if (m.bluetoothEnabled())
@@ -1052,6 +1059,7 @@ void App::onPacket(const Packet &pk)
             refreshMapStrip();
         return;
     }
+    rcPacket(pk);
     live[liveHead] = pk;
     live[liveHead].seq = ++pktSeq;
     liveHead = (liveHead + 1) % kLive;
@@ -1072,9 +1080,10 @@ void App::refreshLive(void)
     lv_obj_t *keepFocus = lv_group_get_focused(group);
     bool hadFocus = keepFocus && lv_obj_get_parent(keepFocus) == liveList;
     const int shownBefore = liveShown;
-    if (!liveCount)
+    if (!liveCount) {
+        setText(liveEmpty, m.radioUp() ? "Listening...\nEvery packet the radio hears shows up here." : "Radio not connected.\nStill trying.");
         lv_obj_remove_flag(liveEmpty, LV_OBJ_FLAG_HIDDEN);
-    else
+    } else
         lv_obj_add_flag(liveEmpty, LV_OBJ_FLAG_HIDDEN);
     uint32_t now = m.now();
     char b[64];
@@ -1339,7 +1348,7 @@ void App::refreshNodes(void)
     if (list.empty()) {
         nodeEmpty = label(nodeList, F14, C_MUTED,
                           query[0] ? "No node matches that."
-                                   : "No nodes here yet.\nThey appear as their adverts are heard. Tap Home > Advert to announce yourself.");
+                                   : "No nodes here yet.\nThey appear as their adverts are heard. Use Home > Advert to announce yourself.");
         wrap(nodeEmpty);
         lv_obj_set_style_pad_top(nodeEmpty, 30, 0);
         lv_obj_set_style_text_align(nodeEmpty, LV_TEXT_ALIGN_CENTER, 0);
@@ -1500,6 +1509,16 @@ void App::openNode(const uint8_t key[6])
     lv_obj_set_style_pad_column(acts, PAD, 0);
     lv_obj_set_style_pad_row(acts, PAD, 0);
     int32_t bw = (W() - RAIL_W - 3 * PAD) / 2;
+    if (!m.contactSaved(key)) { // heard, but the radio doesn't keep it: it can't be written to yet
+        lv_obj_t *ab = button(acts, LV_SYMBOL_PLUS " Add contact", C_GREEN, bw, 32);
+        lv_obj_add_event_cb(
+            ab,
+            [](lv_event_t *) {
+                self->toast(self->m.addContact(self->nodeOvKey) ? LV_SYMBOL_OK " Added to your contacts" : "Couldn't add it: is the radio connected?");
+                self->closeNode();
+            },
+            LV_EVENT_CLICKED, nullptr);
+    }
     if (c.type == NodeType::Chat || c.type == NodeType::Room) {
         lv_obj_t *dm = button(acts, LV_SYMBOL_ENVELOPE " Message", C_CYAN, bw, 32);
         lv_obj_add_event_cb(
@@ -1612,8 +1631,26 @@ void App::refreshChats(void)
 {
     busy = "chats list";
     dirtyChats = false;
+    // the keys stay on the row they were on: a message arriving builds the list again
+    lv_obj_t *was = lv_group_get_focused(group), *keep = nullptr;
+    ConvKey wasKey;
+    bool wasRow = false;
+    intptr_t wasBtn = 0; // one of the buttons below the list: -1, -2, -3
+    if (was && lv_obj_get_parent(was) == chatList) {
+        const intptr_t i = (intptr_t)lv_obj_get_user_data(was);
+        wasBtn = i < 0 ? i : 0;
+        if (i >= 0 && (size_t)i < rowConvs.size())
+            wasKey = rowConvs[(size_t)i], wasRow = true;
+    }
     lv_obj_clean(chatList);
     rowConvs.clear();
+    auto below = [&](intptr_t id, const char *text, lv_color_t c, lv_event_cb_t cb) {
+        lv_obj_t *b = button(chatList, text, c, LV_PCT(100), 30);
+        lv_obj_set_user_data(b, (void *)id); // not a chat's row
+        lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, nullptr);
+        if (wasBtn == id)
+            keep = b;
+    };
     // every channel, then direct chats that have messages (newest first)
     std::vector<ConvKey> keys;
     Channel ch;
@@ -1623,25 +1660,60 @@ void App::refreshChats(void)
             k.channel = ch.index;
             keys.push_back(k);
         }
+    // a channel the radio hasn't told us of, with something unread: shown, or its badge could never be cleared
+    for (auto &c : convs)
+        if (!c.key.dm && c.unread && std::find(keys.begin(), keys.end(), c.key) == keys.end())
+            keys.push_back(c.key);
     std::vector<const Conv *> dms;
     for (auto &c : convs)
         if (c.key.dm)
             dms.push_back(&c);
     std::sort(dms.begin(), dms.end(), [](const Conv *a, const Conv *b) { return a->last > b->last; });
+    if (dmDel && dms.empty())
+        dmDel = false; // the last one went
+    if (dmDel) {
+        wrap(label(chatList, F12, C_MUTED, "Deletes the chat from this radio only. The contact stays, and a new message opens it again."));
+        for (auto *c : dms) {
+            const bool armed = dmArmed && dmArm == c->key;
+            lv_obj_t *b = button(chatList, armed ? LV_SYMBOL_WARNING " Press again to delete" : (LV_SYMBOL_TRASH " Delete " + c->title).c_str(),
+                                 armed ? C_RED : C_AMBER, LV_PCT(100), 30);
+            rowConvs.push_back(c->key);
+            lv_obj_set_user_data(b, (void *)(intptr_t)(rowConvs.size() - 1));
+            if (wasRow && c->key == wasKey)
+                keep = b;
+            lv_obj_add_event_cb(
+                b,
+                [](lv_event_t *e) {
+                    const size_t i = (size_t)(intptr_t)lv_obj_get_user_data((lv_obj_t *)lv_event_get_current_target(e));
+                    if (i < rowConvs.size())
+                        self->dmDelPressed(rowConvs[i]);
+                },
+                LV_EVENT_CLICKED, nullptr);
+        }
+        below(-3, LV_SYMBOL_OK " Done", C_CYAN, [](lv_event_t *) { self->dmDelMode(false); });
+        if (tab == T_CHATS && !topOverlay())
+            refocus(keep);
+        return;
+    }
     for (auto *c : dms)
         keys.push_back(c->key);
     if (keys.empty()) {
-        lv_obj_t *l = label(chatList, F14, C_MUTED, "No channels yet. Add them in the MeshCore app, or start a direct chat from Nodes.");
+        lv_obj_t *l = label(chatList, F14, C_MUTED, "No channels yet. Add one or start a direct chat below.");
         wrap(l);
         lv_obj_set_style_pad_top(l, 30, 0);
-        return;
     }
     uint32_t now = m.now();
     for (auto &k : keys) {
         const Conv *cv = nullptr;
         for (auto &c : convs)
-            if (c.key == k)
+            if (c.key == k) {
+                if (!k.dm) { // a message can come before its channel's name has been read
+                    const std::string live = convTitle(k);
+                    if (live != "#channel" || c.title.empty())
+                        c.title = live;
+                }
                 cv = &c;
+            }
         lv_obj_t *r = plain(chatList);
         lv_obj_set_size(r, LV_PCT(100), 42);
         lv_obj_set_style_bg_color(r, C_CARD, 0);
@@ -1683,6 +1755,8 @@ void App::refreshChats(void)
         }
         rowConvs.push_back(k);
         lv_obj_set_user_data(r, (void *)(intptr_t)(rowConvs.size() - 1));
+        if (wasRow && k == wasKey)
+            keep = r;
         lv_obj_add_event_cb(
             r,
             [](lv_event_t *e) {
@@ -1693,8 +1767,15 @@ void App::refreshChats(void)
             LV_EVENT_CLICKED, nullptr);
         stop(r);
     }
+    below(-2, LV_SYMBOL_ENVELOPE " New direct chat", C_CYAN, [](lv_event_t *) { self->newDirect(); });
+    if (!dms.empty())
+        below(-3, LV_SYMBOL_TRASH " Delete direct chats", C_AMBER, [](lv_event_t *) { self->dmDelMode(true); });
+    below(-1, LV_SYMBOL_PLUS " Add or remove channels", C_CYAN, [](lv_event_t *) {
+        self->selectTab(T_MORE);
+        self->openMore(M_MESSAGES); // the channels are its first card
+    });
     if (tab == T_CHATS && !topOverlay())
-        refocus();
+        refocus(keep);
 }
 
 void App::buildChatOverlay(void)
@@ -1771,7 +1852,7 @@ void App::buildChatOverlay(void)
 
 namespace
 {
-enum MsgAct { A_REPLY, A_PRIVATE, A_NODE, A_RESEND, A_DELETE, A_CLOSE, A_PATH, A_BLOCK };
+enum MsgAct { A_REPLY, A_PRIVATE, A_NODE, A_RESEND, A_DELETE, A_CLOSE, A_PATH, A_BLOCK, A_REACH };
 }
 
 void App::openMsgMenu(uint32_t seq, bool showPath)
@@ -1821,11 +1902,12 @@ void App::openMsgMenu(uint32_t seq, bool showPath)
                 t += b;
             } else
                 t += l->state == 2 ? "\nDelivered: their radio confirmed it"
+                     : l->state == 3 && !l->id && l->sentMs ? "\nNot sent: the radio didn't take it"
                      : l->state == 3 ? "\nNo reply: their radio didn't confirm it (it may still have arrived)"
                                      : l->state == 1 ? "\nWaiting for their radio to confirm it"
                                                      : "\nSent";
         } else {
-            t += "\nSent to the channel (channels don't confirm delivery)";
+            t += l->state == 3 ? "\nNot sent: the radio didn't take it" : "\nSent to the channel (channels don't confirm delivery)";
             if (l->reps) {
                 snprintf(b, sizeof(b), "\nHeard %u repeat%s on the radio, the farthest %u hop%s out", l->reps, l->reps == 1 ? "" : "s", l->far,
                          l->far == 1 ? "" : "s");
@@ -1911,6 +1993,8 @@ void App::openMsgMenu(uint32_t seq, bool showPath)
         act(LV_SYMBOL_CLOSE " Block sender", C_AMBER, A_BLOCK);
     if (l->mine)
         first = act(LV_SYMBOL_REFRESH " Send again", C_CYAN, A_RESEND);
+    if (l->mine && l->id && (onReach || rcSentFor(*l, chatKey.dm)))
+        act(LV_SYMBOL_SHUFFLE " Where it went", C_BLUE, A_REACH);
     act(LV_SYMBOL_TRASH " Delete", C_RED, A_DELETE);
     lv_obj_t *cl = act("Close", C_MUTED, A_CLOSE);
     lv_obj_remove_flag(msgBox, LV_OBJ_FLAG_HIDDEN);
@@ -1969,6 +2053,13 @@ void App::msgAction(int a)
     }
     case A_PATH:
         return openMsgMenu(l.seq, true);
+    case A_REACH:
+        refocus(chatInput);
+        if (onReach)
+            onReach(l.id);
+        else if (const RcSent *s = rcSentFor(l, chatKey.dm))
+            openReach(s);
+        return;
     case A_BLOCK: {
         std::string name = chatKey.dm ? c.title : l.from;
         blockSender(name, chatKey.dm ? chatKey.key : (msgFromKnown ? msgFrom : nullptr));
@@ -2018,7 +2109,7 @@ void App::bubbleMeta(const Line &l, char *out, size_t n, lv_color_t &col)
     else if (l.mine)
         snprintf(out, n, "%s  %s", when.c_str(),
                  l.state == 2   ? LV_SYMBOL_OK " delivered"
-                 : l.state == 3 ? LV_SYMBOL_CLOSE " no reply"
+                 : l.state == 3 ? (!chatKey.dm || (!l.id && l.sentMs) ? LV_SYMBOL_CLOSE " not sent" : LV_SYMBOL_CLOSE " no reply")
                  : l.state == 4 ? LV_SYMBOL_OK " sent"
                  : l.state == 1 ? "sending..."
                                 : "");
@@ -2205,7 +2296,8 @@ void App::sendFromInput(void)
     lv_textarea_set_text(chatInput, "");
     addLine(conv(chatKey).lines.back());
     if (!id)
-        toast("Couldn't send: no route and the radio is busy, try again");
+        toast(!m.radioUp() ? "Not sent: the radio isn't connected" : chatKey.dm && !m.contactSaved(chatKey.key) ? "Not sent: open it in Nodes and press Add contact first"
+                           : "Couldn't send: no route and the radio is busy, try again");
 }
 
 // a message from the web page (channels only, as the page sees only channels): JSON for the page
@@ -2243,7 +2335,8 @@ std::string App::webPost(const uint8_t key[6], const char *text)
 
 std::string App::webJoin(const char *name)
 {
-    const int i = m.joinHashChannel(name);
+    const std::vector<uint8_t> had = channelSlots();
+    const int i = joined(had, m.joinHashChannel(name));
     if (i < 0)
         return "{\"error\":\"Use a name like #test (letters, digits and dashes, lower case), or every channel slot is taken\"}";
     dirtyChats = true;
@@ -2252,10 +2345,24 @@ std::string App::webJoin(const char *name)
     return b;
 }
 
-std::string App::webSettings(const char *name, const Radio *radio, int hash, int feed)
+std::string App::webSettings(const char *name, const Radio *radio, int hash, int feed, const char *feedServer, const char *feedRegion)
 {
-    if (feed >= 0 && !m.feedSupported())
+    if ((feed >= 0 || feedServer || feedRegion) && !m.feedSupported())
         return "{\"error\":\"This node has no internet feed\"}";
+    if (feedServer) { // never together with a name, radio or hash (hxparse::settingsBody)
+        if (!m.setFeedServer(feedServer))
+            return "{\"error\":\"That address can't be used\"}";
+        if (feedUrl)
+            lv_textarea_set_text(feedUrl, m.feed().server);
+    }
+    if (feedRegion) {
+        if (!m.setFeedRegion(feedRegion))
+            return "{\"error\":\"The region wasn't saved\"}";
+        if (feedArea)
+            lv_textarea_set_text(feedArea, m.feed().region);
+    }
+    if (feed == 1 && !m.feed().server[0])
+        return "{\"error\":\"Set a CoreScope server first\"}";
     int32_t was = -1;
     if (hash >= 0 && !m.getSetting("hash_mode", was))
         return "{\"error\":\"This radio has no path hash setting\"}";
@@ -2323,7 +2430,8 @@ void App::onMessage(const Message &raw)
     hxtext::cleanInto(raw.from, sizeof(raw.from), msg.from, sizeof(msg.from), false);
     const std::string cleanText = hxtext::clean(raw.text, 1024, true);
     msg.text = raw.text ? cleanText.c_str() : nullptr;
-    if (isBlocked(msg.conv, msg.from))
+    // a Chasqui team's channel is never filtered, as on the P4 Console: a teammate's NEED HELP must always arrive
+    if (!(!msg.conv.dm && isTeamChannel(msg.conv.channel)) && isBlocked(msg.conv, msg.from))
         return; // blocked: no line, no sound, no notice
     Conv &c = conv(msg.conv);
     c.title = convTitle(msg.conv);
@@ -2375,11 +2483,15 @@ void App::onMessage(const Message &raw)
     // and the chat (still open under it) never showed them until it was opened again. A message wakes the screen
     // either way, so this one is drawn as it is added
     const bool visible = chatOpen && chatKey == msg.conv;
-    if (visible && !awake)
+    const int wk = m.uiPref("wake_msg", 0); // 0: every message lights the screen, 1: direct ones and mentions, 2: none
+    const bool light = wk == 0 || (wk == 1 && (msg.conv.dm || mentions(l.text, m.nodeName())));
+    if (visible && !awake && light)
         wake();
     // a sound for messages heard on the radio (not the internet feed's copies), as set under More > Sound
     const int tone = m.uiPref("snd", 1);
-    if (tone > 0 && !quiet && !msg.viaNet && (msg.conv.dm || m.uiPref("snd_all", 1)))
+    // snd_all: 0 direct messages only, 1 every message, 2 direct messages and mentions of this node
+    const int who = m.uiPref("snd_all", 1);
+    if (tone > 0 && !quiet && !msg.viaNet && (msg.conv.dm || who == 1 || (who == 2 && mentions(l.text, m.nodeName()))))
         m.playSound(tone, m.uiPref("vol", 60));
     if (visible) {
         addLine(c.lines.back());
@@ -2395,7 +2507,7 @@ void App::onMessage(const Message &raw)
         b += ": ";
         b += l.text;
         // a long message is cut between whole characters (a cut through an emoji's bytes showed as a square), with "…"
-        constexpr size_t kToastMax = 160;
+        const size_t kToastMax = H() < 200 ? 72 : 160; // two lines on a low screen
         if (b.size() > kToastMax) {
             size_t cut = kToastMax - 3; // room for "…" (3 bytes)
             while (cut && ((uint8_t)b[cut] & 0xC0) == 0x80) // not inside a character's continuation bytes
@@ -2406,7 +2518,8 @@ void App::onMessage(const Message &raw)
         toast(b.c_str());
         toastIsMsg = true; // a tap on it opens the conversation
         toastConv = msg.conv;
-        wake();
+        if (light)
+            wake();
     }
     lastIn = msg.conv; // R (outside a text field) opens it
     haveLastIn = true;
@@ -2445,6 +2558,18 @@ void App::onRepeated(uint32_t id, uint8_t repeats, uint8_t farHops)
             }
 }
 
+void App::onNotSent(uint32_t id)
+{
+    onDelivered(id, false);
+    for (auto &c : convs)
+        for (auto &l : c.lines)
+            if (l.mine && id && l.id == id) {
+                l.id = 0; // "not sent", rather than "no reply"
+                if (chatOpen && c.key == chatKey)
+                    updateLine(l);
+                return;
+            }
+}
 void App::onDelivered(uint32_t id, bool ok)
 {
     if (!id)
@@ -2708,6 +2833,234 @@ void App::refreshBlocked(void)
     }
 }
 
+// ---- the channels: join and leave them here, without the MeshCore app
+std::vector<uint8_t> App::channelSlots(void) const
+{
+    std::vector<uint8_t> v;
+    Channel ch;
+    for (size_t i = 0; i < m.channelCount(); i++)
+        if (m.channelAt(i, ch) && ch.name[0])
+            v.push_back(ch.index);
+    return v;
+}
+
+int App::joined(const std::vector<uint8_t> &had, int slot)
+{
+    if (slot >= 0 && slot < 256 && std::find(had.begin(), had.end(), (uint8_t)slot) == had.end())
+        dropConv((uint8_t)slot); // chats are kept by slot: whatever was here before isn't this channel's
+    return slot;
+}
+
+void App::dropConv(uint8_t channel)
+{
+    ConvKey k;
+    k.channel = channel;
+    dropConv(k);
+}
+
+void App::newDirect(void)
+{
+    if (finding())
+        closeFind();
+    nodeFilter = 1; // Chat: people, not repeaters
+    nodeShown = 40;
+    dirtyContacts = true;
+    selectTab(T_NODES);
+    toast(LV_SYMBOL_ENVELOPE " Pick who to write to, then Message");
+}
+
+// the list is built again on the next tick, not here: this runs from one of its buttons
+void App::dmDelMode(bool on)
+{
+    dmDel = on;
+    dmArmed = false;
+    dirtyChats = true;
+}
+
+void App::dmDelPressed(const ConvKey &key)
+{
+    const ConvKey k = key; // the caller's lives in the list this changes
+    if (!k.dm)
+        return;
+    dirtyChats = true;
+    if (!dmArmed || !(dmArm == k)) {
+        dmArm = k;
+        dmArmed = true;
+        return;
+    }
+    dmArmed = false;
+    std::string t = convTitle(k);
+    for (const Conv &c : convs)
+        if (c.key == k && !c.title.empty())
+            t = c.title;
+    dropConv(k);
+    toast((LV_SYMBOL_TRASH " Deleted the chat with " + t).c_str());
+}
+
+void App::dropConv(const ConvKey &k)
+{
+    for (auto it = convs.begin(); it != convs.end(); ++it)
+        if (it->key == k) {
+            convs.erase(it);
+            chatsChanged(true);
+            break;
+        }
+    if (haveLastIn && lastIn == k)
+        haveLastIn = false;
+    if (toastIsMsg && toastConv == k)
+        toastIsMsg = false;
+    dirtyChats = true;
+    refreshStatus(); // its unread count goes too
+}
+
+void App::buildChannels(lv_obj_t *parent)
+{
+    lv_obj_t *c = card(parent, "CHANNELS");
+    lv_obj_t *r = fieldRow(c, "Join a channel (small letters, digits, dashes)");
+    chanName = lv_textarea_create(r);
+    lv_textarea_set_one_line(chanName, true);
+    lv_textarea_set_max_length(chanName, 30);
+    lv_textarea_set_placeholder_text(chanName, "#test");
+    lv_obj_set_width(chanName, LV_PCT(100));
+    styleInput(chanName);
+    textHooks(chanName);
+    stop(chanName);
+    r = fieldRow(c, "Key, for a private channel only (32 characters, 0-9 and a-f)");
+    chanKeyIn = lv_textarea_create(r);
+    lv_textarea_set_one_line(chanKeyIn, true);
+    lv_textarea_set_max_length(chanKeyIn, 32);
+    lv_textarea_set_accepted_chars(chanKeyIn, "0123456789abcdefABCDEF");
+    lv_textarea_set_placeholder_text(chanKeyIn, "Leave empty for a #channel");
+    lv_obj_set_width(chanKeyIn, LV_PCT(100));
+    styleInput(chanKeyIn);
+    textHooks(chanKeyIn);
+    stop(chanKeyIn);
+    chanJoin = button(c, LV_SYMBOL_PLUS " Join", C_CYAN, LV_PCT(100), 30);
+    lv_obj_add_event_cb(chanJoin, [](lv_event_t *) { self->joinFromFields(); }, LV_EVENT_CLICKED, nullptr);
+    chanList = plain(c);
+    lv_obj_set_size(chanList, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(chanList, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(chanList, 4, 0);
+    chanSig.clear();
+    refreshChannels();
+}
+
+void App::refreshChannels(void)
+{
+    if (!chanList)
+        return;
+    std::string sig = "|"; // never empty: an empty one asks for a rebuild
+    Channel ch;
+    for (size_t i = 0; i < m.channelCount(); i++)
+        if (m.channelAt(i, ch) && ch.name[0])
+            sig += std::to_string(ch.index) + " " + convTitle([&] { ConvKey k; k.channel = ch.index; return k; }()) + "|";
+    if (sig == chanSig)
+        return;
+    chanSig = sig;
+    chanArm = -1;
+    lv_obj_t *f = lv_group_get_focused(group);
+    const bool here = f && lv_obj_get_parent(f) == chanList;
+    lv_obj_clean(chanList);
+    for (size_t i = 0; i < m.channelCount(); i++) {
+        if (!m.channelAt(i, ch) || !ch.name[0])
+            continue;
+        ConvKey k;
+        k.channel = ch.index;
+        const std::string t = convTitle(k);
+        const bool pub = ch.index == 0 && !strcmp(ch.name, "Public"); // its shortcut opens slot 0, and its name can't join it again
+        const bool team = chq && chqLevel && chq->on() && chq->channel() == (int)ch.index;
+        if (pub || team || !m.channelRemovable(ch.index)) {
+            lv_obj_t *l = label(chanList, F12, C_MUTED, (t + (team ? ": leave it from its own card below" : " (always on)")).c_str());
+            wrap(l);
+            continue;
+        }
+        lv_obj_t *bt = button(chanList, (LV_SYMBOL_TRASH " Leave " + t).c_str(), C_AMBER, LV_PCT(100), 30);
+        lv_obj_set_user_data(bt, (void *)(intptr_t)(ch.index + 1)); // 0: not a button
+        lv_obj_add_event_cb(
+            bt, [](lv_event_t *e) { self->leavePressed((int)(intptr_t)lv_obj_get_user_data((lv_obj_t *)lv_event_get_current_target(e)) - 1); },
+            LV_EVENT_CLICKED, nullptr);
+    }
+    if (tab == T_MORE && moreOpen == M_MESSAGES && !topOverlay())
+        refocus(here ? chanJoin : f);
+}
+
+// the pressed one asks to be pressed again; the others go back to their own words
+void App::armLeave(int index)
+{
+    chanArm = index;
+    for (uint32_t i = 0; i < lv_obj_get_child_count(chanList); i++) {
+        lv_obj_t *b = lv_obj_get_child(chanList, (int32_t)i);
+        const int at = (int)(intptr_t)lv_obj_get_user_data(b) - 1;
+        if (at < 0)
+            continue;
+        ConvKey k;
+        k.channel = (uint8_t)at;
+        setButtonText(b, at == index ? LV_SYMBOL_WARNING " Press again to leave" : (LV_SYMBOL_TRASH " Leave " + convTitle(k)).c_str());
+    }
+}
+
+void App::leavePressed(int index)
+{
+    if (index < 0 || index > 255)
+        return;
+    if (chanArm != index)
+        return armLeave(index);
+    ConvKey k;
+    k.channel = (uint8_t)index;
+    const std::string t = convTitle(k);
+    if (!m.removeChannel((uint8_t)index)) {
+        armLeave(-1);
+        return toast("Couldn't leave: the radio isn't answering, try again");
+    }
+    dropConv((uint8_t)index);
+    refreshChannels();
+    toast((LV_SYMBOL_TRASH " Left " + t).c_str());
+}
+
+void App::joinFromFields(void)
+{
+    std::string name = lv_textarea_get_text(chanName), hex = lv_textarea_get_text(chanKeyIn);
+    while (!name.empty() && name.front() == ' ')
+        name.erase(0, 1);
+    while (!name.empty() && name.back() == ' ')
+        name.pop_back();
+    if (name.empty())
+        return toast("Type the channel's name first");
+    const std::vector<uint8_t> had = channelSlots();
+    int slot = -1;
+    if (hex.empty()) {
+        slot = m.joinHashChannel(name.c_str());
+        if (slot < 0)
+            return toast("Couldn't join: use small letters, digits and dashes, or every slot is taken");
+    } else {
+        uint8_t key[16] = {};
+        bool ok = hex.size() == 32;
+        for (size_t i = 0; i < hex.size() && ok; i++) {
+            const char ch = hex[i];
+            const int v = ch >= '0' && ch <= '9' ? ch - '0' : ch >= 'a' && ch <= 'f' ? ch - 'a' + 10 : ch >= 'A' && ch <= 'F' ? ch - 'A' + 10 : -1;
+            ok = v >= 0;
+            if (ok)
+                key[i / 2] = (uint8_t)(key[i / 2] << 4 | v);
+        }
+        if (!ok)
+            return toast("The key is 32 characters, 0-9 and a-f");
+        slot = m.addPrivateChannel(name.c_str(), key);
+        if (slot < 0)
+            return toast(slot == -2   ? "A channel of that name with another key is already here"
+                         : slot == -3 ? "That key can't be used, or another channel here has it"
+                                      : "Couldn't join: every slot is taken, or the radio isn't answering");
+    }
+    const bool was = std::find(had.begin(), had.end(), (uint8_t)slot) != had.end();
+    joined(had, slot);
+    lv_textarea_set_text(chanName, "");
+    lv_textarea_set_text(chanKeyIn, ""); // a key doesn't stay in a text field
+    kbHide();
+    ConvKey k;
+    k.channel = (uint8_t)slot;
+    refreshChannels();
+    toast(((was ? "Already in " : LV_SYMBOL_OK " Joined ") + convTitle(k)).c_str());
+}
+
 // ================================================================= more (settings)
 void App::buildMore(lv_obj_t *p)
 {
@@ -2784,6 +3137,18 @@ void App::buildMore(lv_obj_t *p)
         quickTile[i] = t;
         quickSw[i] = nullptr;
     }
+    if (m.reachSupported()) {
+        lv_obj_t *b = rcRow(moreHub, 40);
+        lv_obj_set_style_radius(b, T_RADIUS, 0);
+        lv_obj_set_style_border_side(b, LV_BORDER_SIDE_LEFT, 0);
+        lv_obj_set_style_border_width(b, 3, 0);
+        lv_obj_set_style_border_color(b, C_CYAN, 0);
+        lv_obj_set_pos(label(b, F14, C_CYAN, LV_SYMBOL_SHUFFLE), 7, 11);
+        lv_obj_set_pos(label(b, F14, C_TEXT, "Reach"), 30, 4);
+        lv_obj_set_pos(label(b, F10, C_MUTED, LAND ? "Where your packets go, and who hears you" : "Where your packets go"), 30, 23);
+        lv_obj_align(label(b, F10, C_DIM, LV_SYMBOL_RIGHT), LV_ALIGN_TOP_RIGHT, -7, 7);
+        lv_obj_add_event_cb(b, [](lv_event_t *) { self->openReach(); }, LV_EVENT_CLICKED, nullptr);
+    }
     lv_obj_t *grid = plain(moreHub);
     lv_obj_set_size(grid, LV_PCT(100), LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(grid, LV_FLEX_FLOW_ROW_WRAP);
@@ -2823,6 +3188,24 @@ void App::buildMore(lv_obj_t *p)
             t, [](lv_event_t *e) { self->openMore((int)(intptr_t)lv_obj_get_user_data((lv_obj_t *)lv_event_get_current_target(e))); },
             LV_EVENT_CLICKED, nullptr);
         moreTile[s] = t;
+    }
+    if (nTools) { // the device's own tools, with their shortcuts, so nobody has to know them by heart
+        lv_obj_t *tc = card(moreHub, "TOOLS");
+        for (int i = 0; i < nTools; i++) {
+            lv_obj_t *b = button(tc, "", C_CYAN, LV_PCT(100), 28);
+            lv_obj_t *nm = lv_obj_get_child(b, 0);
+            lv_label_set_text(nm, tools[i].name);
+            lv_obj_align(nm, LV_ALIGN_LEFT_MID, 8, 0);
+            lv_obj_align(label(b, F12, C_MUTED, tools[i].keys), LV_ALIGN_RIGHT_MID, -8, 0);
+            lv_obj_set_user_data(b, (void *)(intptr_t)i);
+            lv_obj_add_event_cb(
+                b,
+                [](lv_event_t *e) {
+                    if (void (*f)(void) = self->tools[(int)(intptr_t)lv_obj_get_user_data((lv_obj_t *)lv_event_get_current_target(e))].open)
+                        f();
+                },
+                LV_EVENT_CLICKED, nullptr);
+        }
     }
     for (int s = 0; s < M_COUNT; s++) {
         lv_obj_t *sec = plain(p);
@@ -2975,6 +3358,8 @@ void App::buildMore(lv_obj_t *p)
                      "Do I need a filter, and which? It listens only: the noise floor over the last day, a short gain test and a scan from 860 to 960 "
                      "MHz (about 2 seconds, nothing is sent). Best on the radio where it stays, after a day switched on. "
                      "The web page shows the full report, with the scan as a chart.");
+    if (!m.siteTests())
+        lv_label_set_text(siteHelp, "Do I need a filter? This radio can only watch the noise floor, so it needs a day switched on where it stays. It can't scan for the cause.");
     wrap(siteHelp);
     siteHead = label(csc, F14, C_TEXT, "Not run yet.");
     wrap(siteHead);
@@ -3001,6 +3386,7 @@ void App::buildMore(lv_obj_t *p)
                "Resets the receiver's automatic gain now and then. The MeshCore FAQ suggests every 4 seconds for a radio that "
                "goes deaf near strong transmitters: try it before buying a filter.");
 
+    buildChannels(moreSec[M_MESSAGES]);
     lv_obj_t *cm = card(moreSec[M_MESSAGES], "MESSAGES AND CONTACTS");
     addSetting(cm, "multi_acks", LV_SYMBOL_OK " Send receipts twice", nullptr, nullptr, 0,
                "Direct messages show as delivered more reliably on a weak or busy mesh, for a little more airtime.");
@@ -3026,8 +3412,8 @@ void App::buildMore(lv_obj_t *p)
                    "Between fixes the GPS is switched off, which saves a lot of battery. Each wake takes up to 3 minutes "
                    "to find you again; your last position stays in the meantime.");
     }
-    addSetting(cg, "adv_loc", LV_SYMBOL_UPLOAD " Share my position in adverts", nullptr, nullptr, 0,
-               "Puts you on other people's maps. Off keeps your location to yourself.");
+    addSetting(cg, "adv_loc", LV_SYMBOL_UPLOAD " Share my position", nullptr, nullptr, 0,
+               "Your adverts carry it, which puts you on other people's maps. Off keeps your location to yourself.");
 
     lv_obj_t *cbk = card(moreSec[M_MESSAGES], "BLOCKED SENDERS");
     lv_obj_t *bkh = label(cbk, F10, C_DIM, "Their messages are dropped here: no line, sound or notice. Block someone from a message's menu.");
@@ -3046,6 +3432,12 @@ void App::buildMore(lv_obj_t *p)
     addSetting(cp, "tel_env", "Sensor readings", "Nobody\nFavourites only\nAnyone", TEL, 3);
 
     lv_obj_t *cb = card(moreSec[M_CONNECT], "PHONE APP");
+    char ad[8];
+    if (m.appAddress(ad, sizeof(ad))) {
+        appInfo = label(cb, F14, C_TEXT, "");
+        wrap(appInfo);
+        stop(cb);
+    }
     toggle(cb, LV_SYMBOL_BLUETOOTH " Bluetooth", &setBt);
     lv_obj_add_event_cb(
         setBt,
@@ -3082,7 +3474,37 @@ void App::buildMore(lv_obj_t *p)
                                                          : "Couldn't save the PIN");
         },
         LV_EVENT_CLICKED, nullptr);
+    if (!m.bluetoothSupported())
+        for (lv_obj_t *o : {lv_obj_get_parent(setBt), setBtPin, bh, lv_obj_get_parent(setPin), ps})
+            lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
 
+    if (m.tilesSupported()) {
+        lv_obj_t *cmp = card(moreSec[M_LOCATION], "MAP");
+        toggle(cmp, LV_SYMBOL_IMAGE " Street map", &mapTilesSw);
+        lv_obj_add_event_cb(
+            mapTilesSw,
+            [](lv_event_t *) {
+                if (self->loadingSettings)
+                    return;
+                const bool on = lv_obj_has_state(self->mapTilesSw, LV_STATE_CHECKED);
+                self->m.setUiPref("maptiles", on ? 1 : 0);
+                hoptics::TileMap::get().setEnabled(on);
+            },
+            LV_EVENT_VALUE_CHANGED, nullptr);
+        mapSaved = label(cmp, F12, C_MUTED, "");
+        lv_obj_t *clr = button(cmp, LV_SYMBOL_TRASH " Clear the saved map", C_AMBER, LV_PCT(100), 30);
+        lv_obj_add_event_cb(
+            clr,
+            [](lv_event_t *) {
+                hoptics::TileMap::get().clearSaved();
+                self->toast("Saved map tiles cleared");
+            },
+            LV_EVENT_CLICKED, nullptr);
+        wrap(label(cmp, F10, C_DIM,
+                   (std::string("OpenStreetMap, downloaded over Wi-Fi only for what you look at, and kept on this radio (up to ") +
+                    (HOPTICS_MAP_CACHE_KB >= 100000 ? std::to_string(HOPTICS_MAP_CACHE_KB / 1000) + " MB" : "1.5 MB") + ") so "
+                   "places you've seen still show without Wi-Fi. Map data (c) OpenStreetMap contributors.").c_str()));
+    }
     if (m.wifiSupported()) {
         lv_obj_t *cw = card(moreSec[M_CONNECT], "WI-FI");
         toggle(cw, LV_SYMBOL_WIFI " Wi-Fi", &wfSwitch);
@@ -3146,30 +3568,6 @@ void App::buildMore(lv_obj_t *p)
         wrap(label(cw, F10, C_DIM,
                    "For the street map and the clock. Bluetooth stays on for the phone app. The password is kept on this radio."));
 
-        lv_obj_t *cmp = card(moreSec[M_LOCATION], "MAP");
-        toggle(cmp, LV_SYMBOL_IMAGE " Street map", &mapTilesSw);
-        lv_obj_add_event_cb(
-            mapTilesSw,
-            [](lv_event_t *) {
-                if (self->loadingSettings)
-                    return;
-                const bool on = lv_obj_has_state(self->mapTilesSw, LV_STATE_CHECKED);
-                self->m.setUiPref("maptiles", on ? 1 : 0);
-                hoptics::TileMap::get().setEnabled(on);
-            },
-            LV_EVENT_VALUE_CHANGED, nullptr);
-        mapSaved = label(cmp, F12, C_MUTED, "");
-        lv_obj_t *clr = button(cmp, LV_SYMBOL_TRASH " Clear the saved map", C_AMBER, LV_PCT(100), 30);
-        lv_obj_add_event_cb(
-            clr,
-            [](lv_event_t *) {
-                hoptics::TileMap::get().clearSaved();
-                self->toast("Saved map tiles cleared");
-            },
-            LV_EVENT_CLICKED, nullptr);
-        wrap(label(cmp, F10, C_DIM,
-                   "OpenStreetMap, downloaded over Wi-Fi only for what you look at, and kept on this radio (up to 1.5 MB) so "
-                   "places you've seen still show without Wi-Fi. Map data (c) OpenStreetMap contributors."));
 
         if (m.feedSupported()) {
             lv_obj_t *cf = card(moreSec[M_CONNECT], "LIVE FEED");
@@ -3180,6 +3578,11 @@ void App::buildMore(lv_obj_t *p)
                     if (self->loadingSettings)
                         return;
                     const bool on = lv_obj_has_state(self->feedSw, LV_STATE_CHECKED);
+                    if (on && !self->m.feed().server[0]) {
+                        self->toast("Enter your region's CoreScope server first");
+                        self->refreshWifi(); // puts the switch back
+                        return;
+                    }
                     self->m.setFeed(on);
                     if (on && self->m.wifi().state == WifiStatus::OFF)
                         self->toast(LV_SYMBOL_WIFI " It needs Wi-Fi: turn that on too");
@@ -3197,10 +3600,21 @@ void App::buildMore(lv_obj_t *p)
             stop(feedUrl);
             lv_obj_add_flag(feedUrl, F_SUBMIT);
             lv_obj_add_event_cb(feedUrl, [](lv_event_t *) { self->feedServerFromField(); }, LV_EVENT_READY, nullptr);
-            lv_obj_t *fs = button(cf, LV_SYMBOL_OK " Use this server", C_CYAN, LV_PCT(100), 30);
+            r = fieldRow(cf, "Only these regions (SMF or SMF,RNO; empty: all)");
+            feedArea = lv_textarea_create(r);
+            lv_textarea_set_one_line(feedArea, true);
+            lv_textarea_set_max_length(feedArea, 31);
+            lv_obj_set_width(feedArea, LV_PCT(100));
+            styleInput(feedArea);
+            stop(feedArea);
+            lv_obj_add_flag(feedArea, F_SUBMIT);
+            lv_obj_add_event_cb(feedArea, [](lv_event_t *) { self->feedServerFromField(); }, LV_EVENT_READY, nullptr);
+            lv_obj_t *fs = button(cf, LV_SYMBOL_OK " Save server and region", C_CYAN, LV_PCT(100), 30);
             lv_obj_add_event_cb(fs, [](lv_event_t *) { self->feedServerFromField(); }, LV_EVENT_CLICKED, nullptr);
             wrap(label(cf, F10, C_DIM,
-                       "What the region's observers hear, from the server's live map. Your radio decodes it with its own "
+                       "Enter your region's CoreScope address (Sacramento Valley: scope.sacmesh.org). A server can cover "
+                       "more than one region: name yours to leave the others out. It shows what the "
+                       "region's observers hear, from the server's live map. Your radio decodes it with its own "
                        "channel keys, so you see your channels even when you can't hear the mesh (marked " LV_SYMBOL_WIFI
                        " via internet), the map draws their routes, and your channel messages show how many observers heard "
                        "them. Receive only: sending still goes out over the radio."));
@@ -3274,9 +3688,9 @@ void App::buildMore(lv_obj_t *p)
 
     if (m.hasSound()) {
         lv_obj_t *cv = card(moreSec[M_SCREEN], "SOUND");
-        static const int16_t SND[] = {0, 1, 2, 3}, SALL[] = {0, 1};
+        static const int16_t SND[] = {0, 1, 2, 3}, SALL[] = {0, 2, 1}; // stored values kept: 0 and 1 mean what they always did
         addSetting(cv, "ui:snd", LV_SYMBOL_BELL " Message sound", "Off\nChirp\nChime\nPing", SND, 4);
-        addSetting(cv, "ui:snd_all", "Play it for", "Direct messages only\nAll messages", SALL, 2,
+        addSetting(cv, "ui:snd_all", "Play it for", "Direct messages only\nDirect messages and mentions\nAll messages", SALL, 3,
                    "Messages from the internet feed stay quiet.");
         lv_obj_t *vr = fieldRow(cv, LV_SYMBOL_VOLUME_MAX " Volume");
         setVol = lv_slider_create(vr);
@@ -3304,6 +3718,8 @@ void App::buildMore(lv_obj_t *p)
 
     static const int16_t TOUT[] = {30, 60, 120, 300, 600, 0};
     addSetting(cs, "ui:timeout", "Screen off after", "30 seconds\n1 minute\n2 minutes\n5 minutes\n10 minutes\nNever", TOUT, 6);
+    static const int16_t WAKE[] = {0, 1, 2};
+    addSetting(cs, "ui:wake_msg", "Messages light the screen", "Every message\nDirect ones and mentions\nNever", WAKE, 3);
     addSetting(cs, "ui:lock", LV_SYMBOL_EYE_CLOSE " Lock screen", nullptr, nullptr, 0,
                "When the screen comes back on: the clock, new messages and battery, until a key or a long press.");
     static const int16_t UNITS[] = {0, 1};
@@ -3386,10 +3802,12 @@ void App::buildMore(lv_obj_t *p)
     {
         int32_t v;
         if (!m.getSetting("reboot", v))
-            lv_obj_add_flag(rb, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_add_flag(cdv, LV_OBJ_FLAG_HIDDEN); // nothing else is in it
     }
 
     lv_obj_t *cl = card(moreSec[M_SYSTEM], "DEVICE LOG");
+    if (!m.hasLog())
+        lv_obj_add_flag(cl, LV_OBJ_FLAG_HIDDEN);
     lv_obj_t *lb = button(cl, LV_SYMBOL_UPLOAD " Send the log to USB", C_CYAN, LV_PCT(100), 30);
     lv_obj_add_event_cb(
         lb,
@@ -3418,7 +3836,7 @@ void App::buildMore(lv_obj_t *p)
 
     // the quick switches drive the pages' own switches; one a radio lacks is not shown
     quickSw[0] = m.wifiSupported() ? wfSwitch : nullptr;
-    quickSw[1] = setBt;
+    quickSw[1] = m.bluetoothSupported() ? setBt : nullptr;
     for (auto &sr : setRows)
         if (!strcmp(sr.key, "gps")) {
             int32_t v;
@@ -3427,6 +3845,8 @@ void App::buildMore(lv_obj_t *p)
     for (int i = 0; i < 4; i++)
         if (i == 3 ? !m.hasSound() : !quickSw[i])
             lv_obj_add_flag(quickTile[i], LV_OBJ_FLAG_HIDDEN);
+    if (!quickSw[0] && !quickSw[1] && !quickSw[2] && !m.hasSound())
+        lv_obj_add_flag(lv_obj_get_parent(quickTile[0]), LV_OBJ_FLAG_HIDDEN); // no empty strip
 }
 
 // -1 = the six categories; otherwise that category's page. The page starts at its top, the keys' cursor on its first
@@ -3435,6 +3855,9 @@ void App::openMore(int s)
 {
     busy = "settings page";
     chqRefreshMore(); // a team joined or left from elsewhere
+    chanArm = -1;
+    chanSig.clear(); // built anew: a Leave pressed once and left alone is not waiting any more
+    refreshChannels();
     const int was = moreOpen;
     moreOpen = s >= 0 && s < M_COUNT ? s : -1;
     if (moreOpen < 0)
@@ -3486,10 +3909,10 @@ void App::refreshMoreHub(void)
     if (m.wifiSupported())
         snprintf(a, sizeof(a), "Wi-Fi %s \xC2\xB7 Bluetooth %s", wifiOn ? "on" : "off", m.bluetoothEnabled() ? "on" : "off");
     else
-        snprintf(a, sizeof(a), "Bluetooth %s", m.bluetoothEnabled() ? "on" : "off");
+        snprintf(a, sizeof(a), m.bluetoothSupported() ? "Bluetooth %s" : "%s", !m.bluetoothSupported() ? (m.appConnected() ? "Phone app connected" : "No phone app") : m.bluetoothEnabled() ? "on" : "off");
     setText(moreSum[M_CONNECT][0], a);
     static const char *const WST[5] = {"Offline", "Joining...", "Online", "Network not found", "Couldn't join"};
-    setText(moreSum[M_CONNECT][1], !m.wifiSupported() ? "Phone app" : w.state < 5 ? WST[w.state] : "");
+    setText(moreSum[M_CONNECT][1], !m.bluetoothSupported() ? "Over Wi-Fi" : !m.wifiSupported() ? "Phone app" : w.state < 5 ? WST[w.state] : "");
     // Screen & sound: the theme, then the sound (or the screen timeout on a radio with no speaker)
     static const char *const THEME[10] = {"Midnight", "Daylight", "Night red", "Amber", "Glass", "Glass violet", "Glass green", "Glass rose", "Glass gold", "Glass rainbow"};
     const int th = m.uiPref("theme", 0);
@@ -3523,7 +3946,7 @@ void App::refreshMoreHub(void)
     setText(moreSum[M_LOCATION][1], b);
     // System: the version and how long it has been up
     const Stats st = m.stats();
-    snprintf(a, sizeof(a), "Hoptics-MC %s", m.firmwareVersion());
+    snprintf(a, sizeof(a), "%s%s", strncmp(m.firmwareVersion(), "Hoptics", 7) ? "Hoptics-MC " : "", m.firmwareVersion());
     setText(moreSum[M_SYSTEM][0], a);
     snprintf(b, sizeof(b), "Up %luh %02lum", (unsigned long)(st.uptimeS / 3600), (unsigned long)(st.uptimeS / 60 % 60));
     setText(moreSum[M_SYSTEM][1], b);
@@ -3877,9 +4300,13 @@ static bool stepFreq(lv_obj_t *ta, bool up)
 void App::feedServerFromField(void)
 {
     std::string u = lv_textarea_get_text(feedUrl);
+    // the region first: if the address is then refused, the feed is never left showing more than was asked for
+    if (!m.setFeedRegion(lv_textarea_get_text(feedArea)))
+        return toast("Regions are 3-letter codes, like SMF or SMF,RNO");
+    lv_textarea_set_text(feedArea, m.feed().region);
     if (!m.setFeedServer(u.c_str()))
         return toast("That address doesn't look right (example: scope.sacmesh.org)");
-    toast(LV_SYMBOL_OK " Live feed server saved");
+    toast(u.empty() ? LV_SYMBOL_OK " Live feed server removed" : LV_SYMBOL_OK " Live feed server saved");
     refreshWifi();
 }
 
@@ -3899,6 +4326,13 @@ void App::wifiConnectFromFields(void)
 // Wi-Fi's state and the networks found, while Settings is on screen
 void App::refreshWifi(void)
 {
+    if (mapSaved) {
+        char b[96];
+        const hoptics::MapStatus st = hoptics::TileMap::get().status();
+        snprintf(b, sizeof(b), "Saved on %s: %u tiles, %u KB", st.onCard ? "the card" : "this radio", (unsigned)st.savedTiles,
+                 (unsigned)st.savedKB);
+        setText(mapSaved, b);
+    }
     if (!wfStatus)
         return;
     const WifiStatus w = m.wifi();
@@ -3972,7 +4406,7 @@ void App::refreshWifi(void)
             c = C_RED;
             break;
         default:
-            snprintf(b, sizeof(b), "Off");
+            snprintf(b, sizeof(b), "%s", f.server[0] ? "Off" : "Off: no server set");
             break;
         }
         setText(feedStatus, b);
@@ -4043,12 +4477,6 @@ void App::refreshWifi(void)
         if (tab == T_MORE && !topOverlay())
             refocus(lv_group_get_focused(group));
     }
-    if (mapSaved) {
-        const hoptics::MapStatus st = hoptics::TileMap::get().status();
-        snprintf(b, sizeof(b), "Saved on %s: %u tiles, %u KB", st.onCard ? "the card" : "this radio", (unsigned)st.savedTiles,
-                 (unsigned)st.savedKB);
-        setText(mapSaved, b);
-    }
 }
 
 void App::refreshSettings(void)
@@ -4085,6 +4513,12 @@ void App::refreshSettings(void)
         lv_obj_add_state(setRepeat, LV_STATE_CHECKED);
     else
         lv_obj_remove_state(setRepeat, LV_STATE_CHECKED);
+    if (appInfo) {
+        char ad[64] = "";
+        m.appAddress(ad, sizeof(ad));
+        setTextFmt(appInfo, m.appConnected() ? LV_SYMBOL_OK " The phone app is connected.\n%s" : "%s", !ad[0] ? "Not reachable over the network now. Is Wi-Fi on?" : !strcmp(ad, "off") ? "Turned off in this radio's settings file."
+                   : (std::string("MeshCore app > Connect > Wi-Fi:\n") + ad).c_str());
+    }
     if (m.bluetoothEnabled()) {
         lv_obj_add_state(setBt, LV_STATE_CHECKED);
         if (m.bluetoothPin())
@@ -4098,14 +4532,14 @@ void App::refreshSettings(void)
     lv_dropdown_set_selected(setTheme, (uint32_t)m.uiPref("theme", 0));
     if (wfSsid) {
         lv_textarea_set_text(wfSsid, m.wifi().ssid);
-        if (mapTiles())
-            lv_obj_add_state(mapTilesSw, LV_STATE_CHECKED);
-        else
-            lv_obj_remove_state(mapTilesSw, LV_STATE_CHECKED);
         wfListSeen = -3; // the list is drawn afresh
     }
+    if (mapTilesSw)
+        lv_obj_set_state(mapTilesSw, LV_STATE_CHECKED, mapTiles());
     if (feedUrl)
         lv_textarea_set_text(feedUrl, m.feed().server);
+    if (feedArea)
+        lv_textarea_set_text(feedArea, m.feed().region);
     lv_slider_set_value(setBright, m.uiPref("bright", 200), LV_ANIM_OFF);
     if (setVol)
         lv_slider_set_value(setVol, m.uiPref("vol", 60), LV_ANIM_OFF);
@@ -4185,7 +4619,7 @@ void App::refreshSettings(void)
     m.pubKey(pk);
     char b[200];
     Stats s = m.stats();
-    snprintf(b, sizeof(b), "Hoptics-MC %s\n%s\nKey: %02x%02x%02x%02x%02x%02x%02x%02x...\nUp %luh %02lum  -  rx %lu  tx %lu", m.firmwareVersion(),
+    snprintf(b, sizeof(b), "%s%s\n%s\nKey: %02x%02x%02x%02x%02x%02x%02x%02x...\nUp %luh %02lum  -  rx %lu  tx %lu", strncmp(m.firmwareVersion(), "Hoptics", 7) ? "Hoptics-MC " : "", m.firmwareVersion(),
              m.boardName(), pk[0], pk[1], pk[2], pk[3], pk[4], pk[5], pk[6], pk[7], (unsigned long)(s.uptimeS / 3600),
              (unsigned long)(s.uptimeS / 60 % 60), (unsigned long)s.rx, (unsigned long)s.tx);
     lv_label_set_text(setAbout, b);
@@ -4200,6 +4634,8 @@ void App::selectTab(int t)
     busy = "tab";
     if (t < 0 || t >= T_COUNT)
         return;
+    if (dmDel)
+        dmDelMode(false); // left half way: the list is the usual one again
     lv_obj_add_flag(msgBox, LV_OBJ_FLAG_HIDDEN);
     if (chatOpen)
         closeChat();
@@ -4255,6 +4691,8 @@ lv_obj_t *App::topOverlay(void) const
         return msgBox;
     if (chatOpen)
         return chatOv;
+    if (rc)
+        return rcOv;
     if (rm)
         return rmOv;
     if (chqOpen)
@@ -4561,7 +4999,7 @@ void App::buildMap(lv_obj_t *p)
     mapEmpty = label(p, F12, C_MUTED,
                      "No positions yet.\nNodes appear here when their adverts carry a location. Set yours in the phone app, or let "
                      "the GPS find it.");
-    lv_obj_set_width(mapEmpty, LV_PCT(80));
+    lv_obj_set_width(mapEmpty, LV_PCT(LAND ? 72 : 80)); // clear of the zoom buttons
     lv_label_set_long_mode(mapEmpty, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_style_text_align(mapEmpty, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_center(mapEmpty);
@@ -4708,6 +5146,19 @@ void App::mapZoom(float factor)
     lv_obj_invalidate(mapObj);
 }
 
+// a key's step across the map, a quarter of its shorter side: +1 is right / down, and the view stays on the world
+void App::mapPan(int dx, int dy)
+{
+    if (!mapObj || !mapFitted)
+        return; // no positions yet: there is no view to move
+    const double step = std::max<int32_t>(16, std::min(lv_obj_get_width(mapObj), lv_obj_get_height(mapObj)) / 4);
+    const double world = 256.0 * (double)(1u << mapZ);
+    mapCX = std::max(0.0, std::min(world, mapCX + dx * step));
+    mapCY = std::max(0.0, std::min(world, mapCY + dy * step));
+    mapScaleChanged();
+    lv_obj_invalidate(mapObj);
+}
+
 // a heard (or sent) packet: learn its links, and send a flight along its route
 void App::mapPacket(const Packet &pk)
 {
@@ -4736,20 +5187,29 @@ void App::mapPacket(const Packet &pk)
                 hix.push_back(e);
             }
     }
-    auto byHash = [&](const uint8_t *h, int hs, Contact &out) {
+    // fits: how many contacts the code could mean; with more than one, out is only the latest heard
+    auto byHash = [&](const uint8_t *h, int hs, Contact &out, int &fits) {
         hs = std::min(hs, 6);
+        fits = 0;
         const HashEnt *best = nullptr;
         for (const auto &e : hix)
-            if (!memcmp(e.key, h, hs) && (!best || e.lastHeard > best->lastHeard))
-                best = &e;
+            if (!memcmp(e.key, h, hs)) {
+                fits++;
+                if (!best || e.lastHeard > best->lastHeard)
+                    best = &e;
+            }
         if (best && m.contactAt(best->idx, out) && !memcmp(out.key, h, hs))
             return true;
         bool found = false; // the index is out of date: search them all, as before
+        fits = 0;
         uint32_t bestHeard = 0;
         Contact x;
         for (size_t i = 0; i < m.contactCount(); i++)
-            if (m.contactAt(i, x) && !memcmp(x.key, h, hs) && (!found || x.lastHeard > bestHeard))
-                out = x, bestHeard = x.lastHeard, found = true;
+            if (m.contactAt(i, x) && !memcmp(x.key, h, hs)) {
+                fits++;
+                if (!found || x.lastHeard > bestHeard)
+                    out = x, bestHeard = x.lastHeard, found = true;
+            }
         return found;
     };
     Flight f;
@@ -4771,23 +5231,27 @@ void App::mapPacket(const Packet &pk)
     const int hs = std::max<int>(1, pk.hashSize);
     const int hops = std::min<int>(pk.pathLen, (int)sizeof(pk.path) / hs);
     Contact prev;
-    bool havePrev = false;
+    bool havePrev = false; // prev is known for certain enough to draw a link from it
     std::string route;
     for (int h = 0; h < hops; h++) {
         Contact r;
-        if (!byHash(pk.path + h * hs, hs, r)) {
+        int fits = 0;
+        if (!byHash(pk.path + h * hs, hs, r, fits)) {
             havePrev = false;
             continue;
         }
         markHot(r.key);
-        if (havePrev)
+        const bool one = fits == 1; // a guess teaches no link
+        if (havePrev && one)
             learnLink(prev.key, r.key, 0);
-        prev = r, havePrev = true;
+        prev = r, havePrev = one;
         if (r.hasPos)
             add(r.lat, r.lon);
         if (!route.empty())
             route += " > ";
         route += r.name[0] ? r.name : "?";
+        if (r.name[0] && (!one || hs < 2))
+            route += "?"; // the code is too short, or fits more than one
     }
     if (pk.viaNet) { // from the live feed: the route ends at the observer that heard it, not here
         Contact o;
@@ -5241,6 +5705,8 @@ void App::openStat(int s)
     busy = "detail";
     if (s < 0 || s >= S_COUNT)
         return;
+    if (statOpen < 0)
+        statFrom = lv_group_get_focused(group); // the keys' cursor goes back there
     statOpen = s;
     static const char *titles[S_COUNT] = {"Heard in the last hour", "Repeaters", "Packets per minute", "Noise floor", "This radio"};
     lv_label_set_text(statTitle, titles[s]);
@@ -5260,7 +5726,7 @@ void App::closeStat(void)
     statKeys.clear();
     statOpen = -1;
     refreshHome();
-    refocus();
+    refocus(statFrom);
 }
 
 // (re)draws the open detail from the current numbers; keeps the scroll position and the keys' place
@@ -5745,7 +6211,10 @@ void App::goBack(void)
         closeMsgMenu();
     else if (chatOpen)
         closeChat();
-    else if (rm)
+    else if (rc) {
+        if (!rcBack())
+            closeReach();
+    } else if (rm)
         closeRemote();
     else if (chqOv && topOverlay() == chqOv)
         closeChq();
@@ -5759,6 +6228,8 @@ void App::goBack(void)
         openMore(-1);
     else if (finding())
         closeFind();
+    else if (dmDel)
+        dmDelMode(false);
     else if (tab != T_HOME)
         selectTab(T_HOME);
 }
@@ -5769,20 +6240,32 @@ void App::goBack(void)
 const lv_image_dsc_t *App::wallpaper(void)
 {
     const int pic = m.uiPref("wall", 0) - 1, theme = m.uiPref("theme", 0);
-    int32_t w = 0, h = 0;
-    const uint8_t *src = pic >= 0 ? bootArt(pic, w, h) : nullptr;
-    if (!src || w != W() || h != H())
+    int32_t sw = 0, sh = 0;
+    const uint8_t *src = pic >= 0 ? bootArt(pic, sw, sh) : nullptr;
+    const int32_t w = W(), h = H();
+    // the picture fills the screen whatever its size (the Zero's 320x170 from the 320x240 set): scaled to cover it,
+    // centred, the overflow cut off. Sizes are checked so no index can leave either buffer
+    if (!src || sw <= 0 || sh <= 0 || sw > 4096 || sh > 4096 || w <= 0 || h <= 0 || w > 4096 || h > 4096)
         return nullptr; // its buffer is freed where nothing shows it any more (the setting's change)
     if (wpBuf && wpPic == pic && wpTheme == theme)
         return &wpDsc;
     if (!wpBuf && !(wpBuf = (uint16_t *)malloc((size_t)w * h * 2)))
         return nullptr;
+    // cover: the larger of the two scales, as source pixels per screen pixel in 16.16 (the smaller ratio)
+    const int64_t kx = ((int64_t)sw << 16) / w, ky = ((int64_t)sh << 16) / h, k = kx < ky ? kx : ky;
+    const int64_t ox = (((int64_t)sw << 16) - k * w) / 2, oy = (((int64_t)sh << 16) - k * h) / 2;
     const uint16_t bg = lv_color_to_u16(C_BG);
     const int bR = bg >> 11, bG = (bg >> 5) & 63, bB = bg & 31;
-    for (int32_t i = 0; i < w * h; i++) {
-        const uint16_t c = (uint16_t)(src[2 * i] | src[2 * i + 1] << 8); // LVGL's RGB565, byte by byte (flash may be unaligned)
-        const int r = ((c >> 11) * 75 + bR * 25) / 100, g = (((c >> 5) & 63) * 75 + bG * 25) / 100, b = ((c & 31) * 75 + bB * 25) / 100;
-        wpBuf[i] = (uint16_t)(r << 11 | g << 5 | b);
+    for (int32_t y = 0; y < h; y++) {
+        int64_t syy = (oy + k * y + k / 2) >> 16;
+        const int32_t sy = (int32_t)(syy < 0 ? 0 : syy >= sh ? sh - 1 : syy);
+        for (int32_t x = 0; x < w; x++) {
+            int64_t sxx = (ox + k * x + k / 2) >> 16;
+            const size_t si = (size_t)sy * (size_t)sw + (size_t)(sxx < 0 ? 0 : sxx >= sw ? sw - 1 : sxx);
+            const uint16_t c = (uint16_t)(src[2 * si] | src[2 * si + 1] << 8); // LVGL's RGB565, byte by byte (flash may be unaligned)
+            const int r = ((c >> 11) * 75 + bR * 25) / 100, g = (((c >> 5) & 63) * 75 + bG * 25) / 100, b = ((c & 31) * 75 + bB * 25) / 100;
+            wpBuf[(size_t)y * (size_t)w + (size_t)x] = (uint16_t)(r << 11 | g << 5 | b);
+        }
     }
     lv_image_cache_drop(&wpDsc); // same address, new pixels
     wpDsc = {};
@@ -5905,6 +6388,14 @@ void App::keyLightTick(uint32_t t)
     }
 }
 
+void App::setKeyNote(const char *t)
+{
+    if (!strcmp(keyNote, t))
+        return;
+    snprintf(keyNote, sizeof(keyNote), "%s", t);
+    refreshStatus();
+}
+
 void App::key(uint32_t k)
 {
     if ((k >= 0x20 && k < 0x7F) || k == K_BKSP)
@@ -5919,6 +6410,10 @@ void App::key(uint32_t k)
         if (k != K_UP && k != K_DOWN && k != K_LEFT && k != K_RIGHT)
             unlock();
         return;
+    }
+    if (k == K_BACK && toastIsMsg && toastUntil && H() < 200) { // a message's note covers much of a low screen: ESC clears it first
+        toastUntil = 0, toastIsMsg = false;
+        return lv_obj_add_flag(toastBox, LV_OBJ_FLAG_HIDDEN);
     }
     if (k >= K_GOTO && k < K_GOTO + T_COUNT)
         return selectTab((int)(k - K_GOTO));
@@ -5953,6 +6448,17 @@ void App::key(uint32_t k)
             return;
         }
         setRail(false); // anything else: off the menu, and the key does what it does on the page
+    }
+    if (tab == T_MAP && !topOverlay()) { // the keys with the Zero's arrows on them (F up, X down, Z left, C right) move the map without fn
+        switch (k) {
+        case 'f': case 'F': return mapPan(0, -1);
+        case 'x': case 'X': return mapPan(0, 1);
+        case 'z': case 'Z': return mapPan(-1, 0);
+        case 'c': case 'C': return mapPan(1, 0);
+        case 'i': case 'I': case '+': case '=': return mapZoom(0.625f); // zoom in and out: + and - need the Zero's sym key
+        case 'u': case 'U': case '-': case '_': return mapZoom(1.6f);
+        default: break;
+        }
     }
     lv_obj_t *f = lv_group_get_focused(group);
     if (!keysUsed) {
@@ -6336,6 +6842,7 @@ void App::loop(uint32_t ms)
         saveChats();
     if (hxsite::due(t)) // asked by any screen or the web page, and the "Checking..." text has been drawn
         runSiteCheck();
+    rcTick(t); // Reach: a test, a trace, an answer from the server
     chqTick(t); // the team: the beacon, and a teammate's NEED HELP wakes the screen
     if (!awake)
         return;
@@ -6373,6 +6880,8 @@ void App::loop(uint32_t ms)
             refreshWifi();
             if (moreOpen < 0)
                 refreshMoreHub(); // the summaries keep up (uptime, Wi-Fi joining)
+            if (moreOpen == M_MESSAGES)
+                refreshChannels(); // a channel joined or left from the app or the web page
         }
         if (tab == T_MAP && !topOverlay()) {
             refreshMapStrip();
@@ -6510,6 +7019,8 @@ void App::webJson(std::string &o, uint32_t contactsHave, uint32_t packetsHave, u
     m.pubKey(pk);
     o += ",\"key\":";
     jsHex(o, pk, 6);
+    o += ",\"pub\":"; // all of it, for Reach's lookups (every advert carries it)
+    jsHex(o, pk, 32);
     o += ",\"fw\":";
     jsStr(o, m.firmwareVersion());
     o += ",\"board\":";
@@ -6664,5 +7175,6 @@ void App::webJson(std::string &o, uint32_t contactsHave, uint32_t packetsHave, u
 // ================================================================= managing a repeater or room server
 #include "hx_ui_remote.inc"
 #include "hx_ui_chasqui.inc"
+#include "hx_ui_reach.inc"
 
 } // namespace hx

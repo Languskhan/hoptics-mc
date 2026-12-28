@@ -97,6 +97,9 @@ class TileMap
 {
   public:
     static TileMap &get(void);
+    // a second view with its own worker, for a second screen (Hoptics Zero's TV). It shares the saved tiles; downloads
+    // still go one at a time over both. Never made on a radio board
+    static TileMap &second(void);
 
     // ---- UI task ----
     // allocator for the two long-lived blocks (view buffer, PNG decoder), e.g. lv_malloc; default malloc
@@ -167,6 +170,7 @@ class TileMap
     };
 
     TileMap() = default;
+    static TileMap *make(void);
     void startWorker(void);
     void workerLoop(void);
     bool retire(uint32_t g);

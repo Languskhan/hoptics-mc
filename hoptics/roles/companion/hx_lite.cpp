@@ -244,8 +244,10 @@ void status(hx::Model &m)
     const hx::FeedStatus f = m.feed();
     static const char *const says[] = {"off", "on, waiting for Wi-Fi", "on, connecting", "on, live", "on, not connected"};
     const unsigned st = (unsigned)f.state < sizeof(says) / sizeof(says[0]) ? (unsigned)f.state : 0;
-    Serial.printf("hx: internet feed %s (%s)%s%s\n", says[st], f.server, f.state == hx::FeedStatus::FAILED && f.error[0] ? ": " : "",
+    Serial.printf("hx: internet feed %s (%s)%s%s\n", says[st], f.server[0] ? f.server : "no server set", f.state == hx::FeedStatus::FAILED && f.error[0] ? ": " : "",
                   f.state == hx::FeedStatus::FAILED ? f.error : "");
+    if (f.region[0])
+        Serial.printf("hx: feed region %s (%d observers)\n", f.region, f.observers);
     Serial.printf("hx: web pin %s\n", w.pin);
     Serial.printf("hx: bluetooth pin %06lu\n", (unsigned long)m.bluetoothPin());
 }
@@ -302,6 +304,10 @@ void command(hx::Model &m, const char *line)
     }
     case hxlitecmd::FEED_ON:
     case hxlitecmd::FEED_OFF: // the radio's own connection to the live feed, as on the kits (More > Connect > Live feed)
+        if (cmd == hxlitecmd::FEED_ON && !m.feed().server[0]) {
+            Serial.println("hx: error, set your region's CoreScope server first: hx feed server <address>");
+            break;
+        }
         m.setFeed(cmd == hxlitecmd::FEED_ON);
         Serial.println(cmd == hxlitecmd::FEED_ON ? "hx: ok, internet feed on (it starts once Wi-Fi is up; receive only)"
                                                  : "hx: ok, internet feed off");
@@ -312,9 +318,19 @@ void command(hx::Model &m, const char *line)
         else
             Serial.println("hx: ok, feed server saved");
         break;
+    case hxlitecmd::FEED_REGION: {
+        char r[hxregion::TEXT_MAX];
+        if (!hxlitecmd::feedRegion(arg, r) || !m.setFeedRegion(r))
+            Serial.println("hx: error, give 3-letter region codes like SMF or SMF,RNO, or all");
+        else if (r[0])
+            Serial.printf("hx: ok, feed only from %s observers\n", r);
+        else
+            Serial.println("hx: ok, feed from every region the server has");
+        break;
+    }
     case hxlitecmd::HELP:
         Serial.println("hx: commands: hx status | hx ssid <name> | hx pass <password> | hx web on | hx web off | hx newpin | hx tz <minutes from UTC>"
-                       " | hx feed on | hx feed off | hx feed server <address>");
+                       " | hx feed on | hx feed off | hx feed server <address> | hx feed region <SMF or SMF,RNO, or all>");
         break;
     default:
         Serial.println("hx: error, no such command ('hx help' lists them)");

@@ -14,6 +14,7 @@ Hoptics-MC is MIT-licensed (see `LICENSE`). The firmware it builds also contains
 | [Press Start 2P](https://github.com/codeman38/PressStart2P) (codeman38) | SIL OFL 1.1 | 8-Bit Mesh's titles on the web pages (latin, embedded in `hoptics/web/themes.js`). |
 | [PNGdec](https://github.com/bitbank2/PNGdec) 1.1.7 (Larry Bank) | Apache-2.0 | Decoding the street map's tiles. |
 | [OpenStreetMap](https://www.openstreetmap.org/copyright) map data and tiles | ODbL / CC BY-SA | The street map, downloaded on the radio while it's in view; credited on the map. |
+| [Leaflet](https://leafletjs.com) 1.9.4 (Volodymyr Agafonkin and contributors) | BSD-2-Clause | The live map on the M7, RC32, V4 and G2 dashboards, served by the node itself (`m7/web/vendor/leaflet`, licence alongside). |
 | [RadioLib](https://github.com/jgromes/RadioLib), Arduino-ESP32, and MeshCore's own dependencies | MIT / LGPL-2.1 / Apache-2.0 | As pulled in by MeshCore. |
 
 Hoptics Radio (`zero/radio`, the Cardputer Zero's MeshCore radio program) is built from MeshCore's companion code with

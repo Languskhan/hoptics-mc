@@ -141,7 +141,7 @@ check "install: --tv-mode runs it" "grep -q 'hoptics-tv-mode.sh \"\$TVMODE\"' '$
 
 # --- the RTL-SDR waterfall: its own rtl_sdr goes where hx_sdr.cpp runs it from, and every stick the code starts for is
 # one the udev rule opens to the service (the same ids, both ways)
-check "install: the bundled rtl_sdr and rtl_test" "grep -q 'for p in rtl_sdr rtl_test' '$D/install.sh' && grep -q 'install -m 0755 -o root -g root \"\$p\" \"/usr/local/lib/hoptics-zero/\$p\"' '$D/install.sh' && grep -q '\"/usr/local/lib/hoptics-zero/rtl_sdr\"' '$Z/hx_sdr.cpp'"
+check "install: the bundled rtl_sdr and rtl_test" "grep -q 'for p in rtl_sdr rtl_test' '$D/install.sh' && grep -q 'install -m 0755 -o root -g root \"\$p\" \"/usr/local/lib/hoptics-zero/\$p\"' '$D/install.sh' && grep -q 'libDir() + \"/rtl_sdr\"' '$Z/hx_sdr.cpp' && grep -q ': \"/usr/local/lib/hoptics-zero\"' '$Z/zero_paths.h'"
 check "install: no apt rtl-sdr when Hoptics' own is there" "grep -q 'BUNDLED_SDR\" = 1 \] || command -v rtl_sdr' '$D/install.sh'"
 code_ids=$(grep -o '{0x[0-9a-f]\{4\}, 0x[0-9a-f]\{4\}}' "$Z/hx_sdr.cpp" | tr -d '{}x ' | sed 's/^0//; s/,0/:/' | sort)
 rule_ids=$(sed -n 's/^SUBSYSTEM=="usb", ATTR{idVendor}=="\([0-9a-f]\{4\}\)", ATTR{idProduct}=="\([0-9a-f]\{4\}\)", MODE="0660", GROUP="plugdev"$/\1:\2/p' "$D/90-hoptics-rtlsdr.rules" | sort)
@@ -149,6 +149,14 @@ n_ids=$(echo "$code_ids" | grep -c .)
 check "udev: the rule and hx_sdr.cpp list the same $n_ids sticks" "[ \"$n_ids\" -ge 40 ] && [ \"$code_ids\" = \"$rule_ids\" ] && echo \"$code_ids\" | grep -qx 0bda:2838"
 check "build: ships rtl_sdr with its licences and source" "grep -q 'sdr/build.sh' '$Z/build.sh' && grep -q 'source/rtl-sdr-blog.tar.gz' '$Z/build.sh' && grep -q 'source/libusb.tar.gz' '$Z/build.sh'"
 check "sdr/build.sh: both sources pinned to a commit" "[ \$(grep -c '^fetch [a-z-]* https://github.com/[^ ]* [^ ]* [0-9a-f]\{40\}$' '$Z/sdr/build.sh') = 2 ]"
+
+# --- the package (zero/deb): the same settings, sudo rule and services as the installer; zero/test/deb_live.sh runs it
+for f in postinst prerm postrm hoptics-boot.sh hoptics-import.sh hoptics-uninstall.sh; do
+  check "deb: $f parses" "sh -n '$Z/deb/$f'"
+done
+check "deb: the installer's sudo rule, word for word" "[ \"\$(grep -A0 \"^ *printf '# Hoptics Zero\" '$D/install.sh' | tr -d ' ')\" = \"\$(grep -A0 \"^ *printf '# Hoptics Zero\" '$Z/deb/postinst' | tr -d ' ')\" ]"
+check "deb: the updater checks the checksum and what the package says it is" "grep -q 'get SHA256SUMS-deb.txt' '$D/hoptics-update.sh' && grep -q 'dpkg-deb --showformat' '$D/hoptics-update.sh' && grep -q -- '--no-remove' '$D/hoptics-update.sh'"
+check "deb: install.sh refuses to run over the package" "grep -q '/usr/lib/hoptics-zero/hoptics-update.sh' '$D/install.sh'"
 
 # --- the uninstaller undoes what the installer adds
 for p in /usr/local/bin/hoptics-rtl-test /etc/sudoers.d/hoptics-zero applications/hoptics-zero.desktop share/images/hoptics_100.png /usr/local/bin/hoptics-open /usr/local/bin/hoptics-tv-mode tv-mode \

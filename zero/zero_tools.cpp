@@ -3,6 +3,7 @@
 #include "hx_link.h"
 #include "hx_ui.h"
 #include "hx_sdr.h"
+#include "zero_child.h"
 #include "zero_model.h"
 #include "zero_text.h"
 #include <algorithm>
@@ -14,7 +15,6 @@
 #include <ctime>
 #include <dirent.h>
 #include <fcntl.h>
-#include <spawn.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -146,7 +146,7 @@ void Tools::showWaterfall()
         note("Waterfall", sdr && !sdr->status.empty()
                               ? sdr->status.c_str()
                               : "Plug an RTL-SDR into USB (through a hub with the Meshtastic radio). It starts by itself "
-                                "within a few seconds.\n\nNeeds: sudo apt install rtl-sdr");
+                                "within a few seconds.");
         return;
     }
     char t[48];
@@ -170,55 +170,14 @@ void Tools::sdrLine(const float *db, int n, float floor)
 
 bool Tools::spawn(Child &c, const std::vector<std::string> &argv, size_t cap)
 {
-    int p[2];
-    if (pipe2(p, O_CLOEXEC | O_NONBLOCK) != 0)
+    if (!childStart(argv, c.pid, c.fd))
         return false;
-    std::vector<char *> a;
-    for (auto &s : argv)
-        a.push_back(const_cast<char *>(s.c_str()));
-    a.push_back(nullptr);
-    posix_spawn_file_actions_t fa;
-    posix_spawn_file_actions_init(&fa);
-    posix_spawn_file_actions_adddup2(&fa, p[1], 1);
-    posix_spawn_file_actions_adddup2(&fa, p[1], 2);
-    posix_spawn_file_actions_addopen(&fa, 0, "/dev/null", O_RDONLY, 0);
-    char *envp[] = {const_cast<char *>("PATH=/usr/local/bin:/usr/bin:/bin"), const_cast<char *>("LC_ALL=C.UTF-8"), nullptr};
-    pid_t pid;
-    const int rc = posix_spawnp(&pid, a[0], &fa, nullptr, a.data(), envp);
-    posix_spawn_file_actions_destroy(&fa);
-    ::close(p[1]);
-    if (rc != 0) {
-        ::close(p[0]);
-        return false;
-    }
-    c.pid = pid;
-    c.fd = p[0];
     c.out.clear();
     c.cap = cap;
     return true;
 }
 
-bool Tools::reap(Child &c, int &status)
-{
-    if (c.pid < 0)
-        return false;
-    char b[1024];
-    for (ssize_t n; c.fd >= 0 && (n = read(c.fd, b, sizeof(b))) > 0;)
-        if (c.out.size() < c.cap)
-            c.out.append(b, (size_t)std::min<size_t>(n, c.cap - c.out.size()));
-        else if (c.cap > 65536) // the flasher: keep only the newest output
-            c.out = c.out.substr(c.out.size() / 2) + std::string(b, (size_t)n);
-    if (waitpid(c.pid, &status, WNOHANG) != c.pid)
-        return false;
-    for (ssize_t n; c.fd >= 0 && (n = read(c.fd, b, sizeof(b))) > 0;)
-        if (c.out.size() < c.cap)
-            c.out.append(b, (size_t)std::min<size_t>(n, c.cap - c.out.size()));
-    if (c.fd >= 0)
-        ::close(c.fd);
-    c.fd = -1;
-    c.pid = -1;
-    return true;
-}
+bool Tools::reap(Child &c, int &status) { return childReap(c.pid, c.fd, c.out, c.cap, status, &c == &flashChild); }
 
 void Tools::pollFds(std::vector<int> &out) const
 {
@@ -335,7 +294,7 @@ void Tools::drawUpdate()
                       msg = statusField(updStatus, "msg");
     updLatest = st == "available" ? latest : "";
     std::string t = "This Zero runs " HZ_VERSION ".\n\n";
-    if (access("/usr/local/lib/hoptics-zero/hoptics-update.sh", X_OK) != 0)
+    if (access((libDir() + "/hoptics-update.sh").c_str(), X_OK) != 0)
         t += "Updates from here need the updater: run the installer once more\n(sudo ./install.sh from the newest download).";
     else if (st == "checking")
         t += "Checking for a newer Hoptics Zero...";
@@ -365,7 +324,6 @@ void Tools::showUpdate()
 // ---- the TV: a root helper (hoptics-tv) starts or stops the Pi desktop and restarts us; we only ask, in one word ----
 namespace
 {
-const char *const kTvHelper = "/usr/local/lib/hoptics-zero/hoptics-tv.sh";
 const char *const kTvOwner = "/run/hoptics-tv/owner"; // written by the helper (root), read here
 } // namespace
 
@@ -381,7 +339,7 @@ bool Tools::askTv(const char *word)
 
 void Tools::showTv()
 {
-    if (access(kTvHelper, X_OK) != 0)
+    if (access((libDir() + "/hoptics-tv.sh").c_str(), X_OK) != 0)
         return note("TV", "The TV switch needs the newest installer: run sudo ./install.sh from the newest download "
                           "once more.");
     if (access("/usr/sbin/lightdm", X_OK) != 0)

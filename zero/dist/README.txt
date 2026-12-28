@@ -17,9 +17,25 @@ Install:  on the Zero itself (its terminal, or ssh pi@<the Zero's IP address>), 
           then on the Zero:  tar xzf hoptics-zero.tar.gz && cd hoptics-zero && sudo ./install.sh
           (Ground0 or the stock launcher: see "The home screen".)
 
+As a package (.deb): put hoptics-zero.deb on the Zero, then in its folder
+            sudo apt install ./hoptics-zero.deb
+          (the ./ matters). apt adds the QR scan's and field flasher's tools too; with no internet, add
+          --no-install-recommends. It takes over from an earlier install and keeps your settings, data and the
+          radio's identity. The same ctrl+U updates it. What differs from the installer described here:
+            which has the screen at boot       sudo hoptics-boot launcher     (or hoptics)
+            another companion's identity       sudo hoptics-import <its data folder>
+              (only before the radio has its own. To replace one it has: sudo systemctl stop hoptics-zero hoptics-radio,
+              then sudo mv /var/lib/hoptics-radio /var/lib/hoptics-radio.old, then import)
+            the TV's mode                      sudo hoptics-tv-mode 1080p
+            remove it                          sudo apt remove hoptics-zero   (your data and identity are kept)
+          Its programs are in /usr/bin and /usr/lib/hoptics-zero. One or the other: the installer won't run over
+          the package.
+
 Keys (the Cardputer Zero's printed legends)
   fn + F / X / Z / C   up, down, left, right       OK (Enter)   select / send
   ESC                  back                         TAB          next item
+  F / X / Z / C        on any map, without fn: move it up, down, left, right (hold to keep moving)
+  I / U                on any map: zoom in / out (sym and + / - too)
   fn + 1..6 (F1-F6)    Home, Map, Live, Nodes, Chats, More
   fn + K (Home)        back to Home                 fn + L / M   page up / down
   fn + U / I           brightness down / up         any key      wakes the screen
@@ -30,12 +46,26 @@ Keys (the Cardputer Zero's printed legends)
   ctrl + R             my contact QR (scan it with the MeshCore app to add this radio)
   ctrl + S             scan a MeshCore contact or channel QR with the camera (asks before adding)
   ctrl + F             field flasher
+  Direct chats: Chats > New direct chat, or Delete direct chats (press one twice; the contact stays)
+  Channels: Chats > Add or remove channels (or More > Messages) joins a #channel or a private one, and leaves one
+  ctrl + E             Reach: who hears you, and where your packets go (see "Reach" below)
+  ctrl + G             the Chasqui team page (see "Chasqui" below)
   ctrl + W             RTL-SDR waterfall
   ctrl + D             the TV: Hoptics or the Pi desktop (see "The TV and the Pi desktop" below)
   ctrl + T             the Zero's keys drive the TV dashboard, or come back (see "Using the TV" below)
   ctrl + Q             close Hoptics and go to the home screen (the radio keeps running)
   ctrl + L             refresh the screens: the TV's mode set again and everything drawn again
                        (a TV that changed size makes Hoptics restart to fit it)
+
+All of these are listed in More > Tools too: pick one with OK.
+
+Reach (ctrl+E, or a message you sent: OK on it, then Where it went)
+What this radio sent, and every repeater heard passing it on, on a map you can move, zoom and play back (P). Tab goes from
+stop to stop, L lists them. From the first page: T sends one flood advert and tells how well this radio gets out (O tests
+another one, such as a new repeater), C traces a route you pick and shows how strongly each hop was heard, W who hears you,
+V a CoreScope server. With only this radio, Reach shows the repeaters it can hear itself. A server's observers show much
+more, but none is used until you pick one: it then sees this Zero's internet address and what is looked up. "maybe" (a hollow
+dot on the map) means more than one repeater uses that code. Reach forgets its list when Hoptics closes.
 
 Two radios at once: plug a MeshCore companion board into USB, then add to /etc/hoptics-zero/hoptics-zero.env:
   HOPTICS_ARGS=--radio cap=tcp:127.0.0.1:5000 --radio usb0=serial:/dev/ttyACM0
@@ -118,8 +148,17 @@ behind it, from the last 24 hours, newest first:
   sender's page, or the packets from the same node, through the same last repeater, or of the same kind.
   The list stays put while you read it: "N new" at the top brings it up to date. Page up/down or the wheel scroll it.
 
-Using the TV: the dashboard has four pages, Deck (the overview), Nodes (every node heard in 24 hours), Messages
-and Insights, each node has its own page, and every chart opens its packets (Packets, above). Plug a USB mouse into the Zero (or use a Bluetooth one already paired) and click anything: a
+Chasqui (your team on the mesh, no internet): More > Messages > CHASQUI TEAM creates a team (the Zero is then its
+command post, as the P4 Console is) or joins one with its name and code. ctrl+G opens the team page, map first:
+  Tab next teammate   Enter what to do for them (on my way, answer, role)   arrows or F X Z C, + -, A for all: the map
+  S status   R quick report   P share position   M marker at the cross   L teammates   K markers   G log
+  H NEED HELP: a tap asks first, held for 1.5 seconds it goes at once
+  O the command post (ops): call the roll, ask again those who haven't answered, status names, quick reports
+The TV has it as the Team tab: drag the map, wheel to zoom, click a teammate; the list, the log and every action are
+beside it. A call for help shows over the map until someone deals with it. All of it: docs/CHASQUI.md on GitHub.
+
+Using the TV: the dashboard has five pages, Deck (the overview), Nodes (every node heard in 24 hours), Messages,
+Insights and Team, each node has its own page, and every chart opens its packets (Packets, above). Plug a USB mouse into the Zero (or use a Bluetooth one already paired) and click anything: a
 tile opens the Nodes page filtered or sorted to match, a name opens that node, a point on a chart shows its time
 and counts. The wheel scrolls the Nodes list, the right button goes back. A cursor shows while the mouse is in use and hides after 30 seconds at rest.
 Keyboards: ctrl+T on the Zero hands its keys to the TV (the header says "Keys on the TV"); ctrl+T again, or ESC
@@ -148,8 +187,10 @@ places you've viewed work offline later (up to 500 MB). Tiles you copy to /var/l
 are used first. Map data (c) OpenStreetMap contributors.
 
 Phone app: connect the MeshCore app to this Zero's IP address, port 5001 (not 5000). Hoptics passes its commands
-to the radio and the answers back, so the app and the screens use the radio at the same time. Messages the app
-fetches show on the screen too. Off: remove --app-port 5001 --app-lan from /etc/hoptics-zero/hoptics-zero.env.
+to the radio and the answers back, so the app and the screens use the radio at the same time. Every message
+reaches both: the Zero keeps the last 256 for the app (until a restart), so it gets the ones it missed when it
+connects. A channel joined in the app shows on the Zero at once; one joined on the Zero shows in the app after it
+reconnects. Off: remove --app-port 5001 --app-lan from /etc/hoptics-zero/hoptics-zero.env.
 
 GPS: read from the cap's GPS on /dev/serial0 (the map shows where you are once it has a fix).
 Packet log: every packet heard, one line each, in /var/lib/hoptics-zero/packets/<date>.jsonl (30 days kept).

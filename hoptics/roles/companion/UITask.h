@@ -18,6 +18,7 @@
 #include <esp_random.h>
 #include "hx_hal.h"
 #include "hx_ui.h"
+#include "hx_reachnet.h"
 #ifdef HOPTICS_CITY
 #include "hx_city.h"
 #endif
@@ -63,6 +64,8 @@ class UITask : public AbstractUITask, public hx::Model
     hx::Stats stats() const override;
     size_t contactCount() const override;
     bool contactAt(size_t i, hx::Contact &out) const override;
+    bool contactSaved(const uint8_t key[6]) const override;
+    bool addContact(const uint8_t key[6]) override;
     bool findContact(const uint8_t key[6], hx::Contact &out) const override;
     size_t channelCount() const override;
     bool channelAt(size_t i, hx::Channel &out) const override;
@@ -101,7 +104,10 @@ class UITask : public AbstractUITask, public hx::Model
     bool feedSupported() const override { return true; }
     hx::FeedStatus feed() const override;
     void setFeed(bool on) override;
-    bool setFeedServer(const char *url) override;
+    bool setFeedServer(const char *url) override; // "" removes it and turns the feed off
+    bool setFeedRegion(const char *r) override;   // only these regions' observers; "" for all
+    void feedRegion(char *r, size_t n) const;     // the saved ones
+    void feedServer(char *url, size_t n) const;   // the saved server, "" when none is set
     bool webSupported() const override { return true; }
     hx::WebStatus web() const override;
     void setWeb(bool on) override;
@@ -143,13 +149,35 @@ class UITask : public AbstractUITask, public hx::Model
     // packet log hooks (patched MeshCore, see patches/meshcore.patch)
     void rxLog(float snr, float rssi, const uint8_t *raw, int len);
     void txLog(const uint8_t *raw, int len);
+    bool sendTrace(const uint8_t *codes, int n) override;
+    Trace trace() const override;
+#ifndef HOPTICS_LITE
+    bool reachSupported() const override { return true; }
+    bool reachPacket(const uint8_t hash[8]) override;
+    bool reachLinks() override;
+    const hxr::Result *reach() const override { return asker ? &asker->res : nullptr; }
+    void reachDrop() override;
+#endif
 
   private:
     NodePrefs *prefs = nullptr;
     SensorManager *sensors = nullptr;
     hx::App *app = nullptr;
+    // the trace that is out: matched by its two random numbers and its route (Mesh.cpp, PAYLOAD_TYPE_TRACE)
+    Trace trc;
+    hxreachnet::Asker *asker = nullptr; // Reach's questions to the server, made with the first (about 9 KB, in PSRAM)
+    uint32_t trcTag = 0, trcAuth = 0, trcAt = 0;
+    void traceBack(const uint8_t *raw, int len, float snr);
     bool ready = false;
     uint32_t contactsVer = 1;
+    // nodes heard on the radio (signed adverts, checked by MeshCore) that it didn't add under the auto-add settings:
+    // Nodes lists them after the contacts, with Add contact, as the Zero does. Kept in order, newest last; the oldest
+    // goes when it's full. A node saved since (by this screen, a later advert or the phone app) is dropped
+    static constexpr int MAX_HEARD = 8;
+    mutable ContactInfo heard[MAX_HEARD];
+    mutable int nHeard = 0, heardAt = -1; // heardAt: MeshCore's contact count when the list was last checked
+    void heardDrop(int i) const;
+    void heardPrune() const;
     struct Pending {
         uint32_t ack = 0, deadline = 0;
     } pending[8];

@@ -2,6 +2,7 @@
 //   harness <W> <H> <outdir>
 // MIT licence, see LICENSE.
 #include "hx_ui.h"
+#include "reach_demo.h"
 #include "lvgl.h"
 #include "map/hx_tiles.h"
 #include <thread>
@@ -199,6 +200,15 @@ class Fake : public hx::Model
     }
     uint32_t contactsVersion() const override { return ver; }
     uint32_t sendText(const hx::ConvKey &, const char *) override { return nextId++; }
+    // Reach: a made-up server
+    ReachDemo rx;
+    bool reachSupported() const override { return true; }
+    bool reachPacket(const uint8_t h[8]) override { return rx.ask(hxr::Result::PACKET, h); }
+    bool reachLinks() override { return rx.ask(hxr::Result::LINKS, nullptr); }
+    const hxr::Result *reach() const override { return const_cast<ReachDemo &>(rx).get(); }
+    void reachDrop() override { rx.drop(); }
+    bool sendTrace(const uint8_t *, int n) override { rx.traceN = n, rx.traceAt = lv_tick_get(); return true; }
+    Trace trace() const override { return rx.trace(); }
     bool sendAdvert(bool) override { return true; }
     int chasquiLevel() const override { return WD > HT ? 2 : 1; } // the T-Deck's full page in landscape
     int addPrivateChannel(const char *n, const uint8_t k[16]) override
@@ -211,6 +221,20 @@ class Fake : public hx::Model
         snprintf(c.name, sizeof(c.name), "%s", n);
         channels.push_back(c);
         memcpy(teamKey, k, 16);
+        return c.index;
+    }
+    int joinHashChannel(const char *n) override
+    {
+        hx::Channel c;
+        c.index = (uint8_t)channels.size();
+        snprintf(c.name, sizeof(c.name), "%s%s", n[0] == '#' ? "" : "#", n);
+        for (const char *p = c.name + 1; *p; p++)
+            if (!(isdigit((unsigned char)*p) || islower((unsigned char)*p) || *p == '-'))
+                return -1;
+        for (auto &o : channels)
+            if (!strcmp(o.name, c.name))
+                return o.index;
+        channels.push_back(c);
         return c.index;
     }
     bool removeChannel(uint8_t i) override { if (i >= channels.size()) return false; channels.erase(channels.begin() + i); return true; }
@@ -270,13 +294,15 @@ class Fake : public hx::Model
     }
     // the live feed: on, connected
     bool feedOn = true;
-    std::string feedSrv = "scope.sacmesh.org";
+    std::string feedSrv = "scope.sacmesh.org", feedReg = "SMF";
     bool feedSupported() const override { return true; }
     hx::FeedStatus feed() const override
     {
         hx::FeedStatus f;
         f.state = feedOn ? hx::FeedStatus::LIVE : hx::FeedStatus::OFF;
         snprintf(f.server, sizeof(f.server), "%s", feedSrv.c_str());
+        snprintf(f.region, sizeof(f.region), "%s", feedReg.c_str());
+        f.observers = 25;
         f.packets = 1834;
         f.messages = 2;
         return f;
@@ -285,6 +311,11 @@ class Fake : public hx::Model
     bool setFeedServer(const char *u) override
     {
         feedSrv = u;
+        return true;
+    }
+    bool setFeedRegion(const char *r) override
+    {
+        feedReg = r;
         return true;
     }
     int wifiScanResults(hx::WifiNet *out, int max) override
@@ -477,6 +508,10 @@ struct HarnessAccess {
     static lv_obj_t *siteBtn(App &a) { return a.siteBtn; }
     static lv_obj_t *siteOut(App &a) { return a.siteOut; }
     static int tab(App &a) { return a.tab; }
+    static double mapX(App &a) { return a.mapCX; }
+    static double mapY(App &a) { return a.mapCY; }
+    static int mapZ(App &a) { return a.mapZ; }
+    static void mapTo(App &a, double x, double y) { a.mapCX = x, a.mapCY = y, a.mapScaleChanged(); }
     static int sec(App &a) { return a.moreOpen; }
     static void askApply(App &a) { a.askApply(); }
     static bool asking(App &a) { return a.askBox && !lv_obj_has_flag(a.askBox, LV_OBJ_FLAG_HIDDEN); }
@@ -553,9 +588,74 @@ struct HarnessAccess {
         a.selectTab(App::T_CHATS);
         a.openChat(k);
     }
+    // channels: the card in More > Messages
+    static void chanJoin(App &a, const char *name, const char *key)
+    {
+        lv_textarea_set_text(a.chanName, name);
+        lv_textarea_set_text(a.chanKeyIn, key);
+        lv_obj_send_event(a.chanJoin, LV_EVENT_CLICKED, nullptr);
+    }
+    static std::string chanKeyField(App &a) { return lv_textarea_get_text(a.chanKeyIn); }
+    static std::string toastText(App &a) { return lv_label_get_text(a.toastLbl); }
+    static lv_obj_t *chanRow(App &a, const char *has) // the row that says so, or null
+    {
+        for (uint32_t i = 0; i < lv_obj_get_child_count(a.chanList); i++) {
+            lv_obj_t *r = lv_obj_get_child(a.chanList, (int32_t)i);
+            lv_obj_t *l = lv_obj_check_type(r, &lv_label_class) ? r : lv_obj_get_child(r, 0);
+            if (l && strstr(lv_label_get_text(l), has))
+                return r;
+        }
+        return nullptr;
+    }
+    static size_t convLines(App &a, uint8_t ch)
+    {
+        for (const auto &c : a.convs)
+            if (!c.key.dm && c.key.channel == ch)
+                return c.lines.size();
+        return 0;
+    }
+    static lv_obj_t *chatRow(App &a, const char *has) // the button on the Chats page that says so, or null
+    {
+        for (uint32_t i = 0; i < lv_obj_get_child_count(a.chatList); i++) {
+            lv_obj_t *r = lv_obj_get_child(a.chatList, (int32_t)i), *l = lv_obj_get_child(r, 0);
+            if (l && lv_obj_check_type(l, &lv_label_class) && strstr(lv_label_get_text(l), has))
+                return r;
+        }
+        return nullptr;
+    }
+    static size_t dmCount(App &a)
+    {
+        size_t n = 0;
+        for (const auto &c : a.convs)
+            n += c.key.dm;
+        return n;
+    }
+    static bool hasDm(App &a, const uint8_t *key)
+    {
+        for (const auto &c : a.convs)
+            if (c.key.dm && !memcmp(c.key.key, key, 6))
+                return true;
+        return false;
+    }
+    static int nodeFilter(App &a) { return a.nodeFilter; }
+    static lv_obj_t *chatsLast(App &a) { return lv_obj_get_child(a.chatList, -1); }
+    static void focusChat(App &a, int i) { lv_group_focus_obj(lv_obj_get_child(a.chatList, i)); }
+    static bool chatFocused(App &a, int i) { return lv_group_get_focused(a.group) == lv_obj_get_child(a.chatList, i); }
+    static void chanShow(App &a) { lv_obj_scroll_to_view_recursive(a.chanList, LV_ANIM_OFF); }
     // Chasqui
     static Chasqui &chq(App &a) { return *a.chq; }
     static void chqOpen(App &a) { a.openChq(); }
+    static void reach(App &a) { a.openReach(); }
+    static bool reachOpen(App &a) { return a.rc != nullptr; }
+    static bool reachView(App &a) { return a.rcView(); }
+    static void reachShow(App &a, int p) { a.rcShow(p); }
+    static void reachRow(App &a, int i) { a.rcOpen(a.rcSent[(a.rcSentAt + App::kRcSent - i) % App::kRcSent].hash, PktType::GroupText, NOW - 130); }
+    static void reachPick(App &a, int by) { a.rcPick(by); }
+    static void reachTest(App &a) { a.rcTestStart(); }
+    static std::string reachTitle(App &a) { return a.rcVerdict(); }
+    static void reachScroll(App &a, int dy) { lv_obj_scroll_by_bounded(a.rcBody, 0, -dy, LV_ANIM_OFF); }
+    static void reachWay(App &a, int i) { a.rcWay(i); }
+    static void reachTrace(App &a) { a.rcTraceSend(); }
     static void chqClose(App &a) { a.closeChq(); }
     static void chqAsk(App &a, int k) { a.chqAskBox(k); }
     static void chqAnswer(App &a, bool y) { a.chqAnswer(y); }
@@ -1089,6 +1189,114 @@ int main(int argc, char **argv)
     }
     app.key(hx::K_BACK);
     pump(100);
+    // direct chats: a new one starts from Nodes showing people; deleting takes two presses on the same one
+    {
+        using HA = hx::HarnessAccess;
+#define DMC(c) do { if (!(c)) { printf("FAIL direct chats: %s (toast: %s)\n", #c, HA::toastText(app).c_str()); return 1; } } while (0)
+        auto press = [&](const char *t) {
+            lv_obj_t *b = HA::chatRow(app, t);
+            if (b)
+                lv_obj_send_event(b, LV_EVENT_CLICKED, nullptr);
+            HA::refreshChats(app); // the next tick
+            return b != nullptr;
+        };
+        const size_t had = HA::dmCount(app);
+        uint8_t ka[6] = {0xD1, 1, 2, 3, 4, 5}, kb[6] = {0xD2, 1, 2, 3, 4, 5};
+        auto from = [&](const uint8_t *key, const char *text) {
+            hx::Message dm;
+            dm.conv.dm = true;
+            memcpy(dm.conv.key, key, 6);
+            snprintf(dm.from, sizeof(dm.from), "Tester");
+            dm.text = text;
+            app.onMessage(dm);
+        };
+        app.selectTab(hx::App::T_CHATS);
+        from(ka, "first"), from(kb, "second");
+        HA::refreshChats(app);
+        DMC(HA::dmCount(app) == had + 2);
+        DMC(press("Delete direct chats"));
+        DMC(HA::chatRow(app, "Delete d10102") && !HA::chatRow(app, "New direct chat"));
+        DMC(press("Delete d10102") && HA::dmCount(app) == had + 2); // asked first
+        shot("20f_chat_delete");
+        DMC(press("Delete d20102") && HA::dmCount(app) == had + 2 && HA::chatRow(app, "Delete d10102")); // another one: asked again
+        from(ka, "a message moves it to the top"); // the one being asked about stays the one that goes
+        HA::refreshChats(app);
+        DMC(press("Press again to delete") && HA::dmCount(app) == had + 1 && HA::hasDm(app, ka) && !HA::hasDm(app, kb));
+        app.key(hx::K_BACK); // Back leaves the deleting, not the page
+        HA::refreshChats(app);
+        DMC(HA::tab(app) == hx::App::T_CHATS && HA::chatRow(app, "New direct chat"));
+        DMC(press("Delete direct chats") && press("Delete d10102"));
+        app.selectTab(hx::App::T_HOME); // left half way: nothing is deleted, and it isn't still asking
+        app.selectTab(hx::App::T_CHATS);
+        HA::refreshChats(app);
+        DMC(HA::hasDm(app, ka) && HA::chatRow(app, "New direct chat"));
+        DMC(press("Delete direct chats") && press("Delete d10102") && press("Press again to delete") && !HA::hasDm(app, ka));
+        from(ka, "back again"); // a new message opens it again, with only that line
+        DMC(HA::hasDm(app, ka));
+        DMC(press("Delete direct chats") || press("Done"));
+        while (HA::dmCount(app) > 0 && press("Delete ")) // down to the last: the page is the usual one again
+            press("Press again to delete");
+        DMC(HA::dmCount(app) == 0 && HA::chatRow(app, "New direct chat") && !HA::chatRow(app, "Delete direct chats"));
+        DMC(press("New direct chat") && HA::tab(app) == hx::App::T_NODES && HA::nodeFilter(app) == 1);
+        pump(300);
+        shot("20g_new_direct");
+        app.selectTab(hx::App::T_CHATS);
+        HA::refreshChats(app);
+        shot("20h_chats_buttons");
+#undef DMC
+    }
+    // channels: from Chats to the card, join, wrong names and keys, leave (pressed twice), and no old lines in a reused slot
+    {
+        using HA = hx::HarnessAccess;
+#define CHAN(c) do { if (!(c)) { printf("FAIL channels: %s (toast: %s)\n", #c, HA::toastText(app).c_str()); return 1; } } while (0)
+        app.selectTab(hx::App::T_CHATS);
+        // a message arriving builds the list again: the keys stay on the row they were on
+        for (int at : {1, -1}) {
+            HA::focusChat(app, at);
+            hx::Message nm;
+            nm.conv.channel = 0;
+            snprintf(nm.from, sizeof(nm.from), "Someone");
+            nm.text = "keep the row";
+            app.onMessage(nm);
+            HA::refreshChats(app);
+            CHAN(HA::chatFocused(app, at));
+        }
+        lv_obj_send_event(HA::chatsLast(app), LV_EVENT_CLICKED, nullptr);
+        pump(4500);
+        CHAN(HA::tab(app) == hx::App::T_MORE && HA::sec(app) == hx::App::M_MESSAGES);
+        shot("20d_channels");
+        const size_t n = model.channels.size();
+        HA::chanJoin(app, "", "");
+        HA::chanJoin(app, "Bad Name", "");
+        HA::chanJoin(app, "camp", "12ab"); // a key cut short
+        CHAN(model.channels.size() == n);
+        HA::chanJoin(app, "campsite", "");
+        CHAN(model.channels.size() == n + 1 && HA::chanRow(app, "Leave #campsite"));
+        const uint8_t slot = model.channels.back().index;
+        hx::Message mm;
+        mm.conv.channel = slot;
+        snprintf(mm.from, sizeof(mm.from), "Someone");
+        mm.text = "for the old channel";
+        app.onMessage(mm);
+        CHAN(HA::convLines(app, slot) == 1);
+        CHAN(!lv_obj_has_flag(HA::chanRow(app, "Public"), LV_OBJ_FLAG_CLICKABLE)); // Public stays
+        lv_obj_send_event(HA::chanRow(app, "Leave #campsite"), LV_EVENT_CLICKED, nullptr);
+        CHAN(model.channels.size() == n + 1 && HA::chanRow(app, "Press again to leave")); // asked first
+        HA::chanShow(app);
+        pump(4500);
+        shot("20e_channel_leave");
+        lv_obj_send_event(HA::chanRow(app, "Press again to leave"), LV_EVENT_CLICKED, nullptr);
+        CHAN(model.channels.size() == n && !HA::chanRow(app, "campsite") && HA::convLines(app, slot) == 0);
+        app.onMessage(mm); // a late one for the empty slot
+        HA::chanJoin(app, "camp", "00112233445566778899AABBccddeeff");
+        CHAN(model.channels.size() == n + 1 && model.channels.back().index == slot && HA::convLines(app, slot) == 0);
+        CHAN(HA::chanKeyField(app).empty() && model.teamKey[10] == 0xAA && model.teamKey[15] == 0xFF);
+        lv_obj_send_event(HA::chanRow(app, "Leave #camp"), LV_EVENT_CLICKED, nullptr);
+        lv_obj_send_event(HA::chanRow(app, "Press again to leave"), LV_EVENT_CLICKED, nullptr);
+        CHAN(model.channels.size() == n);
+        pump(4500);
+#undef CHAN
+    }
     // managing a repeater: its node page, Manage, log in, then each page
     {
         using HA = hx::HarnessAccess;
@@ -1268,6 +1476,42 @@ int main(int argc, char **argv)
     shot("18b_map_flight");
     pump(560);
     shot("18c_map_landing");
+    { // F X Z C (the Zero's arrow legends) move the map without fn: up, down, left, right, and it stays on the world
+        using HA = hx::HarnessAccess;
+#define PAN(c) do { if (!(c)) { printf("FAIL map pan: %s\n", #c); return 1; } } while (0)
+        const double x = HA::mapX(app), y = HA::mapY(app);
+        app.key('f');
+        PAN(HA::mapY(app) < y && HA::mapX(app) == x);
+        app.key('x');
+        PAN(HA::mapY(app) == y);
+        app.key('z');
+        PAN(HA::mapX(app) < x && HA::mapY(app) == y);
+        app.key('C'); // caps lock on
+        PAN(HA::mapX(app) == x && HA::tab(app) == hx::App::T_MAP);
+        for (int i = 0; i < 3; i++)
+            app.key('c');
+        pump(200);
+        for (int i = 0; i < 400 && !hoptics::TileMap::get().idle(); i++)
+            pump(10);
+        pump(50);
+        shot("18f_map_panned");
+        for (int i = 0; i < 3; i++)
+            app.key('z');
+        PAN(fabs(HA::mapX(app) - x) < 1e-6);
+        const double world = 256.0 * (1u << HA::mapZ(app));
+        for (int i = 0; i < 200000 && HA::mapX(app) > 0; i++)
+            app.key('z');
+        PAN(HA::mapX(app) == 0); // the edge of the world
+        for (int i = 0; i < 200000 && HA::mapY(app) < world; i++)
+            app.key('x');
+        PAN(HA::mapY(app) == world);
+        HA::mapTo(app, x, y);
+        app.selectTab(hx::App::T_HOME); // only on the map
+        app.key('f');
+        PAN(HA::mapY(app) == y);
+        app.selectTab(hx::App::T_MAP);
+#undef PAN
+    }
     // the arrows move freely on the map too: the zoom buttons are reached like any control, OK presses one
     app.key(hx::K_DOWN); // the first key only shows where the focus is: the + button
     app.key(hx::K_ENTER);
@@ -1410,6 +1654,79 @@ int main(int argc, char **argv)
     model.setUiPref("chattext", 0);
     app.begin();
 
+    { // Reach: what this radio sent, a packet's trip on the map, the test, who hears it, a trace
+        using HA = hx::HarnessAccess;
+        auto pkt = [&](const char *id, hx::PktType ty, bool mine, uint32_t ago, std::initializer_list<uint8_t> path, const char *from) {
+            hx::Packet p;
+            p.type = ty, p.mine = mine, p.time = NOW - ago, p.hasHash = true, p.hashSize = 2, p.pathLen = (uint8_t)(path.size() / 2), p.snr4 = 18, p.rssi = -88, p.len = 60;
+            memcpy(p.hash, id, 8);
+            int k = 0;
+            for (uint8_t b : path)
+                p.path[k++] = b;
+            snprintf(p.from, sizeof(p.from), "%s", from);
+            app.onPacket(p);
+        };
+        pkt("OLDADVRT", hx::PktType::Advert, true, 2400, {}, "me");
+        pkt("CHANMSG1", hx::PktType::GroupText, true, 130, {}, "me");
+        pkt("CHANMSG1", hx::PktType::GroupText, false, 128, {0xA4, 0x10}, "me");
+        pkt("CHANMSG1", hx::PktType::GroupText, false, 127, {0x51, 0xF2}, "me");
+        pkt("CHANMSG1", hx::PktType::GroupText, false, 126, {0xA4, 0x10, 0x8B, 0x06}, "me");
+        pkt("HEARDPK1", hx::PktType::GroupText, false, 60, {0x3E, 0x7B, 0xA4, 0x10}, "#smf");
+        pkt("HEARDPK2", hx::PktType::Advert, false, 20, {}, "Folsom Ridge Rptr");
+        app.touched();
+        app.selectTab(hx::App::T_MORE);
+        HA::more(app, -1);
+        pump(400);
+        shot("60_reach_in_more");
+        HA::reach(app);
+        pump(200);
+        shot("61_reach_packets");
+        HA::reachRow(app, 1);
+        pump(300);
+        shot("62_reach_asking");
+        pump(2300);
+        shot("62b_reach_replay");
+        pump(4000);
+        shot("62c_reach_trip");
+        HA::reachPick(app, 1);
+        pump(100);
+        shot("62d_reach_next_observer");
+        app.key(hx::K_BACK);
+        pump(100);
+        if (HA::reachView(app)) { printf("reach: Back didn't return to the list\n"); return 1; }
+        HA::reachShow(app, 1);
+        pump(100);
+        shot("63_reach_test");
+        HA::reachTest(app);
+        pump(300);
+        pkt("NEWADVRT", hx::PktType::Advert, true, 0, {}, "me");
+        pkt("NEWADVRT", hx::PktType::Advert, false, 0, {0xA4, 0x10}, "me");
+        pump(9000);
+        shot("63b_reach_testing");
+        pump(50000);
+        shot("63c_reach_answer");
+        if (HA::reachTitle(app) != "Working well") { printf("reach: the test said '%s'\n", HA::reachTitle(app).c_str()); return 1; }
+        HA::reachScroll(app, 120);
+        pump(100);
+        shot("63d_reach_answer_more");
+        app.touched();
+        HA::reachShow(app, 2);
+        pump(1500);
+        shot("64_reach_hears");
+        HA::reachShow(app, 3);
+        pump(100);
+        shot("65_reach_trace");
+        HA::reachWay(app, 0);
+        HA::reachWay(app, 1);
+        pump(100);
+        shot("65b_reach_trace_picked");
+        HA::reachTrace(app);
+        pump(2500);
+        shot("65c_reach_trace_done");
+        app.key(hx::K_BACK);
+        pump(100);
+        if (HA::reachOpen(app)) { printf("reach: Back didn't close it\n"); return 1; }
+    }
     // Chasqui: join with the console's code, the team page, a roll call, a teammate's NEED HELP, sending HELP
     {
         using HA = hx::HarnessAccess;

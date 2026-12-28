@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <random>
 #include <vector>
+#include <string>
 
 static int fails = 0, checks = 0;
 #define CHECK(x) do { checks++; if (!(x)) { fails++; printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #x); } } while (0)
@@ -131,6 +132,79 @@ int main() {
   CHECK(!hxp::bucketTake(w, 6, 0xFFFFF100u));
   CHECK(hxp::bucketTake(w, 6, 0x00002000u));  // about 12 s later, past the wrap
 
+
+  // weekly restart time-zone plan
+  {
+    hxp::TzPlan tp;
+    CHECK(hxp::parseTzPlan("-480", &tp) && tp.off0 == -480 && tp.n == 0);
+    CHECK(hxp::parseTzPlan("-480,1804327200:-420,1825491600:-480", &tp) && tp.n == 2 && tp.at[0] == 1804327200u && tp.off[0] == -420 && tp.off[1] == -480);
+    CHECK(hxp::tzOffsetAt(tp, 1804327199u) == -480 && hxp::tzOffsetAt(tp, 1804327200u) == -420 && hxp::tzOffsetAt(tp, 1825491600u) == -480);
+    CHECK(hxp::parseTzPlan("330", &tp) && tp.off0 == 330);
+    CHECK(!hxp::parseTzPlan("", &tp));
+    CHECK(!hxp::parseTzPlan("-841", &tp));
+    CHECK(!hxp::parseTzPlan("841", &tp));
+    CHECK(!hxp::parseTzPlan("--5", &tp));
+    CHECK(!hxp::parseTzPlan("-480,", &tp));
+    CHECK(!hxp::parseTzPlan("-480,1804327200", &tp));
+    CHECK(!hxp::parseTzPlan("-480,1804327200:", &tp));
+    CHECK(!hxp::parseTzPlan("-480,1825491600:-420,1804327200:-480", &tp));   // not increasing
+    CHECK(!hxp::parseTzPlan("-480,1600000000:-420", &tp));                   // before 2023
+    CHECK(!hxp::parseTzPlan("-480,1804327200:-420,1804327300:-480,1804327400:-420,1804327500:-480,1804327600:-420", &tp));  // 5 changes
+    CHECK(!hxp::parseTzPlan("-480,18043x7200:-420", &tp));
+    hxp::TzPlan bad;
+    memset(&bad, 0xff, sizeof(bad));
+    CHECK(hxp::tzOffsetAt(bad, 1800000000u) == -1 || hxp::tzOffsetAt(bad, 1800000000u) == 0);  // garbage stays bounded
+    // Sunday 2027-03-14 03:10 local (UTC-7 after the change) = 10:10 UTC
+    CHECK(hxp::weeklyDue(1805019000u, -420, 0, 3));
+    CHECK(!hxp::weeklyDue(1805019000u, -480, 0, 3));
+    CHECK(!hxp::weeklyDue(1805019000u + 1800, -420, 0, 3));   // 03:40: past the half hour
+    CHECK(!hxp::weeklyDue(0, -840, 0, 0));
+  }
+
+  // HTTPS front door: reply headers rewritten for keep-alive
+  {
+    char out[1100];
+    bool keep = false;
+    uint32_t clen = 0;
+    const char* h1 = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 12\r\nConnection: close\r\n\r\n";
+    size_t n1 = strlen(h1);
+    CHECK(hxp::headerEnd(h1, n1) == n1);
+    size_t o = hxp::rewriteHeader(h1, n1, out, sizeof(out), &keep, &clen);
+    std::string r1(out, o);
+    CHECK(o && keep && r1.find("Connection: close") == std::string::npos && r1.find("Connection: keep-alive\r\n") != std::string::npos &&
+          r1.compare(r1.size() - 4, 4, "\r\n\r\n") == 0 && r1.find("Content-Length: 12\r\n") != std::string::npos);
+    CHECK(clen == 12);
+    const char* h2 = "HTTP/1.1 200 OK\r\ntransfer-encoding: Chunked\r\nCONNECTION: Close\r\n\r\n";   // chunked: close
+    o = hxp::rewriteHeader(h2, strlen(h2), out, sizeof(out), &keep, &clen);
+    CHECK(o && !keep && clen == 0 && std::string(out, o).find("CONNECTION") == std::string::npos);
+    const char* h7 = "HTTP/1.1 200 OK\r\nContent-Length: 5\r\nContent-Length: 9\r\n\r\n";   // two lengths: close
+    o = hxp::rewriteHeader(h7, strlen(h7), out, sizeof(out), &keep, &clen);
+    CHECK(o && !keep);
+    const char* h8 = "HTTP/1.1 200 OK\r\nContent-Length: 5x\r\n\r\n";
+    o = hxp::rewriteHeader(h8, strlen(h8), out, sizeof(out), &keep, &clen);
+    CHECK(o && !keep);
+    const char* h9 = "HTTP/1.1 200 OK\r\nContent-Length: 99999999999\r\n\r\n";
+    o = hxp::rewriteHeader(h9, strlen(h9), out, sizeof(out), &keep, &clen);
+    CHECK(o && !keep);
+    const char* h10 = "HTTP/1.1 204 No Content\r\nContent-Length:0\r\n\r\n";
+    o = hxp::rewriteHeader(h10, strlen(h10), out, sizeof(out), &keep, &clen);
+    CHECK(o && keep && clen == 0 && std::string(out, o).find("timeout=10") != std::string::npos);
+    CHECK(hxp::rewriteHeader("garbage\r\n\r\n", 11, out, sizeof(out), &keep, &clen) == 0);
+    const char* h3 = "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\n";   // no length: must close
+    o = hxp::rewriteHeader(h3, strlen(h3), out, sizeof(out), &keep, &clen);
+    CHECK(o && !keep && std::string(out, o).find("Connection: close\r\n\r\n") != std::string::npos);
+    const char* h4 = "HTTP/1.1 101 Switching Protocols\r\nContent-Length: 0\r\nUpgrade: websocket\r\n\r\n";
+    o = hxp::rewriteHeader(h4, strlen(h4), out, sizeof(out), &keep, &clen);
+    CHECK(o == 0 && !keep);   // 101 passed on unchanged by the caller
+    const char* h5 = "HTTP/1.1 200 OK\r\nContent-Length: 5";   // not whole
+    CHECK(hxp::headerEnd(h5, strlen(h5)) == 0);
+    CHECK(hxp::rewriteHeader(h5, strlen(h5), out, sizeof(out), &keep, &clen) == 0 && !keep);
+    CHECK(hxp::rewriteHeader(h1, n1, out, 20, &keep, &clen) == 0);   // doesn't fit
+    const char* h6 = "HTTP/1.1 308 Permanent Redirect\r\nLocation: https://x/\r\nContent-Length: 11\r\nKeep-Alive: timeout=5\r\n\r\n";
+    o = hxp::rewriteHeader(h6, strlen(h6), out, sizeof(out), &keep, &clen);
+    CHECK(o && keep && std::string(out, o).find("timeout=5") == std::string::npos);
+    CHECK(hxp::headerEnd("\r\n\r\n", 4) == 4 && hxp::headerEnd("ab", 2) == 0 && hxp::headerEnd("", 0) == 0);
+  }
   // random hostile input: nothing may crash or read out of bounds (ASan/UBSan watch)
   std::mt19937 rng(1);
   for (int it = 0; it < 200000; it++) {
@@ -149,7 +223,83 @@ int main() {
     hxp::parseUintZ(s.c_str(), 0, 100, &v);
     hxp::hostOk(s.c_str());
     hxp::credOk(s.c_str(), 1, 64);
+    {
+      std::string hh(len % 300, ' ');
+      for (auto& ch : hh) ch = "HTP/1. 2010\r\n:CcLlKkAa-"[rng() % 24];
+      if (rng() % 3 == 0 && hh.size() > 4) hh.replace(hh.size() - 4, 4, "\r\n\r\n");
+      char ob[200];
+      bool kk;
+      uint32_t cl2;
+      const size_t he = hxp::headerEnd(hh.data(), hh.size());
+      if (he > hh.size()) fails++;
+      const size_t ol = hxp::rewriteHeader(hh.data(), he ? he : hh.size(), ob, sizeof(ob), &kk, &cl2);
+      if (ol > sizeof(ob)) fails++;
+    }
+    {
+      std::string z(len % 100, ' ');
+      for (auto& ch : z) ch = "0123456789,:-8"[rng() % 14];
+      hxp::TzPlan fz;
+      if (hxp::parseTzPlan(z.c_str(), &fz)) { const int o = hxp::tzOffsetAt(fz, (uint32_t)rng()); if (o < -840 || o > 840) fails++; }
+    }
     hxp::dutyLimitPermille((float)(rng() % 2000000) / 1000.0f, (float)(rng() % 3000) / 10.0f);
+  }
+  {  // Reach: only the known lookups, and nothing from the page reaches the address unchecked
+    char p[hxp::kReachPath];
+    const char* H = "8F31c02a77de41b9";
+    const std::string K(64, 'a');
+    CHECK(hxp::reachPath("packet", H, 0, p, sizeof(p)) && !strcmp(p, "/api/packets?hash=8F31c02a77de41b9&limit=1"));
+    CHECK(hxp::reachPath("traces", H, 0, p, sizeof(p)) && !strcmp(p, "/api/traces/8F31c02a77de41b9"));
+    CHECK(hxp::reachPath("links", K.c_str(), 3, p, sizeof(p)) && std::string(p) == "/api/nodes/" + K + "/reach?days=3");
+    CHECK(hxp::reachPath("adverts", K.c_str(), 0, p, sizeof(p)));
+    CHECK(hxp::reachPath("observers", "", 0, p, sizeof(p)));
+    CHECK(hxp::reachPath("hops", "A4,7C21,0A1b2C", 0, p, sizeof(p)) && !strcmp(p, "/api/resolve-hops?hops=A4,7C21,0A1b2C"));
+    CHECK(hxp::reachPath("find", "Bob's G2/../&x=1", 0, p, sizeof(p)) && !strcmp(p, "/api/nodes/search?q=Bob%27s%20G2%2F%2E%2E%2F%26x%3D1"));
+    for (const char* bad : {"", "8F31", "8F31c02a77de41b9a", "8F31c02a77de41bg", "../../../../../e", "8F31c02a77de41b?"}) CHECK(!hxp::reachPath("traces", bad, 0, p, sizeof(p)) && !p[0]);
+    for (const char* bad : {"", ",", "A4,", ",A4", "A", "A4A", "A4A4A4A4", "A4 ,B5", "A4,,B5", "A4&x"}) CHECK(!hxp::reachPath("hops", bad, 0, p, sizeof(p)) && !p[0]);
+    for (int d : {-1, 0, 8, 300}) CHECK(!hxp::reachPath("links", K.c_str(), d, p, sizeof(p)));
+    for (const char* bad : {"", "a", "a\nb", "a\x7f"}) CHECK(!hxp::reachPath("find", bad, 0, p, sizeof(p)));
+    CHECK(!hxp::reachPath("find", std::string(65, 'x').c_str(), 0, p, sizeof(p)));
+    CHECK(hxp::reachPath("find", std::string(64, '\xff').c_str(), 0, p, sizeof(p)));
+    CHECK(!hxp::reachPath("stats", "", 0, p, sizeof(p)) && !hxp::reachPath("", "", 0, p, sizeof(p)) && !hxp::reachPath("packet", H, 0, p, 100));
+    std::string many = "A1B2C3", more;
+    for (int i = 1; i < 60; i++) many += ",A1B2C3";
+    CHECK(hxp::reachPath("hops", many.c_str(), 0, p, sizeof(p)));
+    CHECK(!hxp::reachPath("hops", (many + ",A1").c_str(), 0, p, sizeof(p)));
+    const char* kinds[] = {"packet", "traces", "adverts", "observers", "links", "hops", "find"};
+    for (int it = 0; it < 200000; it++) {
+      std::string a(rng() % 90, ' ');
+      for (auto& ch : a) ch = "0123456789abcdefABCDEF,,%/?&.g\n\xc3"[rng() % 32];
+      if (hxp::reachPath(kinds[rng() % 7], a.c_str(), (int)(rng() % 10), p, sizeof(p)))
+        if (strncmp(p, "/api/", 5) || strlen(p) >= sizeof(p) || strpbrk(p, " \n#") || strstr(p, "..")) fails++;
+    }
+  }
+  {   // chunked bodies: any split, in place; then damaged ones, which must stay inside their buffer
+    const auto run = [&](const std::string& in, size_t step, std::string& got) {
+      hxp::Dechunk d;
+      got.clear();
+      for (size_t i = 0; i < in.size(); i += step) {
+        const size_t n = std::min(step, in.size() - i);
+        std::vector<uint8_t> b(in.begin() + i, in.begin() + i + n);
+        const size_t w = d.feed(b.data(), n, b.data());
+        if (w > n) { fails++; break; }
+        got.append((const char*)b.data(), w);
+      }
+      return d;
+    };
+    std::string g;
+    const std::string ok = "5\r\nhello\r\n1;x=y\r\n!\r\n00A\r\n0123456789\r\n0\r\nX-T: 1\r\n\r\n";
+    for (size_t s = 1; s <= ok.size(); s++) { const auto d = run(ok, s, g); CHECK(d.state == hxp::Dechunk::DONE && !d.over && g == "hello!0123456789"); }
+    CHECK(run("0\r\n\r\nHTTP/1.1", 99, g).over == 8 && g.empty());
+    CHECK(run("5\r\nhel", 99, g).state == hxp::Dechunk::DATA);
+    for (const char* bad : {"\r\n", "g\r\n", "-1\r\n", "5\nhello", "12345678\r\n", "2\r\nabc\r\n", "2\r\nab\n0", ";\r\n", " 5\r\n"}) CHECK(run(bad, 3, g).state == hxp::Dechunk::BAD);
+    CHECK(run("1;" + std::string(1100, 'x'), 64, g).state == hxp::Dechunk::BAD);
+    CHECK(run("0\r\n" + std::string(1100, 'x'), 64, g).state == hxp::Dechunk::BAD);
+    for (int it = 0; it < 100000; it++) {
+      std::string a = ok;
+      for (int k = 0; k < 3; k++) a[rng() % a.size()] = "0123fF\r\n;x \xff"[rng() % 12];
+      run(a, 1 + rng() % 20, g);
+      if (g.size() > a.size()) fails++;
+    }
   }
   printf("pure_test: %d checks, %d failed\n", checks, fails);
   return fails ? 1 : 0;

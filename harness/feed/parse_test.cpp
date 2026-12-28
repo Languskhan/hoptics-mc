@@ -1,10 +1,46 @@
 #include "hx_feed.h"
+#include "hx_region.h"
+#include <string>
 #include <cstdio>
 #include <cstring>
 #include <cassert>
 #include <sys/mman.h>
 #include <unistd.h>
+static int scan(const std::string &j, const char *regions, uint8_t (*k)[6], int max, bool &done) {
+    hxregion::Scan s(regions, k, max);
+    done = true;
+    for (char c : j) if (!s.feed(c)) { done = false; break; }
+    done = done && s.done();
+    return s.count();
+}
+static void regions() {
+    uint8_t k[4][6];
+    bool done;
+    const std::string A = "7F3A9C112233445566778899AABBCCDDEEFF00112233445566778899AABBCCDD", B = "0102030405060708", C = "aabbccddeeff0011";
+    auto o = [](const std::string &id, const std::string &r) { return "{\"id\":\"" + id + "\",\"name\":\"x, \\\"iata\\\":\\\"SMF\\\"\",\"iata\":" + r + ",\"lat\":null}"; };
+    const std::string list = "{\"observers\":[" + o(A, "\"SMF\"") + ", " + o(B, "\"SFO\"") + "," + o(C, "\"RNO\"") + "],\"server_time\":\"x\"}\n";
+    assert(scan(list, "SMF", k, 4, done) == 1 && done && k[0][0] == 0x7f && k[0][5] == 0x33);
+    assert(scan(list, "SMF,RNO", k, 4, done) == 2 && done && k[1][0] == 0xaa);
+    assert(scan(list, "LAX", k, 4, done) == 0 && done);
+    assert(scan(list, "SMF,RNO", k, 1, done) == 1 && done); // full: the rest are left out
+    for (size_t i = 0; i + 2 < list.size(); i++) { scan(list.substr(0, i), "SMF", k, 4, done); assert(!done); } // cut anywhere: not used
+    assert(scan("[" + o(A, "\"SMF\"") + "," + o(A, "\"SMF\"") + "]", "SMF", k, 4, done) == 1 && done); // a bare array; twice is once
+    // iata before id, in lower case; then null, missing, longer, escaped, and inside another object
+    assert(scan("[{\"iata\" : \"smf\", \"id\" : \"" + B + "\"}]", "SMF", k, 4, done) == 1 && done);
+    assert(scan("[" + o(A, "null") + "," + o(A, "\"SMFX\"") + "," + o(A, "\"S\\u004dF\"") + ",{\"id\":\"" + A + "\"},{\"id\":\"" + A +
+                "\",\"was\":{\"iata\":\"SMF\"}},{\"id\":\"7f3a\",\"iata\":\"SMF\"},{\"id\":\"zz3a9c112233\",\"iata\":\"SMF\"}]", "SMF", k, 4, done) == 0 && done);
+    // the observer before says nothing about this one
+    assert(scan("[" + o(A, "\"SMF\"") + ",{\"id\":\"" + B + "\"},{\"iata\":\"SMF\"}]", "SMF", k, 4, done) == 1 && done);
+    assert(scan("404 page not found", "SMF", k, 4, done) == 0 && !done);
+    assert(scan("<html>", "SMF", k, 4, done) == 0 && !done);
+    assert(scan(std::string(100, '['), "SMF", k, 4, done) == 0 && !done);
+    char p[80];
+    assert(hxfeed::listPath("/ws", p, sizeof(p)) && !strcmp(p, "/api/observers"));
+    assert(hxfeed::listPath("/live/ws", p, sizeof(p)) && !strcmp(p, "/live/api/observers"));
+    assert(hxfeed::listPath("/", p, sizeof(p)) && !strcmp(p, "/api/observers") && !hxfeed::listPath("/ws", p, 8));
+}
 int main() {
+    regions();
     const char *j = "{\"type\":\"packet\",\"data\":{\"id\":42,\"raw_hex\":\"1501AB11C3D4E5F6\",\"hash\":\"abc\",\"observer_id\":\"7f3a9c11223344556677\","
                     "\"observer_name\":\"S2 \\\"Elk\\\" Obs\\u00e9rver long name here\",\"snr\":-7.25,\"rssi\":-110,\"decoded\":{\"payload\":{}},"
                     "\"packet\":{\"raw_hex\":\"FFFF\"}}}";

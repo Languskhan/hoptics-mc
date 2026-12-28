@@ -42,7 +42,14 @@ class App : public Ui
     void onDelivered(uint32_t id, bool ok) override;
     void onPacket(const Packet &p) override;
     void onContactsChanged() override { dirtyContacts = true; }
+    void onChannelChanged(uint8_t slot, bool gone) override
+    {
+        if (gone)
+            dropConv(slot); // chats are kept by slot: these were the old channel's
+        dirtyChats = true;
+    }
     void toast(const char *text) override;
+    void onNotSent(uint32_t id) override;
     void onHeard(uint32_t id, uint8_t observers) override;
     void onRepeated(uint32_t id, uint8_t repeats, uint8_t farHops) override;
     void onRemoteLogin(const uint8_t key[6], bool ok, uint8_t perms) override;
@@ -51,6 +58,26 @@ class App : public Ui
     void onRemoteTelemetry(const uint8_t key[6], const uint8_t *lpp, int len) override;
     void onRemoteAccessList(const uint8_t key[6], const RemoteClient *c, int count) override;
     void onRemoteReply(const uint8_t key[6], const char *text) override;
+
+    // the Chasqui team, for a device with its own team page (Hoptics Zero, and its TV). Null: this device has none
+    Chasqui *team(void) { return chqLevel ? chq : nullptr; }
+    void (*onTeamPage)(void) = nullptr; // opens that page in place of the shared one
+    struct Tool { // something the device itself offers, listed under More with the keys that open it
+        const char *name, *keys;
+        void (*open)(void);
+    };
+    const Tool *tools = nullptr; // set before begin()
+    int nTools = 0;
+    void setKeyNote(const char *t); // what the next key will be ("SYM", "CAPS"), in the status bar; "" nothing special
+    void (*onReach)(uint32_t id) = nullptr; // opens a page that shows where a message you sent went (Hoptics Zero)
+    bool teamPos(double &lat, double &lon); // where this radio is, as the team is told
+    void teamAskHelp(void); // "Send NEED HELP?", in the shared box
+    void teamSay(bool ok, const char *okText, const char *err) { chqSay(ok, okText, err); }
+    static std::string dist(double km);     // in the units chosen on the More page
+    bool asking(void) const;                // a question is on the screen: the keys are its
+    bool ready(void) const { return awake && !lockObj; } // on and unlocked
+    void stayAwake(void) { wake(); }                     // a key was used on that page
+    lv_obj_t *root(void) { return scr; }
 
     enum Tab { T_HOME, T_MAP, T_LIVE, T_NODES, T_CHATS, T_MORE, T_COUNT };
     void selectTab(int t);
@@ -101,7 +128,8 @@ class App : public Ui
     std::string webSend(uint8_t channel, const char *text); // a channel message from the web page: JSON answer
     std::string webJoin(const char *name);                  // join a #channel from the web page: JSON answer
     // the node's name, radio and path hash size from the web page (nullptr / -1: unchanged), all or nothing
-    std::string webSettings(const char *name, const Radio *radio, int hash, int feed = -1);
+    std::string webSettings(const char *name, const Radio *radio, int hash, int feed = -1, const char *feedServer = nullptr,
+                            const char *feedRegion = nullptr);
     // this node's advert from the web page: flood or zero hop, at most one flood a minute and one zero hop in 10 s
     std::string webAdvert(bool flood);
     bool isRoom(const ConvKey &k) const;                    // a direct chat with a room server
@@ -227,6 +255,25 @@ class App : public Ui
     void loadBlocked(void);
     lv_obj_t *blockList = nullptr; // Settings > Messages: who is blocked, each with Unblock
     void refreshBlocked(void);
+    // More > Messages > Channels: join a #channel or a private one, leave one (a second press confirms)
+    lv_obj_t *chanName = nullptr, *chanKeyIn = nullptr, *chanJoin = nullptr, *chanList = nullptr;
+    std::string chanSig; // what chanList shows, so it's only built again when the channels change
+    int chanArm = -1;    // the channel whose Leave was pressed once
+    void buildChannels(lv_obj_t *parent);
+    void refreshChannels(void);
+    void joinFromFields(void);
+    void leavePressed(int index);
+    void armLeave(int index);
+    int joined(const std::vector<uint8_t> &had, int slot); // after a join: a slot that was free starts with no old lines
+    std::vector<uint8_t> channelSlots(void) const;
+    void dropConv(uint8_t channel); // its lines go: the slot may be another channel's next
+    void dropConv(const ConvKey &k);
+    // Chats > Delete direct chats: the list shows only those, each deleted by pressing it twice
+    bool dmDel = false, dmArmed = false;
+    ConvKey dmArm;
+    void dmDelMode(bool on);
+    void dmDelPressed(const ConvKey &k);
+    void newDirect(void); // to Nodes, showing people: pick one, then Message
     void closeMsgMenu(void);
     void msgAction(int a);
     ConvKey chatKey;
@@ -263,7 +310,7 @@ class App : public Ui
     lv_obj_t *chqList = nullptr, *chqMarks = nullptr, *chqMarkList = nullptr;
     lv_obj_t *chqHome = nullptr, *chqHomeTxt = nullptr;
     lv_obj_t *chqOut = nullptr, *chqIn = nullptr, *chqName = nullptr, *chqCode = nullptr, *chqTeamLbl = nullptr, *chqCodeLbl = nullptr,
-             *chqBeacon = nullptr;
+             *chqBeacon = nullptr, *chqPostSw = nullptr; // chqPostSw: only on a node that can be a command post
     lv_obj_t *chqBox = nullptr, *chqBoxTitle = nullptr, *chqBoxText = nullptr, *chqBoxYes = nullptr, *chqBoxNo = nullptr,
              *chqBoxKind = nullptr, *chqBoxLabel = nullptr;
     // v2: quick reports, who answered your call for help, the two choices kept with the team
@@ -290,9 +337,54 @@ class App : public Ui
     void chqAnswer(bool yes);
     void chqMapDraw(lv_layer_t *layer, int32_t ox, int32_t oy);
     void chqSay(bool ok, const char *okText, const char *err);
+    // Reach (hx_ui_reach.inc): its page, made on open, and what this radio sent to the whole mesh with the copies it heard
+    // of each (the live list is too short to count them on a busy mesh)
+    struct Reach;
+    struct RcSent {
+        uint8_t hash[8] = {};
+        uint32_t t = 0; // 0: an empty place
+        PktType type = PktType::Other;
+        uint8_t heard = 0, nBy = 0;
+        hxr::Heard by[6]; // the routes of the copies
+    };
+    static constexpr int kRcSent = 12;
+    RcSent rcSent[kRcSent];
+    int rcSentAt = 0;
+    bool rcDirty = false;
+    Reach *rc = nullptr;
+    lv_obj_t *rcOv = nullptr, *rcTitle = nullptr, *rcTabs = nullptr, *rcBody = nullptr;
+    void buildReach(void);
+    void openReach(const RcSent *s = nullptr);
+    void closeReach(void);
+    bool rcBack(void);
+    void rcPacket(const Packet &pk);
+    const RcSent *rcSentFor(const Line &l, bool dm) const;
+    hxr::Place rcMe(void);
+    bool rcMineOpen(void) const;
+    void rcBuild(const uint8_t hash[8], hxr::Trip &t);
+    void rcOpen(const uint8_t hash[8], PktType type, uint32_t at);
+    void rcDraw(lv_event_t *e);
+    void rcCaption(void);
+    void rcPick(int by);
+    void rcRender(void);
+    void rcShow(int page);
+    lv_obj_t *rcViewPage(void);
+    void rcPacketsPage(void);
+    void rcTestPage(void);
+    void rcTestStart(void);
+    void rcTestTick(uint32_t t);
+    void rcHearsPage(void);
+    void rcTracePage(void);
+    void rcTraceSend(void);
+    void rcWay(size_t i); // a repeater picked for the route, or taken out again
+    bool rcView(void) const;
+    const char *rcVerdict(void) const;
+    void rcTick(uint32_t t);
     // keys on the menu (the rail in landscape, the tabs in portrait) instead of the page
     bool railFocus = false;
     // map: nodes at their positions, packets animated along their route, links learned from the paths
+    lv_obj_t *stDot = nullptr, *appInfo = nullptr, *statFrom = nullptr;
+    char keyNote[16] = "";
     lv_obj_t *mapObj = nullptr, *mapStrip = nullptr, *mapEmpty = nullptr;
     lv_timer_t *mapTimer = nullptr;
     // Web Mercator, as the street map's tiles are: world pixels at zoom level mapZ (256 << mapZ across)
@@ -338,7 +430,7 @@ class App : public Ui
     // Wi-Fi and the street map (Settings)
     lv_obj_t *wfSwitch = nullptr, *wfStatus = nullptr, *wfList = nullptr, *wfSsid = nullptr, *wfPass = nullptr;
     lv_obj_t *mapTilesSw = nullptr, *mapSaved = nullptr;
-    lv_obj_t *feedSw = nullptr, *feedStatus = nullptr, *feedUrl = nullptr; // the live feed
+    lv_obj_t *feedSw = nullptr, *feedStatus = nullptr, *feedUrl = nullptr, *feedArea = nullptr; // the live feed
     lv_obj_t *webSw = nullptr, *webStatus = nullptr, *webPin = nullptr;     // the web page
     uint32_t pktSeq = 0, lineSeq = 0;
     void feedServerFromField(void);
@@ -436,6 +528,7 @@ class App : public Ui
     void mapFit(void);
     void mapCentre(void);
     void mapZoom(float factor);
+    void mapPan(int dx, int dy);
     void mapPacket(const Packet &pk);
     void mapDraw(lv_event_t *e);
     void mapTap(lv_point_t pt);

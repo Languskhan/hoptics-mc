@@ -47,7 +47,7 @@ void setNeighbours(const Neighbour* n, int count);
 
 // JSON writers (call from the web server). Replies are size-capped; the page pages through them.
 void writePackets(Print& out, uint32_t since);
-void writeHistory(Print& out, uint32_t from_i);
+void writeHistory(Print& out, uint32_t from_i, uint32_t after_t = 0);
 void writeNodes(Print& out);
 void writeSelf(Print& out);
 void writeRaw(Print& out, uint32_t seq);   // one packet's bytes, for the detail view
@@ -78,7 +78,7 @@ void writeGroup(Print& out, uint32_t since);
 void markUpdateInstalled();
 void ledTick(uint8_t state);
 // Scheduled weekly restart: day 0-6 (Sunday = 0) and hour in UTC, day -1 = off
-bool schedSet(int day, int hour);
+bool schedSet(int day, int hour, const char* tz = nullptr);   // tz: the page's time-zone plan (local day/hour)
 void writeSched(Print& out);
 bool schedDue(uint32_t rtc, uint32_t uptime_s);   // 0 offline, 1 online, 2 setup hotspot, 3 button held
 void bootCheck();
@@ -93,6 +93,16 @@ void writeMetrics(Print& out);
 enum : uint8_t { ALERT_SILENT = 1, ALERT_DAILY = 2, ALERT_NEW = 4, ALERT_SPOT = 8, ALERT_HOT = 16 };
 void spotCheck();
 void alertsBegin();
+void alertsTick();   // from the region task only
+// Reach's server lookups (HopticsReach.cpp): the page asks, the region task fetches, the page takes the reply once
+void reachBegin();
+uint32_t reachAsk(const char* kind, const char* arg, int days, char* err, size_t err_len);   // 0: not taken, reason in err
+int reachTake(uint32_t id, char** body, size_t* len, char* err, size_t err_len);   // 0 working, 1 done (free body), -1 failed
+void reachTick();    // from the region task only
+void regionWake();   // run the region task's next pass now
+// the region task's one connection to the region's server: GET base+path, kept open between requests (HopticsReach.cpp)
+bool regionGet(const char* base, const char* path, size_t cap, uint32_t wait_ms, char** out, size_t* len, char* err, size_t err_len);
+void regionClose();  // before anything else on that task opens a connection
 bool alertsWanted(uint8_t kind);
 void alert(uint8_t kind, const char* text);
 void alertName(char* dst, size_t n, const char* name);  // a node name made safe for Discord
@@ -112,7 +122,7 @@ bool dmQueue(const uint8_t pub[32], const char* text);
 bool dmAdvert();
 bool dmEnable(bool enable, const char* name);
 bool dmSaveContact(const uint8_t pub[32], const char* name, bool keep, uint8_t type);  // type ADV_TYPE_*
-void writeDm(Print& out, uint32_t since);
+void writeDm(Print& out, uint32_t since, uint32_t have = 0);   // have: the page's last "h"; unchanged -> tiny reply
 // Home Assistant discovery (HopticsHA.cpp): a dozen retained config messages to one of the owner's own MQTT
 // servers, pointing at the status topic the node already publishes. Off until a slot is picked.
 void haTick(MQTTBridge& bridge);

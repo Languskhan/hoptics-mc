@@ -25,6 +25,13 @@ struct Host : hx::ChasquiHost {
     bool save(const std::string &d) override { file = d; return true; }
     bool load(std::string &d) override { d = file; return true; }
     void random(uint8_t *o, size_t n) override { memset(o, 7, n); }
+    // a command post on every other input, its own saved file the same bytes
+    bool capable = false;
+    bool postCapable() override { return capable; }
+    bool savePost(const std::string &d) override { file2 = d; return true; }
+    bool loadPost(std::string &d) override { d = file2; return true; }
+    void dayLog(const char *w, const char *t) override { if (strlen(w) >= 24 || strlen(t) >= 80) abort(); }
+    std::string file2;
 };
 } // namespace
 
@@ -34,6 +41,13 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
     size_t i = 0;
     while (i < size && data[i] != '\n') // the saved file, up to the first newline
         h.file += (char)data[i++];
+    h.capable = size && (data[0] & 1);
+    if (h.capable) { // the command post's file: the same bytes, tabs and newlines made from two rare ones
+        h.file2 = "p1\t01010101\t11\t7\n";
+        for (char ch : h.file)
+            h.file2 += ch == '~' ? '\t' : ch == '`' ? '\n' : ch;
+        h.file2 += '\n';
+    }
     hx::Chasqui c(h);
     c.begin();
     if (!c.on())
@@ -59,6 +73,9 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
         case 2: c.setStatus(who % 5, err, sizeof err); break;
         case 3: c.mark(who % 7, 38.5, -121.5, t.c_str(), err, sizeof err); break;
         case 4: if (c.markCount()) c.unmark(c.markAt(who % c.markCount()).id, err, sizeof err); break;
+        case 5: c.rollCall(err, sizeof err); c.setPost(who & 64); break;
+        case 6: c.askAgain(err, sizeof err); c.setRole(names[who % 4], who % 7); break;
+        case 7: if (c.runnerCount()) c.answerHelp(c.runner(0).name, err, sizeof err), c.onMyWay(c.runner(0).name, err, sizeof err); break;
         default: c.tick();
         }
     }

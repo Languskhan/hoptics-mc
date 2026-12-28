@@ -13,7 +13,8 @@ struct Pkt {
   uint8_t tx, type, route, hops, hsz, len, src;  // src: sender's first byte (channel hash for channel packets)
   int8_t snr4;
   int16_t rssi;
-  uint8_t path[8];                                // first byte of each of the last 8 hops
+  uint8_t path[8 * 3];                            // the codes of the last 8 hops, hsz (1-3) bytes each
+  uint8_t pub[4];                                 // adverts: the start of the sender's key
   uint32_t hash;
   uint16_t score, air_ms, raw_len;
 };
@@ -254,6 +255,7 @@ void onPacket(bool tx, const mesh::Packet* p, int len, float snr, float rssi, fl
   k.type = p->getPayloadType();
   k.route = p->getRouteType();
   k.hsz = p->getPathHashSize();
+  if (k.hsz < 1 || k.hsz > 3) k.hsz = 1;
   k.hops = p->getPathHashCount();
   k.len = len > 255 ? 255 : len;
   k.snr4 = tx ? 0 : (int8_t)(snr * 4);
@@ -267,7 +269,9 @@ void onPacket(bool tx, const mesh::Packet* p, int len, float snr, float rssi, fl
   }
   memset(k.path, 0, sizeof(k.path));
   int first = k.hops > 8 ? k.hops - 8 : 0;
-  for (int i = first; i < k.hops && i * k.hsz < MAX_PATH_SIZE; i++) k.path[i - first] = p->path[i * k.hsz];
+  for (int i = first; i < k.hops && (i + 1) * k.hsz <= MAX_PATH_SIZE; i++) memcpy(k.path + (i - first) * k.hsz, p->path + i * k.hsz, k.hsz);
+  memset(k.pub, 0, sizeof(k.pub));
+  if (k.type == PAYLOAD_TYPE_ADVERT && p->payload_len >= PUB_KEY_SIZE) memcpy(k.pub, p->payload, sizeof(k.pub));
   k.src = 0;
   if (k.type == PAYLOAD_TYPE_ADVERT && p->payload_len > 0) k.src = p->payload[0];
   else if ((k.type == PAYLOAD_TYPE_GRP_TXT || k.type == PAYLOAD_TYPE_GRP_DATA) && p->payload_len > 0) k.src = p->payload[0];
@@ -481,24 +485,36 @@ void writePackets(Print& out, uint32_t since) {
     out.printf("%s[%lu,%lu,%u,%u,%u,%u,%u,%u,%d,%d,\"%08lx\",\"", first ? "" : ",", (unsigned long)k.seq,
                (unsigned long)k.t, k.tx, k.type, k.route, k.hops, k.len, k.src, k.snr4, k.rssi,
                (unsigned long)k.hash);
-    int n = k.hops > 8 ? 8 : k.hops;
+    const int n = (k.hops > 8 ? 8 : k.hops) * k.hsz;
     for (int i = 0; i < n; i++) out.printf("%02x", k.path[i]);
-    out.print("\"]");
+    out.printf("\",%u", k.hsz);   // bytes per hop
+    if (k.type == PAYLOAD_TYPE_ADVERT) out.printf(",\"%02x%02x%02x%02x\"", k.pub[0], k.pub[1], k.pub[2], k.pub[3]);
+    out.print("]");
     first = false;
   }
   out.print("]}");
 }
 
-void writeHistory(Print& out, uint32_t from_i) {
-  // samples are numbered from the oldest kept (0); at most 300 per reply, the page asks for the rest
-  if (!mu || !samples) { out.print("{\"interval\":300,\"count\":0,\"s\":[]}"); return; }
+void writeHistory(Print& out, uint32_t from_i, uint32_t after_t) {
+  // samples are numbered from the oldest kept (0); at most 300 per reply, the page asks for the rest.
+  // after_t (RTC seconds, 0 = unused): only the samples newer than that, so an open page fetches just what's new
+  // instead of all 30 days again. "first" and "last" let the page see that history was trimmed or cleared.
+  if (!mu || !samples) { out.print("{\"interval\":300,\"count\":0,\"first\":0,\"last\":0,\"s\":[]}"); return; }
   Lock l;
-  out.printf("{\"interval\":300,\"count\":%d,\"s\":[", sample_count);
+  const auto at = [](int i) -> const Sample& { return samples[(sample_head - sample_count + i + kSamples) % kSamples]; };
+  int start;
+  if (after_t) {
+    start = sample_count;   // samples are in time order: walk back from the newest while they're newer than after_t
+    while (start > 0 && at(start - 1).t > after_t) start--;
+  } else {
+    start = from_i < (uint32_t)sample_count ? (int)from_i : sample_count;
+  }
+  out.printf("{\"interval\":300,\"count\":%d,\"first\":%lu,\"last\":%lu,\"from\":%d,\"s\":[", sample_count,
+             (unsigned long)(sample_count ? at(0).t : 0), (unsigned long)(sample_count ? at(sample_count - 1).t : 0), start);
   bool first = true;
-  const int start = from_i < (uint32_t)sample_count ? (int)from_i : sample_count;
   const int end = start + 300 < sample_count ? start + 300 : sample_count;
   for (int i = start; i < end; i++) {
-    const Sample& s = samples[(sample_head - sample_count + i + kSamples) % kSamples];
+    const Sample& s = at(i);
     out.printf("%s[%lu,%lu,%d,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%u,%d,%lu,%lu,%lu,%d]", first ? "" : ",",
                (unsigned long)s.t, (unsigned long)s.up, s.noise, (unsigned long)s.tx_ms, (unsigned long)s.rx_ms,
                (unsigned long)s.recv, (unsigned long)s.sent, (unsigned long)s.recv_flood,

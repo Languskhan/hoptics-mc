@@ -39,6 +39,11 @@ build by channel (Stable, Beta, Testing) and checks each file before it installs
   coming in when the radio can't hear the mesh, the map draws routes across the whole region, and a channel
   message you send says how many observers heard it. On the web page it is marked **✓ Verified** once at least 2 different observers heard it (change it to 1, 3 or 5, or turn it off, at the top of the Reach log; saved in that browser). (Without the feed, a channel message you send still says how
   many times the radio heard repeaters pass it on, and how many hops the farthest copy had travelled.) Receive only: nothing is sent over the internet.
+- **Reach:** where your packets go. Follow a packet you sent or heard across a map, test whether the radio gets out with
+  one advert and a plain answer, see who hears you and which links are one-way, and trace a route step by step. On the
+  web page's Reach tab (every board), and on the screen under More → Reach (T-Deck Plus, ThinkNode M9, Heltec V4 kits).
+  It uses the server you set for the live feed, which steps aside while a lookup runs; with none set it shows only what
+  this radio heard. Nothing is sent or asked until you open it.
 - **Web page** (optional, off by default): over Wi-Fi the radio serves a dashboard to phones and computers on the
   same network, signed in with a 6-digit PIN shown on the radio. Live traffic, a street map with live routes,
   channel messages, charts (traffic, signal, packet types, hops, busiest repeaters, noise, battery, memory), a
@@ -85,7 +90,8 @@ build by channel (Stable, Beta, Testing) and checks each file before it installs
   (asked first), answer a roll call, and see your teammates with their status, distance and direction. A teammate's
   NEED HELP wakes the radio with an alarm. An optional position beacon (off by default) sends every 5, 10 or 15 minutes,
   twice as far apart when the mesh is busy. The T-Deck Plus also shows markers, can drop its own, and puts teammates
-  and markers on the map. Nothing is sent unless you tap something (or switch the beacon on). How-to:
+  and markers on the map. Nothing is sent unless you tap something (or switch the beacon on). The Cardputer Zero has
+  it too, map first, on its own screen and on the TV, and can be the team's **command post**. How-to:
   [docs/CHASQUI.md](docs/CHASQUI.md).
 - **Settings** (the More tab): quick switches for Wi-Fi, Bluetooth, GPS and sound (tap to flip, hold for
   their page), then six categories, each showing what it's set to: **Radio** (presets or a custom radio, asked
@@ -133,10 +139,14 @@ kits. Use it with the MeshCore apps over Bluetooth as usual; the web page is ext
 - **Without a screen:** hold the button for a second to turn the web page on (two flashes of the LED) or off (one
   long flash); the LED blinks slowly while it joins Wi-Fi. Three clicks make a new PIN (three quick flashes).
   The Bluetooth PIN is 123456, as on MeshCore's own screenless builds, until you set your own in the app.
-- **Internet feed:** the page's browser connects to the CoreScope feed (SacMesh's by default) by itself. To have the
+- **Internet feed:** the page's browser connects to your region's CoreScope feed by itself once you set
+  its server (none is set to begin with: Device tab, Internet feed card; Sacramento Valley's is `scope.sacmesh.org`). To have the
   radio pull it too, as the kits do with More → Connect → Live feed, press "Turn it on on the node" on the page's Device
-  tab (Internet feed card), or send `hx feed on` (`hx feed off` to stop, `hx feed server <address>` for another
-  CoreScope). Channel messages the radio didn't hear then come into its chats and the page's Messages (not the
+  tab (Internet feed card), or send `hx feed on` (`hx feed off` to stop, `hx feed server <address>` sets the
+  CoreScope server). A server can cover many regions (SacMesh's hears from the Bay Area to Los Angeles): put yours in the
+  card's region box, or send `hx feed region SMF` (`SMF,RNO` for two, `all` for every one), and only what that region's
+  observers hear comes in. The node reads who they are from the server's observer list, so the filter needs the node's own
+  feed on; until the list is read, nothing is shown. Channel messages the radio didn't hear then come into its chats and the page's Messages (not the
   MeshCore app), marked as via internet, and a channel message you send says how many observers heard it. Receive only; it uses more memory and
   power, so it is off until you turn it on.
 - **A firmware update sent from the web page** waits two minutes for the button: the LED blinks fast (and the screen

@@ -1,0 +1,29 @@
+#!/bin/sh
+# Hoptics Zero's package, after its files are removed (MIT licence): gives the Zero back as it came. The radio's
+# identity, contacts and channels (/var/lib/hoptics-radio) and Hoptics' data (/var/lib/hoptics-zero) are kept, even on
+# a purge: that identity is the node's private key and can't be made again.
+set -e
+ETC=/etc/hoptics-zero
+case "$1" in
+  remove)
+    rm -f /etc/sudoers.d/hoptics-zero
+    rm -rf /run/hoptics-tv
+    if [ -d /run/systemd/system ]; then
+      systemctl daemon-reload || true
+      udevadm control --reload 2>/dev/null || true
+      pkill -CONT -f M5CardputerZero 2>/dev/null || true # the home screen was paused while Hoptics had the screen
+    fi
+    if [ -f "$ETC/meshzero-was-on" ]; then
+      systemctl enable meshzero.service >/dev/null 2>&1 || true
+      if [ -d /run/systemd/system ]; then systemctl start meshzero.service >/dev/null 2>&1 || true; fi
+      rm -f "$ETC/meshzero-was-on"
+      echo "hoptics-zero: MeshZero is back on, as it was before Hoptics"
+    fi
+    echo "hoptics-zero: kept the radio's identity (/var/lib/hoptics-radio) and Hoptics' data (/var/lib/hoptics-zero); delete both to wipe them"
+    ;;
+  purge)
+    rm -f /etc/sudoers.d/hoptics-zero
+    rm -rf /etc/hoptics-zero /var/lib/hoptics-update
+    ;;
+esac
+exit 0

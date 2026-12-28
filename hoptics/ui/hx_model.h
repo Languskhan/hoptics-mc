@@ -2,6 +2,7 @@
 // The screens never touch MeshCore directly: each role (companion, repeater, room server, observer) implements
 // this interface, and the PC harness implements it with demo data. MIT licence, see LICENSE.
 #pragma once
+#include "hx_reach.h"
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -123,6 +124,8 @@ struct WifiStatus {
 struct FeedStatus {
     enum State : uint8_t { OFF, NO_WIFI, CONNECTING, LIVE, FAILED } state = OFF;
     char server[96] = {};
+    char region[32] = {};  // only these regions' observers ("SMF", "SMF,RNO"), "" for all
+    int observers = 0;     // how many that is, 0 until the server's list has been read
     uint32_t packets = 0;  // received since it was turned on
     uint32_t messages = 0; // channel messages it brought that the radio had not heard
     char error[64] = {};   // why it is not connected
@@ -167,6 +170,7 @@ class Model
     virtual bool appConnected() const = 0; // a phone or computer app is connected
     virtual bool gpsFix(int32_t &lat, int32_t &lon) const = 0;
     virtual int gpsSatellites(bool &on, bool &fix) const { (void)on, (void)fix; return -1; } // -1: no GPS on this board
+    virtual bool radioUp() const { return true; } // false: a radio on a cable or the network isn't connected now
     virtual bool gpsCanSleep() const { return false; } // the GPS's power can be cut between fixes (ui pref "gps_sleep")
     // the city locator (boards with a GPS and a card): the place the GPS fix is inside, steadied ("" outside every
     // place, or not known yet), and a line on how it is doing. cityInfo() false: no city locator on this board
@@ -193,6 +197,23 @@ class Model
     virtual uint32_t sendText(const ConvKey &to, const char *text) = 0; // returns an id for setDelivered(), 0 = failed
     virtual bool sendAdvert(bool flood) = 0;
     virtual bool resetPath(const uint8_t key[6]) = 0;
+    // one trace packet out along a route and back: the first key byte of each of n (1-16) repeaters on the way. False:
+    // one is still out, or it couldn't be sent. trace(): how the last one went
+    struct Trace {
+        bool busy = false, done = false;
+        uint8_t n = 0, codes[16] = {};
+        int8_t snr4[16] = {}, back4 = 0; // SNR * 4 as each repeater on the way heard it, then as this radio did
+    };
+    virtual bool sendTrace(const uint8_t *codes, int n) { (void)codes, (void)n; return false; }
+    virtual Trace trace() const { return Trace(); }
+
+    // Reach (hx_reach.h): where a packet went and who hears this node, from the live feed's server. One question at a time:
+    // false when none is set, or one is running. reach(): the last question and its answer so far
+    virtual bool reachSupported() const { return false; } // false: the screens have no Reach page (Zero has its own)
+    virtual bool reachPacket(const uint8_t hash[8]) { (void)hash; return false; }
+    virtual bool reachLinks() { return false; }
+    virtual const hxr::Result *reach() const { return nullptr; }
+    virtual void reachDrop() {}
 
     // settings
     virtual bool setNodeName(const char *name) = 0;
@@ -284,6 +305,17 @@ class Model
     virtual void savePassword(const uint8_t key[6], const char *password) { (void)key, (void)password; }
 
     // Wi-Fi: false = this radio has none (the screens hide it)
+    virtual bool bluetoothSupported() const { return true; } // false: the phone app comes another way (appAddress)
+    virtual bool appAddress(char *out, size_t n) const // where the phone app connects over the network: "" no network now, "off" switched off
+    {
+        (void)out, (void)n;
+        return false;
+    }
+    virtual bool tilesSupported() const { return wifiSupported(); } // the street map can be downloaded
+    virtual bool hasLog() const { return true; }     // sendLog() has something to send
+    virtual bool siteTests() const { return true; }  // the site check's gain test and scan work here
+    virtual bool contactSaved(const uint8_t key[6]) const { (void)key; return true; } // false: heard, but not in the radio's list
+    virtual bool addContact(const uint8_t key[6]) { (void)key; return false; }
     virtual bool wifiSupported() const { return false; }
     virtual WifiStatus wifi() const { return WifiStatus(); }
     virtual void setWifi(bool on) { (void)on; }
@@ -315,6 +347,7 @@ class Model
     // and key: its slot. The key is only kept in the radio's channel table
     virtual int addPrivateChannel(const char *name, const uint8_t key[16]) { (void)name, (void)key; return -1; }
     virtual bool removeChannel(uint8_t index) { (void)index; return false; } // the slot is emptied, as the apps do
+    virtual bool channelRemovable(uint8_t index) const { (void)index; return true; } // false: not one of the radio's own slots
     // the first 4 bytes of SHA-256 of a channel's key: tells one channel from another of the same name
     virtual bool channelPrint(uint8_t index, uint8_t out[4]) const { (void)index, (void)out; return false; }
     // a private channel's 128-bit key as a Chasqui team code ("XXXX-...-XX"), to show on this screen only (never
@@ -324,11 +357,17 @@ class Model
     // Chasqui, the team page (hx_chasqui.h): 0 none, 1 compact (status, position, roll call, HELP, teammates),
     // 2 full (also markers, and teammates on the map)
     virtual int chasquiLevel() const { return 0; }
+    // the node can be a team's command post, as the P4 Console is (Hoptics Zero)
+    virtual bool chasquiPost() const { return false; }
+    // where the node was set to be, when it has no GPS fix: a command post that doesn't move
+    virtual bool fixedPosition(int32_t &lat, int32_t &lon) const { (void)lat, (void)lon; return false; }
+    virtual void teamLog(const char *who, const char *text) { (void)who, (void)text; } // a command post's day file
     // what the node adds to the page's data: hardware, load, the live feed's server, and the 24-hour history (only when
     // it has a newer sample than the page's, whose end time is 'histHave')
     virtual void webExtras(std::string &out, uint32_t histHave) const { (void)out, (void)histHave; }
     virtual void setFeed(bool on) { (void)on; }
-    virtual bool setFeedServer(const char *url) { (void)url; return false; } // false: not an address it can use
+    virtual bool setFeedServer(const char *url) { (void)url; return false; } // "" removes it; false: not an address it can use
+    virtual bool setFeedRegion(const char *r) { (void)r; return false; } // "SMF" or "SMF,RNO", "" for all; false: not that
     virtual int wifiScanResults(WifiNet *out, int max)
     {
         (void)out, (void)max;
@@ -383,8 +422,11 @@ class Ui
     virtual ~Ui() {}
     virtual void onMessage(const Message &m) = 0;
     virtual void onDelivered(uint32_t id, bool ok) = 0;
+    virtual void onNotSent(uint32_t id) { onDelivered(id, false); } // it never went out
     virtual void onPacket(const Packet &p) = 0;
     virtual void onContactsChanged() = 0;
+    // a channel slot was read and differs from before; gone: what was in it left, or another took its place
+    virtual void onChannelChanged(uint8_t slot, bool gone) { (void)slot, (void)gone; }
     virtual void toast(const char *text) = 0;
     virtual void onHeard(uint32_t id, uint8_t observers) { (void)id, (void)observers; } // a channel message you sent, on the live feed
     // a channel message you sent, heard again on the radio as repeaters passed it on: copies heard so far, and the

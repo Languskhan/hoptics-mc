@@ -2,8 +2,9 @@
 
 Chasqui gives a team a shared picture over the mesh, with no internet, Wi-Fi or server: who is where, who is
 moving, who needs help. It is named after the Inca relay runners, who passed messages hand to hand between
-waystations. The **Hoptics P4 Console** (CrowPanel 10.1") is the command post. People in the field are
-**runners**, on a Hoptics-MC handheld, or on any MeshCore app.
+waystations. A **command post** leads the team: the **Hoptics P4 Console** (CrowPanel 10.1"), **Hoptics Scope**, or a
+**Cardputer Zero** (below). People in the field are **runners**, on a Hoptics-MC handheld, a Cardputer Zero, or any
+MeshCore app.
 
 **Status: beta.** Please report problems in the Hoptics Discord.
 
@@ -19,6 +20,8 @@ waystations. The **Hoptics P4 Console** (CrowPanel 10.1") is the command post. P
 | Teammates: status, age, hops, distance and direction | yes | yes |
 | Markers (see, drop, remove your own) | yes | - |
 | Teammates and markers on the map | yes | - |
+
+The **Cardputer Zero** (Hoptics Zero 0.15.6 and later) has all of it, and the command post: see "On the Cardputer Zero".
 
 The bare Heltec boards, the RC32 and the Station G2 (Hoptics-MC Lite) don't have Chasqui on the radio. They can
 still take part through the MeshCore phone app (see the last section).
@@ -125,6 +128,52 @@ limits:
 - at least 3 seconds between Chasqui messages
 - at least 20 seconds between position shares (the beacon counts)
 - one answer per roll call
+
+## On the Cardputer Zero
+
+The Zero can be a runner or a command post, on its own screen and on the TV (HDMI).
+
+**Start or join a team:** More > Messages > CHASQUI TEAM.
+
+- **Create a new team:** type a team name, no code. The Zero makes the code and is the command post. **Code** shows it
+  for the others (and the key in hex, for a MeshCore phone app).
+- **Join team:** the name and code from another command post. The Zero is a runner; switch **Command post** on to help
+  lead the team as well.
+
+**The team page:** Home > CHASQUI TEAM, or **ctrl+G**. The map comes first, with one key for each action:
+
+| Key | |
+|---|---|
+| Tab | the next teammate (whoever needs help first); the map follows |
+| Enter | what you can do for them: **I'm on my way**, answer their call, their role |
+| arrows (or F, X, Z, C), + and -, A | move, zoom, show the whole team |
+| S, R, P | your status, a quick report, share your position |
+| M | a marker at the cross on the map, with a label if you like |
+| L, K, G | teammates, markers (X removes yours), the team log |
+| H | **NEED HELP**: a tap asks first; hold it for 1.5 seconds and it goes at once |
+| O | the command post (Ops): call the roll, ask again, the status names, the quick reports |
+
+**On the TV:** the **Team** tab. Drag the map, zoom with the wheel, click a teammate. The team and its log are beside
+it and the actions under it (NEED HELP always asks there). With ctrl+T the keys work it too: OK on the map, then the
+arrows move it, PgUp and PgDn zoom, TAB goes to the next teammate, ESC lets go.
+
+**As a command post** it follows the P4 Console's rules, line for line on the air:
+
+- It tells each new runner once that the command post hears them, and sends the team's own status names and quick
+  reports with it if it created the team (10 minutes apart at most). These go one by one, 10 seconds apart, so what you
+  send never waits behind them.
+- One roll call a minute; **Ask again** (at most every 30 seconds) names only those who haven't answered.
+- At most 10 messages a minute, 1 second apart, and 3 seconds between your own.
+- Only the command post that created the team sets the status names and quick reports.
+- With other command posts on the team, the latest roll call is the one that counts, whoever called it.
+- Without a GPS fix its position is the one set on its radio, as a command post needn't move.
+- Roles, markers and the roll call's number are kept across a restart. The log of each day is in
+  `/var/lib/hoptics-zero/chasqui_log/` (UTC; not written with `--no-log`).
+
+## On my way
+
+When a teammate calls for help, a Cardputer Zero can tell them **you're on the way** (`^K ENRT`). Every radio on Chasqui
+v2 shows it to them as "Rosa is on the way".
 
 ## On the radio's web page
 
