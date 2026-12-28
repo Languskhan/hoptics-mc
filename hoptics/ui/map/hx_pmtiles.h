@@ -24,7 +24,10 @@ namespace pmt
 
 // Caps. A directory is read into a fixed buffer the caller owns, never one sized from the file.
 constexpr size_t kMaxDirBytes = 64u * 1024;  // one directory, decompressed (a real root is ~3 KB, a leaf ~4 KB)
-constexpr uint32_t kMaxEntries = 8192;       // entries in one directory
+// Entries in one directory. Nothing is allocated per entry, so this only bounds how long a lookup may spend in a
+// damaged file; it is set well above what a real pack holds (around 6 bytes an entry, so a 64 KB directory tops
+// out near 11,000) rather than close to it, where a valid pack would be turned away.
+constexpr uint32_t kMaxEntries = 65536;
 constexpr uint8_t kMaxDepth = 4;             // root + leaf levels followed before giving up
 constexpr uint32_t kMaxTileBytes = 256u * 1024; // one tile's bytes (a 256 px PNG is far under this)
 
