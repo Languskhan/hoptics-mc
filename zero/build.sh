@@ -41,8 +41,12 @@ mkdir -p "$B/boot"
 [ -f "$B/boot/hx_boot_bg.h" ] || python3 "$R/tools/png_to_lvgl.py" "$B/boot/hx_boot_bg.h" "$R"/assets/boot_bg_ridgelines_320x240.png \
   "$R"/assets/boot_bg_constellation_320x240.png "$R"/assets/boot_bg_aurora_320x240.png > /dev/null
 CXXF="-std=c++17 $OPT -Wall -Wno-unused-function -Wno-deprecated-declarations -fstack-protector-strong -D_FORTIFY_SOURCE=2 $DEFS $INC"
+CF="-std=c99 $OPT -Wall -fstack-protector-strong -D_FORTIFY_SOURCE=2" # the vendored inflate, no project headers
 $CXX $CXXF -c "$R/hoptics/ui/hx_ui.cpp" -o "$B/obj/hx_ui.o"
 $CXX $CXXF -c "$R/hoptics/ui/map/hx_tiles.cpp" -o "$B/obj/hx_tiles.o"
+$CXX $CXXF -c "$R/hoptics/ui/map/hx_pmtiles.cpp" -o "$B/obj/hx_pmtiles.o"
+$CXX $CXXF -c "$R/hoptics/ui/map/hx_gunzip.cpp" -o "$B/obj/hx_gunzip.o"
+$CC $CF -c "$R/hoptics/ui/map/puff/puff.c" -o "$B/obj/hx_puff.o" # named hx_* so the link picks it up
 $CXX $CXXF -c "$R/hoptics/ui/hx_sitecheck.cpp" -o "$B/obj/hx_sitecheck.o"
 $CXX $CXXF -c "$R/hoptics/ui/hx_chasqui.cpp" -o "$B/obj/hx_chasqui.o"
 $CXX $CXXF -I"$B/boot" -c "$R/hoptics/ui/hx_bootscreen.cpp" -o "$B/obj/hx_boot.o"
