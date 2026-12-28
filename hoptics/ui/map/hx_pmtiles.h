@@ -36,15 +36,21 @@ typedef bool (*ReadFn)(void *ctx, uint64_t off, uint8_t *dst, size_t n);
 // Decompresses a gzip member. *outLen is the buffer size in, the byte count out. False if it does not fit or is bad.
 typedef bool (*GunzipFn)(void *ctx, const uint8_t *in, size_t inLen, uint8_t *out, size_t *outLen);
 
+// Constructors spelled out rather than left to aggregate initialisation: the radios build at gnu++11, where a
+// member with a default value makes a struct a non-aggregate and Source{a, b, c} stops compiling.
 struct Source {
-    ReadFn read = nullptr;
-    void *ctx = nullptr;
-    uint64_t size = 0; // the archive's own size: every offset is checked against it
+    ReadFn read;
+    void *ctx;
+    uint64_t size; // the archive's own size: every offset is checked against it
+    Source() : read(nullptr), ctx(nullptr), size(0) {}
+    Source(ReadFn r, void *c, uint64_t n) : read(r), ctx(c), size(n) {}
 };
 
 struct Inflate {
-    GunzipFn gunzip = nullptr; // may be null when the archive's directories are uncompressed
-    void *ctx = nullptr;
+    GunzipFn gunzip; // may be null when the archive's directories are uncompressed
+    void *ctx;
+    Inflate() : gunzip(nullptr), ctx(nullptr) {}
+    Inflate(GunzipFn g, void *c) : gunzip(g), ctx(c) {}
 };
 
 enum class Status : uint8_t {

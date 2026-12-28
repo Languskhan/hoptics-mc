@@ -61,6 +61,14 @@ jobs:
       - name: City locator, hostile card files included (ASan/UBSan)
         run: bash harness/city/run.sh
 
+      - name: Map packs, damaged PMTiles archives included (ASan/UBSan)
+        timeout-minutes: 10
+        run: |
+          # the radios build at gnu++11, where the harness's C++17 hides some mistakes
+          g++ -std=gnu++11 -fsyntax-only -Wall -Wextra hoptics/ui/map/hx_pmtiles.cpp hoptics/ui/map/hx_gunzip.cpp
+          pip install --quiet pmtiles
+          bash harness/pmtiles/run.sh
+
       - name: Chasqui, the team messages and the runner's engine, hostile input included (ASan/UBSan)
         run: bash harness/chasqui/run.sh
 
