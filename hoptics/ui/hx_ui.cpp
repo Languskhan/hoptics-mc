@@ -4639,6 +4639,14 @@ void App::selectTab(int t)
     lv_obj_add_flag(msgBox, LV_OBJ_FLAG_HIDDEN);
     if (chatOpen)
         closeChat();
+    // the overlays sit beside the menu, so a tab can be tapped while one is open: it has to go, or the new page
+    // stays hidden underneath it and only Back gets you out
+    if (chqOpen)
+        closeChq();
+    if (rc)
+        closeReach();
+    if (rm)
+        closeRemote();
     if (!lv_obj_has_flag(nodeOv, LV_OBJ_FLAG_HIDDEN))
         lv_obj_add_flag(nodeOv, LV_OBJ_FLAG_HIDDEN);
     if (statOpen >= 0) {
@@ -4656,6 +4664,7 @@ void App::selectTab(int t)
     switch (t) {
     case T_HOME:
         refreshHome();
+        chqRefreshHome(); // arriving from the team page: the card shows where the team stands now
         break;
     case T_MAP:
         refreshMapStrip();
