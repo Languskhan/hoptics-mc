@@ -29,6 +29,7 @@ shipped with its licence in the Zero's package (`licenses/`):
 | [Crypto](https://github.com/rweather/arduinolibs) (Southern Storm Software) | MIT | AES, SHA-256/512 and Ed25519 checks. |
 | [CayenneLPP](https://github.com/ElectronicCats/CayenneLPP) | MIT | Telemetry format. |
 | [base64](https://github.com/Densaugeo/base64_arduino) (Densaugeo) | MIT | Channel keys. |
+| [puff](https://github.com/madler/zlib/tree/develop/contrib/puff) (Mark Adler), in `hoptics/ui/map/puff/` | zlib | Unpacks the index inside a PMTiles map pack. Unmodified. |
 
 The cap's wiring (SPI device, GPIO pins, power switch, antenna-switch expander and its registers) comes from public
 documentation and other MIT-licensed Cardputer Zero projects: facts only, no code.

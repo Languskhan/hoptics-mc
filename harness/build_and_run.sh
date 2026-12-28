@@ -37,11 +37,14 @@ CXX="g++ -std=c++17 -O1 -Wall -Wno-unused-function -Wno-deprecated-declarations 
 $CXX -c ../hoptics/ui/hx_ui.cpp -o $B/hx_ui.o
 $CXX -c harness.cpp -o $B/harness.o
 $CXX -c ../hoptics/ui/map/hx_tiles.cpp -o $B/hx_tiles.o
+$CXX -c ../hoptics/ui/map/hx_pmtiles.cpp -o $B/hx_pmtiles.o
+$CXX -c ../hoptics/ui/map/hx_gunzip.cpp -o $B/hx_gunzip.o
+gcc -std=c99 -O1 -Wall -c ../hoptics/ui/map/puff/puff.c -o $B/puff.o # the index inflate (zlib licence)
 $CXX -c ../hoptics/ui/hx_sitecheck.cpp -o $B/hx_sitecheck.o
 $CXX -c ../hoptics/ui/hx_chasqui.cpp -o $B/hx_chasqui.o
 for O in land port; do
   $CXX -I$B/boot_$O -c ../hoptics/ui/hx_bootscreen.cpp -o $B/boot_$O.o
-  g++ $B/hx_ui.o $B/harness.o $B/hx_tiles.o $B/hx_sitecheck.o $B/hx_chasqui.o $B/boot_$O.o $B/hx_emoji_*.o $B/hx_text_*.o $B/hx_sym_*.o $B/liblvgl.a $B/libpngdec.a -lm -pthread -o $B/harness_$O
+  g++ $B/hx_ui.o $B/harness.o $B/hx_tiles.o $B/hx_pmtiles.o $B/hx_gunzip.o $B/puff.o $B/hx_sitecheck.o $B/hx_chasqui.o $B/boot_$O.o $B/hx_emoji_*.o $B/hx_text_*.o $B/hx_sym_*.o $B/liblvgl.a $B/libpngdec.a -lm -pthread -o $B/harness_$O
 done
 rm -rf $B/tc_land $B/tc_port # saved tiles from the last run
 mkdir -p shots/320x240 shots/240x320

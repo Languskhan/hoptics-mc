@@ -38,6 +38,9 @@
 #include <unistd.h>
 #endif
 
+#include "hx_gunzip.h"
+#include "hx_pmtiles.h"
+
 #if defined(ARDUINO_ARCH_ESP32)
 #include "hx_log.h"
 #define ILOG_INFO(fmt, ...) hxlog::line(fmt, ##__VA_ARGS__)
@@ -61,6 +64,27 @@ constexpr size_t kMaxSaved = 65536; // saved tiles listed at most (1 MB of list)
 constexpr uint32_t kMinKeepSecs = 7 * 24 * 3600; // policy minimum before an expired tile is re-checked
 constexpr uint32_t kBlock = 4096;                // flash file system block
 constexpr char kMagic[4] = {'H', 'M', 'T', '1'};
+
+// ".pmtiles" at the end, either case; written out rather than using strcasecmp, which is not declared the same
+// way on every build this file goes into
+bool isPmtilesName(const char *name)
+{
+    const size_t n = strlen(name);
+    const char *ext = ".pmtiles";
+    const size_t e = 8;
+    if (n <= e)
+        return false;
+    const char *s = name + n - e;
+    for (size_t i = 0; i < e; i++) {
+        char c = s[i];
+        if (c >= 'A' && c <= 'Z')
+            c = (char)(c - 'A' + 'a');
+        if (c != ext[i])
+            return false;
+    }
+    return true;
+}
+
 
 // header in front of every saved tile
 struct SavedHeader {
@@ -933,6 +957,102 @@ constexpr uint64_t kCardCap = 1024ull << 20, kCardReserve = 64ull << 20;
 constexpr size_t kPiece = 256; // index records per card job (3 KB)
 std::vector<std::string> packRoots; // the map packs found on the card, in the order they are tried
 
+// A PMTiles map pack: one file holding a whole area's tiles with an index in front, instead of the millions of
+// little files a z/x/y folder pack needs on a FAT card. Found by findPacks() and left open while the card is in.
+// Every read runs inside a card job (hxsd::run), like the rest of the card work in this file.
+struct PmPack {
+    pmt::Archive ar;
+    FIL *fil = nullptr;
+    uint8_t *dir = nullptr; // index scratch: the root stays unpacked in it, the last leaf after it
+    bool open = false;
+    char name[48] = {};
+};
+PmPack pm;
+constexpr size_t kPmDirBytes = 64 * 1024;
+
+// the Source the reader uses; only ever called from inside a card job, where the bus is ours
+bool pmRead(void *ctx, uint64_t off, uint8_t *dst, size_t n)
+{
+    FIL *f = (FIL *)ctx;
+    if (!f || f_lseek(f, (FSIZE_t)off) != FR_OK)
+        return false;
+    UINT got = 0;
+    return f_read(f, dst, (UINT)n, &got) == FR_OK && got == n;
+}
+
+bool pmGunzip(void *, const uint8_t *in, size_t inLen, uint8_t *out, size_t *outLen)
+{
+    return hoptics::gunzip(in, inLen, out, outLen);
+}
+
+void pmClose(void)
+{
+    if (pm.open && pm.fil)
+        hxsd::run([&] { f_close(pm.fil); });
+    pm.open = false;
+    pm.name[0] = 0;
+}
+
+// Opens the pack at `path`, replacing any open one. The index buffer is kept for as long as the firmware runs:
+// it is allocated once and reused, never sized from anything the file says.
+bool pmOpen(const char *path)
+{
+    pmClose();
+    if (!pm.fil)
+        pm.fil = (FIL *)bigAlloc(sizeof(FIL));
+    if (!pm.dir)
+        pm.dir = (uint8_t *)bigAlloc(kPmDirBytes);
+    if (!pm.fil || !pm.dir) {
+        ILOG_WARN("Hoptics map: not enough memory for a PMTiles pack's index");
+        return false;
+    }
+    pmt::Status st = pmt::Status::ReadFailed;
+    hxsd::run([&] {
+        char p[128];
+        hxsd::fatPath(p, sizeof(p), path);
+        if (f_open(pm.fil, p, FA_READ) != FR_OK)
+            return;
+        pmt::Source src{pmRead, pm.fil, (uint64_t)f_size(pm.fil)};
+        pmt::Inflate inf{pmGunzip, nullptr};
+        st = pm.ar.open(src, inf, pm.dir, kPmDirBytes);
+        if (st != pmt::Status::Ok)
+            f_close(pm.fil);
+    });
+    if (st != pmt::Status::Ok) {
+        // the name, not the path: a path can say where the user is
+        const char *base = strrchr(path, '/');
+        ILOG_WARN("Hoptics map: %s can't be used - %s", base ? base + 1 : path, pmt::statusText(st));
+        return false;
+    }
+    const char *base = strrchr(path, '/');
+    snprintf(pm.name, sizeof(pm.name), "%s", base ? base + 1 : path);
+    pm.open = true;
+    ILOG_INFO("Hoptics map: pack %s, zoom %u-%u, %lu tiles", pm.name, pm.ar.minZoom(), pm.ar.maxZoom(),
+              (unsigned long)pm.ar.tileCount());
+    return true;
+}
+
+// a tile out of the open pack, read in one card job (the index lookup and the tile's bytes together)
+bool pmTile(uint8_t z, uint32_t x, uint32_t y, Blob &out)
+{
+    if (!pm.open)
+        return false;
+    bool got = false;
+    hxsd::run([&] {
+        uint64_t off = 0;
+        uint32_t len = 0;
+        if (pm.ar.find(z, x, y, &off, &len) != pmt::Status::Ok)
+            return;
+        if (len < 64 || len > kMaxTileBytes || !out.reserve(len))
+            return;
+        if (!pmRead(pm.fil, off, out.data, len))
+            return;
+        out.len = len;
+        got = true;
+    });
+    return got;
+}
+
 bool onCard(void) { return hxsd::mounted(); }
 fs::FS &store(void) { return onCard() ? (fs::FS &)SD : (fs::FS &)SPIFFS; }
 template <class F> bool io(F &&f)
@@ -976,8 +1096,40 @@ template <class F> bool listCard(const char *path, F &&each)
 void findPacks(void)
 {
     packRoots.clear();
-    if (!onCard())
+    if (!onCard()) {
+        pmClose();
         return;
+    }
+
+    // A single-file PMTiles pack first: /<name>.pmtiles at the card's root, or the layout the Meshtastic and
+    // MeshCore tile bundles use, /maps/<folder>/<name>.pmtiles. The first one found is the one used.
+    if (!pm.open) {
+        std::string found;
+        auto takePmtiles = [&](const char *dir) {
+            if (!found.empty())
+                return;
+            listCard(dir, [&](const char *name, bool isDir, uint32_t) {
+                if (isDir || !found.empty() || name[0] == '.')
+                    return;
+                if (isPmtilesName(name))
+                    found = std::string(dir) + (dir[1] == 0 ? "" : "/") + name;
+            });
+        };
+        takePmtiles("/");
+        if (found.empty()) {
+            std::vector<std::string> dirs;
+            listCard("/maps", [&](const char *name, bool isDir, uint32_t) {
+                if (isDir && name[0] != '.' && dirs.size() < 8)
+                    dirs.push_back(std::string("/maps/") + name);
+            });
+            takePmtiles("/maps");
+            for (const std::string &d : dirs)
+                takePmtiles(d.c_str());
+        }
+        if (!found.empty())
+            pmOpen(found.c_str());
+    }
+
     std::string style;
     listCard("/maps", [&](const char *name, bool dir, uint32_t) {
         if (dir && style.empty() && name[0] != '.')
@@ -999,6 +1151,8 @@ void findPacks(void)
 // a tile from a map pack, as it is on the card (any size the engine takes)
 bool packTile(uint8_t z, uint32_t x, uint32_t y, Blob &out)
 {
+    if (pmTile(z, x, y, out)) // a single-file pack, when there is one
+        return true;
     if (packRoots.empty())
         return false;
     bool found = false;
@@ -1349,8 +1503,120 @@ size_t fsFreeHost(uint64_t savedBytes)
 bool onCard(void) { return false; }
 uint64_t capBytes(void) { return HOPTICS_MAP_CACHE_KB * 1024ull; }
 uint64_t reserveBytes(void) { return HOPTICS_MAP_FS_RESERVE_KB * 1024ull; }
-void findPacks(void) {}
-bool packTile(uint8_t, uint32_t, uint32_t, Blob &) { return false; }
+// A PMTiles map pack where the host reads its tiles from (the Zero's card folder, or the harness's source
+// folder): <source>/<name>.pmtiles, or <source>/maps/<folder>/<name>.pmtiles as the tile bundles ship it.
+namespace
+{
+struct PmPackHost {
+    pmt::Archive ar;
+    FILE *f = nullptr;
+    std::vector<uint8_t> dir;
+    bool open = false;
+    std::string name;
+};
+PmPackHost pmh;
+std::mutex pmhLock; // the two views share one open file
+
+bool pmhRead(void *ctx, uint64_t off, uint8_t *dst, size_t n)
+{
+    FILE *f = (FILE *)ctx;
+    return f && fseeko(f, (off_t)off, SEEK_SET) == 0 && fread(dst, 1, n, f) == n;
+}
+
+bool pmhGunzip(void *, const uint8_t *in, size_t inLen, uint8_t *out, size_t *outLen)
+{
+    return hoptics::gunzip(in, inLen, out, outLen);
+}
+
+// the first *.pmtiles in `dir` (not recursive), or an empty string
+std::string pmtilesIn(const std::string &dir)
+{
+    DIR *d = opendir(dir.c_str());
+    if (!d)
+        return {};
+    std::string hit;
+    while (dirent *e = readdir(d)) {
+        if (e->d_name[0] != '.' && isPmtilesName(e->d_name)) {
+            hit = dir + "/" + e->d_name;
+            break;
+        }
+    }
+    closedir(d);
+    return hit;
+}
+} // namespace
+
+void findPacks(void)
+{
+    std::lock_guard<std::mutex> lk(pmhLock);
+    if (pmh.open || hostSource.empty())
+        return;
+    std::string path = pmtilesIn(hostSource);
+    if (path.empty())
+        path = pmtilesIn(hostSource + "/maps");
+    if (path.empty()) { // one level of /maps/<folder>
+        DIR *d = opendir((hostSource + "/maps").c_str());
+        if (d) {
+            while (dirent *e = readdir(d)) {
+                if (e->d_name[0] == '.')
+                    continue;
+                struct stat st;
+                const std::string sub = hostSource + "/maps/" + e->d_name;
+                if (::stat(sub.c_str(), &st) == 0 && S_ISDIR(st.st_mode)) {
+                    path = pmtilesIn(sub);
+                    if (!path.empty())
+                        break;
+                }
+            }
+            closedir(d);
+        }
+    }
+    if (path.empty())
+        return;
+
+    FILE *f = fopen(path.c_str(), "rb");
+    if (!f)
+        return;
+    if (fseeko(f, 0, SEEK_END) != 0) {
+        fclose(f);
+        return;
+    }
+    const uint64_t size = (uint64_t)ftello(f);
+    pmh.dir.assign(64 * 1024, 0);
+    pmt::Source src{pmhRead, f, size};
+    pmt::Inflate inf{pmhGunzip, nullptr};
+    const pmt::Status st = pmh.ar.open(src, inf, pmh.dir.data(), pmh.dir.size());
+    const size_t slash = path.rfind('/');
+    const std::string base = slash == std::string::npos ? path : path.substr(slash + 1);
+    if (st != pmt::Status::Ok) {
+        ILOG_WARN("Hoptics map: %s can't be used - %s", base.c_str(), pmt::statusText(st));
+        fclose(f);
+        pmh.dir.clear();
+        return;
+    }
+    pmh.f = f;
+    pmh.name = base;
+    pmh.open = true;
+    ILOG_INFO("Hoptics map: pack %s, zoom %u-%u, %lu tiles", base.c_str(), pmh.ar.minZoom(), pmh.ar.maxZoom(),
+              (unsigned long)pmh.ar.tileCount());
+}
+
+bool packTile(uint8_t z, uint32_t x, uint32_t y, Blob &out)
+{
+    std::lock_guard<std::mutex> lk(pmhLock);
+    if (!pmh.open)
+        return false;
+    uint64_t off = 0;
+    uint32_t len = 0;
+    if (pmh.ar.find(z, x, y, &off, &len) != pmt::Status::Ok)
+        return false;
+    if (len < 64 || len > kMaxTileBytes || !out.reserve(len))
+        return false;
+    if (!pmhRead(pmh.f, off, out.data, len))
+        return false;
+    out.len = len;
+    return true;
+}
 } // namespace
 
 void TileMap::flushIndex(bool) { indexDirty = false; }

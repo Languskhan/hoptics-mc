@@ -733,7 +733,8 @@ int main(int argc, char **argv)
         shot("00_boot_error"); // App::begin() below replaces it
     }
     // the street map reads the made-up test tiles (make_test_tiles.py) as if they came over Wi-Fi
-    hoptics::TileMap::hostSetup((std::string("build/tc_") + (WD > HT ? "land" : "port")).c_str(), "build/tiles");
+    const char *tileSrc = getenv("HX_TILE_SRC") ? getenv("HX_TILE_SRC") : "build/tiles"; // a PMTiles pack: HX_TILE_SRC=build/packsrc
+    hoptics::TileMap::hostSetup((std::string("build/tc_") + (WD > HT ? "land" : "port")).c_str(), tileSrc);
     hoptics::TileMap::hostSetOnline(true);
     Fake model;
     gFake = &model;
