@@ -117,7 +117,8 @@ uint32_t when(const Value &v)
         return 0;
     y -= mo <= 2;
     const long doy = (153 * (mo + (mo > 2 ? -3 : 9)) + 2) / 5 + d - 1, yoe = y % 400, doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    return (uint32_t)((y / 400 * 146097L + doe - 719468L) * 86400L + h * 3600L + mi * 60L + s);
+    // the server picks the date: past 2038 this overflows a 32-bit long (the ESP32's), and 2100 still fits a uint32_t
+    return (uint32_t)(((int64_t)(y / 400) * 146097 + doe - 719468) * 86400 + h * 3600 + mi * 60 + s);
 }
 uint32_t count(const Value &v) { return v.kind == 'n' ? (uint32_t)hxparse::integer(v, 0, 999999999, 0) : 0; }
 } // namespace

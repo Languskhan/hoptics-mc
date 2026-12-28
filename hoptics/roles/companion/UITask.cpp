@@ -189,6 +189,14 @@ uint32_t lvNext = 0; // when LVGL next has a timer due
 
 void UITask::loop()
 {
+#ifndef HOPTICS_LITE // only the boards with a switch for it on their own screen can turn it back on
+    static bool bleChecked = false;
+    if (!bleChecked) { // MeshCore starts every connection at power-up; the owner had this one off
+        bleChecked = true;
+        if (_interfaceManager && uiPref("ble_off", 0))
+            disableBluetooth();
+    }
+#endif
     const uint32_t t0 = micros();
     if (load.prev && t0 - load.prev > load.worst)
         load.worst = t0 - load.prev;
@@ -1193,6 +1201,7 @@ bool UITask::setBluetooth(bool on)
     if (!_interfaceManager)
         return false;
     on ? enableBluetooth() : disableBluetooth();
+    setUiPref("ble_off", on ? 0 : 1); // loop() keeps it off after a restart
     return true;
 }
 bool UITask::repeatEnabled() const { return prefs && prefs->isRepeatEn(); }

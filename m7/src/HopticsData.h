@@ -162,6 +162,7 @@ bool tlsActive();
 bool tlsSet(bool on);
 void writeTls(Print& out);
 const uint8_t* tlsCert(size_t& len);
+uint32_t tlsClientIp(uint16_t port);   // whose browser is behind this connection from 127.0.0.1 (its source port); 0: unknown
 
 // mesh link over a private MQTT server the two owners run (HopticsLink.cpp)
 struct LinkSettings {

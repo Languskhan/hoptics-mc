@@ -18,7 +18,40 @@ static void fakeHmac(const uint8_t key[32], const uint8_t* m, size_t n, uint8_t 
   for (int i = 0; i < 32; i++) { h = (h ^ (uint32_t)i) * 16777619u; out[i] = (uint8_t)(h >> 24); }
 }
 
+static void loginGuard() {
+  hxp::LoginGuard g;
+  uint32_t t = 0xFFFFF000u;   // the clock wraps part way through
+  for (int i = 0; i < 4; i++) { g.wrong(1, t); CHECK(!g.locked(1, t)); }
+  g.wrong(1, t);
+  CHECK(g.locked(1, t) && g.locked(1, t + 29999) && !g.locked(1, t + 30001));
+  CHECK(!g.locked(2, t));                       // the owner, at another address, still gets in
+  t += 30001;
+  for (int i = 0; i < 5; i++) g.wrong(1, t);
+  CHECK(g.locked(1, t + 59999) && !g.locked(1, t + 60001));   // twice as long the second time
+  g.right(1);
+  CHECK(!g.locked(1, t));
+  for (int i = 0; i < 4; i++) g.wrong(1, t);
+  CHECK(!g.locked(1, t));                       // and the count starts again after a right one
+  hxp::LoginGuard h;                            // many made-up addresses: the ones past the table share a wait
+  for (uint32_t ip = 1; ip <= 16; ip++) h.wrong(ip, 1000);
+  for (uint32_t ip = 100; ip < 105; ip++) h.wrong(ip, 1000);
+  CHECK(h.locked(999, 1001) && !h.locked(3, 1001));
+  CHECK(!h.locked(999, 1000 + 3 * 3600 * 1000));   // forgotten after a while
+  hxp::LoginGuard m;                            // the wait stops growing at about an hour
+  t = 1;
+  for (int k = 0; k < 300; k++) { for (int i = 0; i < 5; i++) m.wrong(7, t); CHECK(m.locked(7, t) && !m.locked(7, t + (30000u << 7) + 1)); t += (30000u << 7) + 1; }
+}
+
+// dates in a server's reply: right up to 2100 (a 32-bit long runs out in 2038), 0 for anything else
+static void isoTime() {
+  const struct { const char* s; uint32_t t; } c[] = {{"2026-12-25T07:00:00Z", 1798182000u}, {"2038-01-19T03:14:08Z", 2147483648u}, {"2099-01-01T00:00:00Z", 4070908800u}, {"2100-12-31T23:59:59Z", 4133980799u}, {"2101-01-01T00:00:00Z", 0u}, {"9999-12-31T23:59:59Z", 0u}, {"2019-12-31T23:59:59Z", 0u}, {"2026-13-01T00:00:00Z", 0u}};
+  for (const auto& x : c) CHECK(hxp::isoTime(x.s) == x.t);
+  CHECK(!hxp::isoTime(nullptr) && !hxp::isoTime("") && !hxp::isoTime("soon"));
+}
+
 int main() {
+  loginGuard();
+  isoTime();
   uint32_t v;
   CHECK(hxp::parseUintZ("0", 0, 50, &v) && v == 0);
   CHECK(hxp::parseUintZ("50", 0, 50, &v) && v == 50);
