@@ -4,6 +4,7 @@
 #pragma once
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <string.h>
 
 namespace hxp {
@@ -230,6 +231,51 @@ template <int N> struct Ring {
   int head = 0;
   bool has(uint32_t x) const { if (!x) x = 1; for (int i = 0; i < N; i++) if (v[i] == x) return true; return false; }
   void add(uint32_t x) { if (!x) x = 1; v[head] = x; head = (head + 1) % N; }
+};
+
+// "2026-11-28T07:53:36Z" -> seconds since 1970 (0 if it doesn't look right)
+inline uint32_t isoTime(const char* s) {
+  int y, mo, d, h, mi, se;
+  if (!s || sscanf(s, "%4d-%2d-%2dT%2d:%2d:%2d", &y, &mo, &d, &h, &mi, &se) != 6) return 0;
+  if (y < 2020 || y > 2100 || mo < 1 || mo > 12 || d < 1 || d > 31 || h > 23 || mi > 59 || se > 60) return 0;
+  y -= mo <= 2;  // days from civil (Howard Hinnant)
+  const int era = y / 400, yoe = y - era * 400;
+  const int doy = (153 * (mo + (mo > 2 ? -3 : 9)) + 2) / 5 + d - 1;
+  const int doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+  // the server picks the date: past 2038 this overflows a 32-bit long (the ESP32's), and 2100 still fits a uint32_t
+  const int64_t days = (int64_t)era * 146097 + doe - 719468;
+  return (uint32_t)(days * 86400 + h * 3600 + mi * 60 + se);
+}
+
+// Wrong admin passwords, counted for each address, so one device guessing can't lock the owner out from another.
+// 5 wrong: 30 s, then 1, 2, 4 ... minutes up to about an hour, until that address gets it right or stays away 2 hours.
+// When every place is taken, newcomers share one: many made-up addresses are no way around the wait.
+struct LoginGuard {
+  static constexpr int kN = 16;
+  static constexpr uint32_t kForgetMs = 2UL * 3600UL * 1000UL;
+  struct Who { uint32_t ip, seen, until; uint8_t used, fails, locks; } w[kN + 1] = {};
+  Who* find(uint32_t ip) { for (int i = 0; i < kN; i++) if (w[i].used && w[i].ip == ip) return &w[i]; return nullptr; }
+  static bool waiting(const Who& x, uint32_t now) { return x.until && (int32_t)(now - x.until) < 0; }
+  void expire(uint32_t now) {
+    for (Who& x : w) if (x.used && !waiting(x, now) && now - x.seen > kForgetMs) x = Who{};
+  }
+  Who* place(uint32_t ip) {   // this address's own place, a free one, or the shared last one
+    if (Who* f = find(ip)) return f;
+    for (int i = 0; i < kN; i++) if (!w[i].used) return &w[i];
+    return &w[kN];
+  }
+  bool locked(uint32_t ip, uint32_t now) { expire(now); const Who* x = place(ip); return x->used && waiting(*x, now); }
+  void wrong(uint32_t ip, uint32_t now) {
+    Who* x = place(ip);
+    x->used = 1; x->ip = ip; x->seen = now;
+    if (++x->fails < 5) return;
+    x->fails = 0;
+    const uint8_t n = x->locks < 7 ? x->locks : 7;
+    if (x->locks < 255) x->locks++;
+    x->until = now + (30000UL << n);
+    if (!x->until) x->until = 1;
+  }
+  void right(uint32_t ip) { if (Who* x = find(ip)) *x = Who{}; }
 };
 
 // per-minute token bucket: cap tokens a minute, refilled continuously. state in milli-tokens.

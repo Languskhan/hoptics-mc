@@ -155,7 +155,8 @@ kits. Use it with the MeshCore apps over Bluetooth as usual; the web page is ext
 
 ## Battery
 
-On a battery, every Hoptics-MC board warns when the cell is getting low and powers itself down near empty
+On a battery, every Hoptics-MC board (but the Station G2, which has no battery reading, and for now the
+ThinkNode M9, where it is still to be tested) warns when the cell is getting low and powers itself down near empty
 (`AUTO_SHUTDOWN_MILLIVOLTS`, 3.4 V), rather than fading out mid-packet or taking the cell down to where it loses life.
 Charge it and press reset to bring it back. Nothing happens to a board on USB with no battery: the node acts only on
 readings a working cell could give, only after minutes of them, and only for a cell it has already seen healthy

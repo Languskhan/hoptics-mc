@@ -6,6 +6,7 @@
 // nesting limit and a size cap, keys must be
 // 64 hex characters, coordinates must be in range, names are cut to fit, and the number of pages is capped.
 #include "HopticsData.h"
+#include "HopticsPure.h"
 #include <helpers/NetworkLink.h>
 #include <ArduinoJson.h>
 #include <esp_heap_caps.h>
@@ -55,19 +56,6 @@ bool parseKey(const char* s, uint8_t out[4]) {
   return true;
 }
 
-// "2026-11-28T07:53:36Z" -> seconds since 1970 (0 if it doesn't look right)
-uint32_t parseTime(const char* s) {
-  int y, mo, d, h, mi, se;
-  if (!s || sscanf(s, "%4d-%2d-%2dT%2d:%2d:%2d", &y, &mo, &d, &h, &mi, &se) != 6) return 0;
-  if (y < 2020 || y > 2100 || mo < 1 || mo > 12 || d < 1 || d > 31 || h > 23 || mi > 59 || se > 60) return 0;
-  y -= mo <= 2;  // days from civil (Howard Hinnant)
-  const int era = y / 400, yoe = y - era * 400;
-  const int doy = (153 * (mo + (mo > 2 ? -3 : 9)) + 2) / 5 + d - 1;
-  const int doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-  const long days = (long)era * 146097 + doe - 719468;
-  return (uint32_t)(days * 86400L + h * 3600L + mi * 60L + se);
-}
-
 uint8_t roleType(const char* r) {
   if (!r) return 0;
   if (!strcmp(r, "repeater")) return 2;
@@ -110,7 +98,7 @@ int fetchPage(const char* role, int offset, bool* more, char* err, size_t err_le
     const bool loc = (lat != 0 || lon != 0) && lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180;
     const int32_t relays = n["relay_count_24h"] | 0;
     addRegionNode(pub, roleType(n["role"] | (const char*)nullptr), n["name"] | "", loc, (int32_t)(lat * 1e6f),
-                  (int32_t)(lon * 1e6f), parseTime(n["last_seen"] | (const char*)nullptr),
+                  (int32_t)(lon * 1e6f), hxp::isoTime(n["last_seen"] | (const char*)nullptr),
                   relays < 0 ? 0 : (uint32_t)relays);
     added++;
   }
@@ -219,7 +207,7 @@ void fetchFeed() {
       FeedPkt& x = tmp[got];
       for (int i = 0; i < 16; i++) x.hash[i] = (char)tolower((unsigned char)h[i]);
       x.hash[16] = 0;
-      x.t = parseTime(p["first_seen"] | (const char*)nullptr);
+      x.t = hxp::isoTime(p["first_seen"] | (const char*)nullptr);
       copyClean(x.obs, sizeof(x.obs), p["observer_name"] | "");
       copyClean(x.iata, sizeof(x.iata), p["observer_iata"] | "");
       const int ty = p["payload_type"] | -1, rt = p["route_type"] | -1;

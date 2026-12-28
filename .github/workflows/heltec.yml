@@ -89,6 +89,13 @@ jobs:
           cp ../m7/src/* src/helpers/esp32/
           python ../m7/tools/make_page.py ../m7/web/hoptics.html src/helpers/esp32/HopticsPage.h
 
+      # no uploads to anyone's server until the owner picks one (the dashboard builds have this from m7/patches)
+      - name: No default MQTT servers
+        if: matrix.src == 'observer'
+        run: |
+          sed -i -E 's/"analyzer-(us|eu)"/"none"/' mc/src/helpers/MQTTDefaults.h
+          ! grep -q '"analyzer-' mc/src/helpers/MQTTDefaults.h
+
       - name: Certificate download that tries again (tools/cert_retry.py)
         if: matrix.src == 'observer' || matrix.src == 'dash'
         run: python tools/cert_retry.py mc
