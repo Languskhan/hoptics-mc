@@ -1,5 +1,6 @@
 // Hoptics Chasqui, the runner's side and the command post's (hx_chasqui.h). MIT licence, see LICENSE.
 #include "hx_chasqui.h"
+#include <new>
 #include <algorithm>
 #include <cmath>
 #include <cstdarg>
@@ -246,7 +247,7 @@ bool Chasqui::begin(const char *s, const uint8_t key[16], bool own, char *err, s
     sent = posSent = false;
     defaults();
     if (p) {
-        *p = Post{};
+        p->clear();
         p->on = p->own = own;
         savePost();
     }
@@ -275,7 +276,7 @@ void Chasqui::leave(void)
     helpFrom[0] = 0;
     defaults();
     if (p)
-        *p = Post{};
+        p->clear();
     savePost();
     save();
     ver++;
