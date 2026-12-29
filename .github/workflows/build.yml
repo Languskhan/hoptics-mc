@@ -45,7 +45,9 @@ jobs:
           for f in hoptics/web/*.js; do node --check "$f"; done
 
       - name: Card paths, %-escapes and JSON for the web server (ASan/UBSan)
-        run: bash harness/parse/run.sh
+        run: |
+          bash harness/parse/run.sh
+          bash harness/card/run.sh
 
       - name: Firmware board tags (the dashboard's update check), under ASan/UBSan
         run: |

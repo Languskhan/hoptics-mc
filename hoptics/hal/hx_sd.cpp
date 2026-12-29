@@ -11,16 +11,25 @@
 #include "hx_sd.h"
 #include "hx_hal.h"
 #include "hx_log.h"
+#include "hx_sdretry.h"
 #include <Arduino.h>
 #include <SD.h>
 #include <esp_heap_caps.h>
 #include <SPI.h>
 #include <ff.h>
+#include <diskio_impl.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
 #include <freertos/task.h>
 #include <soc/spi_reg.h>
 #include <string.h>
+
+// the core's card driver (libraries/SD/src/sd_diskio.cpp), which has no header for these
+DSTATUS ff_sd_initialize(uint8_t pdrv);
+DSTATUS ff_sd_status(uint8_t pdrv);
+DRESULT ff_sd_read(uint8_t pdrv, uint8_t *buffer, DWORD sector, UINT count);
+DRESULT ff_sd_write(uint8_t pdrv, const uint8_t *buffer, DWORD sector, UINT count);
+DRESULT ff_sd_ioctl(uint8_t pdrv, uint8_t cmd, void *buff);
 
 namespace hxsd
 {
@@ -52,6 +61,59 @@ struct Job {
 Job *pending = nullptr; // guarded by mux
 bool changed = false;   // a job ran since the free space was last read
 uint32_t spaceAt = 0;
+
+// The core's driver gives up at the first odd answer: it asks the card for its status around every write, sometimes
+// while the card is still busy, and one bad answer fails the whole file (the ThinkNode M9's card, about once in every
+// few MB). So FatFS gets the same driver with another try, below it, where a file never notices.
+void settle(void) // the card finishes what it is doing and lets go of the bus
+{
+    SPI.beginTransaction(SPISettings(FREQ, MSBFIRST, SPI_MODE0));
+    digitalWrite(CS, HIGH);
+    for (int i = 0; i < 10; i++)
+        SPI.transfer(0xFF);
+    digitalWrite(CS, LOW);
+    SPI.transfer(0xFF); // its first answer comes a byte late
+    const uint32_t t0 = millis();
+    while (SPI.transfer(0xFF) != 0xFF && millis() - t0 < 250)
+        ;
+    digitalWrite(CS, HIGH);
+    SPI.transfer(0xFF);
+    SPI.endTransaction();
+}
+template <class Op> bool again(const char *what, Op op)
+{
+    static uint32_t count = 0;
+    const int tries = tryAgain(op, settle, [] { return (uint32_t)millis(); });
+    if (tries != 1 && (++count <= 10 || count % 100 == 0)) // a bad card must not fill the log
+        hxlog::line("sd: %s %s (%lu so far)", what, !tries ? "failed" : tries == 2 ? "worked the 2nd time" : "worked after 3 or more tries",
+                    (unsigned long)count);
+    return tries != 0;
+}
+DSTATUS ioStatus(BYTE d)
+{
+    DSTATUS s = STA_NOINIT;
+    again("status", [&] { return !((s = ff_sd_status(d)) & STA_NOINIT); });
+    return s;
+}
+DRESULT ioRead(BYTE d, BYTE *b, DWORD sector, UINT n)
+{
+    DRESULT r = RES_ERROR;
+    again("read", [&] { return (r = ff_sd_read(d, b, sector, n)) == RES_OK; });
+    return r;
+}
+DRESULT ioWrite(BYTE d, const BYTE *b, DWORD sector, UINT n)
+{
+    static uint8_t back[512]; // card work is on the main loop only
+    DRESULT r = RES_ERROR;
+    again("write", [&] {
+        r = ff_sd_write(d, b, sector, n);
+        // the driver takes a single sector the card refused (bad CRC) for written: read it back
+        if (r == RES_OK && n == 1 && (ff_sd_read(d, back, sector, 1) != RES_OK || memcmp(back, b, sizeof(back))))
+            r = RES_ERROR;
+        return r == RES_OK;
+    });
+    return r;
+}
 
 void readSpace(void)
 {
@@ -126,6 +188,8 @@ bool begin(void)
             cluster = (uint32_t)fs->csize * fs->ssize;
             clusters = fs->n_fatent - 2;
             freeClusters = fre;
+            static const ff_diskio_impl_t io = {ff_sd_initialize, ioStatus, ioRead, ioWrite, ff_sd_ioctl};
+            ff_diskio_register((BYTE)i, &io);
             up = true;
             break;
         }
