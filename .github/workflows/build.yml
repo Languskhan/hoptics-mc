@@ -42,6 +42,7 @@ jobs:
           node harness/web/scene_test.js
           node m7/harness/chq_page_test.js
           node harness/web/region_test.js
+          node harness/web/upload_test.js
           for f in hoptics/web/*.js; do node --check "$f"; done
 
       - name: Card paths, %-escapes and JSON for the web server (ASan/UBSan)
