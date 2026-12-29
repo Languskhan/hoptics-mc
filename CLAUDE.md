@@ -24,6 +24,7 @@ Run what CI runs and add a test for each new input path, including the hostile c
 ```
 bash harness/parse/run.sh          # web server text helpers, ASan/UBSan
 bash harness/feed/run.sh           # feed parser and WebSocket client
+bash harness/nmea/run.sh           # the check in front of the GPS reader
 bash harness/fuzz/run.sh 60        # libFuzzer (needs clang with compiler-rt)
 bash zero/test/run_parse.sh        # Cardputer Zero parsers, ASan/UBSan (after ARCH=host bash zero/build.sh)
 sh zero/test/launcher_test.sh      # Cardputer Zero home-screen entry, installer scripts, units, sudo rule
