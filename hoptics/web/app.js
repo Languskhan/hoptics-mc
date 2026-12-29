@@ -1572,15 +1572,6 @@ V.device = {
   build() {
     const v = $("v-device"), grid = el("div", "grid");
     const id = card("This node", "c4"); this.id = id.appendChild(el("div", "kvlist"));
-    // a bare Heltec's GNSS connector: the attached module's switch (off until it is turned on here)
-    this.gps = id.appendChild(el("div")); this.gps.style.marginTop = "10px"; this.gps.hidden = true;
-    this.gpsBtn = el("button", "btn sm"); this.gpsMsg = el("p", "dim"); this.gpsMsg.style.margin = "6px 0 0"; this.gps.append(this.gpsBtn, this.gpsMsg);
-    this.gpsBtn.onclick = async () => {
-      if (DEMO) { toast("Not in the demo"); return; }
-      const on = !(me().gps || {}).on;
-      this.gpsBtn.disabled = true; const a = await API.settings({ gps: on }); this.gpsBtn.disabled = false;
-      toast(a.ok ? "GPS module turned " + (on ? "on" : "off") : a.error); Poll.tick();
-    };
     const radio = card("Radio", "c4"); this.radio = radio.appendChild(el("div", "kvlist"));
     const sys = card("System", "c4"); this.sys = sys.appendChild(el("div"));
     const bat = card("Battery, 24 h", "c6"); this.bat = new Chart(bat.appendChild(el("div")), { height: 190, type: "area", unit: " V", yFmt: (v) => v.toFixed(2) });
@@ -1793,11 +1784,6 @@ V.device = {
       ["Position", myPos() ? myPos().lat.toFixed(4) + ", " + myPos().lon.toFixed(4) + (n.posSrc ? " (" + n.posSrc + ")" : "") : "not set"],
       ["Place", typeof n.cityInfo === "string" ? n.cityInfo : ""],
       ["GPS", n.gps ? (n.gps.on ? (n.gps.fix ? "fix, " : "searching, ") + n.gps.sats + " satellites" : "off") : "none"], ["Wi-Fi", n.rssi ? n.rssi + " dBm" : ""]]);
-    this.gps.hidden = !n.gps || n.gps.module === undefined;
-    if (!this.gps.hidden) {
-      this.gpsBtn.style.display = n.gps.module ? "" : "none"; this.gpsBtn.textContent = n.gps.on ? "Turn the GPS module off" : "Turn the GPS module on";
-      this.gpsMsg.textContent = n.gps.module ? "It uses noticeably more battery while it is on." : "No GPS module was found when the node started. Attach it to the GNSS connector with the power off, then start the node.";
-    }
     kv(this.radio, [["Frequency", r.freq ? r.freq.toFixed(3) + " MHz" : ""], ["Bandwidth", r.bw ? r.bw + " kHz" : ""], ["Spreading factor", r.sf ? "SF" + r.sf : ""], ["Coding rate", r.cr ? "4/" + r.cr : ""], ["Transmit power", r.tx ? r.tx + " dBm" : ""],
       ["Heard", (st.rx || 0) + " (" + (st.flood || 0) + " flood, " + (st.direct || 0) + " direct)"], ["Sent", String(st.tx || 0)], ["Duplicates dropped", String(st.dups || 0)], ["Last signal", st.lastRssi ? st.lastRssi + " dBm / " + st.lastSnr + " dB" : "-"]]);
     this.sys.replaceChildren();

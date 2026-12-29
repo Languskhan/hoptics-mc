@@ -41,7 +41,6 @@ struct Query {
     uint8_t sf = 0, cr = 0;
     int8_t tx = 0, hash = -1;
     int8_t feed = -1;   // NODE_SET: the node's own live feed (-1: unchanged, 0 off, 1 on)
-    int8_t gps = -1;    // NODE_SET: the attached GPS module, the same way; never with anything else
     bool hasServer = false; // NODE_SET: the feed's server is in text ("" removes it); never with hasName
     bool hasRegion = false; // NODE_SET: the feed's region filter is in region ("" for all)
     char region[32] = "";
