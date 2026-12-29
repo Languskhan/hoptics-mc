@@ -110,7 +110,7 @@ with the palette button at the top of the page: **Hoptics** (default), **Grid Ru
 no blur, thick outlines, Atkinson Hyperlegible); Night Ops keeps everything dim red for night vision. Each changes the
 colours, glass, type, card shapes, the background art and the 3D valley behind the page. Charts carry the chart styles
 from Hoptics Scope (stacked and line time charts, week heatmap, packet flow, honeycomb, radar, bars), switched per card.
-**No background**, in the same list, is Hoptics with nothing behind the page; day and night still work with it.
+**No background**, in the same list, is Hoptics with no artwork behind the page or in the header; day and night still work with it.
 The theme and the chart styles are saved in your browser only: each person who opens the page picks their own, and nothing is sent to the node.
 
 ## The bare Heltec V4 and V4-R8 (Hoptics-MC Lite)
