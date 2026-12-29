@@ -359,6 +359,8 @@ void UITask::loop()
                 body += b;
             }
             body += '}';
+        } else if (wq.kind == hxweb::Query::NODE_SET && wq.gps >= 0) {
+            body = webGps(wq.gps == 1);
         } else if (wq.kind == hxweb::Query::NODE_SET) {
             hx::Radio r;
             r.freq = wq.freq, r.bw = wq.bw, r.sf = wq.sf, r.cr = wq.cr, r.txPower = wq.tx;
@@ -777,6 +779,22 @@ bool UITask::gpsFix(int32_t &lat, int32_t &lon) const
     lon = (int32_t)(sensors->node_lon * 1e6);
     return true;
 }
+// POST /api/settings {"gps":true}: the module on a bare Heltec V4's GNSS connector. It is looked for once, at start.
+std::string UITask::webGps(bool on)
+{
+#ifdef HOPTICS_GPS_PORT
+    if (!sensors || !sensors->isGPSDetected())
+        return "{\"error\":\"No GPS module was found when the node started. Attach it with the power off, then start the node\"}";
+    if (!setSetting("gps", on))
+        return "{\"error\":\"The GPS setting wasn't saved\"}";
+    hxlog::line("gps turned %s from the web page", on ? "on" : "off");
+    return "{\"ok\":true}";
+#else
+    (void)on;
+    return "{\"error\":\"This node's GPS isn't set from here\"}";
+#endif
+}
+
 int UITask::gpsSatellites(bool &on, bool &fix) const
 {
     LocationProvider *lp = sensors ? sensors->getLocationProvider() : nullptr;
@@ -1316,6 +1334,10 @@ bool UITask::setSetting(const char *k, int32_t v)
         if (!sensors || !sensors->isGPSDetected() || !sensors->setSettingValue("gps", v ? "1" : "0"))
             return false;
         prefs->gps_enabled = v ? 1 : 0;
+        if (v && gpsBaud) { // turning it on opened the port at the build's speed: back to the one that was found
+            Serial1.updateBaudRate(gpsBaud);
+            gpsFresh = true;
+        }
     } else if (!strcmp(k, "gps_int")) {
         char b[12];
         snprintf(b, sizeof(b), "%ld", (long)std::max<int32_t>(1, v));
@@ -1864,10 +1886,11 @@ void UITask::gpsTick(void)
         return; // a sentence or two can come through by chance: undecided
     if (dBytes < 300)
         return; // quiet, or too little to judge (a GPS sends several sentences a second, fix or not)
-    static const uint32_t speeds[] = {9600, 38400, 115200};
-    uint32_t next = speeds[gpsBaudTry++ % 3];
+    static const uint32_t speeds[] = {9600, 38400, 115200, 57600, 19200}; // an L76K's default depends on its own firmware
+    const uint8_t count = sizeof(speeds) / sizeof(speeds[0]);
+    uint32_t next = speeds[gpsBaudTry++ % count];
     if (next == gpsBaud)
-        next = speeds[gpsBaudTry++ % 3];
+        next = speeds[gpsBaudTry++ % count];
     hxlog::line("gps garbled, trying %u baud", (unsigned)next);
     gpsBaud = next;
     Serial1.updateBaudRate(next);
@@ -3051,8 +3074,12 @@ void UITask::webExtras(std::string &o, uint32_t histHave) const
         o += b;
     }
     if (sats >= 0) {
-        snprintf(b, sizeof(b), ",\"gps\":{\"on\":%s,\"fix\":%s,\"sats\":%d}", gpsOn ? "true" : "false", fix ? "true" : "false", sats);
+        snprintf(b, sizeof(b), ",\"gps\":{\"on\":%s,\"fix\":%s,\"sats\":%d", gpsOn ? "true" : "false", fix ? "true" : "false", sats);
         o += b;
+#ifdef HOPTICS_GPS_PORT // the page shows a switch: is there a module to turn on?
+        o += sensors->isGPSDetected() ? ",\"module\":true" : ",\"module\":false";
+#endif
+        o += '}';
     }
     snprintf(b, sizeof(b), "},\"load\":{\"loop\":%lu,\"longest\":%lu,\"ui\":%lu,\"lvgl\":%lu,\"feed\":%lu},\"feed\":{\"device\":%s,\"url\":\"",
              (unsigned long)loadNow.loop, (unsigned long)loadNow.longest, (unsigned long)loadNow.ui, (unsigned long)loadNow.lvgl,
