@@ -149,6 +149,10 @@ kits. Use it with the MeshCore apps over Bluetooth as usual; the web page is ext
   feed on; until the list is read, nothing is shown. Channel messages the radio didn't hear then come into its chats and the page's Messages (not the
   MeshCore app), marked as via internet, and a channel message you send says how many observers heard it. Receive only; it uses more memory and
   power, so it is off until you turn it on.
+- **A GPS module on the GNSS connector** (the SH1.25-8Pin one; Heltec's L76K board is the one this is made for, and others
+  that send standard NMEA text should work): attach it with the power off, start the node, then use "Turn the GPS module on" on the
+  page's Device tab. It is looked for at start only, its speed is found by itself, and it stays off until you turn it on:
+  a receiver such as the L76K draws about 29 mA all the time it is on.
 - **A firmware update sent from the web page** waits two minutes for the button: the LED blinks fast (and the screen
   asks); click twice to install, hold to turn it down. Two clicks do nothing else on these boards, so an update can't be
   installed by a press meant for something else. A kit's firmware is refused on a bare board, and the other way round.

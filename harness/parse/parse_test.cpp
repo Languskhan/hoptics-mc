@@ -410,6 +410,13 @@ int main()
         OK(sb("{\"hash\":1,\"feed\":true}") && st.hash == 1 && st.feed == 1);
         OK(!sb("{\"feed\":1}") && !sb("{\"feed\":\"true\"}") && !sb("{\"feed\":null}") && !sb("{\"feed\":true,\"feed\":false}"));
         OK(!sb("{\"feed\":true,\"hash\":9}") && st.feed < 0); // all or nothing
+        // the attached GPS module: true or false, once, and never with anything else
+        OK(sb("{\"gps\":true}") && st.gps == 1 && st.feed < 0 && st.hash < 0 && !st.hasName);
+        OK(sb("{\"gps\":false}") && st.gps == 0);
+        OK(sb("{\"feed\":true}") && st.gps < 0);
+        OK(!sb("{\"gps\":1}") && !sb("{\"gps\":\"true\"}") && !sb("{\"gps\":null}") && !sb("{\"gps\":true,\"gps\":false}") && !sb("{\"gps\":tru}"));
+        OK(!sb("{\"gps\":true,\"feed\":true}") && !sb("{\"hash\":1,\"gps\":true}") && !sb("{\"name\":\"x\",\"gps\":false}") && st.gps < 0 && !st.hasName);
+        OK(!sb("{}") && !sb("{\"other\":1}"));
         // the feed's server: alone or with feed, "" removes it, only plain characters
         OK(sb("{\"feedServer\":\"scope.sacmesh.org\"}") && st.hasServer && !strcmp(st.server, "scope.sacmesh.org") && st.feed < 0);
         OK(sb("{\"feedServer\":\"wss://scope.example.net:8443/ws\",\"feed\":true}") && st.hasServer && st.feed == 1);
