@@ -502,6 +502,31 @@ index f66fc22..81e39d9 100644
    return true;  // success
  }
  
+diff --git a/variants/heltec_v4/HeltecV4Board.cpp b/variants/heltec_v4/HeltecV4Board.cpp
+index 2d941bd..8bd4e37 100644
+--- a/variants/heltec_v4/HeltecV4Board.cpp
++++ b/variants/heltec_v4/HeltecV4Board.cpp
+@@ -10,6 +10,7 @@ void HeltecV4Board::begin() {
+     loRaFEMControl.init();
+ 
+     periph_power.begin();
++    periph_power.claim();  // Hoptics: Vext feeds the screen, and the display is not given this pin: on for good
+     esp_reset_reason_t reason = esp_reset_reason();
+     if (reason == ESP_RST_DEEPSLEEP) {
+       long wakeup_source = esp_sleep_get_ext1_wakeup_status();
+diff --git a/variants/heltec_v4/platformio.ini b/variants/heltec_v4/platformio.ini
+index 9690bc6..359d8d1 100644
+--- a/variants/heltec_v4/platformio.ini
++++ b/variants/heltec_v4/platformio.ini
+@@ -25,7 +25,7 @@ build_flags =
+   -D P_LORA_KCT8103L_PA_CTX=5
+   -D PIN_USER_BTN=0
+   -D PIN_VEXT_EN=36
+-  -D PIN_VEXT_EN_ACTIVE=HIGH
++  -D PIN_VEXT_EN_ACTIVE=LOW
+   -D LORA_TX_POWER=10 ;If it is configured as 10 here, the final output will be 22 dbm.
+   -D MAX_LORA_TX_POWER=22 ; Max SX1262 output
+   -D SX126X_REGISTER_PATCH=1       ; Patch register 0x8B5 for improved RX
 diff --git a/variants/lilygo_tdeck/target.cpp b/variants/lilygo_tdeck/target.cpp
 index 74026a2..aad05c9 100644
 --- a/variants/lilygo_tdeck/target.cpp
