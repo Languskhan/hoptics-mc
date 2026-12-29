@@ -61,6 +61,9 @@ jobs:
       - name: Site check analysis, hostile readings included (ASan/UBSan)
         run: bash harness/sitecheck/run.sh
 
+      - name: GPS sentences, hostile ones included (ASan/UBSan)
+        run: bash harness/nmea/run.sh
+
       - name: City locator, hostile card files included (ASan/UBSan)
         run: bash harness/city/run.sh
 
@@ -76,7 +79,7 @@ jobs:
         run: bash harness/chasqui/run.sh
 
       - name: Fuzz the parsers that read strangers' input (libFuzzer, ASan/UBSan)
-        timeout-minutes: 17 # nine fuzzers at 90 s each, plus building them
+        timeout-minutes: 20 # eleven fuzzers at 90 s each, plus building them
         run: |
           sudo apt-get install -y -qq clang libclang-rt-18-dev > /dev/null
           bash harness/fuzz/run.sh 90
