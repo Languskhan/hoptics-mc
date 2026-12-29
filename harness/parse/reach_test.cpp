@@ -46,6 +46,15 @@ int main()
     { // each reply
         Packet p; memcpy(p.hash, H, 8);
         OK(hxreachnet::packet(pkt.data(), pkt.size(), p) && p.known && p.flood && p.type == 4 && p.at == 1766646000u + 365u * 86400u);
+        // the server picks the date: right up to 2100 (a 32-bit long, the ESP32's, runs out in 2038), 0 for anything else
+        const struct { const char *s; uint32_t t; } dates[] = {{"2026-12-25T07:00:00Z", 1798182000u}, {"2038-01-19T03:14:08Z", 2147483648u}, {"2099-01-01T00:00:00Z", 4070908800u}, {"2100-12-31T23:59:59Z", 4133980799u}, {"2101-01-01T00:00:00Z", 0u}, {"9999-12-31T23:59:59Z", 0u}, {"2019-12-31T23:59:59Z", 0u}, {"2026-13-01T00:00:00Z", 0u}};
+        for (const auto &d : dates) {
+            std::string q = pkt;
+            q.replace(q.find("2026-12-25T07:00:00Z"), 20, d.s);
+            Packet at;
+            memcpy(at.hash, H, 8);
+            OK(hxreachnet::packet(q.data(), q.size(), at) && at.at == d.t);
+        }
         OK(!strcmp(p.origin, "CCCCCCCCCCCC") && p.from.placed && !strcmp(p.from.name, "My node") && std::fabs(p.from.lat - 45.02) < 1e-4);
         OK(hxreachnet::traces(trs.data(), trs.size(), p) && p.nr == 2 && p.nh == 2 && p.report[0].n == 2 && p.report[0].snr4 == 17 && p.report[1].n == 0 && p.report[1].snr4 == -36);
         OK(!strstr(p.report[0].who.name, "\xE2\x80\xAE")); // no direction override

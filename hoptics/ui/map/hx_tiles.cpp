@@ -189,13 +189,14 @@ uint64_t decodedKey(uint8_t z, uint32_t x, uint32_t y, MapStyle st)
 
 constexpr size_t kTilePx = 256 * 256;
 constexpr size_t kKeepTiles = 16;                    // 2 MB at most: covers panning around a 4 x 4 tile area
-constexpr size_t kKeepPsramFree = 2u * 1024 * 1024; // and only while at least this much PSRAM stays free
 
 uint16_t *allocDecoded(void)
 {
 #if defined(ARDUINO_ARCH_ESP32)
     // PSRAM only: internal RAM is the scarce kind, and a board without PSRAM just decodes as before
-    if (heap_caps_get_free_size(MALLOC_CAP_SPIRAM) < kTilePx * 2 + kKeepPsramFree)
+    // and only while a quarter of it stays free: 2 MB of 8, or 512 KB on the V4 kit, which has 2 MB in all
+    static const size_t keepFree = heap_caps_get_total_size(MALLOC_CAP_SPIRAM) / 4;
+    if (heap_caps_get_free_size(MALLOC_CAP_SPIRAM) < kTilePx * 2 + keepFree)
         return nullptr;
     return (uint16_t *)heap_caps_malloc(kTilePx * 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
 #else
