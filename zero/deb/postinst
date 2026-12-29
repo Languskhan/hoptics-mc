@@ -1,0 +1,148 @@
+#!/bin/sh
+# Hoptics Zero's package, after its files are in place (MIT licence): the users, the settings, the home screen's sudo
+# rule and the services. The same steps as zero/dist/install.sh, for a package. Runs again on every update: it keeps
+# the settings, the data and the radio's identity.
+set -e
+umask 022
+case "$1" in configure) ;; *) exit 0 ;; esac
+
+LIB=/usr/lib/hoptics-zero
+ETC=/etc/hoptics-zero
+OLDLIB=/usr/local/lib/hoptics-zero
+say() { echo "hoptics-zero: $*"; }
+live() { [ -d /run/systemd/system ]; } # a running system, not an image being built
+
+install -d -m 0755 "$ETC"
+
+# --- an earlier install by script (install.sh, get.sh): its programs and units come out, so they can't hide the
+# package's own (units in /etc win over units in /usr/lib). Settings, data and identity stay where they are.
+if [ -f "$OLDLIB/hoptics-update.sh" ] || [ -f "$OLDLIB/hoptics-uninstall.sh" ]; then
+  say "taking over from the earlier install (settings, data and the radio's identity stay)"
+  if live; then
+    systemctl stop hoptics-zero.service hoptics-radio.service hoptics-tv.path hoptics-update.path 2>/dev/null || true
+  fi
+  systemctl disable hoptics-zero.service hoptics-radio.service hoptics-tv.path hoptics-update.path >/dev/null 2>&1 || true
+  for u in hoptics-zero.service hoptics-radio.service hoptics-update.service hoptics-update.path hoptics-tv.service hoptics-tv.path; do
+    rm -f "/etc/systemd/system/$u" "/etc/systemd/system/multi-user.target.wants/$u"
+  done
+  rm -f /etc/systemd/system/lightdm.service.d/hoptics-tv.conf \
+    /etc/udev/rules.d/90-hoptics-cap.rules /etc/udev/rules.d/90-hoptics-backlight.rules \
+    /etc/udev/rules.d/90-hoptics-rtlsdr.rules /etc/modprobe.d/hoptics-rtlsdr-blacklist.conf "$ETC/hoptics-zero.env.example"
+  rmdir /etc/systemd/system/lightdm.service.d 2>/dev/null || true
+  for p in hoptics-zero hoptics-radio hoptics-tv hoptics-open hoptics-tv-mode hoptics-rtl-test hoptics-zero-uninstall; do
+    rm -f "/usr/local/bin/$p"
+  done
+  rm -rf "$OLDLIB"
+  rm -f "$ETC/package-units"
+fi
+
+# --- who the home screen runs as: who ran sudo, else the one found before, else pi, else the first ordinary user
+OWNER=""
+for u in "${SUDO_USER:-}" "$(head -c 32 "$ETC/launcher-user" 2>/dev/null | tr -cd 'a-z0-9_-')" pi "$(getent passwd 1000 | cut -d: -f1)"; do
+  case "$u" in ''|root) continue ;; esac
+  if printf '%s' "$u" | grep -Eq '^[a-z_][a-z0-9_-]{0,31}$' && id "$u" >/dev/null 2>&1; then OWNER=$u; break; fi
+done
+if [ -n "$OWNER" ]; then printf '%s\n' "$OWNER" > "$ETC/launcher-user"; fi
+
+# --- the two locked-down users
+for g in spi gpio i2c; do getent group "$g" >/dev/null || groupadd --system "$g"; done
+id hoptics >/dev/null 2>&1 || useradd --system --user-group --no-create-home --home-dir /var/lib/hoptics-zero --shell /usr/sbin/nologin hoptics
+for g in video input tty dialout plugdev; do if getent group "$g" >/dev/null; then usermod -aG "$g" hoptics; fi; done
+id hoptics-radio >/dev/null 2>&1 || useradd --system --user-group --no-create-home --home-dir /var/lib/hoptics-radio --shell /usr/sbin/nologin hoptics-radio
+usermod -aG spi,gpio,i2c hoptics-radio
+
+# --- settings (yours are never replaced), the updater's folder and the field flasher's
+[ -f "$ETC/hoptics-zero.env" ] || install -m 0644 "$LIB/hoptics-zero.env" "$ETC/hoptics-zero.env"
+# the 0.1 settings file had only the cap: add the phone-app relay that 0.2 turned on by default
+if grep -qx "HOPTICS_ARGS=--radio cap=tcp:127.0.0.1:5000" "$ETC/hoptics-zero.env"; then
+  install -m 0644 "$LIB/hoptics-zero.env" "$ETC/hoptics-zero.env"
+fi
+BOOT=$(head -c 16 "$ETC/boot" 2>/dev/null | tr -cd 'a-z')
+case "$BOOT" in hoptics|launcher) ;; *) BOOT=hoptics ;; esac
+printf '%s\n' "$BOOT" > "$ETC/boot"
+install -d -m 0755 -o root -g root /var/lib/hoptics-update
+install -d -m 2750 -o "${OWNER:-root}" -g hoptics /var/lib/hoptics-firmware
+
+# --- the home screen may start Hoptics, and Ground0 may hand the cap to and from Hoptics Radio: nothing else
+if [ -n "$OWNER" ]; then
+  S=/usr/bin/systemctl
+  printf '# Hoptics Zero: the home screen opens Hoptics, and Ground0 hands the LoRa cap to and from Hoptics Radio\n%s ALL=(root) NOPASSWD: %s start hoptics-zero.service, %s start hoptics-radio.service, %s stop hoptics-radio.service\n' \
+    "$OWNER" "$S" "$S" "$S" > "$ETC/sudoers.tmp"
+  if visudo -cqf "$ETC/sudoers.tmp"; then
+    install -m 0440 -o root -g root "$ETC/sudoers.tmp" /etc/sudoers.d/hoptics-zero
+  else
+    say "couldn't add the sudo rule, so the home screen can't open Hoptics (it still starts at boot)"
+  fi
+  rm -f "$ETC/sudoers.tmp"
+  home=$(getent passwd "$OWNER" | cut -d: -f6)
+  [ -z "$home" ] || runuser -u "$OWNER" -- env HOME="$home" sh "$LIB/hoptics-open.sh" --link-ground0 2>/dev/null || true
+else
+  say "no ordinary user found, so the home screen can't open Hoptics (it still starts at boot)"
+fi
+
+# --- only one program can drive the cap's radio: MeshZero is turned off (removing Hoptics turns it back on), and so
+# is a MeshCoreRPI companion, whose identity, contacts and channels are carried over the first time
+if systemctl is-enabled meshzero.service >/dev/null 2>&1 || systemctl is-active meshzero.service >/dev/null 2>&1; then
+  systemctl disable meshzero.service >/dev/null 2>&1 || true
+  if live; then systemctl stop meshzero.service >/dev/null 2>&1 || true; fi
+  touch "$ETC/meshzero-was-on"
+  say "turned MeshZero off: Hoptics Radio drives the cap now (removing Hoptics turns it back on)"
+fi
+if systemctl is-enabled raspberrypimc-companion.service >/dev/null 2>&1 || systemctl is-active raspberrypimc-companion.service >/dev/null 2>&1; then
+  systemctl disable raspberrypimc-companion.service >/dev/null 2>&1 || true
+  if live; then systemctl stop raspberrypimc-companion.service >/dev/null 2>&1 || true; fi
+  say "stopped the MeshCoreRPI companion: Hoptics Radio drives the cap now"
+fi
+sh "$LIB/hoptics-import.sh" --if-new || true
+
+# --- the hardware: this program's udev rules, the TV-tuner driver off the waterfall's sticks, SPI and I2C on
+REBOOT=""
+if live; then
+  udevadm control --reload 2>/dev/null || true
+  udevadm trigger --subsystem-match=backlight --subsystem-match=usb --subsystem-match=leds --subsystem-match=spidev \
+    --subsystem-match=gpio --subsystem-match=i2c-dev 2>/dev/null || true
+  for mod in dvb_usb_rtl28xxu rtl2832_sdr rtl2832 rtl2830; do modprobe -r "$mod" 2>/dev/null || true; done
+  if [ ! -e /dev/spidev0.1 ] || [ ! -e /dev/i2c-1 ]; then
+    if command -v raspi-config >/dev/null; then
+      [ -e /dev/spidev0.1 ] || raspi-config nonint do_spi 0 </dev/null >/dev/null 2>&1 || true
+      [ -e /dev/i2c-1 ] || raspi-config nonint do_i2c 0 </dev/null >/dev/null 2>&1 || true
+      REBOOT=1
+    else
+      say "SPI or I2C is off: turn both on and reboot, or the cap's radio can't start"
+    fi
+  fi
+fi
+
+# --- the services: turned on by the first install; an update keeps what you've turned off
+if live; then systemctl daemon-reload; fi
+if [ ! -f "$ETC/package-units" ]; then
+  systemctl enable hoptics-radio.service hoptics-update.path hoptics-tv.path >/dev/null 2>&1 || say "couldn't turn the services on"
+  if [ "$BOOT" = hoptics ]; then systemctl enable hoptics-zero.service >/dev/null 2>&1 || true
+  else systemctl disable hoptics-zero.service >/dev/null 2>&1 || true; fi
+  FIRST=1
+  : > "$ETC/package-units"
+else
+  FIRST=""
+fi
+live || exit 0
+# an install or update never takes the TV from a desktop that's running: it keeps it until ctrl+D or the next boot
+if systemctl -q is-active lightdm.service 2>/dev/null; then
+  install -d -m 0755 /run/hoptics-tv
+  printf 'desktop\n' > /run/hoptics-tv/owner
+  chmod 0644 /run/hoptics-tv/owner
+fi
+if [ -n "$REBOOT" ]; then
+  say "installed. Reboot once (sudo reboot) so SPI and I2C come on; Hoptics starts by itself after that."
+  exit 0
+fi
+if [ -n "$FIRST" ]; then
+  systemctl start hoptics-update.path hoptics-tv.path || true
+  systemctl restart hoptics-radio.service || say "Hoptics Radio didn't start: journalctl -u hoptics-radio"
+  if [ "$BOOT" = hoptics ]; then systemctl restart hoptics-zero.service || say "Hoptics Zero didn't start: journalctl -u hoptics-zero"; fi
+  say "installed. First time? Set your region in More > Radio > Preset before you send."
+  say "updates: ctrl+U in Hoptics.   home screen first at boot: sudo hoptics-boot launcher   remove: sudo apt remove hoptics-zero"
+else
+  systemctl try-restart hoptics-update.path hoptics-tv.path hoptics-radio.service hoptics-zero.service || true
+  say "updated"
+fi
+exit 0

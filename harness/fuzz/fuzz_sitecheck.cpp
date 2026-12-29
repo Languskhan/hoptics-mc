@@ -1,6 +1,6 @@
 // Fuzzes the site check analysis with arbitrary readings: any counts, any RSSI values, any float bits for the
 // frequencies and steps (NaN, inf, denormals), and any output buffer size. Must never crash, read out of bounds,
-// hit undefined behaviour or leave the text unterminated.
+// hit undefined behaviour or leave the text unterminated. Also the noise sampler and the 24-hour watch.
 #include "hx_sitecheck.h"
 #include <cstdint>
 #include <cstring>
@@ -43,7 +43,31 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
     in.txOutTenths = r.get<int16_t>();
     in.lnaDb = r.get<float>();
     in.lnaNf = r.get<float>();
-    const uint16_t outLen = r.get<uint16_t>() % 1600;
+    in.hasAmp = r.get<uint8_t>() & 1;
+    in.ampOff = r.get<int16_t>();
+    in.ampOn = r.get<int16_t>();
+    in.ampGain = r.get<float>();
+    in.ampNf = r.get<float>();
+    in.sweeps = r.get<int16_t>();
+    const uint16_t outLen = r.get<uint16_t>() % 2100;
+    // the noise sampler and the watch, with whatever readings and grid positions come in
+    static NoiseSampler ns;
+    for (int i = 0, k = r.get<uint8_t>(); i < k; i++)
+        ns.add(r.get<float>());
+    (void)ns.take(r.get<uint8_t>());
+    const int wf = r.get<int16_t>(), we = r.get<int8_t>(), wn = r.get<int8_t>();
+    int16_t wv[128];
+    for (int i = 0; i < 128; i++)
+        wv[i] = r.get<int16_t>();
+    watchStart(r.get<uint32_t>());
+    watchStore(wf, we, wv, wn < 0 ? 0 : wn);
+    int first = 0;
+    const int nc = watchNextChunk(first);
+    if (nc < 1 || nc > WATCH_CHUNK || first < 0 || first + nc > GRID_POINTS)
+        __builtin_trap();
+    static int16_t lv[GRID_POINTS];
+    if (watchLevels(lv, GRID_POINTS) != GRID_POINTS)
+        __builtin_trap();
     for (int i = 0; i < MAX_NOISE; i++)
         in.noise[i] = r.get<int16_t>();
     for (int i = 0; i < MAX_SCAN; i++)

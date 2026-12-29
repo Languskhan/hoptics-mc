@@ -1,6 +1,9 @@
 // The web server's text helpers (hoptics/net/hx_parse): card paths from the page, %-escapes, and JSON read a field at a
 // time, including what a hostile page could send. Run: bash harness/parse/run.sh (ASan/UBSan, exits non-zero on failure)
 #include "hx_parse.h"
+#include "hx_reachpath.h"
+#include "../../m7/src/HopticsPure.h"
+#include "hx_text.h"
 #include "hx_litecmd.h"
 #include "hx_battery.h"
 #include "hx_session.h"
@@ -118,6 +121,35 @@ int main()
         OK(parse("hx pass", a) == PASS && !a[0]); // an open network
         OK(parse("hx ssid", a) == SSID && !okSsid(a));
         OK(parse("hx tz -480", a) == TZ && !strcmp(a, "-480"));
+        OK(parse("hx feed on", a) == FEED_ON && !a[0]);
+        OK(parse("hx feed off", a) == FEED_OFF && !a[0]);
+        OK(parse("hx feed server scope.sacmesh.org", a) == FEED_SERVER && !strcmp(a, "scope.sacmesh.org"));
+        OK(parse("hx feed region SMF", a) == FEED_REGION && !strcmp(a, "SMF"));
+        {
+            char r[hxregion::TEXT_MAX];
+            OK(feedRegion("smf", r) && !strcmp(r, "SMF"));
+            OK(feedRegion(" smf, rno,,SFO ", r) && !strcmp(r, "SMF,RNO,SFO"));
+            OK(feedRegion("all", r) && !r[0]);
+            OK(feedRegion("AAA,BBB,CCC,DDD,EEE,FFF,GGG,HHH", r) && strlen(r) == 31); // 8 fill it
+            for (const char *bad : {"", " ", ",", "S", "SM", "SMFX", "SMF,R", "S-F", "SMF;RNO", "SMF\"", "\xc3\x89MF", "AAA,BBB,CCC,DDD,EEE,FFF,GGG,HHH,III"})
+                OK(!feedRegion(bad, r) && !r[0]);
+            OK(!feedRegion(nullptr, r) && !r[0]);
+            OK(hxregion::clean("", r) && !r[0]);
+            OK(hxregion::has("SMF,RNO", "rno") && hxregion::has("SMF", "SMF") && !hxregion::has("SMF,RNO", "SFO"));
+            OK(!hxregion::has("SMF,RNO", "") && !hxregion::has("SMF,RNO", "SMF,RNO") && !hxregion::has("", "SMF") && !hxregion::has("SMF,RNO", "F,R"));
+        }
+        OK(parse("hx feed", a) == UNKNOWN && parse("hx feed onx", a) == UNKNOWN && parse("hx feed on now", a) == UNKNOWN);
+        OK(parse("hx feed server", a) == FEED_SERVER && !okFeedServer(a));
+        OK(okFeedServer("scope.sacmesh.org") && okFeedServer("wss://scope.example.net:8443/ws"));
+        {
+            char longest[96], tooLong[97];
+            memset(longest, 'a', 95), longest[95] = 0;
+            memset(tooLong, 'a', 96), tooLong[96] = 0;
+            OK(okFeedServer(longest) && !okFeedServer(tooLong));
+        }
+        for (const char *bad : {"", " scope.sacmesh.org", "scope sacmesh", "scope.sacmesh.org ", "a\tb", "a\x7f", "caf\xc3\xa9.org", "a\"b\x01"})
+            OK(!okFeedServer(bad));
+        OK(!okFeedServer(nullptr));
         int tz = 99;
         OK(tzMinutes("-480", tz) && tz == -480);
         OK(tzMinutes("330", tz) && tz == 330);
@@ -260,6 +292,12 @@ int main()
     OK(hxparse::value("1e30", "1e30" + 4, v) && hxparse::integer(v, -2147483647L, 2147483647L, 7) == 7);
     OK(hxparse::value("-1e999", "-1e999" + 6, v) && hxparse::integer(v, -100, 100, 7) == 7);
     OK(hxparse::value("\"5\"", "\"5\"" + 3, v) && hxparse::integer(v, 0, 9, -1) == -1);
+    OK(hxparse::value("4294967295", "4294967295" + 10, v) && hxparse::u32(v, 7) == 4294967295u);
+    OK(hxparse::value("3000000000", "3000000000" + 10, v) && hxparse::u32(v, 7) == 3000000000u);
+    OK(hxparse::value("4294967296", "4294967296" + 10, v) && hxparse::u32(v, 7) == 7);
+    OK(hxparse::value("-1", "-1" + 2, v) && hxparse::u32(v, 7) == 7);
+    OK(hxparse::value("1e999", "1e999" + 5, v) && hxparse::u32(v, 7) == 7);
+    OK(hxparse::value("\"5\"", "\"5\"" + 3, v) && hxparse::u32(v, 7) == 7);
     OK(hxparse::value("true", "true" + 4, v) && hxparse::integer(v, 0, 9, -1) == 1);
     // Host: this node on the local network, never a name on the internet (DNS rebinding)
     for (const char *good : {"192.168.1.40", "192.168.1.40:80", "[fe80::1]", "[fe80::1]:80", "hoptics-1a2b", "hoptics-1a2b.local",
@@ -366,7 +404,29 @@ int main()
         OK(sb("{\"name\":\"BLUFFS RADIOCORE RC32\"}") && st.hasName && !st.hasRadio && st.hash < 0 && !strcmp(st.name, "BLUFFS RADIOCORE RC32"));
         OK(sb("{\"radio\":{\"freq\":909.875,\"bw\":62.5,\"sf\":9,\"cr\":5,\"tx\":22},\"hash\":1}") && st.hasRadio && !st.hasName &&
            fabs(st.freq - 909.875f) < 1e-3 && st.bw == 62.5f && st.sf == 9 && st.cr == 5 && st.tx == 22 && st.hash == 1);
-        OK(sb("{\"hash\":0}") && st.hash == 0);
+        OK(sb("{\"hash\":0}") && st.hash == 0 && st.feed < 0);
+        OK(sb("{\"feed\":true}") && st.feed == 1 && !st.hasName && !st.hasRadio && st.hash < 0); // the feed alone is enough
+        OK(sb("{\"feed\":false}") && st.feed == 0);
+        OK(sb("{\"hash\":1,\"feed\":true}") && st.hash == 1 && st.feed == 1);
+        OK(!sb("{\"feed\":1}") && !sb("{\"feed\":\"true\"}") && !sb("{\"feed\":null}") && !sb("{\"feed\":true,\"feed\":false}"));
+        OK(!sb("{\"feed\":true,\"hash\":9}") && st.feed < 0); // all or nothing
+        // the feed's server: alone or with feed, "" removes it, only plain characters
+        OK(sb("{\"feedServer\":\"scope.sacmesh.org\"}") && st.hasServer && !strcmp(st.server, "scope.sacmesh.org") && st.feed < 0);
+        OK(sb("{\"feedServer\":\"wss://scope.example.net:8443/ws\",\"feed\":true}") && st.hasServer && st.feed == 1);
+        OK(sb("{\"feedServer\":\"\"}") && st.hasServer && !st.server[0]);
+        OK(sb((std::string("{\"feedServer\":\"") + std::string(95, 'a') + "\"}").c_str()) && strlen(st.server) == 95);
+        OK(!sb((std::string("{\"feedServer\":\"") + std::string(96, 'a') + "\"}").c_str()) && !st.hasServer && !st.server[0]);
+        OK(!sb("{\"feedServer\":1}") && !sb("{\"feedServer\":null}") && !sb("{\"feedServer\":\"a\",\"feedServer\":\"b\"}"));
+        OK(!sb("{\"feedServer\":\"\",\"feedServer\":\"b\"}") && !sb("{\"feedServer\":\"a b\"}") && !sb("{\"feedServer\":\"a\\\"b\"}"));
+        OK(!sb("{\"feedServer\":\"a\\u000ab\"}") && !sb("{\"feedServer\":\"a\\\\b\"}") && !sb("{\"feedServer\":\"caf\xc3\xa9.org\"}"));
+        OK(!sb("{\"feedServer\":\"a.org\",\"name\":\"x\"}") && !sb("{\"hash\":1,\"feedServer\":\"a.org\"}") && !st.hasServer && st.hash < 0);
+        // the feed's region: alone, with the server or with feed; "" for all
+        OK(sb("{\"feedRegion\":\"smf\"}") && st.hasRegion && !strcmp(st.region, "SMF") && !st.hasServer && st.feed < 0);
+        OK(sb("{\"feedServer\":\"a.org\",\"feedRegion\":\"SMF, RNO\",\"feed\":true}") && st.hasServer && !strcmp(st.region, "SMF,RNO") && st.feed == 1);
+        OK(sb("{\"feedRegion\":\"\"}") && st.hasRegion && !st.region[0]);
+        OK(!sb("{\"feedRegion\":1}") && !sb("{\"feedRegion\":null}") && !sb("{\"feedRegion\":\"SM\"}") && !sb("{\"feedRegion\":\"SMF\\\"\"}"));
+        OK(!sb("{\"feedRegion\":\"\",\"feedRegion\":\"SMF\"}") && !sb("{\"feedRegion\":\"SMF\",\"name\":\"x\"}") && !st.hasRegion && !st.region[0]);
+        OK(!sb((std::string("{\"feedRegion\":\"") + std::string(200, ' ') + "SMF\"}").c_str()));
         OK(sb("{\"hash\":2,\"other\":[1,{\"x\":2}]}") && st.hash == 2); // unknown top-level fields are left alone
         OK(sb("{\"radio\":{\"freq\":869.618,\"bw\":62.50,\"sf\":8,\"cr\":8,\"tx\":-9}}") && st.tx == -9);
         OK(sb("{\"radio\":{\"freq\":2400,\"bw\":812.5,\"sf\":8,\"cr\":5,\"tx\":10}}") == false);       // not a bandwidth we take
@@ -406,6 +466,139 @@ int main()
         const char cut[] = "{\"flood\":true}";
         for (size_t i = 0; i + 1 < sizeof(cut); i++)
             OK(!hxparse::advertBody(cut, cut + i, fl) && !fl);
+    }
+    { // POST /api/reach and the address it becomes: the same as the M7 dashboard's, for everything
+        char k[12], a[440], u[hxreach::kReachPath], v[hxp::kReachPath];
+        int d = 9;
+        auto rb = [&](const std::string &j) { return hxparse::reachBody(j.data(), j.data() + j.size(), k, sizeof(k), a, sizeof(a), d); };
+        bool same = true;
+        auto path = [&](const char *kind, const char *arg, int days) {
+            const bool x = hxreach::reachPath(kind, arg, days, u, sizeof(u)), y = hxp::reachPath(kind, arg, days, v, sizeof(v));
+            same = same && x == y && !strcmp(u, v) && (x || !u[0]);
+            return x;
+        };
+        const std::string key(64, 'a');
+        OK(rb("{\"k\":\"packet\",\"a\":\"8f31c02a77de41b9\"}") && !strcmp(k, "packet") && !strcmp(a, "8f31c02a77de41b9") && d == 0);
+        OK(rb("{\"k\":\"links\",\"a\":\"x\",\"d\":3}") && d == 3);
+        OK(!rb("{}") && !k[0] && !a[0] && !rb("{\"k\":\"a\"}") && !rb("{\"k\":1,\"a\":\"b\"}") && !rb("{\"k\":\"a\",\"a\":\"b\",\"d\":8}") &&
+           !rb("{\"k\":\"a\",\"k\":\"a\",\"a\":\"b\"}") && !rb("{\"k\":\"aaaaaaaaaaaaaaa\",\"a\":\"b\"}") && !rb("{\"k\":\"a\",\"a\":\"" + std::string(440, 'b') + "\"}"));
+        OK(path("packet", "8f31c02a77de41b9", 0) && !strcmp(u, "/api/packets?hash=8f31c02a77de41b9&limit=1"));
+        OK(path("links", key.c_str(), 3) && !path("links", key.c_str(), 0) && !path("links", key.c_str(), 8) && !path("links", key.c_str(), -200));
+        OK(path("find", "Old Quarry&x=\r\n", 0) == false && path("find", "Old Quarry/../&x=1", 0) && !strcmp(u, "/api/nodes/search?q=Old%20Quarry%2F%2E%2E%2F%26x%3D1"));
+        OK(path("hops", "A4,3E7B,8b06aa", 0) && !path("hops", "A4,", 0) && !path("hops", "A4&x", 0) && !path("observers", "x", 0) && path("observers", "", 0));
+        srand(7);
+        for (int i = 0; i < 200000; i++) { // anything at all: never past the end, always hex, letters, digits and the fixed parts
+            static const char *kinds[] = {"packet", "traces", "adverts", "observers", "links", "hops", "find", "", "x"};
+            char r[70];
+            const int len = rand() % 69;
+            for (int j = 0; j < len; j++)
+                r[j] = rand() % 3 ? "0123456789abcdefABCDEF,"[rand() % 23] : (char)(1 + rand() % 255);
+            r[len] = 0;
+            if (path(kinds[rand() % 9], r, rand() % 12 - 2))
+                OK(strspn(u, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/?=&%-_,") == strlen(u));
+        }
+        OK(same);
+    }
+    { // POST /api/trace
+        uint8_t c[16];
+        int k = 9;
+        auto tb = [&](const std::string &j) { return hxparse::traceBody(j.data(), j.data() + j.size(), c, k); };
+        OK(tb("{\"p\":\"a451a4\"}") && k == 3 && c[0] == 0xa4 && c[1] == 0x51 && c[2] == 0xa4);
+        OK(tb("{\"p\":\"" + std::string(32, 'f') + "\"}") && k == 16);
+        OK(!tb("{\"p\":\"" + std::string(34, 'f') + "\"}") && k == 0 && !tb("{\"p\":\"\"}") && !tb("{\"p\":\"a\"}") && !tb("{\"p\":\"zz\"}") && !tb("{\"p\":5}") && !tb("{}") &&
+           !tb("{\"p\":\"a4\",\"p\":\"a4\"}") && !tb(""));
+    }
+    { // POST /api/chq: the Team tab's actions
+        uint8_t op = 9; int n = 9; char t[64];
+        auto cb = [&](const char *j) { return hxparse::chqBody(j, j + strlen(j), op, n, t, sizeof(t)); };
+        OK(cb("{\"op\":\"status\",\"n\":1}") && op == hxparse::CHQ_STATUS && n == 1 && !t[0]);
+        OK(cb("{\"op\":\"help\",\"s\":\"fell at the ford\"}") && op == hxparse::CHQ_HELP && !strcmp(t, "fell at the ford"));
+        OK(cb(" { \"x\":[1,{}], \"op\" : \"answer\" } ") && op == hxparse::CHQ_ANSWER && n == 0);
+        OK(cb("{\"op\":\"quick\",\"n\":7}") && op == hxparse::CHQ_QUICK && n == 7);
+        OK(cb("{\"op\":\"unmark\",\"s\":\"q1a\"}") && op == hxparse::CHQ_UNMARK && !strcmp(t, "q1a"));
+        OK(cb("{\"op\":\"repeat\",\"n\":0}") && op == hxparse::CHQ_REPEAT && n == 0);
+        const char *bad[] = {"{}", "{\"op\":\"join\"}", "{\"op\":\"leave\"}", "{\"op\":\"code\"}", "{\"op\":1}", "{\"op\":\"status\",\"n\":16}",
+                             "{\"op\":\"status\",\"n\":-1}", "{\"op\":\"status\",\"n\":1.5}", "{\"op\":\"status\",\"n\":\"1\"}", "{\"op\":\"status\",\"n\":1e30}",
+                             "{\"op\":\"status\",\"op\":\"help\"}", "{\"op\":\"help\",\"s\":1}", "{\"op\":\"statusX\"}", "{\"op\":\"STATUS\"}", "[\"status\"]", "",
+                             "{\"op\":\"help\",\"s\":\"a\",\"s\":\"b\"}", "{\"op\":\"status\",\"n\":1,\"n\":2}"};
+        for (const char *b : bad) { bool r = cb(b); if (r) printf("  chq accepted: %s\n", b); OK(!r && op == hxparse::CHQ_NONE && n == 0 && !t[0]); }
+        std::string longs = "{\"op\":\"help\",\"s\":\"" + std::string(80, 'x') + "\"}";
+        OK(!cb(longs.c_str()) && !t[0]);
+        const char cut[] = "{\"op\":\"help\",\"s\":\"x\"}";
+        for (size_t i = 0; i + 1 < sizeof(cut); i++)
+            OK(!hxparse::chqBody(cut, cut + i, op, n, t, sizeof(t)) && op == hxparse::CHQ_NONE);
+    }
+    { // hx_text: mesh text made well-formed UTF-8 (channel messages, room posts, repeater answers)
+        auto wf = [](const std::string &x) { // a strict check, written apart from the cleaner
+            for (size_t i = 0; i < x.size();) {
+                const unsigned char c = x[i];
+                size_t l = c < 0x80 ? 1 : (c >> 5) == 6 ? 2 : (c >> 4) == 14 ? 3 : (c >> 3) == 30 ? 4 : 0;
+                if (!l || i + l > x.size())
+                    return false;
+                uint32_t cp = l == 1 ? c : c & (0x7F >> l);
+                for (size_t k = 1; k < l; k++) {
+                    if (((unsigned char)x[i + k] & 0xC0) != 0x80)
+                        return false;
+                    cp = (cp << 6) | (x[i + k] & 0x3F);
+                }
+                const uint32_t mn[] = {0, 0, 0x80, 0x800, 0x10000};
+                if (cp < mn[l] || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF) || (l == 1 && cp < 0x20 && cp != '\n') || cp == 0x7f)
+                    return false;
+                i += l;
+            }
+            return true;
+        };
+        const std::string R = "\xEF\xBF\xBD";
+        OK(hxtext::clean("hello", 100, true) == "hello");
+        OK(hxtext::clean("caf\xC3\xA9 \xF0\x9F\x93\xA1 \xE2\x82\xAC", 100, true) == "caf\xC3\xA9 \xF0\x9F\x93\xA1 \xE2\x82\xAC");
+        OK(hxtext::clean("a\xFF" "b", 100, true) == "a" + R + "b");
+        OK(hxtext::clean("\xC0\xAF", 100, true) == R + R);                     // overlong '/'
+        OK(hxtext::clean("\xE0\x80\xAF", 100, true) == R + R + R);             // overlong, 3 bytes
+        OK(hxtext::clean("\xED\xA0\x80", 100, true) == R + R + R);             // a surrogate
+        OK(hxtext::clean("\xF4\x90\x80\x80", 100, true) == R + R + R + R);     // past U+10FFFF
+        OK(hxtext::clean("x\xF0\x9F\x93", 100, true) == "x" + R + R + R);       // cut off at the end
+        OK(hxtext::clean("x\xF0\x9F\x93\xA1", 4, true) == "x" + R + R + R);     // ...or by max
+        OK(hxtext::clean("a\tb\rc\nd\x1b" "e\x7f", 100, true) == "a b c\nd e ");
+        OK(hxtext::clean("a\nb", 100, false) == "a b");
+        OK(hxtext::clean("\xC2\x85" "x", 100, true) == " x");                  // a C1 control
+        OK(hxtext::clean(nullptr, 100, true).empty() && hxtext::clean("abc", 0, true).empty());
+        // every valid character comes through unchanged (but the C1 controls, and in a name the direction marks)
+        int lost = 0;
+        for (uint32_t cp = 0x20; cp <= 0x10FFFF; cp++) {
+            if (cp == 0x7f || (cp >= 0x80 && cp <= 0x9F) || (cp >= 0xD800 && cp <= 0xDFFF))
+                continue;
+            char e[5] = {};
+            if (cp < 0x80)
+                e[0] = (char)cp;
+            else if (cp < 0x800)
+                e[0] = (char)(0xC0 | (cp >> 6)), e[1] = (char)(0x80 | (cp & 0x3F));
+            else if (cp < 0x10000)
+                e[0] = (char)(0xE0 | (cp >> 12)), e[1] = (char)(0x80 | ((cp >> 6) & 0x3F)), e[2] = (char)(0x80 | (cp & 0x3F));
+            else
+                e[0] = (char)(0xF0 | (cp >> 18)), e[1] = (char)(0x80 | ((cp >> 12) & 0x3F)), e[2] = (char)(0x80 | ((cp >> 6) & 0x3F)),
+                e[3] = (char)(0x80 | (cp & 0x3F));
+            lost += hxtext::clean(e, 4, true) != e;
+        }
+        OK(lost == 0);
+        OK(hxtext::clean("a\xE2\x80\xAE" "b\xE2\x81\xA6" "c\xE2\x80\xA8" "d", 100, false) == "a b c d"); // no RTL override in a name
+        OK(hxtext::clean("a\xE2\x80\xAE" "b", 100, true) == "a\xE2\x80\xAE" "b");                          // text keeps it
+        char b[6];
+        hxtext::cleanInto("ab\xF0\x9F\x93\xA1", 100, b, sizeof(b), false);
+        OK(!strcmp(b, "ab"));                                                // not cut through the emoji
+        hxtext::cleanInto("\xFF\xFF", 100, b, sizeof(b), false);
+        OK(!strcmp(b, "\xEF\xBF\xBD"));
+        hxtext::cleanInto("anything", 100, b, 1, false);
+        OK(b[0] == 0);
+        // every 1- and 2-byte input, and 3-byte ones from a spread of leads, come out well-formed
+        for (int x = 0; x < 256; x++)
+            for (int y = 0; y < 256; y++) {
+                const char s2[3] = {(char)x, (char)y, 0};
+                OK(wf(hxtext::clean(s2, 2, true)));
+                for (int z : {0x00, 0x41, 0x80, 0x9F, 0xA0, 0xBF, 0xC0, 0xFF}) {
+                    const char s3[5] = {(char)x, (char)y, (char)z, (char)0x80, 0};
+                    OK(wf(hxtext::clean(s3, 4, true)));
+                }
+            }
     }
     printf("hx_parse: %d checks passed\n", n);
     return 0;

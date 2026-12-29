@@ -229,7 +229,19 @@ void setBacklight(uint8_t v)
         ledcAttachPin(PIN_BL, 2);
         attached = true;
     }
+    // dark: the panel's own controller sleeps too (it keeps its picture). It needs 5 ms after waking before it takes
+    // anything else, and 120 ms before it may sleep again: the screen stays on for 15 s at least, so that always holds
+    static bool asleep = false;
+    if (panelUp && v && asleep) {
+        tft.wakeup();
+        delay(5);
+        asleep = false;
+    }
     ledcWrite(2, v);
+    if (panelUp && !v && !asleep) {
+        tft.sleep();
+        asleep = true;
+    }
     blLevel = v;
 }
 

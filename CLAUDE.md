@@ -24,10 +24,16 @@ Run what CI runs and add a test for each new input path, including the hostile c
 ```
 bash harness/parse/run.sh          # web server text helpers, ASan/UBSan
 bash harness/feed/run.sh           # feed parser and WebSocket client
+bash harness/nmea/run.sh           # the check in front of the GPS reader
 bash harness/fuzz/run.sh 60        # libFuzzer (needs clang with compiler-rt)
 bash zero/test/run_parse.sh        # Cardputer Zero parsers, ASan/UBSan (after ARCH=host bash zero/build.sh)
+sh zero/test/launcher_test.sh      # Cardputer Zero home-screen entry, installer scripts, units, sudo rule
 node harness/web/core_test.js      # the page's crypto and decoder
 node harness/web/scene_test.js     # chat links and pictures
+node harness/web/theme_feed_test.js # what the page hands the themes (node name, SNR)
+node harness/web/reach_test.js     # Reach: packet reader, checks on server replies, sums
+node harness/web/manage_test.js    # the Manage tab reading a repeater's settings
+node m7/harness/chq_page_test.js   # the dashboard's Chasqui tab lines against chq_fmt.h (needs gcc)
 for f in hoptics/web/*.js; do node --check "$f"; done
 ```
 

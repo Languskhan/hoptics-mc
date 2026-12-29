@@ -1,0 +1,9 @@
+[Desktop Entry]
+Name=Hoptics
+Exec=/usr/local/bin/hoptics-open
+Terminal=false
+Icon=share/images/hoptics_100.png
+Type=Application
+# Ground0: Hoptics starts its own radio service, so Ground0 leaves the radio and the Wi-Fi adapter as they are
+X-Ground0-Radio=none
+X-Ground0-WifiAdapter=none

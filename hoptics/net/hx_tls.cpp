@@ -379,7 +379,7 @@ int onOpen(void *server, int fd)
         st.lastErr = r;
         // the device log says why a browser couldn't connect (at most a line every 30 s: a port scan mustn't fill it)
         static uint32_t saidAt = 0;
-        if (!saidAt || millis() - saidAt > 30000) {
+        if (!saidAt || (int32_t)(millis() - saidAt) > 30000) {
             saidAt = millis() | 1;
             hxlog::line("web page: a secure connection failed (-0x%04X, %u KB RAM and %u KB PSRAM free, %u MHz, %u B stack left)",
                         (unsigned)-r, (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),

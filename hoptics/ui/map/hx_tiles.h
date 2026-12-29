@@ -97,6 +97,9 @@ class TileMap
 {
   public:
     static TileMap &get(void);
+    // a second view with its own worker, for a second screen (Hoptics Zero's TV). It shares the saved tiles; downloads
+    // still go one at a time over both. Never made on a radio board
+    static TileMap &second(void);
 
     // ---- UI task ----
     // allocator for the two long-lived blocks (view buffer, PNG decoder), e.g. lv_malloc; default malloc
@@ -131,6 +134,8 @@ class TileMap
     static void hostSetDownload(const char *userAgent);
     // the worker has finished everything it can do for the current view
     bool idle(void) const { return idleGen.load() == gen.load() && !working.load(); }
+    // PNG decodes so far (the harness checks that panning over drawn tiles needs none)
+    uint32_t decodes(void) const { return decodeCount.load(); }
 
   private:
     struct Tile {
@@ -154,9 +159,18 @@ class TileMap
         uint32_t gen;
         bool aborted;
         bool complete;
+        uint16_t *slot; // decoding into a kept tile (all 256 rows) instead of straight into the view
+    };
+    // Decoded tiles kept in PSRAM (worker-only). A drag moves the view a few pixels at a time and every step draws
+    // all tiles in view again; with these, a tile already decoded is just copied, not read and decoded again.
+    struct Decoded {
+        uint64_t key; // tile and style; 0 = empty
+        uint32_t used;
+        uint16_t *px; // 256 x 256 RGB565, already recoloured
     };
 
     TileMap() = default;
+    static TileMap *make(void);
     void startWorker(void);
     void workerLoop(void);
     bool retire(uint32_t g);
@@ -165,6 +179,11 @@ class TileMap
     void revalidate(uint32_t g);
     bool drawPng(const uint8_t *data, size_t len, const Tile &t, const MapView &v, uint32_t g);
     static int drawRow(png_draw_tag *d);
+    static int decodeRow(png_draw_tag *d);
+    Decoded *findDecoded(uint64_t key);
+    Decoded *slotFor(uint64_t key);
+    bool blitDecoded(const Decoded &d, const Tile &t, const MapView &v, uint32_t g);
+    void dropDecoded(void);
     void fillTile(const Tile &t, const MapView &v, uint32_t g);
     void setProblem(MapStatus::Problem p);
     void publishStatus(void);
@@ -215,13 +234,16 @@ class TileMap
 
     // worker-only state
     PNG *png = nullptr;
+    std::vector<Decoded> decoded;
+    uint32_t decodedTick = 0;
+    std::atomic<uint32_t> decodeCount{0};
     uint16_t row[256] = {}; // one decoded tile line (scratch)
     MapView cur;             // view being drawn
     std::vector<Tile> tiles; // tiles of cur
     std::vector<Saved> saved;
     bool indexLoaded = false, indexDirty = false;
     uint32_t indexAt = 0; // when the list was last written
-    uint32_t savedBytes = 0;
+    uint64_t savedBytes = 0; // summed in 64 bits: a long list of big tiles could pass 4 GB
     uint32_t dirMade = 0; // bit per zoom level whose directory exists
     uint32_t backoffUntil = 0, backoffMs = 0;
     std::vector<uint64_t> notFound; // z/x/y the server answered 404 for (not asked again this boot)

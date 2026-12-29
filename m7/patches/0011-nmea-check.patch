@@ -1,0 +1,53 @@
+Check every GPS sentence whole before MicroNMEA sees it (m7/src/hx_nmea.h, the same file as hoptics/hal/hx_nmea.h).
+
+diff --git a/src/helpers/sensors/MicroNMEALocationProvider.h b/src/helpers/sensors/MicroNMEALocationProvider.h
+index 84099fe..79f5740 100644
+--- a/src/helpers/sensors/MicroNMEALocationProvider.h
++++ b/src/helpers/sensors/MicroNMEALocationProvider.h
+@@ -6,6 +6,7 @@
+ #include <RTClib.h>
+ #include <string.h>
+ #include "GpsGuard.h"   // epochFromFields(); the guard itself only with GPS_GUARD
++#include <helpers/esp32/hx_nmea.h>   // Hoptics: every sentence is checked whole before MicroNMEA sees it
+ 
+ #ifndef GPS_PERIODIC_ACQUISITION_TIMEOUT_MS
+     #define GPS_PERIODIC_ACQUISITION_TIMEOUT_MS 300000UL
+@@ -39,6 +40,18 @@ class MicroNMEALocationProvider : public LocationProvider {
+     static constexpr size_t NMEA_BUFFER_TAIL = 16;
+     char _nmeaBuffer[NMEA_BUFFER_LEN + NMEA_BUFFER_TAIL] = {};
+     MicroNMEA nmea;
++    hxnmea::Gate _gate;
++    // One byte from the receiver. MicroNMEA only gets whole, checked sentences; the rest is dropped and counted.
++    // True when it has just parsed one.
++    bool gated(char c) {
++        const hxnmea::Gate::Got got = _gate.feed(c);
++        if (got == hxnmea::Gate::Bad) _nmea_checksum_bad++;
++        if (got != hxnmea::Gate::Good) return false;
++        for (const char* p = _gate.line(); *p != '\0'; p++) nmea.process(*p);
++        _gate_passed = true;
++        return nmea.process('\r');
++    }
++    bool _gate_passed = false;   // a sentence got through on the last byte
+     mesh::RTCClock* _clock;
+     NmeaGpsDriver* _driver;
+     unsigned long next_check = 0;
+@@ -343,7 +356,7 @@ public:
+ #ifdef GPS_NMEA_DEBUG
+                 Serial.print(c);
+ #endif
+-                if (nmea.process(c) && strncmp(nmea.getSentence(), prefix, prefixLength) == 0) {
++                if (gated(c) && strncmp(nmea.getSentence(), prefix, prefixLength) == 0) {
+                     return true;
+                 }
+             } else {
+@@ -384,7 +397,9 @@ public:
+ #ifdef GPS_NMEA_DEBUG
+             Serial.print(c);
+ #endif
+-            const bool parsed = nmea.process(c);
++            _gate_passed = false;
++            const bool parsed = gated(c);
++            if (!_gate_passed) continue;
+ 
+             if ((c == '\0' || c == '\r' || c == '\n') && nmea.getSentence()[0] != '\0') {
+                 if (MicroNMEA::testChecksum(nmea.getSentence())) {

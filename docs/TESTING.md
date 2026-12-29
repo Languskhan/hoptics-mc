@@ -39,6 +39,23 @@ On the website choose **Update** (it writes the app only), or, with the web page
 Firmware update with the `.update.bin` from the release. Your keys, contacts, channels, chat history, saved repeater passwords
 and screen settings all stay.
 
+## With Launcher (T-Deck Plus, ThinkNode M9, Heltec V4-R8 kit V2)
+
+[Launcher](https://github.com/bmorcelli/Launcher) keeps several firmwares on one radio and starts the one you pick.
+
+1. Back up first (Web page → Device → Backup, and export the private key in the MeshCore app): putting Launcher on
+   the radio erases what is on it.
+2. Put Launcher on the radio with its [web flasher](https://bmorcelli.github.io/Launcher/webflasher.html).
+3. Copy your board's **`.launcher.bin`** from the release to a FAT32 microSD card, open Launcher (click the trackball on its start
+   screen), choose **SD**, the file, then **Install**.
+
+It is the same firmware as the `.factory.bin`, with its saved data in a place of its own, so another mesh firmware
+installed beside it can't erase it. Two things differ from a normal install: updates come from Launcher (choose
+**Update** for the newer `.launcher.bin`; your settings stay), not from the web page, and there is less room on the
+radio itself (about 448 KB), so keep a microSD card in for saved map tiles.
+
+To leave Launcher, install Hoptics from the website as usual and let it erase.
+
 ## Going back to stock MeshCore
 
 Flash any firmware from [flasher.meshcore.io](https://flasher.meshcore.io), and let it erase when it asks, so the
@@ -68,6 +85,11 @@ On the Heltec kits, the user button is Back.
 - Tap a new message's pop-up to jump to that chat; with a keyboard, **R** (outside a text box) opens the chat the
   last message came in on. A half-typed message stays with the chat it was typed in.
 - Tap each number on Home for its detail screen.
+- **Nodes → find one**: with a keyboard just start typing a name (or the start of a key); without one, tap **Find**.
+  Enter opens the first match, Backspace with nothing typed (or Back) closes the search. The list itself shows the
+  newest 120; the search covers every contact.
+- **Chats on the T-Deck and the M9** use the whole screen: the title bar has the battery, the clock and how many other
+  messages are waiting. The arrow, Left, or Backspace in an empty message box goes back.
 - **Map**: with a GPS fix (or a position set in the app), watch packets travel along their routes.
 - **Nodes → a repeater you run → Manage**: log in with its admin password. Check its status, the nodes it hears,
   read its settings, and send `ver` from the console. Change something harmless, such as the advert interval,
@@ -76,6 +98,17 @@ On the Heltec kits, the user button is Back.
 - **More → Connect → Live feed** (needs Wi-Fi): turn it on and watch the map draw routes across the region. Messages on
   your channels that only the observers heard show "via internet". Send on a channel and the bubble says how
   many observers heard it.
+- **Reach:** set a server for your area (More → Connect → Live feed), then More → Reach. Send a channel message and open it
+  under Packets: the map should replay its trip, and the feed should come back within half a minute of leaving Reach. Try
+  Test, Hears and Trace, then the Reach tab on the web page. Note the free memory on the page's Device tab before and
+  after, above all on the Heltec V4 kit. Without a server, Packets should still show who repeated what you sent.
+- **Feed region:** on a server that covers several regions, save yours (web page: Device → Internet feed → Save region; USB:
+  `hx feed region SMF`; kits: More → Connect → Live feed). `hx status` should show the region and how many observers it has,
+  and only messages those observers heard should arrive. A code nobody uses (`hx feed region ZZZ`) should say so and show
+  nothing; `hx feed region all` brings everything back. Leave it on for over 3 hours once: the list is read again then.
+- **Bare Heltec V4 / V4-R8 (Lite):** with the web page up, Device tab → Internet feed → "Turn it on on the node" (or
+  `hx feed on` over USB; `hx status` shows how it stands). Check that a channel message only the observers heard
+  shows in Messages as via internet, and that a sent one says how many observers heard it. Then turn it off again.
 - **More → Connect → Web page** (needs Wi-Fi): turn it on, open the address it shows on a phone or computer on the same
   Wi-Fi, and sign in with the PIN. Try each tab, the line-of-sight tool between your radio and a repeater, and
   "Download the device log". Press **New PIN** on the radio and check the browser has to sign in again.
@@ -87,6 +120,12 @@ On the Heltec kits, the user button is Back.
 - **Web page → Device → Offline map tiles**: send a folder of `zoom/x/y.png` tiles (for example from Mobile
   Atlas Creator, from a tile source that allows keeping tiles offline) and check the radio's map shows them
   with Wi-Fi off.
+- **City locator** (T-Deck Plus, ThinkNode M9, V4-R8 Kit V2, with GPS on): put your state's file, renamed
+  `cities.bin`, in the card's top folder (or upload it on Web page → Files), restart and go outside. Within about a
+  minute of a fix: a "Now in ..." pop-up and the place in the status bar; Home → this radio shows **Place**, and the
+  web page's Overview shows it too. Walk or drive across a boundary: the name changes about 20 s later, and goes back
+  to the node's name outside every place. Things to try: no card ("Needs a microSD card"), no file ("Put cities.bin
+  on the card"), a file that isn't one (a renamed photo: "isn't a city file", and nothing else breaks).
 - **microSD card** (T-Deck Plus, ThinkNode M9, V4-R8 Kit V2; FAT32, put in with the radio off): the start-up log
   says `sd: card mounted`. Then:
   - **Web page → Files**: open folders, make one, upload a few files (and one big one, tens of MB), download one
@@ -104,6 +143,11 @@ On the Heltec kits, the user button is Back.
     can fix by hand: it sets the radio too.
   - The map, the web page and the radio itself keep working smoothly while files go up and down.
   - Take the card out (radio off) and check everything works as before without it.
+- **More → Display → Distances / Clock**: kilometres or miles, 24-hour or 12-hour. Check a node's page, the map's scale
+  and rings, a chat and the lock screen.
+- **Screen off (T-Deck)**: let the screen time out, then wake it with a key, the trackball and a touch. It should come
+  straight back, with no flash, stripes or stale picture. With the lock screen on, rolling the trackball only wakes
+  it; a key, a click or holding the screen unlocks, and left locked it goes dark again after 15 seconds.
 - **More → Display → Sound**: pick a message sound and set the volume (each change plays it). Have someone send you a
   message: it should chirp. The T-Deck plays through its speaker; the M9 and the Heltec kits use their buzzer.
 - **More → Display**: try a wallpaper, the lock screen (it shows when the screen comes back on; a key or a long
@@ -113,6 +157,37 @@ On the Heltec kits, the user button is Back.
   preset change asking **Apply radio change?** (Cancel leaves the radio as it was). Back, Left or More again
   returns to the six.
 - Leave it running overnight on USB.
+
+## Testing the site check ("do I need a filter?")
+
+The site check is being tested, and it gets better with every report. It only listens: nothing is transmitted for it.
+
+1. **Put the node where it lives**, on its own antenna and coax, and leave it on for a day. The noise floor is built
+   up over 24 hours, and after a check the node keeps watching 860-960 MHz for 24 hours (a few points a minute).
+2. **Run the check**: More > Radio > Site check on a colour screen, the Site check page on a bare Heltec (hold the
+   button), or the **Site check** tab on the node's web page.
+3. **On the web page's Site check tab**, under **Help test it**, describe your setup (for example "roof mast 20 ft,
+   5 dBi, LMR-400"), pick whether a filter is fitted, and type its make and model if there is one.
+4. **Save test report** downloads a small file. Post it in **#site-check-tests** on the
+   [Hoptics Discord](https://discord.gg/sPsYFkdVFq), with a line on where the node is (a town or area is plenty) and
+   anything nearby (cell tower, water tower, pager or radio site).
+5. **Run it again the next day** and post that one too: by then the 24-hour watch has swept the whole band many times,
+   so the answer is fuller.
+
+**Trying a filter?** That is the most useful test of all:
+
+1. Save a report with no filter, and write down the SNR of two or three repeaters you hear (Nodes or Live page).
+2. Fit the filter, keep everything else the same, and leave it a day.
+3. Save a report at about the same time of day, with the filter picked and named, and note the same repeaters' SNR.
+4. Post both reports and both sets of SNR together, and type the setup text the same way both times.
+
+**What's in the file:** the check's numbers (noise floor over the day, amplifier and gain tests, the scan), your
+board, firmware and radio settings (frequency, bandwidth, spreading factor, power), and what you typed. No node name,
+keys, position, contacts or messages.
+
+For the maintainers: save the files into one folder and run `python3 tools/sitecheck_reports.py FOLDER --csv out.csv`
+for a summary (per board: how the floor compares with physics, the amplifier test, verdicts, signals found,
+before/after pairs).
 
 ## Reporting a problem
 
@@ -142,8 +217,8 @@ What the lines mean:
 
 - Emoji are drawn in one colour (the text colour).
 - The Heltec V4 Expansion Kit has 2 MB of PSRAM; very busy meshes are better on the V4-R8, T-Deck or M9.
-- The live feed only shows what the region's observers hear, a few seconds late, and only on the radio's screen
-  (not in the phone app). It is receive only.
+- The live feed only shows what the region's observers hear, a few seconds late, and only on the radio and its web
+  page (not in the phone app). It is receive only.
 - Only the companion role so far: repeater, room server and observer builds are planned.
 - microSD cards: FAT32 only (this Arduino core has no exFAT: format cards over 32 GB as FAT32). The card runs at
   4 MHz for now (the V4-R8 kit's card only read reliably that slowly), so big uploads take a while. Put a card in

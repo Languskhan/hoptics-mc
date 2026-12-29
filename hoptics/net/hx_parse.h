@@ -34,6 +34,8 @@ double number(const Value &v, double def);      // a number (def if it isn't one
 // a whole number in [lo, hi]: def when it isn't a number, isn't finite or is out of range (a cast of 1e30 to an int is
 // undefined in C++, so a backup file can't set a field to whatever that cast happens to give)
 long integer(const Value &v, long lo, long hi, long def);
+// a whole number in [0, 4294967295] (long is 32 bits on the ESP32, so integer() can't reach the top half): def otherwise
+uint32_t u32(const Value &v, uint32_t def);
 bool hex(const Value &v, uint8_t *out, size_t n); // a string of exactly 2n hex digits
 // a Host header that names this node on the local network: an IP address, a one-word name, or a name under .local,
 // .lan, .home, .home.arpa, .internal or .localdomain (the port ignored). Anything else is a name on the internet: a
@@ -118,17 +120,35 @@ bool sendBody(const char *p, const char *end, int &channel, bool &room, uint8_t 
 // POST /api/settings: {"name":"...","radio":{"freq":909.875,"bw":62.5,"sf":9,"cr":5,"tx":22},"hash":1}, each part
 // optional but at least one there. name: 1-31 bytes of UTF-8, not only spaces. radio: all five fields, freq 150-2500
 // MHz, bw one of LoRa's bandwidths, sf 5-12, cr 5-8, tx -9 to 30 dBm (the board's own limit is checked when it is
-// applied). hash: the path hash size, 0-2 (1, 2 or 3 bytes). A field given twice, or of the wrong kind: false
+// applied). hash: the path hash size, 0-2 (1, 2 or 3 bytes). feed: true or false, the node's own connection to the live
+// feed. feedServer: the CoreScope server's address, up to 95 plain characters with no spaces, quotes or backslashes, ""
+// to remove it (its shape is checked when it is applied); on its own or with feed only, so a refused address can't
+// leave half a change behind. feedRegion: "SMF" or "SMF,RNO", only those regions' observers, "" for all (hx_region.h);
+// on its own, or with feedServer or feed. A field given twice, or of the wrong kind: false
 struct Settings {
-    bool hasName = false, hasRadio = false;
+    bool hasName = false, hasRadio = false, hasServer = false;
+    char server[96] = "";
+    bool hasRegion = false;
+    char region[32] = ""; // hxregion::TEXT_MAX, tidied up
     char name[32] = "";
     float freq = 0, bw = 0;
     uint8_t sf = 0, cr = 0;
     int8_t tx = 0;
     int8_t hash = -1; // -1: not given
+    int8_t feed = -1; // -1: not given, 0 off, 1 on
 };
 bool settingsBody(const char *p, const char *end, Settings &out);
+// POST /api/reach: {"k":"<lookup>","a":"<its hash, key, codes or name>","d":<days 0-7>} (d may be left out). Only the
+// shape is checked here; hxreach::reachPath decides what each lookup may hold. False: not that, or one is too long
+bool reachBody(const char *p, const char *end, char *kind, size_t kn, char *arg, size_t an, int &days);
+// POST /api/trace: {"p":"<2 hex digits for each of 1-16 repeaters, there and back>"}. n: how many
+bool traceBody(const char *p, const char *end, uint8_t codes[16], int &n);
 // POST /api/advert: {"flood":true} (out to the whole mesh) or {"flood":false} (zero hop: only nodes in direct range).
 // False: not that shape, or flood given twice or not true/false
 bool advertBody(const char *p, const char *end, bool &flood);
+// POST /api/chq: {"op":"status","n":1}, {"op":"help","s":"note"} and the like: the Team tab's actions (Chasqui). op:
+// status, help, pos, quick, answer, mark, unmark, beacon, auto, repeat (CHQ_*); n a whole number 0-15; s text of up
+// to n bytes. False: not that shape, an unknown op, n out of range or not whole, s too long, a key given twice
+enum ChqOp : uint8_t { CHQ_NONE, CHQ_STATUS, CHQ_HELP, CHQ_POS, CHQ_QUICK, CHQ_ANSWER, CHQ_MARK, CHQ_UNMARK, CHQ_BEACON, CHQ_AUTO, CHQ_REPEAT };
+bool chqBody(const char *p, const char *end, uint8_t &op, int &num, char *text, size_t n);
 } // namespace hxparse

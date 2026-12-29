@@ -1,0 +1,74 @@
+Hoptics dashboards: build the mesh object in setup(), in PSRAM (~23 KB of internal RAM back)
+
+diff --git a/examples/simple_repeater/main.cpp b/examples/simple_repeater/main.cpp
+index 28bfacd..bebe2fd 100644
+--- a/examples/simple_repeater/main.cpp
++++ b/examples/simple_repeater/main.cpp
+@@ -16,7 +16,16 @@
+ StdRNG fast_rng;
+ SimpleMeshTables tables;
+ 
++#ifdef HOPTICS_M7
++// Hoptics: the mesh object (posts, clients, neighbours, regions: ~23 KB) is built at the start of setup(), in PSRAM,
++// where it leaves internal RAM to the network. PSRAM is not ready yet when globals are built.
++#include <esp_heap_caps.h>
++#include <new>
++static MyMesh* the_mesh_ptr = nullptr;
++#define the_mesh (*the_mesh_ptr)
++#else
+ MyMesh the_mesh(board, radio_driver, *new ArduinoMillis(), fast_rng, rtc_clock, tables);
++#endif
+ 
+ void halt() {
+   while (1) ;
+@@ -37,6 +46,14 @@ static unsigned long userBtnDownAt = 0;
+ 
+ void setup() {
+   Serial.begin(115200);
++#ifdef HOPTICS_M7
++  {
++    // zeroed first, as a global is: some members are only set later
++    void* mem = heap_caps_calloc_prefer(1, sizeof(MyMesh), 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
++    if (!mem) halt();
++    the_mesh_ptr = new (mem) MyMesh(board, radio_driver, *new ArduinoMillis(), fast_rng, rtc_clock, tables);
++  }
++#endif
+   delay(1000);
+ 
+   board.begin();
+diff --git a/examples/simple_room_server/main.cpp b/examples/simple_room_server/main.cpp
+index 7474d10..1a59671 100644
+--- a/examples/simple_room_server/main.cpp
++++ b/examples/simple_room_server/main.cpp
+@@ -15,7 +15,16 @@
+ 
+ StdRNG fast_rng;
+ SimpleMeshTables tables;
++#ifdef HOPTICS_M7
++// Hoptics: the mesh object (posts, clients, neighbours, regions: ~23 KB) is built at the start of setup(), in PSRAM,
++// where it leaves internal RAM to the network. PSRAM is not ready yet when globals are built.
++#include <esp_heap_caps.h>
++#include <new>
++static MyMesh* the_mesh_ptr = nullptr;
++#define the_mesh (*the_mesh_ptr)
++#else
+ MyMesh the_mesh(board, radio_driver, *new ArduinoMillis(), fast_rng, rtc_clock, tables);
++#endif
+ 
+ void halt() {
+   while (1) ;
+@@ -28,6 +37,14 @@ static char ethernet_command[MAX_POST_TEXT_LEN+1];
+ 
+ void setup() {
+   Serial.begin(115200);
++#ifdef HOPTICS_M7
++  {
++    // zeroed first, as a global is: some members are only set later
++    void* mem = heap_caps_calloc_prefer(1, sizeof(MyMesh), 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
++    if (!mem) halt();
++    the_mesh_ptr = new (mem) MyMesh(board, radio_driver, *new ArduinoMillis(), fast_rng, rtc_clock, tables);
++  }
++#endif
+   delay(1000);
+ 
+   board.begin();

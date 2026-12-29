@@ -96,14 +96,15 @@ class MtLink
 
   private:
     bool open();
+    void hello(); // the first words to a radio just reached
     void close();
     void onFromRadio(const uint8_t *p, size_t n);
     bool sendToRadio(const std::vector<uint8_t> &pb);
     std::string name_, target_;
-    int fd = -1;
+    int fd = -1, cfd = -1; // cfd: a TCP connection on its way
     bool serial = false;
     int openErr = 0; // errno of the "can't open" already logged, 0 = none since the link was last up
-    uint32_t retryAt = 0, beatAt = 0, nextId = 1;
+    uint32_t cUntil = 0, retryAt = 0, beatAt = 0, nextId = 1;
     std::vector<uint8_t> in, out;
     Events ev;
 };

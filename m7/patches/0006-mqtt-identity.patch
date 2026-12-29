@@ -1,0 +1,54 @@
+diff --git a/examples/simple_repeater/MyMesh.cpp b/examples/simple_repeater/MyMesh.cpp
+index a3f7f53..5f6563d 100644
+--- a/examples/simple_repeater/MyMesh.cpp
++++ b/examples/simple_repeater/MyMesh.cpp
+@@ -1299,7 +1299,12 @@ void MyMesh::prepareBridgeStart(MQTTBridge* b, bool restart) {
+   mesh::Utils::toHex(device_id, self_id.pub_key, PUB_KEY_SIZE);
+   MESH_DEBUG_PRINTLN("Setting device ID: %s", device_id);
+   b->setDeviceID(device_id);
++#if defined(HOPTICS_M7) && defined(HOPTICS_M7_VERSION)
++  // Brokers and analyzers show this as the node's firmware; name the Hoptics build and the MeshCore base.
++  b->setFirmwareVersion("hoptics-m7 " HOPTICS_M7_VERSION " (MeshCore " FIRMWARE_VERSION ")");
++#else
+   b->setFirmwareVersion(getFirmwareVer());
++#endif
+   b->setBoardModel(_cli.getBoard()->getManufacturerName());
+   b->setBuildDate(getBuildDate());
+   b->setStatsSources(this, _radio, _cli.getBoard(), _ms);
+diff --git a/examples/simple_room_server/MyMesh.cpp b/examples/simple_room_server/MyMesh.cpp
+index 79532e2..c41d035 100644
+--- a/examples/simple_room_server/MyMesh.cpp
++++ b/examples/simple_room_server/MyMesh.cpp
+@@ -1074,7 +1074,12 @@ void MyMesh::prepareBridgeStart(MQTTBridge* b, bool restart) {
+   mesh::Utils::toHex(device_id, self_id.pub_key, PUB_KEY_SIZE);
+   MESH_DEBUG_PRINTLN("Setting device ID: %s", device_id);
+   b->setDeviceID(device_id);
++#if defined(HOPTICS_M7) && defined(HOPTICS_M7_VERSION)
++  // Brokers and analyzers show this as the node's firmware; name the Hoptics build and the MeshCore base.
++  b->setFirmwareVersion("hoptics-m7 " HOPTICS_M7_VERSION " (MeshCore " FIRMWARE_VERSION ")");
++#else
+   b->setFirmwareVersion(getFirmwareVer());
++#endif
+   b->setBoardModel(_cli.getBoard()->getManufacturerName());
+   b->setBuildDate(getBuildDate());
+   b->setStatsSources(this, _radio, _cli.getBoard(), _ms);
+diff --git a/src/helpers/bridges/MQTTBridge.cpp b/src/helpers/bridges/MQTTBridge.cpp
+index 11946a6..7f52473 100644
+--- a/src/helpers/bridges/MQTTBridge.cpp
++++ b/src/helpers/bridges/MQTTBridge.cpp
+@@ -41,7 +41,14 @@
+ // Effective MQTT origin: empty mqtt_origin follows node_name; otherwise mqtt_origin override (quotes stripped).
+ static void applyEffectiveOrigin(const NodePrefs* np, const MQTTPrefs* obs, char* dest, size_t dest_size) {
+   if (!np || !obs || !dest || dest_size == 0) return;
+-  if (obs->mqtt_origin[0] == '\0') {
++#ifdef HOPTICS_M7
++  // An origin of exactly "MQTT Observer" is the stock observer firmware's default name carried over from before
++  // Hoptics was flashed, not a choice the owner made here: follow the node's name instead, as an empty origin does.
++  const bool follow_name = obs->mqtt_origin[0] == '\0' || strncmp(obs->mqtt_origin, "MQTT Observer", sizeof(obs->mqtt_origin)) == 0;
++#else
++  const bool follow_name = obs->mqtt_origin[0] == '\0';
++#endif
++  if (follow_name) {
+     strncpy(dest, np->node_name, dest_size - 1);
+   } else {
+     strncpy(dest, obs->mqtt_origin, dest_size - 1);

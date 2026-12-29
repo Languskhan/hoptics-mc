@@ -132,15 +132,30 @@ bool writeRequest(const std::string &path, const char *word)
     return ::close(fd) == 0 && ok;
 }
 
-bool tvDesktop(const char *path)
+namespace
 {
+// the TV switch's one word in PATH ("desktop" or "hoptics", with or without a newline), read safely
+bool tvOwnerIs(const char *path, const char *word)
+{
+    const size_t wl = strlen(word);
     const int fd = ::open(path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK);
     if (fd < 0)
         return false;
     char b[16];
     const ssize_t n = ::read(fd, b, sizeof(b));
     ::close(fd);
-    return (n == 7 || (n == 8 && b[7] == '\n')) && memcmp(b, "desktop", 7) == 0;
+    return n > 0 && ((size_t)n == wl || ((size_t)n == wl + 1 && b[wl] == '\n')) && memcmp(b, word, wl) == 0;
+}
+} // namespace
+
+bool tvDesktop(const char *path)
+{
+    return tvOwnerIs(path, "desktop");
+}
+
+bool tvHoptics(const char *path)
+{
+    return tvOwnerIs(path, "hoptics");
 }
 
 } // namespace hz

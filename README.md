@@ -37,8 +37,13 @@ build by channel (Stable, Beta, Testing) and checks each file before it installs
 - **Live feed** (optional, off by default): over Wi-Fi, what your region's observers hear, from a CoreScope
   server's public live feed. The radio decodes those packets with its own channel keys, so your channels keep
   coming in when the radio can't hear the mesh, the map draws routes across the whole region, and a channel
-  message you send says how many observers heard it. (Without the feed, a channel message you send still says how
+  message you send says how many observers heard it. On the web page it is marked **✓ Verified** once at least 2 different observers heard it (change it to 1, 3 or 5, or turn it off, at the top of the Reach log; saved in that browser). (Without the feed, a channel message you send still says how
   many times the radio heard repeaters pass it on, and how many hops the farthest copy had travelled.) Receive only: nothing is sent over the internet.
+- **Reach:** where your packets go. Follow a packet you sent or heard across a map, test whether the radio gets out with
+  one advert and a plain answer, see who hears you and which links are one-way, and trace a route step by step. On the
+  web page's Reach tab (every board), and on the screen under More → Reach (T-Deck Plus, ThinkNode M9, Heltec V4 kits).
+  It uses the server you set for the live feed, which steps aside while a lookup runs; with none set it shows only what
+  this radio heard. Nothing is sent or asked until you open it.
 - **Web page** (optional, off by default): over Wi-Fi the radio serves a dashboard to phones and computers on the
   same network, signed in with a 6-digit PIN shown on the radio. Live traffic, a street map with live routes,
   channel messages, charts (traffic, signal, packet types, hops, busiest repeaters, noise, battery, memory), a
@@ -55,13 +60,39 @@ build by channel (Stable, Beta, Testing) and checks each file before it installs
   `tiles/`); the web page gets a **Files** tab (browse, download, upload, new folder, delete) and a **Backup** of
   the settings, channels and contacts (kept on the card, and brought back from there or from a file); the device
   log is kept on the card too. Without a card everything works as before.
-- **Site check: do I need a filter?** (experimental; More > Radio on the colour screens, the Site check page on a
+- **City locator** (T-Deck Plus, ThinkNode M9, V4-R8 Kit V2: the boards with a GPS and a card): shows which city,
+  town or census-designated place you are in, with no internet. Crossing into a new one pops up "Now in Roseville",
+  and the status bar shows the place in place of the node's name (outside every place it goes back to the name); the
+  "this radio" page and the web page's Overview show it too. A new place has to come up on two checks in a row
+  (about 20 s), so GPS wobble on a boundary doesn't make it flicker. Nothing is sent: the position stays on the node.
+  It needs one file, your state's `cities-<state>.bin` from the [city files release](https://github.com/Languskhan/hoptics-mc/releases/tag/cities-v1),
+  renamed `cities.bin`, in the top folder of the card (by card reader, or upload it on the web page's **Files** tab).
+  It is read once, at the first GPS fix after a start: restart after replacing it. The files are made from US Census
+  TIGER/Line boundaries by `tools/make_cities.py` (the `city-files` workflow builds every state). Census-designated
+  places (Orangevale, Fair Oaks...) are statistical areas, not legal city limits.
+- **Site check: do I need a filter?** (being tested: see [Testing the site check](docs/TESTING.md); More > Radio on the colour screens, the Site check page on a
   bare Heltec board's small screen, and a Site check tab on the web page with the full report and the scan as a chart): about two seconds of listening, nothing sent. It reads the
-  day's noise-floor history, steps the receive gain down to tell overload from outside noise, and scans 860-960
-  MHz for strong signals next to the band. Then it says plainly whether a filter would help, which kind (whole-band
-  board, cavity tuned to your channel, or a notch), the rejection and power rating to look for, measured filters
-  that pass your frequency, and when a filter won't help (noise inside 902-928 MHz). It also offers MeshCore's
-  periodic AGC reset. A guide to act on, not a lab measurement: fit the filter and run it again to prove it.
+  day's noise floor (its own reading, the median of each 5 minutes, not MeshCore's floor number, which can freeze
+  after a big jump), tests the receive amplifier on and in bypass on the Heltec V4.3 / V4-R8 (an amplifier that
+  reads more than physics allows is overloaded), steps the chip's receive gain on boards with no amplifier, scans
+  860-960 MHz for strong signals next to the band, and checks whether two strong signals mix onto your channel.
+  After a check the node keeps watching 860-960 MHz for 24 hours, a few points a minute, so pagers and other bursty
+  signals are caught: run the check again later for a fuller answer. Then it says plainly whether a filter would
+  help, which kind (whole-band board, cavity tuned to your channel, or a notch), the rejection and power rating to
+  look for, measured filters that pass your frequency, and when a filter won't help (noise inside 902-928 MHz). It
+  also offers MeshCore's periodic AGC reset, and running with the amplifier off when it is overloaded. A guide to
+  act on, not a lab measurement: to prove a filter, compare the floor, the repeaters you hear and their SNR at the
+  same hours a day before and a day after fitting it. **Save test report** on the web page's Site check tab saves a
+  file for the community test (no names, keys or position in it).
+- **Chasqui team** (beta; T-Deck Plus, ThinkNode M9, Heltec V4 / V4-R8 kits): the runner's side of the Hoptics P4
+  Console's team picture, over the mesh only. Join with the team name and code from the command post (More > Messages >
+  CHASQUI TEAM), then from the team page: your status (OK, MOVE, RALLY, OUT) in one tap, share your position, NEED HELP
+  (asked first), answer a roll call, and see your teammates with their status, distance and direction. A teammate's
+  NEED HELP wakes the radio with an alarm. An optional position beacon (off by default) sends every 5, 10 or 15 minutes,
+  twice as far apart when the mesh is busy. The T-Deck Plus also shows markers, can drop its own, and puts teammates
+  and markers on the map. Nothing is sent unless you tap something (or switch the beacon on). The Cardputer Zero has
+  it too, map first, on its own screen and on the TV, and can be the team's **command post**. How-to:
+  [docs/CHASQUI.md](docs/CHASQUI.md).
 - **Settings** (the More tab): quick switches for Wi-Fi, Bluetooth, GPS and sound (tap to flip, hold for
   their page), then six categories, each showing what it's set to: **Radio** (presets or a custom radio, asked
   before they change anything; path hash size; region), **Messages** (auto-add rules, telemetry privacy),
@@ -71,12 +102,16 @@ build by channel (Stable, Beta, Testing) and checks each file before it installs
 
 ## Web page themes and chart styles
 
-The companion page and the Hoptics dashboard (M7, G2, RC32, Heltec) share one look and one set of 12 themes, picked
+The companion page and the Hoptics dashboard (M7, G2, RC32, Heltec) share one look and one set of 21 themes, picked
 with the palette button at the top of the page: **Hoptics** (default), **Grid Runner**, **Outrun**, **Hellfire**,
-**Hail the Mesh**, **Geometry**, **Terminal**, **Prism**, **Dracula**, **Nord**, **Tokyo Night** and **Catppuccin Mocha**. Each changes the
+**Hail the Mesh**, **Geometry**, **Terminal**, **Prism**, **Dracula**, **Nord**, **Tokyo Night**, **Catppuccin Mocha**,
+**Daylight**, **High Contrast**, **Night Ops**, **Vintage Shack**, **Topo**, **Sonar**, **Mount Struggle**, **8-Bit Mesh** and
+**Winter Lights**. Daylight, Topo, Vintage Shack and Mount Struggle are light; High Contrast is built for low vision (no motion,
+no blur, thick outlines, Atkinson Hyperlegible); Night Ops keeps everything dim red for night vision. Each changes the
 colours, glass, type, card shapes, the background art and the 3D valley behind the page. Charts carry the chart styles
 from Hoptics Scope (stacked and line time charts, week heatmap, packet flow, honeycomb, radar, bars), switched per card.
-Both are saved in your browser only: each person who opens the page picks their own, and nothing is sent to the node.
+**No background**, in the same list, is Hoptics with nothing behind the page; day and night still work with it.
+The theme and the chart styles are saved in your browser only: each person who opens the page picks their own, and nothing is sent to the node.
 
 ## The bare Heltec V4 and V4-R8 (Hoptics-MC Lite)
 
@@ -105,13 +140,24 @@ kits. Use it with the MeshCore apps over Bluetooth as usual; the web page is ext
 - **Without a screen:** hold the button for a second to turn the web page on (two flashes of the LED) or off (one
   long flash); the LED blinks slowly while it joins Wi-Fi. Three clicks make a new PIN (three quick flashes).
   The Bluetooth PIN is 123456, as on MeshCore's own screenless builds, until you set your own in the app.
+- **Internet feed:** the page's browser connects to your region's CoreScope feed by itself once you set
+  its server (none is set to begin with: Device tab, Internet feed card; Sacramento Valley's is `scope.sacmesh.org`). To have the
+  radio pull it too, as the kits do with More → Connect → Live feed, press "Turn it on on the node" on the page's Device
+  tab (Internet feed card), or send `hx feed on` (`hx feed off` to stop, `hx feed server <address>` sets the
+  CoreScope server). A server can cover many regions (SacMesh's hears from the Bay Area to Los Angeles): put yours in the
+  card's region box, or send `hx feed region SMF` (`SMF,RNO` for two, `all` for every one), and only what that region's
+  observers hear comes in. The node reads who they are from the server's observer list, so the filter needs the node's own
+  feed on; until the list is read, nothing is shown. Channel messages the radio didn't hear then come into its chats and the page's Messages (not the
+  MeshCore app), marked as via internet, and a channel message you send says how many observers heard it. Receive only; it uses more memory and
+  power, so it is off until you turn it on.
 - **A firmware update sent from the web page** waits two minutes for the button: the LED blinks fast (and the screen
   asks); click twice to install, hold to turn it down. Two clicks do nothing else on these boards, so an update can't be
   installed by a press meant for something else. A kit's firmware is refused on a bare board, and the other way round.
 
 ## Battery
 
-On a battery, every Hoptics-MC board warns when the cell is getting low and powers itself down near empty
+On a battery, every Hoptics-MC board (but the Station G2, which has no battery reading, and for now the
+ThinkNode M9, where it is still to be tested) warns when the cell is getting low and powers itself down near empty
 (`AUTO_SHUTDOWN_MILLIVOLTS`, 3.4 V), rather than fading out mid-packet or taking the cell down to where it loses life.
 Charge it and press reset to bring it back. Nothing happens to a board on USB with no battery: the node acts only on
 readings a working cell could give, only after minutes of them, and only for a cell it has already seen healthy

@@ -57,6 +57,7 @@ namespace
 // A distinct, stable User-Agent naming the app, as the OSM tile policy asks
 constexpr const char *kUserAgent = "HopticsMC/" HOPTICS_VERSION " (MeshCore touch-screen firmware; ESP32)";
 constexpr size_t kMaxTileBytes = 192 * 1024; // OSM tiles are 5-60 KB; anything bigger is refused
+constexpr size_t kMaxSaved = 65536; // saved tiles listed at most (1 MB of list); more are dropped as if the store were full
 constexpr uint32_t kMinKeepSecs = 7 * 24 * 3600; // policy minimum before an expired tile is re-checked
 constexpr uint32_t kBlock = 4096;                // flash file system block
 constexpr char kMagic[4] = {'H', 'M', 'T', '1'};
@@ -137,6 +138,38 @@ bool packTile(uint8_t z, uint32_t x, uint32_t y, Blob &out);
 uint64_t tileKey(uint8_t z, uint32_t x, uint32_t y)
 {
     return ((uint64_t)z << 56) | ((uint64_t)x << 28) | y;
+}
+
+// a kept decoded tile: the tile plus its colour style (x < 2^18 leaves bits 46-55 free); never 0
+uint64_t decodedKey(uint8_t z, uint32_t x, uint32_t y, MapStyle st)
+{
+    return tileKey(z, x, y) | ((uint64_t)st << 48) | (1ull << 55);
+}
+
+constexpr size_t kTilePx = 256 * 256;
+constexpr size_t kKeepTiles = 16;                    // 2 MB at most: covers panning around a 4 x 4 tile area
+
+uint16_t *allocDecoded(void)
+{
+#if defined(ARDUINO_ARCH_ESP32)
+    // PSRAM only: internal RAM is the scarce kind, and a board without PSRAM just decodes as before
+    // and only while a quarter of it stays free: 2 MB of 8, or 512 KB on the V4 kit, which has 2 MB in all
+    static const size_t keepFree = heap_caps_get_total_size(MALLOC_CAP_SPIRAM) / 4;
+    if (heap_caps_get_free_size(MALLOC_CAP_SPIRAM) < kTilePx * 2 + keepFree)
+        return nullptr;
+    return (uint16_t *)heap_caps_malloc(kTilePx * 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+#else
+    return (uint16_t *)malloc(kTilePx * 2);
+#endif
+}
+
+void freeDecoded(uint16_t *p)
+{
+#if defined(ARDUINO_ARCH_ESP32)
+    heap_caps_free(p);
+#else
+    free(p);
+#endif
 }
 
 void tilePath(char *out, size_t n, uint8_t z, uint32_t x, uint32_t y)
@@ -256,9 +289,28 @@ void Blob::reset(void)
 }
 
 // ------------------------------------------------------------------ UI-task API
+// In internal RAM on the radios, where `new` means PSRAM (hx_psram_new.cpp): the object holds the flags the screen and the
+// worker share (std::atomic), and the ESP32-S3's compare-and-swap can't be relied on in PSRAM: ESP-IDF works around it,
+// but only in versions newer than this Arduino core's. Its big buffers are separate and stay in PSRAM.
+TileMap *TileMap::make(void)
+{
+#if defined(ARDUINO_ARCH_ESP32)
+    void *p = heap_caps_malloc(sizeof(TileMap), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    if (p)
+        return new (p) TileMap();
+#endif
+    return new TileMap();
+}
+
 TileMap &TileMap::get(void)
 {
-    static TileMap *inst = new TileMap();
+    static TileMap *inst = make();
+    return *inst;
+}
+
+TileMap &TileMap::second(void)
+{
+    static TileMap *inst = make();
     return *inst;
 }
 
@@ -414,6 +466,7 @@ void TileMap::workerLoop(void)
     uint32_t lastTry = 0, idleSince = nowMs();
     for (;;) {
         if (wipeRequested.exchange(false)) {
+            dropDecoded();
             wipeSaved();
             publishStatus();
         }
@@ -422,6 +475,7 @@ void TileMap::workerLoop(void)
         const uint32_t g = gen.load();
         if (!enabled.load()) {
             idleGen = g;
+            dropDecoded(); // the map is off: its PSRAM goes back
             sleepMs(100);
             if (nowMs() - idleSince > 15000 && retire(g))
                 return;
@@ -567,6 +621,14 @@ void TileMap::renderView(uint32_t g)
         if (gen.load() != g)
             return;
         if (t.inWorld) {
+            if (Decoded *d = findDecoded(decodedKey(cur.z, t.x, t.y, cur.style))) { // drawn before: just copy it
+                if (blitDecoded(*d, t, cur, g)) {
+                    t.shown = true;
+                    dirty = true;
+                    continue;
+                }
+                return; // a newer view
+            }
             png.reset();
             if (packTile(cur.z, t.x, t.y, png)) {
                 if (drawPng(png.data, png.len, t, cur, g)) {
@@ -668,10 +730,11 @@ void TileMap::revalidate(uint32_t g)
             t.stale = false;
         } else if (code == 200) {
             ILOG_INFO("Hoptics map: a zoom %u tile changed, updated", cur.z);
-            if (drawPng(png.data, png.len, t, cur, g)) {
-                save(cur.z, t.x, t.y, png.data, png.len, maxAge, etag);
+            const bool ok = drawPng(png.data, png.len, t, cur, g);
+            if (ok || gen.load() != g)
+                save(cur.z, t.x, t.y, png.data, png.len, maxAge, etag); // a newer view interrupted the drawing, keep the update anyway
+            if (ok)
                 dirty = true;
-            }
             t.stale = false;
         } else if (code >= 400 && code < 500 && code != 403 && code != 429) {
             t.stale = false; // keep showing the saved one
@@ -696,18 +759,98 @@ bool TileMap::drawPng(const uint8_t *data, size_t len, const Tile &t, const MapV
         }
         png = new (m) PNG();
     }
-    if (png->openRAM((uint8_t *)data, (int)len, (PNG_DRAW_CALLBACK *)drawRow) != PNG_SUCCESS)
+    // decode the whole tile into a kept slot when there is one, then copy it into the view
+    const uint64_t key = decodedKey(v.z, t.x, t.y, v.style);
+    Decoded *keep = slotFor(key);
+    if (keep)
+        keep->key = 0; // not valid until fully decoded
+    if (png->openRAM((uint8_t *)data, (int)len, (PNG_DRAW_CALLBACK *)(keep ? decodeRow : drawRow)) != PNG_SUCCESS)
         return false;
     if (png->getWidth() != 256 || png->getHeight() != 256) {
         png->close();
         return false;
     }
-    DrawCtx ctx{this, &v, t.tx * 256 - v.ox, t.ty * 256 - v.oy, g, false, false};
+    decodeCount++;
+    DrawCtx ctx{this, &v, t.tx * 256 - v.ox, t.ty * 256 - v.oy, g, false, false, keep ? keep->px : nullptr};
     int rc = png->decode(&ctx, 0);
     png->close();
+    if (keep) {
+        if (rc != PNG_SUCCESS || !ctx.complete)
+            return false;
+        keep->key = key;
+        keep->used = ++decodedTick;
+        return blitDecoded(*keep, t, v, g);
+    }
     if (ctx.aborted)
         return false;
     return rc == PNG_SUCCESS || (rc == PNG_QUIT_EARLY && ctx.complete);
+}
+
+int TileMap::decodeRow(png_draw_tag *d)
+{
+    DrawCtx *c = (DrawCtx *)d->pUser;
+    if (d->y < 0 || d->y > 255 || d->iWidth != 256)
+        return 0; // can't happen for a checked 256 px tile; never write outside the slot
+    if (c->self->gen.load() != c->gen) { // the view moved on: stop now; the slot stays unused (key 0)
+        c->aborted = true;
+        return 0;
+    }
+    uint16_t *row = c->slot + (size_t)d->y * 256;
+    c->self->png->getLineAsRGB565(d, row, PNG_RGB565_LITTLE_ENDIAN, 0xffffffff);
+    recolor(row, 256, c->v->style);
+    if (d->y == 255)
+        c->complete = true;
+    return 1;
+}
+
+TileMap::Decoded *TileMap::findDecoded(uint64_t key)
+{
+    for (Decoded &d : decoded)
+        if (d.key == key) {
+            d.used = ++decodedTick;
+            return &d;
+        }
+    return nullptr;
+}
+
+TileMap::Decoded *TileMap::slotFor(uint64_t key)
+{
+    Decoded *old = nullptr;
+    for (Decoded &d : decoded) {
+        if (d.key == key || d.key == 0)
+            return &d; // a newer copy of the same tile, or a free slot
+        if (!old || d.used < old->used)
+            old = &d;
+    }
+    if (decoded.size() < kKeepTiles) {
+        if (uint16_t *px = allocDecoded()) {
+            decoded.push_back(Decoded{0, 0, px});
+            return &decoded.back();
+        }
+    }
+    return old; // the least recently used one (nullptr when none could be had: decode straight into the view)
+}
+
+bool TileMap::blitDecoded(const Decoded &d, const Tile &t, const MapView &v, uint32_t g)
+{
+    const int32_t ox = t.tx * 256 - v.ox, oy = t.ty * 256 - v.oy;
+    const int32_t x0 = std::max<int32_t>(0, ox), x1 = std::min<int32_t>(v.w, ox + 256);
+    const int32_t y0 = std::max<int32_t>(0, oy), y1 = std::min<int32_t>(v.h, oy + 256);
+    std::lock_guard<std::mutex> lk(bufLock);
+    if (gen.load() != g || !buf || bufW != v.w || bufH != v.h)
+        return false;
+    if (x0 >= x1 || y0 >= y1)
+        return true; // not on screen at all
+    for (int32_t y = y0; y < y1; y++)
+        memcpy(buf + (size_t)y * v.w + x0, d.px + (size_t)(y - oy) * 256 + (x0 - ox), (size_t)(x1 - x0) * 2);
+    return true;
+}
+
+void TileMap::dropDecoded(void)
+{
+    for (Decoded &d : decoded)
+        freeDecoded(d.px);
+    decoded.clear();
 }
 
 int TileMap::drawRow(png_draw_tag *d)
@@ -776,7 +919,7 @@ void TileMap::publishStatus(void)
     if (!pending && stat.problem == MapStatus::OFFLINE)
         stat.problem = MapStatus::NONE;
     stat.savedTiles = (uint32_t)saved.size();
-    stat.savedKB = savedBytes / 1024;
+    stat.savedKB = (uint32_t)std::min<uint64_t>(savedBytes / 1024, UINT32_MAX);
 }
 
 // ------------------------------------------------------------------ saved tiles: flash, or the card
@@ -913,6 +1056,9 @@ void TileMap::loadIndex(void)
     indexLoaded = true;
     std::vector<IndexRec> recs(kPiece);
     const char *ix = indexPath();
+    // the list is read from flash or a card someone else may have written: every record is checked, and one bad
+    // record means the whole list is rebuilt from the files themselves
+    const uint32_t blk = block(), maxRec = ((uint32_t)(kMaxTileBytes + sizeof(SavedHeader)) + blk - 1) / blk * blk;
     bool have = false, bad = false;
     for (size_t at = 0;; at += kPiece) {
         size_t got = 0;
@@ -921,17 +1067,21 @@ void TileMap::loadIndex(void)
                 if (!f)
                     return;
                 have = true;
-                bad = f.size() % sizeof(IndexRec) != 0;
+                bad = f.size() % sizeof(IndexRec) != 0 || f.size() / sizeof(IndexRec) > kMaxSaved;
                 if (!bad && f.seek(at * sizeof(IndexRec)))
                     got = f.read(reinterpret_cast<uint8_t *>(recs.data()), kPiece * sizeof(IndexRec)) / sizeof(IndexRec);
                 f.close();
             }))
             bad = true;
-        for (size_t i = 0; i < got; i++)
-            if (recs[i].z <= 31) {
-                saved.push_back({recs[i].z, recs[i].x, recs[i].y, recs[i].bytes});
-                savedBytes += recs[i].bytes;
+        for (size_t i = 0; i < got && !bad; i++) {
+            const IndexRec r = recs[i]; // packed: copied out before use
+            if (r.z > 31 || r.x >= (1ull << r.z) || r.y >= (1ull << r.z) || r.bytes > maxRec || saved.size() >= kMaxSaved) {
+                bad = true;
+                break;
             }
+            saved.push_back({r.z, r.x, r.y, r.bytes});
+            savedBytes += r.bytes;
+        }
         if (bad || got < kPiece)
             break;
     }
@@ -942,12 +1092,11 @@ void TileMap::loadIndex(void)
     saved.clear();
     savedBytes = 0;
     // no list yet (the first start of this version, or a new card): the slow walk, once, then the list is written
-    const uint32_t blk = block();
     if (onCard()) { // /hoptics/tiles/<z>/<x>/<y>.hmt: one job per folder
         std::vector<unsigned> zs, xs;
         listCard("/hoptics/tiles", [&](const char *n, bool dir, uint32_t) {
-            if (dir && atoi(n) <= 31)
-                zs.push_back((unsigned)atoi(n));
+            if (dir && strtoul(n, nullptr, 10) <= 31)
+                zs.push_back((unsigned)strtoul(n, nullptr, 10));
         });
         for (unsigned z : zs) {
             char zp[32];
@@ -963,7 +1112,8 @@ void TileMap::loadIndex(void)
                 listCard(xp, [&](const char *n, bool dir, uint32_t size) {
                     unsigned y;
                     char ext[8];
-                    if (!dir && sscanf(n, "%u.%7s", &y, ext) == 2 && !strcmp(ext, "hmt")) {
+                    if (!dir && sscanf(n, "%u.%7s", &y, ext) == 2 && !strcmp(ext, "hmt") && saved.size() < kMaxSaved &&
+                        x < (1ull << z) && y < (1ull << z) && size <= maxRec) { // the same checks as the list's
                         const uint32_t bytes = (size + blk - 1) / blk * blk;
                         saved.push_back({(uint8_t)z, x, y, bytes});
                         savedBytes += bytes;
@@ -978,7 +1128,8 @@ void TileMap::loadIndex(void)
         for (File f = root.openNextFile(); f; f = root.openNextFile()) {
             const char *p = strstr(f.path(), "hmap/");
             unsigned z, x, y;
-            if (!p || sscanf(p, "hmap/%u/%u_%u.hmt", &z, &x, &y) != 3 || z > 31)
+            if (!p || sscanf(p, "hmap/%u/%u_%u.hmt", &z, &x, &y) != 3 || z > 31 || x >= (1ull << z) || y >= (1ull << z) ||
+                f.size() > maxRec || saved.size() >= kMaxSaved)
                 continue;
             uint32_t bytes = ((uint32_t)f.size() + blk - 1) / blk * blk;
             saved.push_back({(uint8_t)z, x, y, bytes});
@@ -1183,7 +1334,7 @@ void TileMap::wipeSaved(void)
 // ---- PC harness: plain files under hostRoot, a pretend 3.4 MB flash with 600 KB of node files on it
 namespace
 {
-size_t fsFreeHost(uint32_t savedBytes)
+size_t fsFreeHost(uint64_t savedBytes)
 {
     if (!hostAgent.empty()) { // a real disk (the Zero's SD card): its free space, less 256 MB kept for the system
         struct statvfs v;
@@ -1193,8 +1344,8 @@ size_t fsFreeHost(uint32_t savedBytes)
         }
         return 0;
     }
-    const size_t total = 3456 * 1024, other = 600 * 1024;
-    return total > other + savedBytes ? total - other - savedBytes : 0;
+    const uint64_t total = 3456 * 1024, other = 600 * 1024;
+    return total > other + savedBytes ? (size_t)(total - other - savedBytes) : 0;
 }
 bool onCard(void) { return false; }
 uint64_t capBytes(void) { return HOPTICS_MAP_CACHE_KB * 1024ull; }
@@ -1204,6 +1355,12 @@ bool packTile(uint8_t, uint32_t, uint32_t, Blob &) { return false; }
 } // namespace
 
 void TileMap::flushIndex(bool) { indexDirty = false; }
+
+namespace
+{
+std::mutex hostFiles; // the saved tiles, shared by two views (TileMap::second()): one reads or writes at a time
+std::mutex hostNet;   // and one download at a time, over both
+} // namespace
 
 void TileMap::loadIndex(void)
 {
@@ -1216,18 +1373,23 @@ void TileMap::loadIndex(void)
     while (dirent *d = readdir(root)) {
         if (d->d_name[0] == '.')
             continue;
-        int z = atoi(d->d_name);
+        char *end = nullptr;
+        const unsigned long zl = strtoul(d->d_name, &end, 10);
+        if (!end || *end || end == d->d_name || zl > 31) // a zoom folder is a number 0..31 (same checks as the card's)
+            continue;
+        const unsigned z = (unsigned)zl;
         std::string dir = hostRoot + "/" + d->d_name;
         DIR *zd = opendir(dir.c_str());
         if (!zd)
             continue;
         dirMade |= 1u << z;
+        const uint64_t maxRec = ((uint64_t)kMaxTileBytes + sizeof(SavedHeader) + kBlock - 1) / kBlock * kBlock;
         while (dirent *f = readdir(zd)) {
             unsigned x, y;
-            if (sscanf(f->d_name, "%u_%u.hmt", &x, &y) != 2)
+            if (sscanf(f->d_name, "%u_%u.hmt", &x, &y) != 2 || x >= (1ull << z) || y >= (1ull << z) || saved.size() >= kMaxSaved)
                 continue;
             struct stat st;
-            if (::stat((dir + "/" + f->d_name).c_str(), &st) != 0)
+            if (::stat((dir + "/" + f->d_name).c_str(), &st) != 0 || st.st_size < 0 || (uint64_t)st.st_size > maxRec)
                 continue;
             uint32_t bytes = ((uint32_t)st.st_size + kBlock - 1) / kBlock * kBlock;
             saved.push_back({(uint8_t)z, x, y, bytes});
@@ -1241,12 +1403,11 @@ void TileMap::loadIndex(void)
 
 bool TileMap::readSaved(uint8_t z, uint32_t x, uint32_t y, Blob &out, uint32_t &fetched, uint32_t &maxAge, char *etag)
 {
+    std::lock_guard<std::mutex> lk(hostFiles);
     auto it = std::find_if(saved.begin(), saved.end(), [&](const Saved &s) { return s.z == z && s.x == x && s.y == y; });
-    if (it == saved.end())
-        return false;
     char path[256];
     tilePath(path, sizeof(path), z, x, y);
-    FILE *f = fopen(path, "rb");
+    FILE *f = fopen(path, "rb"); // not in this view's list: the other view may have saved it since
     if (!f)
         return false;
     fseek(f, 0, SEEK_END);
@@ -1264,6 +1425,11 @@ bool TileMap::readSaved(uint8_t z, uint32_t x, uint32_t y, Blob &out, uint32_t &
     maxAge = h.maxAge;
     h.etag[sizeof(h.etag) - 1] = 0;
     strcpy(etag, h.etag);
+    if (it == saved.end() && saved.size() < kMaxSaved) {
+        const uint32_t bytes = (h.pngLen + (uint32_t)sizeof(SavedHeader) + kBlock - 1) / kBlock * kBlock;
+        saved.push_back({z, x, y, bytes});
+        savedBytes += bytes;
+    }
     return true;
 }
 
@@ -1287,6 +1453,7 @@ bool TileMap::save(uint8_t z, uint32_t x, uint32_t y, const uint8_t *pngData, si
     h.pngLen = (uint32_t)pngLen;
     if (etag && strlen(etag) < sizeof(h.etag))
         strcpy(h.etag, etag);
+    std::lock_guard<std::mutex> files(hostFiles);
     char path[256];
     tilePath(path, sizeof(path), z, x, y);
     FILE *f = fopen(path, "wb");
@@ -1308,6 +1475,7 @@ bool TileMap::save(uint8_t z, uint32_t x, uint32_t y, const uint8_t *pngData, si
 
 void TileMap::touchSaved(uint8_t z, uint32_t x, uint32_t y, uint32_t maxAge, const char *etag)
 {
+    std::lock_guard<std::mutex> files(hostFiles);
     char path[256];
     tilePath(path, sizeof(path), z, x, y);
     FILE *f = fopen(path, "r+b");
@@ -1372,7 +1540,7 @@ bool TileMap::makeRoom(uint32_t bytes)
 #else
         const uint64_t free = fsFreeHost(savedBytes);
 #endif
-        if ((uint64_t)savedBytes + bytes <= cap && free >= bytes + reserve)
+        if (savedBytes + bytes <= cap && free >= bytes + reserve && saved.size() < kMaxSaved)
             return true;
         if (saved.empty())
             return false;
@@ -1585,7 +1753,12 @@ int TileMap::fetch(uint8_t z, uint32_t x, uint32_t y, const char *etag, Blob &ou
     snprintf(path, sizeof(path), "%s/%u/%u/%u.png", hostSource.c_str(), (unsigned)z, (unsigned)x, (unsigned)y);
     FILE *f = fopen(path, "rb");
     if (!f)
-        return hostAgent.empty() ? 404 : curlFetch(z, x, y, etag, out, newEtag, maxAge);
+    {
+        if (hostAgent.empty())
+            return 404;
+        std::lock_guard<std::mutex> one(hostNet);
+        return curlFetch(z, x, y, etag, out, newEtag, maxAge);
+    }
     char tag[48];
     snprintf(tag, sizeof(tag), "\"%u-%u-%u\"", (unsigned)z, (unsigned)x, (unsigned)y);
     maxAge = 7 * 24 * 3600;

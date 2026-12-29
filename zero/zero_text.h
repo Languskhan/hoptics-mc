@@ -22,4 +22,6 @@ bool writeRequest(const std::string &path, const char *word);
 // the TV switch's choice (/run/hoptics-tv/owner, written by the root helper): true only for exactly "desktop", with
 // or without a newline. Missing, a link, or anything else: false (Hoptics has the TV)
 bool tvDesktop(const char *path);
+// the TV switch handed the TV to Hoptics (ctrl+D): it opens the TV even if its settings have no --hdmi
+bool tvHoptics(const char *path);
 } // namespace hz

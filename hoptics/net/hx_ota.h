@@ -16,7 +16,9 @@ bool trial();
 void confirm();
 // a start-up error on a build on trial: goes back to the previous build after a pause
 void bootFailed();
-// which app slot is running: "ota_0", "ota_1" or "factory"
+// installed through bmorcelli's Launcher: updates come from Launcher, never from the web page
+bool underLauncher();
+// which app slot is running: "ota_0", "ota_1" or "factory", or "Launcher" (the web page looks for that name)
 const char *slot();
 const char *boardId(); // this build's board (its HXBOARD tag): which builds "Check for updates" looks at
 // the SHA-256 the image tool appended to the running build (esp_partition_get_sha256), as 64 hex digits: the same

@@ -12,6 +12,7 @@ which board and version you used.
 | --- | --- | --- |
 | Anyone in radio range | any LoRa packet: adverts, channel and direct messages, paths | no |
 | The live feed (a CoreScope server, or anyone between it and the radio) | packets and JSON | no |
+| Replies to Reach's lookups (a CoreScope server the owner set) | JSON | no |
 | Anyone on the same Wi-Fi | HTTP requests to the web page, sniffed traffic | no, until signed in with the PIN |
 | Any website the owner visits | requests from the owner's browser to the radio's address | no |
 | A signed-in browser | everything the page can do | yes, except installing firmware |
@@ -56,14 +57,22 @@ which board and version you used.
 
 ## Known limits
 
-- The web page is plain HTTP: anyone on the same Wi-Fi can read the PIN as it's sent, and a session cookie
-  after it (issue #5; an HTTPS mode is being worked on). Use it only on a network you trust.
+- The web page is HTTPS only (issue #5): the PIN, the session cookie and backups are encrypted on the Wi-Fi. Port 80
+  only sends a browser on to `https://` at the node's own name, and if TLS can't start the page stays off rather than
+  running unencrypted. The session cookie is `HttpOnly`, `SameSite=Strict` and `Secure`. The certificate is one the
+  radio makes for itself (a P-256 key, made on first use), so a browser warns the first time and can't tell your node
+  from another one on its own: check that the SHA-256 the browser shows starts the same as the one on the radio's
+  Web screen, or download the node's certificate and trust it once.
+- The live feed's region filter goes by the server's own observer list, so it is a convenience, not a guarantee: a
+  server can put any observer in any region. A list that is cut off, too big or unreadable lets nothing through.
 - Packets from the live feed that only the web page receives (straight from the feed server to the browser) are
-  marked "unverified": the page can't check signatures without HTTPS.
+  checked in the browser (Ed25519): a forged one is dropped, and one the browser can't check (no Ed25519 there) is
+  marked "unverified".
 - Firmware images aren't signed: the tap on the screen is what stops an unwanted update.
 
 ## Checks on every pull request
 
-cppcheck; the parsers under ASan/UBSan (`harness/parse`, `harness/feed`); the same parsers fuzzed with libFuzzer
-(`harness/fuzz/run.sh`); the web page's crypto against Node's (`harness/web`). New code that reads outside input
+cppcheck; the parsers under ASan/UBSan (`harness/parse`, `harness/feed`, `harness/nmea`); the same parsers fuzzed with libFuzzer
+(`harness/fuzz/run.sh`), which covers what a browser sends the web server (paths, %-escapes, JSON fields) including
+hostile input; session expiry (`harness/parse`); the web page's crypto against Node's (`harness/web`). New code that reads outside input
 gets a test there, including the hostile cases.

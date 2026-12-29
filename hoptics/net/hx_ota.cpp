@@ -110,8 +110,18 @@ void scan(Upload &u, const uint8_t *d, size_t n)
 }
 } // namespace
 
+// bmorcelli's Launcher sits in a "test" app slot, which no Hoptics or MeshCore partition table has. Every other app slot
+// there belongs to some other firmware, so the "next" slot must never be written, erased or started from here
+bool underLauncher()
+{
+    static const bool is = esp_partition_find_first(ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_APP_TEST, nullptr) != nullptr;
+    return is;
+}
+
 const char *slot()
 {
+    if (underLauncher())
+        return "Launcher";
     const esp_partition_t *run = esp_ota_get_running_partition();
     if (!run)
         return "?";
@@ -139,6 +149,8 @@ bool appHash(char out[65])
 
 void bootCheck()
 {
+    if (underLauncher())
+        return; // the first slot may be another firmware
     const esp_partition_t *run = esp_ota_get_running_partition();
     const esp_partition_t *first = esp_partition_find_first(ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_APP_OTA_0, nullptr);
     if (!run || !first || run->subtype != ESP_PARTITION_SUBTYPE_APP_OTA_1)
@@ -181,6 +193,8 @@ bool begin(Upload &u, size_t total, const char *&err)
 {
     abort(u);
     u = Upload();
+    if (underLauncher())
+        return err = "Hoptics was installed with Launcher: update it from Launcher's menu", false;
     const esp_partition_t *part = esp_ota_get_next_update_partition(nullptr);
     if (!part)
         return err = "This board has no second app slot for updates", false;
@@ -309,6 +323,7 @@ void decline()
 
 namespace hxota
 {
+bool underLauncher() { return false; }
 void bootCheck() {}
 bool trial() { return false; }
 void confirm() {}

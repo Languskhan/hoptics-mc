@@ -3,6 +3,7 @@
 // and forwards MeshCore's events (messages, ACKs, every packet heard or sent) to the screens. MIT licence.
 #pragma once
 
+#include "hx_sitecheck.h"
 #include "hx_sound.h"
 #include <Arduino.h>
 #include <vector>
@@ -14,8 +15,13 @@
 
 #include <helpers/ui/AbstractUITask.h>   // MeshCore 1.19 moved these out of companion_radio
 #include <helpers/CompanionNodePrefs.h>
+#include <esp_random.h>
 #include "hx_hal.h"
 #include "hx_ui.h"
+#include "hx_reachnet.h"
+#ifdef HOPTICS_CITY
+#include "hx_city.h"
+#endif
 
 class UITask : public AbstractUITask, public hx::Model
 {
@@ -50,10 +56,16 @@ class UITask : public AbstractUITask, public hx::Model
     bool gpsFix(int32_t &lat, int32_t &lon) const override;
     int gpsSatellites(bool &on, bool &fix) const override;
     bool gpsCanSleep() const override;
+#ifdef HOPTICS_CITY
+    const char *cityName() const override { return citySteady.shown(); }
+    bool cityInfo(char *out, size_t n) const override;
+#endif
     hx::Radio radio() const override;
     hx::Stats stats() const override;
     size_t contactCount() const override;
     bool contactAt(size_t i, hx::Contact &out) const override;
+    bool contactSaved(const uint8_t key[6]) const override;
+    bool addContact(const uint8_t key[6]) override;
     bool findContact(const uint8_t key[6], hx::Contact &out) const override;
     size_t channelCount() const override;
     bool channelAt(size_t i, hx::Channel &out) const override;
@@ -92,7 +104,10 @@ class UITask : public AbstractUITask, public hx::Model
     bool feedSupported() const override { return true; }
     hx::FeedStatus feed() const override;
     void setFeed(bool on) override;
-    bool setFeedServer(const char *url) override;
+    bool setFeedServer(const char *url) override; // "" removes it and turns the feed off
+    bool setFeedRegion(const char *r) override;   // only these regions' observers; "" for all
+    void feedRegion(char *r, size_t n) const;     // the saved ones
+    void feedServer(char *url, size_t n) const;   // the saved server, "" when none is set
     bool webSupported() const override { return true; }
     hx::WebStatus web() const override;
     void setWeb(bool on) override;
@@ -100,10 +115,21 @@ class UITask : public AbstractUITask, public hx::Model
     void updateAnswer(bool install) override;
     bool channelWebKey(size_t i, char out[33]) const override;
     int joinHashChannel(const char *name) override;
+    int addPrivateChannel(const char *name, const uint8_t key[16]) override;
+    bool removeChannel(uint8_t index) override;
+    bool channelPrint(uint8_t index, uint8_t out[4]) const override;
+    bool channelTeamCode(uint8_t index, char out[34]) const override;
+    void randomBytes(uint8_t *out, size_t n) override { esp_fill_random(out, n); }
+#ifdef HOPTICS_CHASQUI_FULL
+    int chasquiLevel() const override { return 2; } // markers and the map too
+#else
+    int chasquiLevel() const override { return 1; }
+#endif
     void webExtras(std::string &out, uint32_t histHave) const override;
     int noiseHistory(int16_t *out, int max) const override;
     bool siteGainStep(int16_t &boosted, int16_t &saving) override;
     int siteScan(float start, float step, int16_t *out, int max) override;
+    bool siteAmpTest(int16_t &off, int16_t &on, float &gainDb, float &nfDb) override;
     bool saveData(const char *name, const std::string &data) override;
     bool loadData(const char *name, std::string &out) const override;
     int uiPref(const char *key, int def) const override;
@@ -123,13 +149,35 @@ class UITask : public AbstractUITask, public hx::Model
     // packet log hooks (patched MeshCore, see patches/meshcore.patch)
     void rxLog(float snr, float rssi, const uint8_t *raw, int len);
     void txLog(const uint8_t *raw, int len);
+    bool sendTrace(const uint8_t *codes, int n) override;
+    Trace trace() const override;
+#ifndef HOPTICS_LITE
+    bool reachSupported() const override { return true; }
+    bool reachPacket(const uint8_t hash[8]) override;
+    bool reachLinks() override;
+    const hxr::Result *reach() const override { return asker ? &asker->res : nullptr; }
+    void reachDrop() override;
+#endif
 
   private:
     NodePrefs *prefs = nullptr;
     SensorManager *sensors = nullptr;
     hx::App *app = nullptr;
+    // the trace that is out: matched by its two random numbers and its route (Mesh.cpp, PAYLOAD_TYPE_TRACE)
+    Trace trc;
+    hxreachnet::Asker *asker = nullptr; // Reach's questions to the server, made with the first (about 9 KB, in PSRAM)
+    uint32_t trcTag = 0, trcAuth = 0, trcAt = 0;
+    void traceBack(const uint8_t *raw, int len, float snr);
     bool ready = false;
     uint32_t contactsVer = 1;
+    // nodes heard on the radio (signed adverts, checked by MeshCore) that it didn't add under the auto-add settings:
+    // Nodes lists them after the contacts, with Add contact, as the Zero does. Kept in order, newest last; the oldest
+    // goes when it's full. A node saved since (by this screen, a later advert or the phone app) is dropped
+    static constexpr int MAX_HEARD = 8;
+    mutable ContactInfo heard[MAX_HEARD];
+    mutable int nHeard = 0, heardAt = -1; // heardAt: MeshCore's contact count when the list was last checked
+    void heardDrop(int i) const;
+    void heardPrune() const;
     struct Pending {
         uint32_t ack = 0, deadline = 0;
     } pending[8];
@@ -159,6 +207,22 @@ class UITask : public AbstractUITask, public hx::Model
     bool gpsAsleep = false; // the power schedule has it off
     uint32_t gpsSince = 0, gpsFixAt = 0;
     void gpsSchedule(LocationProvider *lp, uint32_t ms);
+#ifdef HOPTICS_CITY
+    // the city locator: /cities.bin on the card is read into PSRAM a piece per loop pass (the card shares its bus
+    // with the radio on some boards, so one long read would stall it), at the first GPS fix after a start; then the
+    // fix is looked up every 10 s. Nothing is sent and nothing goes in the log: the position stays on the node
+    enum class City : uint8_t { Waiting, NoCard, NoFile, Loading, Ready, Bad, TooBig, NoMemory };
+    City cityState = City::Waiting;
+    uint8_t *cityBuf = nullptr;
+    void *cityFile = nullptr; // FatFS FIL, while loading
+    size_t cityLen = 0, cityGot = 0;
+    int64_t cityBadSize = -1; // the size of the file refused: a different file is looked at again
+    uint32_t cityNext = 0;
+    hxcity::Steady citySteady;
+    void cityTick(uint32_t ms);
+    void cityLoadStep(void);
+    void cityLoadEnd(City result);
+#endif
     // live feed. Recent packets by hash: what the radio heard itself, what the feed showed, what we sent and which
     // observers heard it (to say "heard by 3 observers")
     struct Seen {
@@ -196,6 +260,11 @@ private:
     int32_t rssiSum = 0;
     uint16_t rssiCount = 0;
     void histTick(uint32_t ms);
+    // the site check's own noise floor (hx_sitecheck.h): a reading a second while the radio listens, the median of each
+    // 5 minutes goes in the history; and the 24-hour watch of 860-960 MHz after a check, a few points a minute
+    hxsite::NoiseSampler noiseSamp;
+    uint32_t noiseSampAt = 0, watchAt = 0;
+    void siteTick(uint32_t ms);
     struct LoadNow {
         uint32_t loop = 0, longest = 0, ui = 0, lvgl = 0, feed = 0;
     } loadNow;

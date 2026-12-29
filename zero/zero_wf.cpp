@@ -73,6 +73,9 @@ void Waterfall::line(const float *db, int n, float floor, uint32_t mark)
         for (int x = 0; x < tw; x++)
             row[x] = row[w - 1 - x] = markC;
     }
-    lv_obj_invalidate(canvas);
+    if (!minMs || lv_tick_elaps(drawnAt) >= minMs) {
+        drawnAt = lv_tick_get();
+        lv_obj_invalidate(canvas);
+    }
 }
 } // namespace hz

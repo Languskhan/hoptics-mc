@@ -1,0 +1,21 @@
+#!/bin/sh
+# Hoptics Zero's package, before its files are removed (MIT licence). An update changes nothing here: the running
+# programs carry on until the new ones are in place.
+set -e
+case "$1" in remove|deconfigure) ;; *) exit 0 ;; esac
+LIB=/usr/lib/hoptics-zero
+ETC=/etc/hoptics-zero
+if [ -d /run/systemd/system ]; then
+  systemctl stop hoptics-zero.service hoptics-radio.service hoptics-update.path hoptics-tv.path 2>/dev/null || true
+  systemctl stop hoptics-tv.service 2>/dev/null || true
+fi
+systemctl disable hoptics-zero.service hoptics-radio.service hoptics-update.path hoptics-tv.path >/dev/null 2>&1 || true
+rm -f "$ETC/package-units"
+OWNER=$(head -c 32 "$ETC/launcher-user" 2>/dev/null | tr -cd 'a-z0-9_-')
+if [ -n "$OWNER" ] && [ "$OWNER" != root ] && id "$OWNER" >/dev/null 2>&1; then
+  home=$(getent passwd "$OWNER" | cut -d: -f6)
+  [ -z "$home" ] || runuser -u "$OWNER" -- env HOME="$home" sh "$LIB/hoptics-open.sh" --unlink-ground0 || true
+fi
+# a TV mode set with hoptics-tv-mode comes out of the boot line (one set by hand stays)
+if [ -f "$ETC/tv-mode" ]; then sh "$LIB/hoptics-tv-mode.sh" auto || true; fi
+exit 0

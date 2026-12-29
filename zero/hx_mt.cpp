@@ -1,6 +1,7 @@
 // Hoptics Zero: Meshtastic client API. Field numbers from meshtastic/protobufs (mesh.proto, portnums.proto).
 // MIT licence, see LICENSE.
 #include "hx_mt.h"
+#include "hx_tcp.h"
 #include <cmath>
 #include "hx_link.h"
 #include <cerrno>
@@ -337,7 +338,9 @@ void MtLink::close()
         fprintf(stderr, "[zero] %s: link closed (%s)\n", name_.c_str(), strerror(errno));
     if (fd >= 0)
         ::close(fd);
-    fd = -1;
+    if (cfd >= 0)
+        ::close(cfd);
+    fd = cfd = -1;
     in.clear();
     out.clear();
     if (was && ev.state)
@@ -376,41 +379,22 @@ bool MtLink::open()
         const size_t col = t.rfind(':');
         const std::string host = col == std::string::npos ? t : t.substr(0, col);
         const std::string port = col == std::string::npos ? "4403" : t.substr(col + 1);
-        addrinfo hints{}, *res = nullptr;
-        hints.ai_family = AF_UNSPEC;
-        hints.ai_socktype = SOCK_STREAM;
-        hints.ai_flags = AI_NUMERICHOST | AI_NUMERICSERV;
-        if (getaddrinfo(host.c_str(), port.c_str(), &hints, &res) != 0 || !res)
-            return false;
-        int f = -1;
-        for (addrinfo *a = res; a && f < 0; a = a->ai_next) {
-            f = socket(a->ai_family, a->ai_socktype | SOCK_CLOEXEC, a->ai_protocol);
-            if (f < 0)
-                continue;
-            timeval tv{2, 0};
-            setsockopt(f, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
-            if (connect(f, a->ai_addr, a->ai_addrlen) != 0) {
-                ::close(f);
-                f = -1;
-            }
-        }
-        freeaddrinfo(res);
-        if (f < 0)
-            return false;
-        int one = 1;
-        setsockopt(f, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
-        fcntl(f, F_SETFL, fcntl(f, F_GETFL, 0) | O_NONBLOCK);
-        fd = f;
-        serial = false;
+        cfd = tcpStart(host, port); // poll() finishes it
+        return false;
     } else {
         return false;
     }
+    hello();
+    return true;
+}
+
+void MtLink::hello()
+{
     if (serial) { // wake a sleeping radio: a run of START2 bytes, as the Meshtastic clients do
         std::vector<uint8_t> wake(32, 0xC3);
         out.insert(out.end(), wake.begin(), wake.end());
     }
     sendToRadio(mtWantConfig((uint32_t)time(nullptr) | 1));
-    return true;
 }
 
 bool MtLink::sendToRadio(const std::vector<uint8_t> &pb)
@@ -493,11 +477,26 @@ void MtLink::onFromRadio(const uint8_t *p, size_t n)
 void MtLink::poll(uint32_t ms)
 {
     if (fd < 0) {
-        if ((int32_t)(ms - retryAt) < 0)
-            return;
-        retryAt = ms + 5000;
-        if (!open())
-            return;
+        if (cfd >= 0) { // a connection on its way
+            const int r = tcpReady(cfd);
+            if (r == 0 && (int32_t)(ms - cUntil) < 0)
+                return;
+            if (r > 0)
+                fd = cfd, serial = false;
+            else
+                ::close(cfd);
+            cfd = -1;
+            retryAt = ms + 5000;
+            if (r <= 0)
+                return;
+            hello();
+        } else {
+            if ((int32_t)(ms - retryAt) < 0)
+                return;
+            retryAt = ms + 5000, cUntil = ms + kTcpWaitMs;
+            if (!open())
+                return;
+        }
         beatAt = ms + 60000;
         openErr = 0;
         fprintf(stderr, "[zero] %s: connected to %s, asking for its node list\n", name_.c_str(), target_.c_str());
@@ -515,7 +514,7 @@ void MtLink::poll(uint32_t ms)
             feed(b, (size_t)n);
             continue;
         }
-        if ((n == 0 && !serial) || (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)) {
+        if (n == 0 || (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)) {
             close();
             return;
         }

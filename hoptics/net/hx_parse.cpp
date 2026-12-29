@@ -1,5 +1,6 @@
 // Hoptics-MC text helpers (see hx_parse.h). MIT licence.
 #include "hx_parse.h"
+#include "hx_region.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -188,6 +189,14 @@ long integer(const Value &v, long lo, long hi, long def)
     if (!(d >= (double)lo && d <= (double)hi)) // NaN, infinity and anything out of range: def (never cast blind)
         return def;
     return (long)d;
+}
+
+uint32_t u32(const Value &v, uint32_t def)
+{
+    const double d = number(v, NAN);
+    if (!(d >= 0.0 && d <= 4294967295.0)) // limits in double: exact, and the same on every platform
+        return def;
+    return (uint32_t)d;
 }
 
 bool localHost(const char *host)
@@ -384,7 +393,7 @@ bool whole(const Value &v, long lo, long hi, long &out)
 bool settingsBody(const char *p, const char *end, Settings &out)
 {
     out = Settings();
-    bool bad = false, seenName = false, seenRadio = false, seenHash = false;
+    bool bad = false, seenName = false, seenRadio = false, seenHash = false, seenFeed = false;
     const bool parsed = object(p, end, [&](const Value &k, const Value &v) {
         if (bad)
             return;
@@ -446,10 +455,68 @@ bool settingsBody(const char *p, const char *end, Settings &out)
             }
             seenHash = true;
             out.hash = (int8_t)n;
+        } else if (is(k, "feed")) {
+            if (seenFeed || v.kind != 'b') {
+                bad = true;
+                return;
+            }
+            seenFeed = true;
+            out.feed = *v.p == 't' ? 1 : 0;
+        } else if (is(k, "feedServer")) {
+            // an empty string is a real value here (text() may refuse it), so it is told apart first
+            if (out.hasServer || v.kind != 's' || (v.n && !text(v, out.server, sizeof(out.server)))) {
+                bad = true;
+                return;
+            }
+            out.hasServer = true;
+            for (const char *c = out.server; *c; c++)
+                bad |= (unsigned char)*c <= 0x20 || (unsigned char)*c >= 0x7f || *c == '"' || *c == '\\';
+        } else if (is(k, "feedRegion")) {
+            char typed[64] = "";
+            static_assert(sizeof(out.region) == hxregion::TEXT_MAX, "a region list must fit");
+            if (out.hasRegion || v.kind != 's' || (v.n && !text(v, typed, sizeof(typed))) || !hxregion::clean(typed, out.region)) {
+                bad = true;
+                return;
+            }
+            out.hasRegion = true;
         }
     });
-    if (!parsed || bad || (!out.hasName && !out.hasRadio && out.hash < 0)) {
+    if ((out.hasServer || out.hasRegion) && (out.hasName || out.hasRadio || out.hash >= 0))
+        bad = true;
+    if (!parsed || bad || (!out.hasName && !out.hasRadio && !out.hasServer && !out.hasRegion && out.hash < 0 && out.feed < 0)) {
         out = Settings();
+        return false;
+    }
+    return true;
+}
+
+bool chqBody(const char *p, const char *end, uint8_t &op, int &num, char *text, size_t n)
+{
+    char o[8] = "";
+    int seenOp = 0, seenN = 0, seenS = 0;
+    bool bad = false;
+    op = CHQ_NONE, num = 0;
+    if (n)
+        text[0] = 0;
+    const bool parsed = object(p, end, [&](const Value &k, const Value &v) {
+        if (is(k, "op"))
+            bad |= seenOp++ || !hxparse::text(v, o, sizeof(o));
+        else if (is(k, "n")) {
+            const double d = number(v, NAN);
+            const long x = v.kind == 'n' && d == floor(d) ? integer(v, 0, 15, -1) : -1;
+            bad |= seenN++ || x < 0;
+            num = (int)(x < 0 ? 0 : x);
+        } else if (is(k, "s"))
+            bad |= seenS++ || !n || !hxparse::text(v, text, n);
+    });
+    static const char *const names[] = {"", "status", "help", "pos", "quick", "answer", "mark", "unmark", "beacon", "auto", "repeat"};
+    for (uint8_t i = 1; i < sizeof(names) / sizeof(names[0]) && !bad; i++)
+        if (!strcmp(o, names[i]))
+            op = i;
+    if (!parsed || bad || op == CHQ_NONE) {
+        op = CHQ_NONE, num = 0;
+        if (n)
+            text[0] = 0;
         return false;
     }
     return true;
@@ -471,6 +538,51 @@ bool advertBody(const char *p, const char *end, bool &flood)
     });
     if (!parsed || bad || seen != 1) {
         flood = false;
+        return false;
+    }
+    return true;
+}
+
+bool reachBody(const char *p, const char *end, char *kind, size_t kn, char *arg, size_t an, int &days)
+{
+    int k1 = 0, a1 = 0, d1 = 0;
+    bool bad = false;
+    days = 0;
+    kind[0] = arg[0] = 0;
+    const bool parsed = object(p, end, [&](const Value &k, const Value &v) {
+        if (is(k, "k"))
+            bad = bad || k1++ || !text(v, kind, kn);
+        else if (is(k, "a"))
+            bad = bad || a1++ || !text(v, arg, an);
+        else if (is(k, "d")) {
+            const long d = integer(v, 0, 7, -1);
+            bad = bad || d1++ || d < 0;
+            days = d < 0 ? 0 : (int)d;
+        }
+    });
+    if (!parsed || bad || k1 != 1 || a1 != 1) {
+        kind[0] = arg[0] = 0;
+        days = 0;
+        return false;
+    }
+    return true;
+}
+
+bool traceBody(const char *p, const char *end, uint8_t codes[16], int &n)
+{
+    int seen = 0;
+    bool bad = false;
+    n = 0;
+    const bool parsed = object(p, end, [&](const Value &k, const Value &v) {
+        if (!is(k, "p"))
+            return;
+        if (seen++ || v.kind != 's' || !v.n || v.n > 32 || v.n % 2 || !hex(v, codes, v.n / 2))
+            bad = true;
+        else
+            n = (int)(v.n / 2);
+    });
+    if (!parsed || bad || seen != 1) {
+        n = 0;
         return false;
     }
     return true;

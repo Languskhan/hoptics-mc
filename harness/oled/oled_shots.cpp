@@ -67,8 +67,9 @@ static Input site(int floor, int boosted, int saving, int band, float peakAt, in
     in.hasGain = true;
     in.gainBoosted = (int16_t)boosted;
     in.gainSaving = (int16_t)saving;
-    in.nScan = SCAN_POINTS;
-    for (int i = 0; i < SCAN_POINTS; i++) {
+    in.nScan = GRID_POINTS;
+    in.sweeps = 20;
+    for (int i = 0; i < GRID_POINTS; i++) {
         const float f = SCAN_START + SCAN_STEP * i;
         in.scan[i] = (int16_t)(band + (peakDb && std::fabs(f - peakAt) < width / 2.0f + 0.01f ? peakDb : 0));
     }
