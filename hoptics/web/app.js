@@ -2271,7 +2271,7 @@ function buildShell() {
     b.onclick = () => UI.go(v); nav.append(b);
   }
   const theme = () => { const day = document.body.classList.contains("day"); $("themeBtn").replaceChildren(svgIcon(day ? "M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z" : "M12 4V2m0 20v-2m8-8h2M2 12h2m13.7-5.7 1.4-1.4M4.9 19.1l1.4-1.4m0-11.4L4.9 4.9m14.2 14.2-1.4-1.4M12 7a5 5 0 1 1 0 10 5 5 0 0 1 0-10z")); };
-  const dayFits = () => HxTheme.current === "hoptics";
+  const dayFits = () => HxTheme.current === "hoptics" || HxTheme.current === "plain";
   if (store("day") === "1" && dayFits()) document.body.classList.add("day");
   theme(); $("themeBtn").classList.toggle("hidden", !dayFits());
   HxTheme.button($("themePick"));
