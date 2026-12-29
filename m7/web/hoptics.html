@@ -180,6 +180,8 @@ background:rgba(30,42,54,.85);color:var(--text);cursor:pointer;opacity:0;transit
 .quote b{color:#7ee8f0;font-weight:600}
 .mention{color:#8ff0f6;background:rgba(63,214,224,.16);border-radius:6px;padding:0 4px;font-weight:600}
 .flash{animation:flash 1.4s ease}@keyframes flash{0%,40%{box-shadow:0 0 0 2px var(--cyan),0 0 24px rgba(63,214,224,.5)}}
+.mbtn{border:0;background:none;color:inherit;cursor:pointer;font-size:16px;line-height:1;padding:2px 8px;margin-left:4px;border-radius:8px}.mbtn:hover,.mbtn:focus-visible{background:rgba(63,214,224,.25);color:var(--text)}
+.msgacts{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}.msgtxt{white-space:pre-wrap;word-break:break-word;margin:10px 0 14px;padding:10px 12px;border-radius:12px;background:var(--hi)}
 .replybar{display:flex;align-items:center;gap:10px;margin-top:10px;padding:7px 8px 7px 12px;border-radius:12px;border-left:3px solid var(--cyan);background:rgba(63,214,224,.09)}
 .replybar .q{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dim);font-size:13px}
 #chatlog{padding:4px 44px!important}
@@ -527,7 +529,8 @@ background:rgba(30,42,54,.85);color:var(--text);cursor:pointer;opacity:0;transit
     <div id="chatat" class="glass" hidden style="margin-top:8px;padding:6px;border-radius:12px;display:flex;flex-wrap:wrap;gap:6px"></div>
     <div class="replybar admin-only" id="chatreply" hidden><span>↩ Replying to <b id="rpname"></b></span><span class="q" id="rpq"></span><button class="b" id="rpx" title="Cancel reply" style="padding:4px 10px">✕</button></div>
     <div class="row admin-only" style="margin-top:10px"><input id="chatin" maxlength="140" placeholder="Message as this node. Type @ to mention someone" style="flex:1"><span class="dim mono" id="chatleft" style="min-width:34px;text-align:right" title="Bytes left">140</span><button class="b p" id="chatsend">Send</button></div>
-    <p class="dim admin-only" style="font-size:12px" id="chatnote">Messages go out under this node's name. Each one is a flood that every repeater resends, so keep it to what's needed.</p></div>
+    <p class="dim admin-only" style="font-size:12px" id="chatnote">Messages go out under this node's name. Each one is a flood that every repeater resends, so keep it to what's needed.</p>
+    <div class="row" id="chblk" hidden style="margin:8px 0 0;font-size:12.5px"></div></div>
   <div class="card glass admin-only"><h3>Direct messages</h3>
     <div id="dmoff"><p class="dim" style="margin-top:0">Gives this node a second identity, a chat contact like a phone running MeshCore. People add it from its advert and message it; you read and reply here. The repeater keeps working exactly as before. Off by default.</p>
       <div class="row"><input id="dmnm" maxlength="31" placeholder="Chat name, e.g. Bluffs M7 chat" style="flex:1"><button class="b p" id="dmon1">Turn on</button></div></div>
@@ -1977,17 +1980,17 @@ async function pollChat(){try{for(let n=0;n<6;n++){const j=await api("/api/hx?k=
     const up=Date.now()/1000-j.now;
     for(const g of j.g){const d=decode(unhex(g[5]));if(!d.msg)continue;const key=d.msg.ch+"|"+d.msg.t+"|"+d.msg.from+"|"+d.msg.text;
       const m=S.chat.get(key);if(m){if(!g[2]){m.copies++;m.snr=m.snr==null?g[3]/4:Math.max(m.snr,g[3]/4);m.far=Math.max(m.far||0,g[4])}}
-      else{if(S.gseq&&!g[2])safe(()=>chatEvent(d.msg,g[4]));safe(()=>tmFeed(d.msg,g,!!S.gseq&&j.now-g[1]<180));S.chat.set(key,{ch:d.msg.ch,t:d.msg.t||Math.floor(up+g[1]),from:d.msg.from,text:d.msg.text,tx:!!g[2],snr:g[2]?null:g[3]/4,hops:g[4],far:g[2]?0:g[4],copies:g[2]?0:1})}}
+      else{if(S.gseq&&!g[2]&&!isBlocked(CHB,d.msg.from))safe(()=>chatEvent(d.msg,g[4]));safe(()=>tmFeed(d.msg,g,!!S.gseq&&j.now-g[1]<180));S.chat.set(key,{ch:d.msg.ch,t:d.msg.t||Math.floor(up+g[1]),from:d.msg.from,text:d.msg.text,tx:!!g[2],snr:g[2]?null:g[3]/4,hops:g[4],far:g[2]?0:g[4],copies:g[2]?0:1,raw:g[5],id:msgId(key)})}}
     S.gseq=j.next;if(j.next>=j.seq)break}
   if(S.chat.size>800){const k=[...S.chat.keys()].slice(0,S.chat.size-800);k.forEach(x=>S.chat.delete(x))}}catch(e){}}
 function renderChat(){const sel=$("chsel"),names=chanKeys().map(c=>c.name);
   if(sel.options.length!==names.length){const cur=sel.value;sel.innerHTML=names.map(n=>`<option>${esc(n)}</option>`).join("");if(names.includes(cur))sel.value=cur}
-  const ch=sel.value,me=S.self?S.self.name:"",msgs=[...S.chat.values()].filter(m=>m.ch===ch).sort((a,b)=>a.t-b.t).slice(-300);
+  const ch=sel.value,me=S.self?S.self.name:"",msgs=[...S.chat.values()].filter(m=>m.ch===ch&&!CHD.has(m.id)&&(m.tx||!isBlocked(CHB,m.from))).sort((a,b)=>a.t-b.t).slice(-300);
   const log=$("chatlog"),atEnd=log.scrollTop+log.clientHeight>=log.scrollHeight-20,sig=ch+"|"+me+"|"+JSON.stringify(msgs);
   if(sig===log.dataset.sig)return;log.dataset.sig=sig;S.chatShown=msgs;
   log.innerHTML=msgs.map((m,i)=>{const mine=m.tx||m.from===me,ping=!mine&&me&&m.text.includes("@["+me+"]");return`<div class="bub ${mine?"me":"them"}${ping?" ping":""}" data-i="${i}">
     ${m.from?`<button class="rbtn admin-only" data-r="${i}" title="Reply to ${esc(m.from)}" aria-label="Reply to ${esc(m.from)}">↩</button>`:""}
-    <div class="meta"><b data-at="${esc(m.from||"")}" title="Mention ${esc(m.from||"")}">${esc(m.from||"?")}</b> · ${new Date(m.t*1000).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})}${m.tx?(m.copies?` · sent · heard ${m.copies} repeat${m.copies===1?"":"s"}, as far as ${m.far} hop${m.far===1?"":"s"}${m.snr!=null?", best "+m.snr.toFixed(1)+" dB":""}`:" · sent · no repeats heard yet"):` · ${hopChain(m.hops)}${m.hops?m.hops+" hop"+(m.hops===1?"":"s"):"direct"}${m.snr!=null?(m.hops?", last hop ":", ")+m.snr.toFixed(1)+" dB":""}${m.copies>1?`, heard ${m.copies}×`:""}`}</div>
+    <div class="meta"><b data-at="${esc(m.from||"")}" title="Mention ${esc(m.from||"")}">${esc(m.from||"?")}</b> · ${new Date(m.t*1000).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})}${m.tx?(m.copies?` · sent · heard ${m.copies} repeat${m.copies===1?"":"s"}, as far as ${m.far} hop${m.far===1?"":"s"}${m.snr!=null?", best "+m.snr.toFixed(1)+" dB":""}`:" · sent · no repeats heard yet"):` · ${hopChain(m.hops)}${m.hops?m.hops+" hop"+(m.hops===1?"":"s"):"direct"}${m.snr!=null?(m.hops?", last hop ":", ")+m.snr.toFixed(1)+" dB":""}${m.copies>1?`, heard ${m.copies}×`:""}`}<button class="mbtn" data-m="${i}" title="Message details and options" aria-label="Message details and options">⋯</button></div>
     ${msgHtml(m.text)}</div>`}).join("")||'<p class="dim">No messages heard on this channel yet.</p>';
   fillRich(log,msgs);if(atEnd)log.scrollTop=1e9}
 // the route a message took, drawn as sender ● repeaters ● this node (up to 8 repeaters shown)
@@ -2020,7 +2023,7 @@ async function sendChat(){const typed=$("chatin").value.replace(/[\r\n]+/g," ").
 $("chatsend").onclick=sendChat;$("chatin").onkeydown=e=>{if(e.key==="Enter"){$("chatat").hidden=true;sendChat()}else if(e.key==="Escape"){if($("chatat").hidden)setReply(null);$("chatat").hidden=true}};
 // @mentions, written the way the MeshCore apps do: @[Name]
 function chatPeople(){const ch=$("chsel").value,me=S.self?S.self.name:"",cut=Date.now()/1000-86400,seen=new Map();
-  for(const m of S.chat.values())if(m.ch===ch&&m.from&&m.from!==me&&!m.tx&&m.t>cut)seen.set(m.from,Math.max(seen.get(m.from)||0,m.t));
+  for(const m of S.chat.values())if(m.ch===ch&&m.from&&m.from!==me&&!m.tx&&m.t>cut&&!isBlocked(CHB,m.from))seen.set(m.from,Math.max(seen.get(m.from)||0,m.t));
   return[...seen.entries()].sort((a,b)=>b[1]-a[1]).map(x=>x[0])}
 function insertAt(name,replaceTail){const i=$("chatin");let v=i.value;if(replaceTail)v=v.replace(/@[^\s@\[]*$/,"");
   i.value=(v&&!/\s$/.test(v)?v+" ":v)+"@["+name+"] ";$("chatat").hidden=true;chatLeft();i.focus()}
@@ -2030,23 +2033,99 @@ $("chatin").oninput=()=>{chatLeft();const m=$("chatin").value.match(/@([^\s@\[]*
 $("chatat").onclick=e=>{const b=e.target.closest("[data-at]");if(b)insertAt(b.dataset.at,true)};
 $("chatlog").onclick=e=>{const r=e.target.closest("[data-r]");if(r){const m=(S.chatShown||[])[+r.dataset.r];if(m&&!S.viewer)setReply(m);return}
   const q=e.target.closest("[data-q]");if(q){jumpTo(q.dataset.q,q.dataset.qt);return}
-  const b=e.target.closest("[data-at]");if(b&&b.dataset.at)insertAt(b.dataset.at,false)};
+  const b=e.target.closest("[data-at]");if(b&&b.dataset.at){insertAt(b.dataset.at,false);return}
+  const i=msgHit(e);if(i>=0&&S.chatShown&&S.chatShown[i])openMsg(S.chatShown[i])};
 $("rpx").onclick=()=>setReply(null);
+// ---- msg pure begin: the message menu's sums (m7/harness/msg_page_test.js runs them). Names, texts and what the browser
+// saved are all outside input: they come out as plain strings, and are only ever shown with textContent
+const cutText=(v,n)=>[...(typeof v==="string"?v:"")].slice(0,n).join("");
+// blocked senders: [{n: name, k: public key or ""}]. A channel message only carries a name, a direct one a key
+function blockedParse(t){let a;try{a=JSON.parse(t||"[]")}catch(e){return[]}if(!Array.isArray(a))return[];const out=[];
+  for(const x of a){if(!x||typeof x!=="object")continue;const n=cutText(x.n,40),k=typeof x.k==="string"&&/^[0-9a-f]{64}$/.test(x.k)?x.k:"";
+    if((n||k)&&!out.some(y=>y.n===n&&y.k===k))out.push({n,k});if(out.length>=64)break}return out}
+const isBlocked=(list,name,key)=>list.some(x=>(!!name&&x.n===name)||(!!key&&x.k===key));
+function deletedParse(t){let a;try{a=JSON.parse(t||"[]")}catch(e){return[]}return Array.isArray(a)?a.filter(x=>typeof x==="string"&&/^[0-9a-f]{16}$/.test(x)).slice(-300):[]}
+// the one contact with this name, or null: names aren't checked by the mesh, so with two of them it could be the wrong person
+function onlyOne(list,name){if(!name)return null;const a=list.filter(x=>x.name===name);return a.length===1?a[0]:null}
+const plural=(n,w)=>n+" "+w+(n===1?"":"s");
+// the details of a message, as [label, text]
+function msgFacts(m,dm){const o=[],db=m.snr!=null&&isFinite(m.snr)?(m.snr>=0?"+":"")+m.snr.toFixed(1)+" dB SNR":"";
+  if(dm){o.push(["Kind","Direct message"]);
+    if(m.out)o.push(["Delivery",["Sent","Waiting for their radio to confirm it","Delivered: their radio confirmed it","Not confirmed (it may still have arrived)"][m.st]||"Sent"]);
+    else o.push(["Route",m.hops===255?"Sent along a known route":m.hops===0?"Heard directly, no repeaters":"Came through "+plural(m.hops,"repeater")])}
+  else{o.push(["Channel",m.ch]);
+    if(m.tx){o.push(["Delivery","Sent to the channel (channels don't confirm delivery)"]);
+      o.push(["Repeats",m.copies?"Heard "+plural(m.copies,"repeat")+", the farthest "+plural(m.far,"hop")+" out"+(db?", best "+db:""):"None heard yet"])}
+    else{o.push(["Route",m.hops?"Came through "+plural(m.hops,"repeater"):"Heard directly, no repeaters"]);if(db)o.push(["Signal",db+(m.hops?" (the last hop to this node)":"")]);
+      if(m.copies>1)o.push(["Copies","Heard "+m.copies+" times"])}}
+  o.push(["Length",plural([...m.text].length,"character")]);return o}
+// ---- msg pure end
+const msgId=k=>hex(SHA.sha256(new TextEncoder().encode(k)).subarray(0,8)),dmId=m=>m.id||(m.id=msgId("dm|"+m.pub+"|"+m.t+"|"+m.out+"|"+m.seq+"|"+m.text));
+// blocked and deleted: kept in this browser only, like the hashtag channels. The node, the Chasqui team and other people's pages don't change
+let CHB=[],CHD=new Set();try{CHB=blockedParse(localStorage.getItem("hx.chat.block"));CHD=new Set(deletedParse(localStorage.getItem("hx.chat.del")))}catch(e){}
+function chatKeep(){try{localStorage.setItem("hx.chat.block",JSON.stringify(CHB));localStorage.setItem("hx.chat.del",JSON.stringify([...CHD].slice(-300)))}catch(e){}renderBlocked();renderChat();safe(renderDm)}
+function renderBlocked(){const el=$("chblk");el.hidden=!CHB.length;el.replaceChildren();if(!CHB.length)return;const s=document.createElement("span");s.className="dim";s.textContent="Blocked in this browser:";el.append(s);
+  CHB.forEach(x=>{const b=document.createElement("button"),nm=x.n||x.k.slice(0,8);b.className="b";b.style.padding="3px 10px";b.textContent=nm+" ✕";b.title="Unblock "+nm;b.onclick=()=>{CHB=CHB.filter(y=>y!==x);chatKeep()};el.append(b)})}
+// a click on a message: its "⋯", or anywhere on it that isn't a link, picture or button, unless text is being selected
+function msgHit(e){const b=e.target.closest("[data-m]");if(b)return +b.dataset.m;
+  if(e.target.closest("a,button,img,b[data-at],[data-q]")||String(getSelection()))return -1;const r=e.target.closest("[data-i]");return r?+r.dataset.i:-1}
+async function chatPost(c,t){const r=await fetch("/api/hx/chat",{method:"POST",body:new URLSearchParams({key:hex(c.key),text:t})});if(r.status===401){showLogin();return"sign in again"}
+  const j=await r.json().catch(()=>({}));if(!r.ok)return j.error||String(r.status);CHATSKY.tx();setTimeout(async()=>{await pollChat();renderChat()},1500);return null}
+const mkEl=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
+function msgBox(title){modal("");const box=$("mbody2"),h=mkEl("h2","",title);h.style.cssText="margin:0 60px 6px 0;word-break:break-word";box.append(h);return box}
+function factList(rows){const g=mkEl("div","kv");rows.forEach(([k,v])=>g.append(mkEl("div","k",k),mkEl("div","",v)));return g}
+const closeBox=()=>$("modal").classList.remove("on");
+// the message menu, as on the Hoptics-MC screens: what's known about a message and what can be done with it
+function openMsg(m,dm){const mine=dm?m.out:m.tx||!!(S.self&&m.from===S.self.name),name=dm?dmName(m.pub):m.from,adm=!S.viewer,box=msgBox(mine?"Your message":"From "+(name||"?"));
+  const chats=S.dm.contacts.filter(c=>!c[5]||c[5]===1).map(c=>({name:c[1],pub:c[0]})),to=dm||mine?null:onlyOne(chats,name);
+  const pub=dm?m.pub:to?to.pub:"",byKey=S.nodes.filter(n=>pub&&n.id&&pub.startsWith(n.id)),node=mine?null:byKey.length===1?byKey[0]:dm||pub?null:onlyOne(S.nodes.filter(n=>n.type===1),name);
+  box.append(mkEl("div","msgtxt",dm?m.text:splitReply(m.text).body));
+  let d=null;if(m.raw)try{d=decode(unhex(m.raw))}catch(e){}
+  const t=m.t?new Date(m.t*1000):null,old=t?Date.now()/1000-m.t:0;
+  box.append(factList([...(t?[[mine?"Sent":"Received",t.toLocaleString()+(old>=60?" ("+ago(old)+" ago)":"")]]:[]),...msgFacts(dm?m:{...m,tx:mine},dm)]));
+  const path=!mine&&d?d.path:[];
+  if(path.length){box.append(mkEl("h3","","Route, as this node heard it"));box.lastChild.style.margin="16px 0 6px";
+    box.append(mkEl("div","",[name||"?",...path.map((h,i)=>{const n=nodeByPrefix(h,i===path.length-1?"relay":"");return n&&n.name?n.name:h.toUpperCase()+" (unknown repeater)"}),"this node"].join(" → ")));box.lastChild.style.wordBreak="break-word"}
+  const acts=mkEl("div","msgacts"),note=mkEl("p","dim");note.setAttribute("aria-live","polite");
+  const act=(x,fn,c)=>{const b=mkEl("button","b"+(c?" "+c:""),x);b.onclick=()=>fn(b);acts.append(b)};
+  if(adm&&!mine&&!dm&&name)act("Reply",()=>{closeBox();setReply(m)},"p");
+  if(adm&&S.dm.on&&to&&!isBlocked(CHB,"",to.pub))act("Private",()=>{closeBox();S.dm.sel=to.pub;renderDm();$("dmlog").scrollTop=1e9;$("dmin").scrollIntoView({block:"center"});$("dmin").focus()});
+  if(node)act("Node info",()=>openNodeInfo(node,pub));
+  if(path.length&&hasLoc())act("Show path on map",()=>{closeBox();setTab("map");setTimeout(()=>drawPath(path),300)});
+  if(adm&&mine)act("Send again",async b=>{
+    if(!dm&&chqParse(m.text)){note.textContent="That's a team line: send it again from the Chasqui tab.";return}
+    const c=dm?null:chanKeys().find(x=>x.name===m.ch);if(!dm&&!c){note.textContent="This page no longer has that channel.";return}
+    b.disabled=true;let e;try{e=dm?await dmPost({op:"send",to:m.pub,text:m.text}):await chatPost(c,m.text)}catch(x){e="no answer from the node"}
+    note.textContent=e?"Not sent: "+e:"Sent again.";if(dm&&!e)setTimeout(async()=>{await pollDm();renderDm()},1500);setTimeout(()=>{b.disabled=false},5000)},"p");
+  if(adm&&!dm&&m.raw)act("Where it went",()=>{const p=HxReach.readPacket(unhex(m.raw),b=>SHA.sha256(b));if(!p){note.textContent="Its bytes can't be read.";return}closeBox();reachPage().follow(p.hash);setTab("reach")});
+  if(!mine&&(name||dm))act("Block sender",()=>{if(CHB.length>=64){note.textContent="64 senders are blocked already: unblock one first.";return}
+    CHB.push({n:cutText(name,40),k:dm?m.pub:to?to.pub:""});if(dm)S.dm.sel=null;if(S.reply&&S.reply.from===name)setReply(null);closeBox();chatKeep()});
+  act("Delete",()=>{CHD.add(dm?dmId(m):m.id);closeBox();chatKeep()});
+  box.append(acts,note);
+  note.textContent=(adm&&!mine&&!dm&&!S.dm.on?"To write to people privately, turn on Direct messages below the channel. ":"")+"Block and Delete only change what this browser shows.";(mine?$("mclose"):acts.querySelector("button")).focus()}
+// the node list has only the first bytes of each key; a chat contact's is whole
+function openNodeInfo(n,pub){const box=msgBox(n.name||n.id.slice(0,8)),far=distTo(n);
+  box.append(factList([["Kind",ADV[n.type]||"Node"],["Last heard",ago(nowEpoch()-n.seen)+" ago"],["Distance in repeaters",n.hops?plural(n.hops,"hop"):"Heard directly"],["Signal",(+n.snr).toFixed(1)+" dB SNR"],
+    ...(n.lat!=null?[["Location",n.lat.toFixed(4)+", "+n.lon.toFixed(4)+(far!=null?" ("+fmtKm(far)+" away)":"")]]:[]),[pub?"Public key":"Key starts with",pub||n.id.toUpperCase()]]));box.querySelector(".kv").lastChild.style.wordBreak="break-all";
+  const acts=mkEl("div","msgacts");if(pub){const c=mkEl("button","b","Copy key");c.onclick=async()=>{try{await navigator.clipboard.writeText(pub);c.textContent="Copied"}catch(e){c.textContent="Select it above to copy"}};acts.append(c)}
+  if(n.lat!=null){const b=mkEl("button","b","Show on map");b.onclick=()=>{closeBox();setTab("map");setTimeout(()=>{if(mapReady)map.setView([n.lat,n.lon],13)},300)};acts.append(b)}
+  box.append(acts);$("mclose").focus()}
+renderBlocked();
 // ================================================================ direct messages (the chat identity on this node)
-S.dm={on:false,contacts:[],msgs:new Map(),seq:0,sel:null,read:{}};
+S.dm={on:false,contacts:[],msgs:new Map(),seq:0,sel:null,read:{}};$("dmlog").onclick=e=>{const i=msgHit(e),m=i>=0&&(S.dm.shown||[])[i];if(m)openMsg(m,true)};
 async function pollDm(){try{const j=await api("/api/hx?k=dm&since="+Math.max(0,S.dm.seq-24)+"&h="+(S.dm.h||0));
   if(j.same)return;   // nothing changed on the node since the last reply
   if(j.seq<S.dm.seq)S.dm.msgs.clear();
   Object.assign(S.dm,{on:j.on,name:j.name,pub:j.pub,busy:j.busy,contacts:j.contacts,seq:j.seq});
-  for(const m of j.msgs){if(!m[3]&&S.dm.inSeq!=null&&m[0]>S.dm.inSeq){flash("dm");if(tab!=="chat")latch("dm");tick("DM","Direct message from "+dmName(m[2]),"#f778ba")}}
+  for(const m of j.msgs){if(!m[3]&&S.dm.inSeq!=null&&m[0]>S.dm.inSeq&&!isBlocked(CHB,"",m[2])){flash("dm");if(tab!=="chat")latch("dm");tick("DM","Direct message from "+dmName(m[2]),"#f778ba")}}
   S.dm.inSeq=Math.max(S.dm.inSeq||0,...j.msgs.filter(m=>!m[3]).map(m=>m[0]));
   for(const m of j.msgs)S.dm.msgs.set(m[0],{seq:m[0],t:m[1],pub:m[2],out:!!m[3],st:m[4],hops:m[5],text:m[6]});S.dm.h=j.h||0}catch(e){}}
 function dmName(pub){const c=S.dm.contacts.find(x=>x[0]===pub);return c&&c[1]?c[1]:pub.slice(0,8)}
 function renderDm(){const D=S.dm;$("dmoff").hidden=D.on;$("dmon").hidden=!D.on;if(!D.on)return;
   $("dmname").textContent=D.name;$("dmpub").textContent=D.pub.slice(0,16)+"…";
   const last={};for(const m of D.msgs.values())last[m.pub]=Math.max(last[m.pub]||0,m.seq);
-  const now=Date.now()/1000,list=D.contacts.filter(c=>!c[5]||c[5]===1).sort((a,b)=>(last[b[0]]||0)-(last[a[0]]||0)||b[4]-a[4]||b[2]-a[2]);
-  for(const p in last)if(!list.find(c=>c[0]===p))list.push([p,"",0,-1,0]);
+  const now=Date.now()/1000,list=D.contacts.filter(c=>(!c[5]||c[5]===1)&&!isBlocked(CHB,"",c[0])).sort((a,b)=>(last[b[0]]||0)-(last[a[0]]||0)||b[4]-a[4]||b[2]-a[2]);
+  for(const p in last)if(!list.find(c=>c[0]===p)&&!isBlocked(CHB,"",p))list.push([p,"",0,-1,0]);
   $("dmlist").innerHTML=list.map(c=>{const unread=(last[c[0]]||0)>(D.read[c[0]]||0)&&[...D.msgs.values()].some(m=>m.pub===c[0]&&!m.out&&m.seq>(D.read[c[0]]||0));
     return`<div data-k="${esc(c[0])}" style="cursor:pointer;padding:7px 10px;border-radius:10px;border:1px solid ${c[0]===D.sel?"var(--accent,#3fd6e0)":"var(--faint)"};background:${c[0]===D.sel?"rgba(63,214,224,.12)":"rgba(255,255,255,.04)"}">
       <div><b>${esc(c[1]||c[0].slice(0,8))}</b>${c[4]?" ★":""}${unread?' <span style="color:#46e08a">●</span>':""}</div>
@@ -2054,10 +2133,10 @@ function renderDm(){const D=S.dm;$("dmoff").hidden=D.on;$("dmon").hidden=!D.on;i
   const sel=D.sel,c=list.find(x=>x[0]===sel);$("dmin").disabled=$("dmsend").disabled=!c;$("dmin").placeholder=c?"Message "+(c[1]||sel.slice(0,8)):"Pick a contact";
   $("dmhead").innerHTML=c?`<b>${esc(c[1]||sel.slice(0,8))}</b><code class="dim" style="font-size:12px">${esc(sel.slice(0,16))}…</code><span class="sp"></span><button class="b" id="dmstar">${c[4]?"Forget":"Save contact"}</button>`:"";
   const log=$("dmlog"),atEnd=log.scrollTop+log.clientHeight>=log.scrollHeight-20;
-  const msgs=sel?[...D.msgs.values()].filter(m=>m.pub===sel).sort((a,b)=>a.seq-b.seq):[];
+  const msgs=c?[...D.msgs.values()].filter(m=>m.pub===sel&&!CHD.has(dmId(m))).sort((a,b)=>a.seq-b.seq):[];D.shown=msgs;
   const ST=["","sending…","✓ delivered","not confirmed"],sig=(sel||"")+"|"+JSON.stringify(msgs);
   if(sig!==log.dataset.sig){log.dataset.sig=sig;log.innerHTML=msgs.map((m,i)=>`<div data-i="${i}" style="align-self:${m.out?"flex-end":"flex-start"};max-width:75%;padding:8px 12px;border-radius:14px;background:${m.out?"rgba(63,214,224,.18)":"rgba(255,255,255,.07)"};border:1px solid var(--faint)">
-    <div style="font-size:12px;color:var(--dim)">${m.t?new Date(m.t*1000).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"}):""}${m.out?" · "+ST[m.st]:m.hops===255?" · direct":` · ${m.hops} hop${m.hops===1?"":"s"}`}</div>
+    <div style="font-size:12px;color:var(--dim)">${m.t?new Date(m.t*1000).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"}):""}${m.out?" · "+ST[m.st]:m.hops===255?" · direct":` · ${m.hops} hop${m.hops===1?"":"s"}`}<button class="mbtn" data-m="${i}" title="Message details and options" aria-label="Message details and options">⋯</button></div>
     <div class="mtx" style="white-space:pre-wrap;word-break:break-word"></div></div>`).join("")||(sel?'<p class="dim">No messages yet.</p>':"");fillRich(log,msgs)}
   if(sel&&msgs.length)D.read[sel]=msgs[msgs.length-1].seq;
   if(atEnd)log.scrollTop=1e9;
