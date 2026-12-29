@@ -1082,16 +1082,26 @@ esp_err_t onFilePut(httpd_req_t *r)
         timeouts = 0;
         left -= n;
         UINT wrote = 0;
-        bool ok = false;
-        if (!hxsd::run([&] { ok = f_write(f, buf, (UINT)n, &wrote) == FR_OK && wrote == (UINT)n; }))
+        uint32_t took = 0;
+        if (!hxsd::run([&] {
+                took = millis();
+                fr = f_write(f, buf, (UINT)n, &wrote);
+                took = millis() - took;
+            }))
             err = "The node was too busy to keep up";
-        else if (!ok)
+        else if (fr != FR_OK || wrote != (UINT)n) {
             err = "The card is full, or couldn't be written";
+            // the browser may go on sending after this, so its progress bar doesn't show where it stopped
+            hxlog::line("files: card write failed (FatFS %d, %u of %d bytes) %lu KB into the file, after %lu ms", (int)fr,
+                        (unsigned)wrote, n, (unsigned long)((r->content_len - left - n) >> 10), (unsigned long)took);
+        }
     }
     bool closed = false;
     for (int i = 0; i < 3 && !closed; i++) // it must be closed (its last piece is written then)
         closed = hxsd::run([&] {
-            f_close(f);
+            fr = f_close(f);
+            if (fr != FR_OK)
+                hxlog::line("files: closing the file on the card failed (FatFS %d)", (int)fr);
             if (err)
                 f_unlink(fat); // nothing half-written left behind
         });
