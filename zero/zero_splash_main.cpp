@@ -1,9 +1,10 @@
-// Hoptics Zero's start-up splash: one of four animations, picked at random, on the LCD from the moment Linux has it
-// until Hoptics takes over (hoptics-splash.service). MIT licence, see LICENSE.
+// Hoptics Zero's start-up splash: one of four animations or your own picture, as picked in Settings, on the LCD from the
+// moment Linux has it until Hoptics takes over (hoptics-splash.service). MIT licence, see LICENSE.
 //   hoptics-splash                      show one. SIGTERM: finish the picture, leave it up and stop
-//   hoptics-splash --power-on IN OUT    a copy of the firmware's splash file with Hoptics' picture in it (hoptics-logo)
+//   hoptics-splash --power-on IN OUT [PIC]   a copy of the firmware's splash file with Hoptics' picture in it, or yours
+//                                       from PIC (hoptics-logo)
 // Exits with 1 when it can't show anything: the picture from power-on then stays up until Hoptics takes the screen.
-#include "zero_splash.h"
+#include "zero_splash_pick.h"
 #include <algorithm>
 #include <cerrno>
 #include <csignal>
@@ -20,6 +21,8 @@
 
 namespace
 {
+const std::string kDir = "/var/lib/hoptics-zero"; // Hoptics Zero's own folder
+uint16_t gMine[hz::kSplashW * hz::kSplashH];   // your picture, when it's the one to show
 constexpr float kFrame = 1 / 20.f, kLcdWait = 30, kGiveUp = 90; // seconds
 volatile sig_atomic_t gStop = 0;
 
@@ -68,22 +71,28 @@ bool takeLcd(Lcd &o)
 }
 bool show(const Lcd &o, int which, float t, float bar)
 {
-    static uint16_t pic[hz::kSplashW * hz::kSplashH];
-    hz::splashFrame(which, t, bar, pic);
+    static uint16_t drawn[hz::kSplashW * hz::kSplashH];
+    const uint16_t *pic = which < hz::kSplashes ? drawn : gMine;
+    if (pic == drawn)
+        hz::splashFrame(which, t, bar, drawn);
     std::vector<uint8_t> out(o.stride * hz::kSplashH);
     for (int y = 0; y < hz::kSplashH; y++)
         memcpy(&out[y * o.stride], pic + y * hz::kSplashW, hz::kSplashW * 2);
     return pwrite(o.fd, out.data(), out.size(), 0) == (ssize_t)out.size();
 }
 
-int powerOn(const char *from, const char *to)
+int powerOn(const char *from, const char *to, const char *picture)
 {
+    if (picture && !hz::splashPicture(picture, gMine)) {
+        fprintf(stderr, "%s isn't a splash picture\n", picture);
+        return 1;
+    }
     std::vector<uint8_t> b(1 << 20); // the stock one is 110669 bytes
     FILE *f = fopen(from, "rb");
     const size_t n = f ? fread(b.data(), 1, b.size(), f) : 0;
     if (f)
         fclose(f);
-    if (n == b.size() || !hz::splashPowerOn(b.data(), n)) {
+    if (n == b.size() || !hz::splashPowerOn(b.data(), n, picture ? gMine : nullptr)) {
         fprintf(stderr, "%s isn't laid out as the Cardputer Zero's own splash file: left alone\n", from);
         return 1;
     }
@@ -99,10 +108,10 @@ int powerOn(const char *from, const char *to)
 
 int main(int argc, char **argv)
 {
-    if (argc == 4 && !strcmp(argv[1], "--power-on"))
-        return powerOn(argv[2], argv[3]);
+    if ((argc == 4 || argc == 5) && !strcmp(argv[1], "--power-on"))
+        return powerOn(argv[2], argv[3], argc == 5 ? argv[4] : nullptr);
     if (argc != 1) {
-        fprintf(stderr, "usage: hoptics-splash [--power-on IN OUT]\n");
+        fprintf(stderr, "usage: hoptics-splash [--power-on IN OUT [PIC]]\n");
         return 2;
     }
     struct sigaction sa {};
@@ -116,7 +125,11 @@ int main(int argc, char **argv)
         clock_gettime(CLOCK_MONOTONIC, &t);
         pick = (unsigned)(t.tv_nsec / 1000);
     }
-    const int which = (int)(pick % hz::kSplashes);
+    const int want = hz::splashPick(kDir);
+    const bool mine = want >= hz::kPickMine && hz::splashPicture(kDir + hz::kPictureFile, gMine); // (gone: any animation)
+    int which = (int)(pick % (unsigned)(hz::kSplashes + (mine ? 1 : 0)));
+    if (want > hz::kPickAny && (want < hz::kPickMine || (mine && want == hz::kPickMine)))
+        which = want - 1;
 
     Lcd lcd;
     const float from = now(); // its driver loads a few seconds into the start-up
@@ -131,7 +144,7 @@ int main(int argc, char **argv)
         }
         nap(.05f);
     }
-    static const char *const name[hz::kSplashes] = {"Signal", "First hop", "Waterfall", "Ridgeline"};
+    static const char *const name[hz::kSplashes + 1] = {"Signal", "First hop", "Waterfall", "Ridgeline", "My picture"};
     const float t0 = now();
     float taken = -1;
     int frames = 0;

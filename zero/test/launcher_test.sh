@@ -47,7 +47,7 @@ check "and woken after it stops" "grep -q '^ExecStopPost=+-/usr/bin/pkill -CONT 
 check "radio conflicts with MeshCoreRPI" "grep -Eq '^Conflicts=.*raspberrypimc-companion\.service' '$D/hoptics-radio.service'"
 if command -v systemd-analyze >/dev/null; then
   mkdir -p "$T/units"
-  for u in hoptics-radio.service hoptics-splash.service hoptics-zero.service hoptics-update.service hoptics-update.path hoptics-tv.service hoptics-tv.path; do
+  for u in hoptics-radio.service hoptics-splash.service hoptics-zero.service hoptics-update.service hoptics-update.path hoptics-tv.service hoptics-tv.path hoptics-logo.service hoptics-logo.path; do
     sed -e 's#^ExecStart=\([^ ]*\)#ExecStart=/bin/true#' -e 's#^ExecStartPre=.*##' -e 's#^ExecStopPost=.*##' "$D/$u" > "$T/units/$u"
   done
   out=$(cd "$T/units" && SYSTEMD_LOG_LEVEL=warning systemd-analyze verify --man=no ./*.service ./*.path 2>&1 | grep -v -E 'not found|Failed to (prepare|load)|loading' || true)
@@ -186,8 +186,9 @@ done
 
 # --- the power-on picture: swapped, put back, and left alone when anything is off
 L="$T/logo"; mkdir -p "$L"
-printf '#!/bin/sh\n[ "$1" = --power-on ] && grep -q STOCK "$2" && echo HOPTICS > "$3"\n' > "$T/fake-splash"; chmod 755 "$T/fake-splash"
-logo() { HOPTICS_BOOT_DIR="$L" HOPTICS_SPLASH="$T/fake-splash" HOPTICS_LOGO_KEEP="$T/logo-keep" sh "$D/hoptics-logo.sh" "$@" > "$T/logo-out" 2>&1; }
+printf '#!/bin/sh\n[ "$1" = --power-on ] && grep -q STOCK "$2" && { [ $# -lt 4 ] || [ -s "$4" ]; } && echo "${4:+MINE }HOPTICS" > "$3"\n' > "$T/fake-splash"; chmod 755 "$T/fake-splash"
+mkdir -p "$T/data"
+logo() { HOPTICS_SPLASH_DIR="$T/data" HOPTICS_BOOT_DIR="$L" HOPTICS_SPLASH="$T/fake-splash" HOPTICS_LOGO_KEEP="$T/logo-keep" sh "$D/hoptics-logo.sh" "$@" > "$T/logo-out" 2>&1; }
 printf 'gpu_mem=128\r\nsplash_screen=a_b.bin\r\n' > "$L/config.txt"; echo STOCK > "$L/a_b.bin"
 check "logo: starts as stock" "logo && grep -qx stock '$T/logo-out'"
 check "logo: hoptics, with the stock one kept" "logo hoptics && grep -qx HOPTICS '$L/a_b.bin' && grep -qx STOCK '$L/a_b.bin.hoptics-bak'"
@@ -195,6 +196,23 @@ check "logo: twice is the same" "logo hoptics && grep -qx HOPTICS '$L/a_b.bin' &
 check "logo: restore isn't a choice to keep" "logo restore && grep -qx STOCK '$L/a_b.bin' && [ ! -e '$T/logo-keep' ] && logo hoptics"
 check "logo: stock again, kept as the choice, nothing left behind" "logo stock && [ -e '$T/logo-keep' ] && grep -qx STOCK '$L/a_b.bin' && [ \"\$(ls '$L' | wc -l)\" = 2 ]"
 check "logo: installs leave a picked stock one alone" "grep -q '! -e /etc/hoptics-zero/logo-stock' '$D/install.sh'"
+# your own picture, picked in Settings (Hoptics Zero leaves the pick, the picture and a request)
+pick() { printf '%s' "$1" > "$T/data/splash"; echo 1 > "$T/data/logo-request"; }
+pick 2
+check "logo: an animation picked leaves a stock one alone" "logo request && grep -qx STOCK '$L/a_b.bin' && [ -e '$T/logo-keep' ] && [ ! -e '$T/data/logo-request' ]"
+pick 5; echo PIXELS > "$T/data/splash.565"
+check "logo: your own picture, asked for" "logo request && grep -qx 'MINE HOPTICS' '$L/a_b.bin' && [ ! -e '$T/logo-keep' ] && [ ! -e '$T/data/logo-request' ]"
+check "logo: an update keeps yours" "logo hoptics && grep -qx 'MINE HOPTICS' '$L/a_b.bin' && grep -q already '$T/logo-out' && grep -qx STOCK '$L/a_b.bin.hoptics-bak'"
+: > "$T/data/splash.565"
+check "logo: a picture that's no good: Hoptics' own" "logo hoptics && grep -qx HOPTICS '$L/a_b.bin'"
+echo PIXELS > "$T/data/splash.565"; pick 6
+check "logo: a mix has Hoptics' at power-on" "logo request && grep -qx HOPTICS '$L/a_b.bin'"
+rm -f "$T/data/splash"; echo 5 > "$T/five"; ln -s "$T/five" "$T/data/splash" 2>/dev/null || true
+check "logo: no pick read through a link" "[ ! -L '$T/data/splash' ] || { logo request && grep -qx HOPTICS '$L/a_b.bin'; }"
+rm -f "$T/data/splash"; echo 1 > "$T/data/logo-request"
+mv "$L/config.txt" "$T/config.was"
+check "logo: a request is used up even when it can't be done" "! logo request && [ ! -e '$T/data/logo-request' ]"
+mv "$T/config.was" "$L/config.txt"; logo restore || true
 echo OTHER > "$L/a_b.bin"
 check "logo: another kind of file is left alone" "! logo hoptics && grep -qx OTHER '$L/a_b.bin' && [ \"\$(ls '$L' | wc -l)\" = 2 ]"
 for n in '' ../x /etc/passwd .hidden 'a b' 'a;b'; do
@@ -203,7 +221,7 @@ for n in '' ../x /etc/passwd .hidden 'a b' 'a;b'; do
 done
 
 # --- the uninstaller undoes what the installer adds
-for p in /usr/local/bin/hoptics-rtl-test /etc/sudoers.d/hoptics-zero applications/hoptics-zero.desktop share/images/hoptics_100.png /usr/local/bin/hoptics-open /usr/local/bin/hoptics-tv-mode tv-mode hoptics-splash.service fb_load.service.d/hoptics.conf /usr/local/bin/hoptics-logo \
+for p in /usr/local/bin/hoptics-rtl-test /etc/sudoers.d/hoptics-zero applications/hoptics-zero.desktop share/images/hoptics_100.png /usr/local/bin/hoptics-open /usr/local/bin/hoptics-tv-mode tv-mode hoptics-splash.service fb_load.service.d/hoptics.conf hoptics-logo.service hoptics-logo.path /usr/local/bin/hoptics-logo \
   /usr/local/bin/hoptics-zero-uninstall hoptics-radio.service lightdm.service.d/hoptics-tv.conf meshzero; do
   check "uninstall removes or restores $p" "grep -q '$p' '$D/hoptics-uninstall.sh'"
 done

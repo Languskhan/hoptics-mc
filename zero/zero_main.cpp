@@ -33,6 +33,7 @@
 #include "zero_model.h"
 #include "zero_picture.h"
 #include "zero_reachpage.h"
+#include "zero_splash_pick.h"
 #include "zero_text.h"
 #include "zero_team.h"
 #include "zero_theme.h"
@@ -957,6 +958,22 @@ int main(int argc, char **argv)
     };
     static std::vector<std::string> pictures = {"/boot/firmware/hoptics-wallpaper.png", dataDir + "/wallpaper.png"};
     app.ownPicture = [](std::vector<uint8_t> &px, int32_t &w, int32_t &h) { return hz::pictureFrom(pictures, px, w, h); };
+    static const std::string splashDir = dataDir;
+    app.onSplash = [](int pick) -> const char * {
+        static uint16_t fit[hz::kSplashW * hz::kSplashH];
+        const bool mine = pick >= hz::kPickMine;
+        if (mine) {
+            std::vector<uint8_t> px;
+            int32_t w = 0, h = 0;
+            if (!hz::pictureFrom({"/boot/firmware/hoptics-splash.png", splashDir + "/splash.png"}, px, w, h))
+                return "No picture found: put hoptics-splash.png (up to 2560x1600) on the SD card's boot drive";
+            hz::splashFit(px.data(), w, h, fit);
+        }
+        if (!hz::splashSave(splashDir, pick, mine ? fit : nullptr))
+            return "Couldn't keep that: is the SD card full?";
+        hz::writeRequest(splashDir + "/logo-request", "1"); // the power-on picture follows (hoptics-logo.path)
+        return nullptr;
+    };
     app.tools = kTools, app.nTools = (int)(sizeof(kTools) / sizeof(kTools[0]));
     app.begin();
     static hz::Tools tools(model, dataDir, fwDir, alertsCfg);

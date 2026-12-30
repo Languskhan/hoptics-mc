@@ -1,0 +1,26 @@
+[Unit]
+Description=Hoptics Zero power-on picture (puts the picture you picked in the firmware's splash file)
+
+[Service]
+Type=oneshot
+# root: that file is on the boot partition. It takes nothing from Hoptics Zero but a number and a picture of fixed size.
+ExecStart=/bin/sh /usr/local/lib/hoptics-zero/hoptics-logo.sh request
+TimeoutStartSec=2min
+ProtectSystem=strict
+ReadWritePaths=-/var/lib/hoptics-zero -/etc/hoptics-zero -/boot/firmware
+PrivateTmp=yes
+NoNewPrivileges=yes
+ProtectHome=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+# systemctl talks to systemd over a local socket: no network at all
+RestrictAddressFamilies=AF_UNIX
+IPAddressDeny=any

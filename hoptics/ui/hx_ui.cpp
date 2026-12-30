@@ -3907,6 +3907,12 @@ void App::buildMore(lv_obj_t *p)
     else
         addSetting(cs, "ui:wall", "Wallpaper", "None\nRidgelines\nConstellation\nAurora", WALL, 4,
                    "Behind the pages and the lock screen, dimmed to suit the theme.");
+    if (onSplash) {
+        static const int16_t SPL[] = {0, 1, 2, 3, 4, 5, 6};
+        addSetting(cs, "ui:splash", "Start-up splash", "Any of the four\nSignal\nFirst hop\nWaterfall\nRidgeline\nMy picture\nAny, or my picture", SPL, 7,
+                   "Shown while this device starts. My picture: put hoptics-splash.png on the SD card's boot drive (the one a PC "
+                   "shows), then pick it here. 320x170 fits exactly. It's shown at power-on too.");
+    }
     addSetting(cs, "ui:chattext", "Chat text", "Normal\nLarge", CHT, 2);
     if (m.hasKeyLight()) {
         static const int16_t KBL[] = {0, 1, 2};
@@ -4243,6 +4249,11 @@ void App::addSetting(lv_obj_t *parent, const char *key, const char *labelText, c
                 return;
             SetRow &r = self->setRows[i];
             int32_t v = r.vals ? r.vals[std::min<int>((int)lv_dropdown_get_selected(r.ctl), r.nvals - 1)] : (lv_obj_has_state(r.ctl, LV_STATE_CHECKED) ? 1 : 0);
+            if (!strcmp(r.key, "ui:splash") && self->onSplash)
+                if (const char *err = self->onSplash(v)) {
+                    self->refreshSettings();
+                    return self->toast(err);
+                }
             bool ok = self->writeSetting(r.key, v);
             if (ok && !strcmp(r.key, "ui:band")) {
                 const std::string warn = self->bandWarning(self->m.radio());

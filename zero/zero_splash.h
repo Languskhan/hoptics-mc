@@ -19,6 +19,6 @@ void splashStill(uint16_t *out);
 
 // puts the still picture in the Pi firmware's own splash file (config.txt's splash_screen=), which sends it to the LCD
 // at power-on. Only the 320 rows of pixels change; the LCD's set-up commands stay as they were. False, with nothing
-// changed, when the file isn't laid out exactly as the stock one
-bool splashPowerOn(uint8_t *file, size_t len);
+// changed, when the file isn't laid out exactly as the stock one. pic: another picture, kSplashW x kSplashH, in its place
+bool splashPowerOn(uint8_t *file, size_t len, const uint16_t *pic = nullptr);
 } // namespace hz

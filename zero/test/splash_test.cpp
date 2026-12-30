@@ -52,6 +52,13 @@ int main()
     }
     CHECK(f.size() == good.size() && !memcmp(&f[p], &good[p], f.size() - p));
 
+    Pic mine(hz::kSplashW * hz::kSplashH); // a picture of your own, in the same places
+    for (size_t i = 0; i < mine.size(); i++) mine[i] = (uint16_t)(i * 31);
+    auto own = good;
+    CHECK(hz::splashPowerOn(own.data(), own.size(), mine.data()));
+    CHECK((own[25] << 8 | own[26]) == mine[319] && (own[27] << 8 | own[28]) == mine[320 + 319]);
+    CHECK(!memcmp(own.data(), good.data(), 25));
+
     const auto refused = [](std::vector<uint8_t> b) { const auto was = b; return !hz::splashPowerOn(b.data(), b.size()) && b == was; };
     CHECK(!hz::splashPowerOn(nullptr, 0));
     for (size_t n : {(size_t)0, (size_t)9, (size_t)10, (size_t)24, good.size() / 2, good.size() - 7}) CHECK(refused({good.begin(), good.begin() + n}));

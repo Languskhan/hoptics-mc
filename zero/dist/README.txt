@@ -256,6 +256,10 @@ with --boot launcher; --boot hoptics puts it back. Updates keep your choice.
 The start-up splash: one of four short animations, picked at random at every start, in place of the M5Stack logo that
 Linux shows while it starts (the stock logo stays when the home screen has the screen at boot). To keep the stock one
 with Hoptics: sudo systemctl mask hoptics-splash
+Your own splash: Settings > Display > Start-up splash. Pick one animation for every start, or My picture: put a PNG
+named hoptics-splash.png on the SD card's boot drive, the one a PC shows when the card is in it (/boot/firmware on the
+Zero). 320x170 fits exactly; other sizes, up to 2560x1600, are made to fit. My picture is shown at power-on too. To change
+it, replace the file, pick another splash, then My picture again.
 The first picture, at power-on, comes from the Zero's firmware, before Linux. The installer puts Hoptics' picture there
 too, when Hoptics has the screen at boot. sudo hoptics-logo stock puts the M5Stack logo back, and updates then leave it;
 sudo hoptics-logo hoptics changes it again. Removing Hoptics puts the stock one back.
