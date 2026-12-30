@@ -6538,7 +6538,7 @@ void App::lock(void)
         // beside the picture's subject (Waifu, the scope and the castle are on the right, 8-Bit's mast on the left); under it on
         // a tall screen
         const bool tall = H() > W(), right = th == TH_WAIFU || th >= TH_NIGHTRED;
-        const int32_t dx = tall ? 0 : right ? -W() * 7 / 40 : th == TH_8BIT ? W() / 10 : 0, dy = tall ? H() / 4 : 0;
+        const int32_t dx = tall ? 0 : right ? -W() * 7 / 40 : th == TH_8BIT ? W() / 10 : 0, dy = tall ? H() / 4 : th == TH_BLUFFMAN ? (H() - 170) / 2 : 0; // (Bluffman: below its lettering)
         lv_obj_set_size(plate, right ? 196 : 216, 134);
         lv_obj_align(plate, LV_ALIGN_CENTER, dx, dy);
         lv_obj_set_style_bg_color(plate, C_BG, 0);
