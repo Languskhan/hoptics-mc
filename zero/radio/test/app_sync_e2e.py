@@ -5,9 +5,10 @@ radio on the air, and a stand-in for the MeshCore app on the relay.
   ARCH=host bash zero/build.sh && ARCH=sim bash zero/radio/build.sh && python3 zero/radio/test/app_sync_e2e.py
 
 Checks: the app reads every channel (one at a time and all at once), messages heard while no app was connected reach
-it once, a channel joined in the app shows on the Zero, and an app that goes quiet doesn't stop the Zero's messages.
+it once, a channel joined in the app shows on the Zero, an app that goes quiet doesn't stop the Zero's messages, and a
+web page's request never reaches the radio.
 """
-import hashlib, os, struct, subprocess, sys, tempfile, time
+import hashlib, os, socket, struct, subprocess, sys, tempfile, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 Z = os.path.dirname(os.path.dirname(HERE))
@@ -98,6 +99,20 @@ def main():
         time.sleep(1)
         check([text(f) for f in sync(a)[0]] == ["Bravo: on the new channel", "Bravo: phone asleep"], "which the app gets when it asks again")
         check(sync(a) == ([], True), "nothing comes twice")
+        # a web page posting to the relay, a radio command (a new name) in its body: dropped, and the app stays connected
+        cmd = bytes([8]) + b"Hacked"
+        web = socket.create_connection(("127.0.0.1", 15402), 5)
+        web.sendall(b"POST / HTTP/1.1\r\nHost: 127.0.0.1:15402\r\nContent-Type: text/plain\r\n\r\n<" + struct.pack("<H", len(cmd)) + cmd)
+        web.settimeout(5)
+        try:
+            shut = web.recv(64) == b""
+        except ConnectionResetError:
+            shut = True
+        except socket.timeout:
+            shut = False
+        web.close()
+        me = app_start(a)
+        check(shut and me is not None and b"Hacked" not in me, "a web page's request is dropped, and the app stays connected")
         a.close()
         zero.stdin.write(b"p"), zero.stdin.flush()  # #one has something unread...
         time.sleep(1)

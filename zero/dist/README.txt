@@ -209,8 +209,11 @@ places you've viewed work offline later (up to 500 MB). Tiles you copy to /var/l
 are used first. Map data (c) OpenStreetMap contributors.
 
 Phone app: connect the MeshCore app to this Zero's IP address, port 5001 (not 5000). Hoptics passes its commands
-to the radio and the answers back, so the app and the screens use the radio at the same time. Every message
-reaches both: the Zero keeps the last 256 for the app (until a restart), so it gets the ones it missed when it
+to the radio and the answers back, so the app and the screens use the radio at the same time.
+The first time, the Zero asks on its screen whether to let that phone in: OK, or ESC for no (until Hoptics restarts).
+It asks again if the phone's address changes. To forget every phone: sudo rm /var/lib/hoptics-zero/app-allowed, then
+sudo systemctl restart hoptics-zero.
+Every message reaches both: the Zero keeps the last 256 for the app (until a restart), so it gets the ones it missed when it
 connects. A channel joined in the app shows on the Zero at once; one joined on the Zero shows in the app after it
 reconnects. Off: remove --app-port 5001 --app-lan from /etc/hoptics-zero/hoptics-zero.env.
 
