@@ -4,11 +4,11 @@ radio on the air, and a stand-in for the MeshCore app on the relay.
 
   ARCH=host bash zero/build.sh && ARCH=sim bash zero/radio/build.sh && python3 zero/radio/test/app_sync_e2e.py
 
-Checks: the app reads every channel (one at a time and all at once), messages heard while no app was connected reach
+Checks: the app reads every channel (one at a time and all at once) and a long contact list, messages heard while no app was connected reach
 it once, a channel joined in the app shows on the Zero, an app that goes quiet doesn't stop the Zero's messages, a
 web page's request never reaches the radio, and the alerts bot starts as soon as its channel is joined.
 """
-import hashlib, os, socket, struct, subprocess, sys, tempfile, time
+import hashlib, os, signal, socket, struct, subprocess, sys, tempfile, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 Z = os.path.dirname(os.path.dirname(HERE))
@@ -150,6 +150,29 @@ def main():
         check(join(a, 3, "#alert") == b"\0", "the app joins #alert")
         time.sleep(5)
         check(said() == 1, "the alerts start as soon as it is, not minutes later, and one is posted once")
+        # a long contact list from a radio that takes its time: every one of them, and the end, reach the app
+        for i in range(240):
+            a.ask(bytes([9]) + hashlib.sha256(b"c%d" % i).digest() + bytes([1, 0, 0]) + bytes(64) + (b"Contact %d" % i).ljust(32, b"\0") + struct.pack("<I", 1), {0, 1})
+        time.sleep(1)
+        t = time.time()
+        a.send(bytes([4]))
+        fs, pauses = [], 0
+        while time.time() < t + 30 and not any(f[0] == 4 for f in fs):
+            fs += a.frames(0.02)
+            if pauses < 4:
+                A.proc.send_signal(signal.SIGSTOP)
+                time.sleep(1.5)
+                A.proc.send_signal(signal.SIGCONT)
+                pauses += 1
+        n = len({f[1:33] for f in fs if f[0] == 3})
+        check(n >= 240 and any(f[0] == 4 for f in fs) and pauses >= 3, "the app gets a long contact list whole: %d, %.1f s with %d pauses" % (n, time.time() - t, pauses))
+        t = time.time()
+        a.send(bytes([4]))
+        fs = []
+        while time.time() < t + 10 and not any(f[0] == 4 for f in fs):
+            fs += a.frames(0.05)
+        check(time.time() - t < 3, "and quickly: %.1f s" % (time.time() - t))
+        check(a.ask(bytes([5]), {9}) is not None, "and the next answer is the right one")
         a.close()
         b.close()
         check(zero.poll() is None, "Hoptics Zero is still running")
