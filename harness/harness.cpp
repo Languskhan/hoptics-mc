@@ -2,6 +2,7 @@
 //   harness <W> <H> <outdir>
 // MIT licence, see LICENSE.
 #include "hx_ui.h"
+#include "hx_themes.h"
 #include "reach_demo.h"
 #include "lvgl.h"
 #include "map/hx_tiles.h"
@@ -279,6 +280,8 @@ class Fake : public hx::Model
     int uiPref(const char *k, int d) const override
     {
         auto it = prefs.find(k);
+        if (it == prefs.end() && !strcmp(k, hx::THEME_KEY) && getenv("HX_THEME")) // the whole run in one theme
+            return atoi(getenv("HX_THEME"));
         return it == prefs.end() ? d : it->second;
     }
     void setUiPref(const char *k, int v) override { prefs[k] = v; }
@@ -1441,14 +1444,14 @@ int main(int argc, char **argv)
         {   // the d-pad on Manage > Status moves the selection on each press (it used to scroll the whole page first)
             lv_obj_t *start = HA::focusedObj(app);
             int moved = 0;
-            for (int i = 0; i < 6; i++) {
+            for (int i = 0; i < 12 && moved < 3; i++) { // (a card taller than the screen is read a part at a time on the way)
                 lv_obj_t *was = HA::focusedObj(app);
                 app.key(hx::K_DOWN);
                 pump(120);
                 if (HA::focusedObj(app) != was)
                     moved++;
             }
-            if (moved < 3 || HA::focusedObj(app) == start) { printf("manage: Down didn't move through the buttons (%d of 6)\n", moved); return 1; }
+            if (moved < 3 || HA::focusedObj(app) == start) { printf("manage: Down didn't move through the buttons (%d of 12)\n", moved); return 1; }
             for (int i = 0; i < 6; i++)
                 app.key(hx::K_UP);
             pump(120);
@@ -1735,37 +1738,63 @@ int main(int argc, char **argv)
     shot("19d_settings_feed");
     app.selectTab(hx::App::T_HOME);
     pump(100);
-    static const char *tn[10] = {"midnight", "daylight", "nightred", "amber", "glass", "glass_violet", "glass_green", "glass_rose", "glass_gold", "glass_rainbow"};
-    for (int t = 1; t < 10; t++) {
-        model.setUiPref("theme", t);
+    // every theme: Home, Live, Chats, a chat, More and its lock screen
+    for (int t = 0; t < hx::TH_COUNT; t++) {
+        model.setUiPref(hx::THEME_KEY, t);
         app.begin();
+        char name[40];
+        for (int tab : {(int)hx::App::T_HOME, (int)hx::App::T_LIVE, (int)hx::App::T_NODES, (int)hx::App::T_CHATS, (int)hx::App::T_MORE}) {
+            app.selectTab(tab);
+            pump(200);
+            snprintf(name, sizeof(name), "10_theme%02d_tab%d", t, tab);
+            shot(name);
+        }
+        hx::HarnessAccess::channel(app, 0);
+        pump(300);
+        snprintf(name, sizeof(name), "10_theme%02d_chat", t);
+        shot(name);
         app.selectTab(hx::App::T_HOME);
+        hx::HarnessAccess::lock(app);
         pump(200);
-        shot((std::string("10_home_") + tn[t]).c_str());
-        if (t == 4 || t == 9) { // Glass and Glass rainbow on the other tabs too
-            for (int tab : {(int)hx::App::T_LIVE, (int)hx::App::T_NODES, (int)hx::App::T_CHATS, (int)hx::App::T_MORE}) {
-                app.selectTab(tab);
-                pump(200);
-                shot((std::string("10_") + tn[t] + "_tab" + std::to_string(tab)).c_str());
+        snprintf(name, sizeof(name), "10_theme%02d_lock", t);
+        shot(name);
+        hx::HarnessAccess::unlock(app);
+    }
+    // a pick from the older lists: carried over once, never out of range, the same when it starts again
+    {
+        const int OLD[][2] = {{-5, 0}, {0, 0}, {1, hx::TH_EPAPER}, {2, hx::TH_NIGHTRED}, {3, hx::TH_AMBER}, {4, 0}, {5, 0}, {6, 0}, {7, 0}, {8, 0}, {9, 0},
+                              {10, 2}, {11, 3}, {12, 4}, {13, 5}, {14, 6}, {15, 7}, {16, 8}, {17, 9}, {18, 0}, {2147483647, 0}};
+        for (const auto &o : OLD) {
+            model.setUiPref(hx::THEME_KEY_OLD, o[0]);
+            model.setUiPref(hx::THEME_KEY, -1);
+            for (int again = 0; again < 2; again++) {
+                app.begin();
+                if (model.uiPref(hx::THEME_KEY, -1) != o[1]) { printf("theme: old %d became %d, not %d\n", o[0], model.uiPref(hx::THEME_KEY, -1), o[1]); return 1; }
             }
         }
+        for (int bad : {-2147483647, -2, (int)hx::TH_COUNT, 2147483647}) {
+            model.setUiPref(hx::THEME_KEY, bad);
+            app.begin();
+            if (model.uiPref(hx::THEME_KEY, -1) != 0) { printf("theme: %d wasn't put right\n", bad); return 1; }
+        }
+        model.setUiPref(hx::THEME_KEY_OLD, 0);
     }
-    // wallpapers (Glass violet with Aurora, Midnight with Ridgelines), the lock screen, large chat text
-    model.setUiPref("theme", 5);
+    // wallpapers (Rainbow with Aurora, Hoptics with Ridgelines), the lock screen, large chat text
+    model.setUiPref(hx::THEME_KEY, hx::TH_RAINBOW);
     model.setUiPref("wall", 3);
     app.begin();
     app.selectTab(hx::App::T_HOME);
     pump(200);
-    shot("24_wallpaper_glass_violet");
+    shot("24_wallpaper_rainbow");
     app.selectTab(hx::App::T_CHATS);
     pump(200);
     shot("24b_wallpaper_chats");
-    model.setUiPref("theme", 0);
+    model.setUiPref(hx::THEME_KEY, 0);
     model.setUiPref("wall", 1);
     app.begin();
     app.selectTab(hx::App::T_HOME);
     pump(200);
-    shot("24c_wallpaper_midnight");
+    shot("24c_wallpaper_hoptics");
     hx::HarnessAccess::lock(app);
     pump(200);
     shot("25_lock_screen");
@@ -1988,11 +2017,11 @@ int main(int argc, char **argv)
     }
     app.selectTab(hx::App::T_HOME);
     pump(100);
-    model.setUiPref("theme", 0);
+    model.setUiPref(hx::THEME_KEY, 0);
 
     // reused Live rows: after packets that change every row's type, edge and colours, the list must look exactly like a
-    // freshly built one (build_and_run.sh compares 30_live_reused with 30_live_fresh). Glass rainbow, so edges count too.
-    model.setUiPref("theme", 9);
+    // freshly built one (build_and_run.sh compares 30_live_reused with 30_live_fresh). Rainbow, so edges count too.
+    model.setUiPref(hx::THEME_KEY, hx::TH_RAINBOW);
     app.begin();
     app.selectTab(hx::App::T_LIVE);
     pump(300);
@@ -2010,7 +2039,7 @@ int main(int argc, char **argv)
     app.selectTab(hx::App::T_LIVE);
     pump(300);
     shot("30_live_fresh");
-    model.setUiPref("theme", 0);
+    model.setUiPref(hx::THEME_KEY, 0);
     app.begin();
     app.selectTab(hx::App::T_HOME);
     pump(100);
