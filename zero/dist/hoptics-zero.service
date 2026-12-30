@@ -20,6 +20,8 @@ StateDirectoryMode=0700
 ExecStartPre=+-/usr/bin/pkill -STOP -f M5CardputerZero
 # and the stock boot logo's program: left running, it draws the logo over Hoptics once the home screen starts
 ExecStartPre=+-/usr/bin/systemctl --no-block stop fb_load.service
+# Hoptics' own splash finishes its picture and lets go of the screen
+ExecStartPre=+-/usr/bin/systemctl stop hoptics-splash.service
 ExecStart=/usr/local/bin/hoptics-zero $HOPTICS_ARGS
 # and keep it paused: a home screen that starts later in the boot, or comes back after a crash, is paused again
 ExecStartPost=+-/usr/local/lib/hoptics-zero/hoptics-hold.sh
@@ -66,3 +68,4 @@ RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
 
 [Install]
 WantedBy=multi-user.target
+Also=hoptics-splash.service

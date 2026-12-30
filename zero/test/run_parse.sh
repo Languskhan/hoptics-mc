@@ -65,6 +65,9 @@ g++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Wa
 # the framebuffer copy: the fast path matches the per-pixel one
 g++ -std=c++17 -O2 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Wall -DLV_CONF_INCLUDE_SIMPLE -I"$Z" -I"$Z/../hoptics/config" -I"$Z/build-deps/lvgl" "$Z/test/fb_test.cpp" -o /tmp/hz_fb_test
 /tmp/hz_fb_test
+# the start-up splash's pictures, and the firmware's splash file
+g++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Wall -I"$Z" "$Z/test/splash_test.cpp" "$Z/zero_splash.cpp" -o /tmp/hz_splash_test
+/tmp/hz_splash_test
 # ESC held closes Hoptics
 g++ $F "$Z/test/hold_test.cpp" -o /tmp/hz_hold_test
 /tmp/hz_hold_test

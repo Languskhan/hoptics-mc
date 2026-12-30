@@ -253,6 +253,12 @@ Hoptics is in the home screen's list of apps. ctrl+Q (or ESC held for 3 seconds)
 to come back. The radio keeps running either way, so the node stays on the mesh and the phone app stays connected.
 At boot Hoptics has the screen. To have the home screen at boot instead (Hoptics opens from it), run the installer
 with --boot launcher; --boot hoptics puts it back. Updates keep your choice.
+The start-up splash: one of four short animations, picked at random at every start, in place of the M5Stack logo that
+Linux shows while it starts (the stock logo stays when the home screen has the screen at boot). To keep the stock one
+with Hoptics: sudo systemctl mask hoptics-splash
+The first picture, at power-on, comes from the Zero's firmware, before Linux. The installer puts Hoptics' picture there
+too, when Hoptics has the screen at boot. sudo hoptics-logo stock puts the M5Stack logo back, and updates then leave it;
+sudo hoptics-logo hoptics changes it again. Removing Hoptics puts the stock one back.
 MeshZero (the stock Zero's Meshtastic service on the cap) is turned off at install: only one program can drive the
 cap's radio. Whatever starts MeshZero later (Ground0's M key, or by hand) stops Hoptics Radio cleanly instead
 of fighting over the radio; opening Hoptics starts Hoptics Radio again and stops MeshZero.
