@@ -1,0 +1,44 @@
+diff --git a/src/helpers/esp32/WebConfigServer.cpp b/src/helpers/esp32/WebConfigServer.cpp
+index 5de3d9f..37a731a 100644
+--- a/src/helpers/esp32/WebConfigServer.cpp
++++ b/src/helpers/esp32/WebConfigServer.cpp
+@@ -528,6 +528,9 @@ void WebConfigServer::tick(uint32_t now) {
+   }
+   if (_mode == MODE_OFF) return;
+ 
++#ifdef HOPTICS_M7
++  hxSyncNetworkPin();
++#endif
+   if (!_board_cmds_probed) probeBoardCommands();
+ 
+   if (_mode == MODE_LAN && _initial_setup && _setup_reminder_at != 0 &&
+@@ -1872,6 +1875,17 @@ static void hxSecurityHeaders(AsyncWebServerResponse* res) {
+   res->addHeader("Referrer-Policy", "no-referrer");
+ }
+ 
++// startLanMode() pins the network link until the page is stopped. The dashboard is never stopped, so that pin would
++// keep the node on whichever link it started on: Wi-Fi with a working cable, or a dead cable with Wi-Fi in range.
++// Hold it only while a switch would break something. Loop task only.
++void WebConfigServer::hxSyncNetworkPin() {
++  const bool pin = hxp::pinNetwork(_mode == MODE_SETUP, _initial_setup, s_hx_up_req != nullptr, _reboot_at != 0);
++  if (pin == _network_locked) return;
++  if (pin) activeNetworkLink().lockSwitching();
++  else activeNetworkLink().unlockSwitching();
++  _network_locked = pin;
++}
++
+ // Firmware update from the dashboard. Only the signed-in admin, from this page, one upload at a time; the image
+ // must be an ESP32-S3 app and, where HX_REQUIRE_BOARD_TAG is set, carry this board's own tag (HopticsTag.h); an
+ // image tagged for another board is refused everywhere. It is streamed into the spare slot and the node restarts on it only if the whole
+diff --git a/src/helpers/esp32/WebConfigServer.h b/src/helpers/esp32/WebConfigServer.h
+index f334b28..158d74d 100644
+--- a/src/helpers/esp32/WebConfigServer.h
++++ b/src/helpers/esp32/WebConfigServer.h
+@@ -262,6 +262,7 @@ private:
+   void handleHxCert(AsyncWebServerRequest* req);
+   void handleHxMetrics(AsyncWebServerRequest* req);
+   void handleHxStatsToken(AsyncWebServerRequest* req);
++  void hxSyncNetworkPin();
+   void hxUpload(AsyncWebServerRequest* req, size_t index, uint8_t* data, size_t len, bool final);
+ #endif
+ };
