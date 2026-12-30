@@ -526,9 +526,10 @@ const HxTheme = (() => {
   // valley; css: the theme's own touches; scene: colours for the valley; prev: the swatch in the picker.
   const THEMES = [
     { id: "hoptics", name: "Hoptics", tag: "The original: glass, teal and the valley at night", prev: "radial-gradient(circle at 50% 40%,#0f2a33,#060c11)", dot: ["#3fd6e0", "#46e08a", "#a78bfa"] },
-    // Hoptics as it is, day and night included, without the wall colours and the valley (#bg here, #sky on the M7)
-    { id: "plain", name: "No background", tag: "Hoptics with nothing behind the page", prev: "#071016", dot: ["#3fd6e0", "#46e08a", "#a78bfa"],
-      css: "body,body.day{--wall:var(--bg,#071016)}#bg,#sky{display:none}" },
+    // Hoptics as it is, day and night included, without the wall colours, the valley (#bg here, #sky on the M7) and the
+    // header art (the moving ridge line here; the mesh drawing and the turning M7 on the dashboards)
+    { id: "plain", name: "No background", tag: "Hoptics with no artwork behind the page or in the header", prev: "#071016", dot: ["#3fd6e0", "#46e08a", "#a78bfa"],
+      css: "body,body.day{--wall:var(--bg,#071016)}#bg,#sky,header canvas.mark,header .hxart,header .m7wrap{display:none}" },
     { id: "grid", name: "Grid Runner", tag: "A light-cycle arena: neon floor, wireframe peaks and racing walls of light",
       prev: "linear-gradient(#00f0ff55 1px,transparent 1px) 0 0/10px 10px,linear-gradient(90deg,#00f0ff55 1px,transparent 1px) 0 0/10px 10px,#020509", dot: ["#00f0ff", "#ff7a00", "#dffcff"],
       v: { bg: "#020509", panel: "rgba(0,14,22,.56)", panel2: "rgba(0,240,255,.08)", edge: "rgba(0,240,255,.34)", edge2: "rgba(0,240,255,.62)", text: "#dffcff", muted: "#86c1cc", dim: "#4f7d88",
