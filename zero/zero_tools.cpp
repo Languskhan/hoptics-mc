@@ -423,8 +423,8 @@ void Tools::showTv()
 {
     if (storeApp()) {
         if (getenv("HOPTICS_TV_DESKTOP"))
-            return note("TV", "The Pi desktop has the TV. To use it for the Hoptics dashboard, close the desktop, then "
-                              "open Hoptics again.");
+            return note("TV", "The Pi desktop has the TV. To use it for Hoptics, run this in a terminal, then open Hoptics "
+                              "again and press ctrl+D:\nsudo systemctl stop lightdm");
         panel("TV");
         mode = TV;
         tvWant = getenv("HOPTICS_TV_ON") ? "off" : "hoptics";

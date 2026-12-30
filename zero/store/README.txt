@@ -6,7 +6,8 @@ First time   More > Radio > Preset: set your region before you send.
 Close        ctrl+Q (or hold ESC for 3 seconds). The radio is on only while Hoptics is open, so nothing is received while it's closed.
 Brightness   fn+U / fn+I
 Phone app    connect the MeshCore app to this Zero's IP address, port 5001.
-TV           ctrl+D turns the dashboard on a TV on or off (not while the Pi desktop has the TV).
+TV           ctrl+D turns the dashboard on a TV on or off. If the Pi desktop has the TV, first run
+             sudo systemctl stop lightdm   (it comes back at the next restart), then open Hoptics again.
 Update       from the Store.
 More tools   QR scan:        sudo apt install rpicam-apps zbar-tools
              Field flasher:  sudo apt install esptool      builds go in ~/hoptics-firmware
