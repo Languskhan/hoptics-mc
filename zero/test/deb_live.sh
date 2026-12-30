@@ -36,6 +36,8 @@ make_build() { # version, folder
   chmod 0755 "$2"/hoptics-zero/*.sh "$2"/hoptics-zero/hoptics-{zero,radio}
   DEB_ARCH=$ARCH bash "$Z/deb/build.sh" "$2/hoptics-zero" "$2" >/dev/null
 }
+# a stand-in for the stock boot logo's service
+fb_unit='printf "[Unit]\nDescription=Stock logo stand-in\nDefaultDependencies=no\n[Service]\nExecStart=/bin/sleep infinity\n[Install]\nWantedBy=sysinit.target\n" > /etc/systemd/system/fb_load.service; systemctl daemon-reload; systemctl enable fb_load'
 make_build 9.1.0-beta "$T/x/v1"; make_build 9.2.0-beta "$T/x/v2"
 sed -i 's/ = aarch64 / != x /' "$T/x/v1/hoptics-zero/install.sh" # (the script install on this machine's own processor)
 # another package under our file name
@@ -52,6 +54,14 @@ check "apt installs it" "$(inst /srv/x/v1/hoptics-zero.deb)"
 check "everything is running" "$up"
 check "and on at boot" "systemctl is-enabled hoptics-radio hoptics-zero hoptics-splash hoptics-update.path hoptics-tv.path"
 check "each program runs as its own user" "[ \"\$(ps -o user= -p \$(systemctl show -p MainPID --value hoptics-zero))\" = hoptics ] && ps -o user:20= -p \$(systemctl show -p MainPID --value hoptics-radio) | grep -qx 'hoptics-radio *'"
+# the start-up splash and the stock logo, which sysinit.target starts again with anything started later
+check "installing doesn't start the splash over Hoptics" "[ -d /run/hoptics-splash ] && ! systemctl is-active hoptics-splash && [ \"\$(systemctl show -p ExecMainStartTimestampMonotonic --value hoptics-splash)\" = 0 ]"
+in_ "rm -rf /run/hoptics-splash; $fb_unit; systemctl start fb_load" >/dev/null 2>&1 || true # as at the next boot
+check "the stock logo runs until the splash does" "systemctl is-active fb_load && [ ! -e /run/hoptics-splash ]"
+in_ 'systemctl start hoptics-splash; sleep 1' >/dev/null 2>&1 || true
+check "the splash stops it" "[ -d /run/hoptics-splash ] && ! systemctl is-active fb_load"
+in_ 'systemctl start sysinit.target; systemctl start fb_load hoptics-splash; sleep 1' >/dev/null 2>&1 || true
+check "and it stays off, and the splash runs once a boot" "! systemctl is-active fb_load && ! systemctl is-active hoptics-splash && [ \"\$(systemctl show -p ConditionResult --value fb_load)\" = no ] && [ \"\$(systemctl show -p ConditionResult --value hoptics-splash)\" = no ]"
 check "MeshZero is off" "! systemctl is-active meshzero && ! systemctl is-enabled meshzero"
 check "the sudo rule: three commands for pi, valid" "visudo -c && grep -qx 'pi ALL=(root) NOPASSWD: /usr/bin/systemctl start hoptics-zero.service, /usr/bin/systemctl start hoptics-radio.service, /usr/bin/systemctl stop hoptics-radio.service' /etc/sudoers.d/hoptics-zero && [ \"\$(stat -c %a:%U /etc/sudoers.d/hoptics-zero)\" = 440:root ]"
 check "nothing in /usr/local" "! find /usr/local -name '*hoptics*' | grep ."

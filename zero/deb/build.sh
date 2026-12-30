@@ -15,7 +15,7 @@ printf '%s' "$HZ" | grep -Eq '^[0-9][0-9A-Za-z.+]{0,23}(-[0-9A-Za-z.+]{1,12})?$'
 VERSION=${HZ/-/\~} # 0.15.8-beta -> 0.15.8~beta, which apt sorts before 0.15.8
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 P="$T/pkg"; LIB="$P/usr/lib/hoptics-zero"; DOC="$P/usr/share/doc/hoptics-zero"
-mkdir -p "$P/DEBIAN" "$LIB" "$P/usr/bin" "$DOC" "$P/usr/lib/systemd/system/lightdm.service.d" "$P/usr/lib/udev/rules.d" \
+mkdir -p "$P/DEBIAN" "$LIB" "$P/usr/bin" "$DOC" "$P/usr/lib/systemd/system/lightdm.service.d" "$P/usr/lib/systemd/system/fb_load.service.d" "$P/usr/lib/udev/rules.d" \
   "$P/usr/lib/modprobe.d" "$P/usr/share/APPLaunch/applications" "$P/usr/share/APPLaunch/share/images"
 put() { # mode, from, to: text with the package's folders in it
   sed -e 's#/usr/local/lib/hoptics-zero#/usr/lib/hoptics-zero#g' -e 's#/usr/local/bin/hoptics#/usr/bin/hoptics#g' "$2" > "$3"
@@ -35,6 +35,7 @@ ln -s ../lib/hoptics-zero/rtl_test "$P/usr/bin/hoptics-rtl-test"
 for f in hoptics-radio.service hoptics-splash.service hoptics-zero.service hoptics-update.service hoptics-update.path hoptics-tv.service hoptics-tv.path; do
   put 0644 "$S/$f" "$P/usr/lib/systemd/system/$f"; done
 put 0644 "$S/hoptics-tv-lightdm.conf" "$P/usr/lib/systemd/system/lightdm.service.d/hoptics-tv.conf"
+put 0644 "$S/hoptics-fb-load.conf" "$P/usr/lib/systemd/system/fb_load.service.d/hoptics.conf"
 for f in "$S"/90-hoptics-*.rules; do put 0644 "$f" "$P/usr/lib/udev/rules.d/$(basename "$f")"; done
 put 0644 "$S/hoptics-rtlsdr-blacklist.conf" "$P/usr/lib/modprobe.d/hoptics-rtlsdr-blacklist.conf"
 put 0644 "$S/hoptics-zero.desktop" "$P/usr/share/APPLaunch/applications/hoptics-zero.desktop"

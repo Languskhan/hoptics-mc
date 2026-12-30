@@ -42,6 +42,7 @@ check "the stock boot logo is stopped first" "grep -q '^ExecStartPre=+-/usr/bin/
 check "the splash lets go of the screen first" "grep -q '^ExecStartPre=+-/usr/bin/systemctl stop hoptics-splash.service' '$D/hoptics-zero.service'"
 check "the splash is turned on and off with Hoptics" "grep -qx 'Also=hoptics-splash.service' '$D/hoptics-zero.service'"
 check "the splash takes the stock logo's place" "grep -q '^ExecStartPre=+-/usr/bin/systemctl --no-block stop fb_load.service' '$D/hoptics-splash.service' && ! grep -q '^OnFailure=' '$D/hoptics-splash.service'"
+check "the splash may use a screen that isn't there yet" "grep -qx 'DeviceAllow=char-fb rw' '$D/hoptics-splash.service' && ! grep -q '^DeviceAllow=/dev/' '$D/hoptics-splash.service'"
 check "and woken after it stops" "grep -q '^ExecStopPost=+-/usr/bin/pkill -CONT -f M5CardputerZero' '$D/hoptics-zero.service'"
 check "radio conflicts with MeshCoreRPI" "grep -Eq '^Conflicts=.*raspberrypimc-companion\.service' '$D/hoptics-radio.service'"
 if command -v systemd-analyze >/dev/null; then
@@ -202,7 +203,7 @@ for n in '' ../x /etc/passwd .hidden 'a b' 'a;b'; do
 done
 
 # --- the uninstaller undoes what the installer adds
-for p in /usr/local/bin/hoptics-rtl-test /etc/sudoers.d/hoptics-zero applications/hoptics-zero.desktop share/images/hoptics_100.png /usr/local/bin/hoptics-open /usr/local/bin/hoptics-tv-mode tv-mode hoptics-splash.service /usr/local/bin/hoptics-logo \
+for p in /usr/local/bin/hoptics-rtl-test /etc/sudoers.d/hoptics-zero applications/hoptics-zero.desktop share/images/hoptics_100.png /usr/local/bin/hoptics-open /usr/local/bin/hoptics-tv-mode tv-mode hoptics-splash.service fb_load.service.d/hoptics.conf /usr/local/bin/hoptics-logo \
   /usr/local/bin/hoptics-zero-uninstall hoptics-radio.service lightdm.service.d/hoptics-tv.conf meshzero; do
   check "uninstall removes or restores $p" "grep -q '$p' '$D/hoptics-uninstall.sh'"
 done

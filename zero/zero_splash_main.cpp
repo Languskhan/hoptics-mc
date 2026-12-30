@@ -121,8 +121,10 @@ int main(int argc, char **argv)
     Lcd lcd;
     const float from = now(); // its driver loads a few seconds into the start-up
     while (!openLcd(lcd)) {
-        if (gStop)
+        if (gStop) {
+            fprintf(stderr, "stopped before the screen could be opened: %s\n", strerror(errno));
             return 0;
+        }
         if (now() - from > kLcdWait) {
             fprintf(stderr, "no 320x170 screen came up\n");
             return 1;

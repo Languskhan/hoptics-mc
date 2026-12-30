@@ -142,6 +142,8 @@ install -m 0644 hoptics-zero.service /etc/systemd/system/hoptics-zero.service
 # the start-up splash (turned on and off with hoptics-zero.service) and the power-on picture (sudo hoptics-logo)
 install -m 0755 -o root -g root hoptics-splash /usr/local/lib/hoptics-zero/hoptics-splash
 install -m 0644 hoptics-splash.service /etc/systemd/system/hoptics-splash.service
+install -d -m 0755 /etc/systemd/system/fb_load.service.d
+install -m 0644 hoptics-fb-load.conf /etc/systemd/system/fb_load.service.d/hoptics.conf
 install -m 0755 -o root -g root hoptics-logo.sh /usr/local/lib/hoptics-zero/hoptics-logo.sh
 ln -sfn /usr/local/lib/hoptics-zero/hoptics-logo.sh /usr/local/bin/hoptics-logo
 if [ "$BOOT" = hoptics ] && [ ! -e /etc/hoptics-zero/logo-stock ]; then sh /usr/local/lib/hoptics-zero/hoptics-logo.sh hoptics || true; fi
@@ -220,6 +222,7 @@ fi
 # from ctrl+U can't reach home folders, and Hoptics does this itself the next time it's opened from the home screen)
 home=$(getent passwd "$OWNER" | cut -d: -f6)
 [ -z "$home" ] || runuser -u "$OWNER" -- env HOME="$home" sh /usr/local/lib/hoptics-zero/hoptics-open.sh --link-ground0 2>/dev/null || true
+install -d -m 0755 /run/hoptics-splash # this start-up is over: the splash waits for the next one
 systemctl daemon-reload
 systemctl enable hoptics-radio >/dev/null
 if [ "$BOOT" = hoptics ]; then systemctl enable hoptics-zero >/dev/null; else systemctl disable hoptics-zero >/dev/null 2>&1 || true; fi
