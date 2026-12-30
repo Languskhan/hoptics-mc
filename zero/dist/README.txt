@@ -88,7 +88,8 @@ TV showing only a zoomed-in corner? Some TVs don't offer 1080p to the Zero, so H
 under the 1080p picture (Hoptics says so on the Zero about 8 seconds after the TV comes on). Fix it with
 sudo hoptics-tv-mode 1080p (or 720p), then sudo reboot. It backs up the boot line first (cmdline.txt.hoptics-bak);
 sudo hoptics-tv-mode auto takes it out again, and plain hoptics-tv-mode shows what's set. The installer's
---tv-mode 1080p does the same.
+--tv-mode 1080p does the same. Set before 0.16.11? Run it once more and reboot: the old 1080p setting didn't work on
+a TV that lists no 1080p, and it made the Zero think a TV was always plugged in.
 Next to each section's title, tabs show unread messages (who from), new nodes and a radio that dropped out (one
 set up but never plugged in only says "not connected" in the top line).
 Click the unread tab and the Messages page opens on the newest unread chat. Click the new nodes tab and Nodes shows
@@ -209,8 +210,11 @@ places you've viewed work offline later (up to 500 MB). Tiles you copy to /var/l
 are used first. Map data (c) OpenStreetMap contributors.
 
 Phone app: connect the MeshCore app to this Zero's IP address, port 5001 (not 5000). Hoptics passes its commands
-to the radio and the answers back, so the app and the screens use the radio at the same time. Every message
-reaches both: the Zero keeps the last 256 for the app (until a restart), so it gets the ones it missed when it
+to the radio and the answers back, so the app and the screens use the radio at the same time.
+The first time, the Zero asks on its screen whether to let that phone in: OK, or ESC for no (until Hoptics restarts).
+It asks again if the phone's address changes. To forget every phone: sudo rm /var/lib/hoptics-zero/app-allowed, then
+sudo systemctl restart hoptics-zero.
+Every message reaches both: the Zero keeps the last 256 for the app (until a restart), so it gets the ones it missed when it
 connects. A channel joined in the app shows on the Zero at once; one joined on the Zero shows in the app after it
 reconnects. Off: remove --app-port 5001 --app-lan from /etc/hoptics-zero/hoptics-zero.env.
 
@@ -249,6 +253,16 @@ Hoptics is in the home screen's list of apps. ctrl+Q (or ESC held for 3 seconds)
 to come back. The radio keeps running either way, so the node stays on the mesh and the phone app stays connected.
 At boot Hoptics has the screen. To have the home screen at boot instead (Hoptics opens from it), run the installer
 with --boot launcher; --boot hoptics puts it back. Updates keep your choice.
+The start-up splash: one of four short animations, picked at random at every start, in place of the M5Stack logo that
+Linux shows while it starts (the stock logo stays when the home screen has the screen at boot). To keep the stock one
+with Hoptics: sudo systemctl mask hoptics-splash
+Your own splash: Settings > Display > Start-up splash. Pick one animation for every start, or My picture: put a PNG
+named hoptics-splash.png on the SD card's boot drive, the one a PC shows when the card is in it (/boot/firmware on the
+Zero). 320x170 fits exactly; other sizes, up to 2560x1600, are made to fit. My picture is shown at power-on too. To change
+it, replace the file, pick another splash, then My picture again.
+The first picture, at power-on, comes from the Zero's firmware, before Linux. The installer puts Hoptics' picture there
+too, when Hoptics has the screen at boot. sudo hoptics-logo stock puts the M5Stack logo back, and updates then leave it;
+sudo hoptics-logo hoptics changes it again. Removing Hoptics puts the stock one back.
 MeshZero (the stock Zero's Meshtastic service on the cap) is turned off at install: only one program can drive the
 cap's radio. Whatever starts MeshZero later (Ground0's M key, or by hand) stops Hoptics Radio cleanly instead
 of fighting over the radio; opening Hoptics starts Hoptics Radio again and stops MeshZero.

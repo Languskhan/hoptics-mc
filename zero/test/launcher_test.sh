@@ -11,7 +11,7 @@ ok() { echo "ok   $1"; }
 bad() { echo "FAIL $1"; fails=$((fails + 1)); }
 check() { if eval "$2"; then ok "$1"; else bad "$1"; fi; }
 
-for f in install.sh hoptics-open.sh hoptics-hold.sh hoptics-uninstall.sh hoptics-update.sh hoptics-tv.sh hoptics-cap-pins.sh hoptics-tv-mode.sh; do
+for f in install.sh hoptics-open.sh hoptics-hold.sh hoptics-uninstall.sh hoptics-update.sh hoptics-tv.sh hoptics-cap-pins.sh hoptics-tv-mode.sh hoptics-logo.sh; do
   check "$f parses" "sh -n '$D/$f'"
 done
 
@@ -38,11 +38,16 @@ ok "updater accepts every file name"
 # --- the units: the radio gives way to MeshZero and MeshZero to it
 check "radio conflicts with MeshZero" "grep -Eq '^Conflicts=.*meshzero\.service' '$D/hoptics-radio.service'"
 check "the home screen is kept paused while Hoptics runs" "grep -q '^ExecStartPost=+-/usr/local/lib/hoptics-zero/hoptics-hold.sh' '$D/hoptics-zero.service' && grep -q 'hoptics-hold.sh /usr/local/lib/hoptics-zero/hoptics-hold.sh' '$D/install.sh'"
+check "the stock boot logo is stopped first" "grep -q '^ExecStartPre=+-/usr/bin/systemctl --no-block stop fb_load.service' '$D/hoptics-zero.service'"
+check "the splash lets go of the screen first" "grep -q '^ExecStartPre=+-/usr/bin/systemctl stop hoptics-splash.service' '$D/hoptics-zero.service'"
+check "the splash is turned on and off with Hoptics" "grep -qx 'Also=hoptics-splash.service' '$D/hoptics-zero.service'"
+check "the splash takes the stock logo's place" "grep -q '^ExecStartPre=+-/usr/bin/systemctl --no-block stop fb_load.service' '$D/hoptics-splash.service' && ! grep -q '^OnFailure=' '$D/hoptics-splash.service'"
+check "the splash may use a screen that isn't there yet" "grep -qx 'DeviceAllow=char-fb rw' '$D/hoptics-splash.service' && ! grep -q '^DeviceAllow=/dev/' '$D/hoptics-splash.service'"
 check "and woken after it stops" "grep -q '^ExecStopPost=+-/usr/bin/pkill -CONT -f M5CardputerZero' '$D/hoptics-zero.service'"
 check "radio conflicts with MeshCoreRPI" "grep -Eq '^Conflicts=.*raspberrypimc-companion\.service' '$D/hoptics-radio.service'"
 if command -v systemd-analyze >/dev/null; then
   mkdir -p "$T/units"
-  for u in hoptics-radio.service hoptics-zero.service hoptics-update.service hoptics-update.path hoptics-tv.service hoptics-tv.path; do
+  for u in hoptics-radio.service hoptics-splash.service hoptics-zero.service hoptics-update.service hoptics-update.path hoptics-tv.service hoptics-tv.path hoptics-logo.service hoptics-logo.path; do
     sed -e 's#^ExecStart=\([^ ]*\)#ExecStart=/bin/true#' -e 's#^ExecStartPre=.*##' -e 's#^ExecStopPost=.*##' "$D/$u" > "$T/units/$u"
   done
   out=$(cd "$T/units" && SYSTEMD_LOG_LEVEL=warning systemd-analyze verify --man=no ./*.service ./*.path 2>&1 | grep -v -E 'not found|Failed to (prepare|load)|loading' || true)
@@ -113,21 +118,24 @@ tvm() { HOPTICS_CMDLINE="$B" HOPTICS_TVMODE_MARK="$M" sh "$D/hoptics-tv-mode.sh"
 ORIG='console=tty1 root=PARTUUID=5199adf2-02 rootfstype=ext4 fsck.repair=yes rootwait quiet fbcon=map:off'
 printf '%s\n' "$ORIG" > "$B"
 tvm 1080p > /dev/null
-check "tv-mode: 1080p added at the end, the rest kept" "[ \"\$(cat '$B')\" = '$ORIG video=HDMI-A-1:1920x1080@60D' ]"
+check "tv-mode: 1080p added at the end, the rest kept" "[ \"\$(cat '$B')\" = '$ORIG video=HDMI-A-1:1920x1080MR@60' ]"
 check "tv-mode: still one line" "[ \"\$(wc -l < '$B')\" = 1 ]"
 check "tv-mode: the old line backed up" "[ \"\$(cat '$B.hoptics-bak')\" = '$ORIG' ]"
 check "tv-mode: marked as Hoptics' own" "grep -q 1920x1080 '$M'"
 tvm 1080p > /dev/null
 check "tv-mode: setting it twice changes nothing" "[ \"\$(grep -o 'video=HDMI-A-1' '$B' | wc -l)\" = 1 ]"
 tvm 720p > /dev/null
-check "tv-mode: 720p replaces 1080p" "grep -q ' video=HDMI-A-1:1280x720@60D\$' '$B' && ! grep -q 1920x1080 '$B'"
+check "tv-mode: 720p replaces 1080p" "grep -q ' video=HDMI-A-1:1280x720@60\$' '$B' && ! grep -q 1920x1080 '$B'"
 check "tv-mode: the backup is the first line, kept" "[ \"\$(cat '$B.hoptics-bak')\" = '$ORIG' ]"
 tvm auto > /dev/null
 check "tv-mode: auto gives the line back" "[ \"\$(cat '$B')\" = '$ORIG' ] && [ ! -e '$M' ]"
 check "tv-mode: shows what's set" "tvm | grep -q 'auto'"
 printf '%s  video=HDMI-A-1:1024x768@60  \r\n' "$ORIG" > "$B"
 tvm 1080p > /dev/null
-check "tv-mode: a mode set by hand is replaced, spaces tidied" "[ \"\$(cat '$B')\" = '$ORIG video=HDMI-A-1:1920x1080@60D' ]"
+check "tv-mode: a mode set by hand is replaced, spaces tidied" "[ \"\$(cat '$B')\" = '$ORIG video=HDMI-A-1:1920x1080MR@60' ]"
+printf '%s video=HDMI-A-1:1920x1080@60D\n' "$ORIG" > "$B"
+tvm 1080p > /dev/null
+check "tv-mode: the setting of before 0.16.11 is replaced" "[ \"\$(cat '$B')\" = '$ORIG video=HDMI-A-1:1920x1080MR@60' ]"
 printf '%s\nsecond line\n' "$ORIG" > "$B"; cp "$B" "$T/two"
 if tvm 1080p > /dev/null 2>&1; then bad "tv-mode: a two-line boot file is refused"; else ok "tv-mode: a two-line boot file is refused"; fi
 check "tv-mode: and left as it was" "cmp -s '$B' '$T/two'"
@@ -176,8 +184,44 @@ for w in 'tools vim' 'tools;reboot' toolsx apt check ''; do
   check "updater: no apt for '$w'" "[ ! -e '$T/apt.log' ]"
 done
 
+# --- the power-on picture: swapped, put back, and left alone when anything is off
+L="$T/logo"; mkdir -p "$L"
+printf '#!/bin/sh\n[ "$1" = --power-on ] && grep -q STOCK "$2" && { [ $# -lt 4 ] || [ -s "$4" ]; } && echo "${4:+MINE }HOPTICS" > "$3"\n' > "$T/fake-splash"; chmod 755 "$T/fake-splash"
+mkdir -p "$T/data"
+logo() { HOPTICS_SPLASH_DIR="$T/data" HOPTICS_BOOT_DIR="$L" HOPTICS_SPLASH="$T/fake-splash" HOPTICS_LOGO_KEEP="$T/logo-keep" sh "$D/hoptics-logo.sh" "$@" > "$T/logo-out" 2>&1; }
+printf 'gpu_mem=128\r\nsplash_screen=a_b.bin\r\n' > "$L/config.txt"; echo STOCK > "$L/a_b.bin"
+check "logo: starts as stock" "logo && grep -qx stock '$T/logo-out'"
+check "logo: hoptics, with the stock one kept" "logo hoptics && grep -qx HOPTICS '$L/a_b.bin' && grep -qx STOCK '$L/a_b.bin.hoptics-bak'"
+check "logo: twice is the same" "logo hoptics && grep -qx HOPTICS '$L/a_b.bin' && grep -qx STOCK '$L/a_b.bin.hoptics-bak' && logo && grep -qx hoptics '$T/logo-out'"
+check "logo: restore isn't a choice to keep" "logo restore && grep -qx STOCK '$L/a_b.bin' && [ ! -e '$T/logo-keep' ] && logo hoptics"
+check "logo: stock again, kept as the choice, nothing left behind" "logo stock && [ -e '$T/logo-keep' ] && grep -qx STOCK '$L/a_b.bin' && [ \"\$(ls '$L' | wc -l)\" = 2 ]"
+check "logo: installs leave a picked stock one alone" "grep -q '! -e /etc/hoptics-zero/logo-stock' '$D/install.sh'"
+# your own picture, picked in Settings (Hoptics Zero leaves the pick, the picture and a request)
+pick() { printf '%s' "$1" > "$T/data/splash"; echo 1 > "$T/data/logo-request"; }
+pick 2
+check "logo: an animation picked leaves a stock one alone" "logo request && grep -qx STOCK '$L/a_b.bin' && [ -e '$T/logo-keep' ] && [ ! -e '$T/data/logo-request' ]"
+pick 5; echo PIXELS > "$T/data/splash.565"
+check "logo: your own picture, asked for" "logo request && grep -qx 'MINE HOPTICS' '$L/a_b.bin' && [ ! -e '$T/logo-keep' ] && [ ! -e '$T/data/logo-request' ]"
+check "logo: an update keeps yours" "logo hoptics && grep -qx 'MINE HOPTICS' '$L/a_b.bin' && grep -q already '$T/logo-out' && grep -qx STOCK '$L/a_b.bin.hoptics-bak'"
+: > "$T/data/splash.565"
+check "logo: a picture that's no good: Hoptics' own" "logo hoptics && grep -qx HOPTICS '$L/a_b.bin'"
+echo PIXELS > "$T/data/splash.565"; pick 6
+check "logo: a mix has Hoptics' at power-on" "logo request && grep -qx HOPTICS '$L/a_b.bin'"
+rm -f "$T/data/splash"; echo 5 > "$T/five"; ln -s "$T/five" "$T/data/splash" 2>/dev/null || true
+check "logo: no pick read through a link" "[ ! -L '$T/data/splash' ] || { logo request && grep -qx HOPTICS '$L/a_b.bin'; }"
+rm -f "$T/data/splash"; echo 1 > "$T/data/logo-request"
+mv "$L/config.txt" "$T/config.was"
+check "logo: a request is used up even when it can't be done" "! logo request && [ ! -e '$T/data/logo-request' ]"
+mv "$T/config.was" "$L/config.txt"; logo restore || true
+echo OTHER > "$L/a_b.bin"
+check "logo: another kind of file is left alone" "! logo hoptics && grep -qx OTHER '$L/a_b.bin' && [ \"\$(ls '$L' | wc -l)\" = 2 ]"
+for n in '' ../x /etc/passwd .hidden 'a b' 'a;b'; do
+  printf 'splash_screen=%s\n' "$n" > "$L/config.txt"
+  check "logo: no to the name '$n'" "! logo hoptics"
+done
+
 # --- the uninstaller undoes what the installer adds
-for p in /usr/local/bin/hoptics-rtl-test /etc/sudoers.d/hoptics-zero applications/hoptics-zero.desktop share/images/hoptics_100.png /usr/local/bin/hoptics-open /usr/local/bin/hoptics-tv-mode tv-mode \
+for p in /usr/local/bin/hoptics-rtl-test /etc/sudoers.d/hoptics-zero applications/hoptics-zero.desktop share/images/hoptics_100.png /usr/local/bin/hoptics-open /usr/local/bin/hoptics-tv-mode tv-mode hoptics-splash.service fb_load.service.d/hoptics.conf hoptics-logo.service hoptics-logo.path /usr/local/bin/hoptics-logo \
   /usr/local/bin/hoptics-zero-uninstall hoptics-radio.service lightdm.service.d/hoptics-tv.conf meshzero; do
   check "uninstall removes or restores $p" "grep -q '$p' '$D/hoptics-uninstall.sh'"
 done

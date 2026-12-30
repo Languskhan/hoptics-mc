@@ -68,14 +68,16 @@ $CXX $CXXF -c "$R/hoptics/ui/map/hx_tiles.cpp" -o "$B/obj/hx_tiles.o"
 $CXX $CXXF -c "$R/hoptics/ui/hx_sitecheck.cpp" -o "$B/obj/hx_sitecheck.o"
 $CXX $CXXF -c "$R/hoptics/ui/hx_chasqui.cpp" -o "$B/obj/hx_chasqui.o"
 $CXX $CXXF -I"$B/boot" -c "$R/hoptics/ui/hx_bootscreen.cpp" -o "$B/obj/hx_boot.o"
-for f in hx_link hx_gps hx_mt hx_sdr zero_model zero_dash zero_dash_pages zero_dash_insights zero_dash_packets zero_dash_team zero_dash_reach zero_dash_nodemap zero_nodemap zero_picture zero_themeart zero_theme zero_tvart zero_mappane zero_teammap zero_page zero_team zero_child zero_reach zero_reachmap zero_reachpage zero_insights zero_ins_flow zero_ins_heat zero_ins_quality zero_ins_radar zero_ins_traffic zero_ins_mix zero_wf zero_tools zero_text zero_main; do $CXX $CXXF -I"$B/boot" -c "$Z/$f.cpp" -o "$B/obj/$f.o"; done
+for f in hx_link hx_gps hx_mt hx_sdr zero_model zero_dash zero_dash_pages zero_dash_insights zero_dash_packets zero_dash_team zero_dash_reach zero_dash_nodemap zero_nodemap zero_picture zero_splash_pick zero_themeart zero_theme zero_tvart zero_mappane zero_teammap zero_page zero_team zero_child zero_reach zero_reachmap zero_reachpage zero_insights zero_ins_flow zero_ins_heat zero_ins_quality zero_ins_radar zero_ins_traffic zero_ins_mix zero_wf zero_tools zero_text zero_main; do $CXX $CXXF -I"$B/boot" -c "$Z/$f.cpp" -o "$B/obj/$f.o"; done
 LINK="-pie -static-libstdc++ -static-libgcc"; [ "$ARCH" = arm64 ] && LINK="-static-pie"; [ "$ARCH" = asan ] && LINK="-pie"
 $CXX $OPT $OPTL $LINK -Wl,-z,relro,-z,now -o "$B/hoptics-zero" \
   "$B"/obj/hx_*.o "$B"/obj/zero_*.o "$B"/obj/font_*.o "$B/liblvgl.a" "$B/libpngdec.a" "$B/libed25519.a" -lm -pthread
+# the start-up splash: a small program of its own, so it's up long before Hoptics is
+$CXX $CXXF $OPTL $LINK -Wl,-z,relro,-z,now -o "$B/hoptics-splash" "$Z/zero_splash_main.cpp" "$Z/zero_splash.cpp" "$Z/zero_splash_pick.cpp" -lm
 echo "-> $B/hoptics-zero"
 if [ "$ARCH" = arm64 ]; then
   O="$Z/out/hoptics-zero"; rm -rf "$Z/out"; mkdir -p "$O"
-  $STRIP -o "$O/hoptics-zero" "$B/hoptics-zero"
+  $STRIP -o "$O/hoptics-zero" "$B/hoptics-zero"; $STRIP -o "$O/hoptics-splash" "$B/hoptics-splash"
   # Hoptics Radio: MeshCore driving the cap, so a stock Zero needs no other companion
   ARCH=arm64 bash "$Z/radio/build.sh"
   install -m 0755 "$Z/radio/build-arm64/hoptics-radio" "$O/hoptics-radio"
@@ -94,7 +96,7 @@ if [ "$ARCH" = arm64 ]; then
   git -C "$BD/rtl-sdr-blog" archive --format=tar.gz --prefix=rtl-sdr-blog/ -o "$L/source/rtl-sdr-blog.tar.gz" HEAD
   git -C "$BD/libusb" archive --format=tar.gz --prefix=libusb/ -o "$L/source/libusb.tar.gz" HEAD
   cp "$Z/sdr/build.sh" "$L/source/build-rtl-sdr.sh"; cp "$Z/sdr/libusb_config.h" "$L/source/libusb_config.h"
-  cp -r "$Z/dist/." "$O/"; rm -rf "$O/__pycache__"; chmod 0755 "$O/install.sh" "$O/hoptics-update.sh" "$O/hoptics-tv.sh" "$O/hoptics-open.sh" "$O/hoptics-uninstall.sh" "$O/hoptics-hold.sh" "$O/hoptics-tv-mode.sh"
+  cp -r "$Z/dist/." "$O/"; rm -rf "$O/__pycache__"; chmod 0755 "$O/install.sh" "$O/hoptics-update.sh" "$O/hoptics-tv.sh" "$O/hoptics-open.sh" "$O/hoptics-uninstall.sh" "$O/hoptics-hold.sh" "$O/hoptics-tv-mode.sh" "$O/hoptics-logo.sh"
   # the version, for the updater to compare with what it finds published (ctrl+U)
   sed -n 's/^#define HZ_VERSION "\([^"]*\)".*/\1/p' "$Z/zero_model.h" | head -1 > "$O/version"
   (cd "$Z/out" && tar czf hoptics-zero.tar.gz hoptics-zero && sha256sum hoptics-zero.tar.gz > SHA256SUMS.txt)

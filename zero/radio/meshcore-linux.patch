@@ -11,3 +11,14 @@ index 06c56a7..9f2d158 100644
  #else
    #error "need to implement format()"
  #endif
+diff --git a/examples/companion_radio/MyMesh.cpp b/examples/companion_radio/MyMesh.cpp
+index 2ca0c97..789f769 100644
+--- a/examples/companion_radio/MyMesh.cpp
++++ b/examples/companion_radio/MyMesh.cpp
+@@ -2614,5 +2614,5 @@ void MyMesh::loop() {
+ 
+ // To check if there is pending work
+ bool MyMesh::hasPendingWork() const {
+-  return _mgr->getOutboundTotal() > 0 || dirty_contacts_expiry != 0;
++  return _mgr->getOutboundTotal() > 0 || dirty_contacts_expiry != 0 || _iter_started;
+ }

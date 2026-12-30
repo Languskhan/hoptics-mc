@@ -525,6 +525,14 @@ bool Tools::key(uint32_t k)
             close();
         }
         return true;
+    case APP_ASK:
+        if (nowMs - appAskedAt < 1500) // it came up while you were typing: that key wasn't an answer
+            return true;
+        if (ok || back) {
+            model.appAnswer(appIp, ok);
+            close();
+        }
+        return true;
     case CONFIRM_ADD:
         if (ok) {
             uint8_t kb[32];
@@ -587,9 +595,25 @@ bool Tools::key(uint32_t k)
 }
 
 // ---- background work ----
+void Tools::askApp()
+{
+    const uint32_t ip = model.appAsking();
+    if (mode == APP_ASK && ip != appIp)
+        close(); // it ran out, or another one is asking
+    if (!ip || mode != NONE)
+        return;
+    appIp = ip, appAskedAt = nowMs;
+    panel("Let a phone app in?");
+    lv_label_set_text_fmt(body, "A MeshCore app at %s wants to use this radio: read messages, send as you and change "
+                                "settings. Allow it only if that's your phone.\n\nOK: allow   ESC: no",
+                          AppGate::text(ip).c_str());
+    mode = APP_ASK;
+}
+
 void Tools::poll(uint32_t ms)
 {
     nowMs = ms;
+    askApp();
     int st = 0;
     if (scanStage == 1 && reap(scanChild, st)) {
         scanStage = 0;
@@ -661,22 +685,30 @@ void Tools::poll(uint32_t ms)
     if (alerts.on) {
         if (alertChild.pid >= 0 && reap(alertChild, st))
             alertsResult(alertChild.out);
-        if (alertChild.pid < 0 && (alertAt == 0 || (int32_t)(ms - alertAt) > 300000)) {
-            alertAt = ms | 1;
+        if (alertChild.pid < 0 && (alertAt == 0 || (int32_t)(ms - alertAt) > 300000))
             runAlerts();
-        }
     }
 }
 
 void Tools::runAlerts()
 {
+    if (!alertFrom)
+        alertFrom = nowMs | 1;
+    if (model.channelByName(alerts.channel.c_str()) < 0) { // the radio's channels aren't read yet, or it isn't joined
+        if (!alertSaid && (int32_t)(nowMs - alertFrom) > 60000) {
+            alertSaid = true;
+            fprintf(stderr, "[zero] alerts: join %s first (Chats, join a #hashtag channel)\n", alerts.channel.c_str());
+        }
+        return; // it starts as soon as the channel is there
+    }
     double lat = alerts.lat, lon = alerts.lon;
     int32_t la, lo;
     if (!alerts.fixedPos) {
         if (!model.gpsFix(la, lo))
-            return; // no position yet: next time
+            return; // no position yet: it starts with the first one
         lat = la / 1e6, lon = lo / 1e6;
     }
+    alertAt = nowMs | 1;
     if (seen.empty())
         loadSeen();
     char a[32], b[32], k[16];
@@ -726,8 +758,6 @@ void Tools::alertsResult(const std::string &out)
         }
         i = e + 1;
     }
-    if (ch < 0)
-        fprintf(stderr, "[zero] alerts: join %s first (Chats, join a #hashtag channel)\n", alerts.channel.c_str());
 }
 
 void Tools::loadSeen()

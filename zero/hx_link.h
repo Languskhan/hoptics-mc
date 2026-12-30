@@ -19,15 +19,18 @@ namespace hz
 class Framer
 {
   public:
-    explicit Framer(char start = '>') : startCh((uint8_t)start) {} // '>' from a radio, '<' from an app
+    // '>' from a radio, '<' from an app. strict: nothing but whole frames is taken; anything else is bad(), and stays so
+    explicit Framer(char start = '>', bool strict_ = false) : startCh((uint8_t)start), strict(strict_) {}
     static constexpr size_t kMaxFrame = 255; // MeshCore's MAX_FRAME_SIZE is 172; anything bigger is junk
     // feeds received bytes; calls cb for each whole frame. Junk is skipped until the next '>'.
     void feed(const uint8_t *p, size_t n, const std::function<void(const uint8_t *, size_t)> &cb);
     static std::vector<uint8_t> wrap(const uint8_t *p, size_t n, char start = '<'); // start len16 payload
-    void reset() { buf.clear(); }
+    void reset() { buf.clear(), broken = false; }
+    bool bad() const { return broken; }
 
   private:
     uint8_t startCh;
+    bool strict, broken = false;
     std::vector<uint8_t> buf;
 };
 

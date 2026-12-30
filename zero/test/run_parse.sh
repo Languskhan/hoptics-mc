@@ -9,6 +9,10 @@ g++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Wa
   "$Z/test/remote_test.cpp" "$Z/hx_link.cpp" "$Z/hx_gps.cpp" "$Z/hx_mt.cpp" "$Z/zero_model.cpp" -o /tmp/hz_remote_test
 /tmp/hz_remote_test
 /tmp/hz_parse_test
+# who the phone-app relay lets in, and what it takes from them
+g++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Wall -I"$Z" -I"$Z/../hoptics/ui" \
+  "$Z/test/appgate_test.cpp" "$Z/hx_link.cpp" -o /tmp/hz_appgate_test
+/tmp/hz_appgate_test
 # the links when a radio is pulled out, or isn't there; Reach's packet ids, routes, traces and a server's answers
 F="-std=c++17 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Wall -I$Z -I$Z/../hoptics/ui"
 M="$Z/hx_link.cpp $Z/hx_gps.cpp $Z/hx_mt.cpp $Z/zero_model.cpp $Z/zero_text.cpp"
@@ -61,6 +65,11 @@ g++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Wa
 # the framebuffer copy: the fast path matches the per-pixel one
 g++ -std=c++17 -O2 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Wall -DLV_CONF_INCLUDE_SIMPLE -I"$Z" -I"$Z/../hoptics/config" -I"$Z/build-deps/lvgl" "$Z/test/fb_test.cpp" -o /tmp/hz_fb_test
 /tmp/hz_fb_test
+# the start-up splash's pictures, and the firmware's splash file
+g++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Wall -I"$Z" "$Z/test/splash_test.cpp" "$Z/zero_splash.cpp" -o /tmp/hz_splash_test
+/tmp/hz_splash_test
+g++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Wall -Wextra -I"$Z" "$Z/test/splash_pick_test.cpp" "$Z/zero_splash_pick.cpp" -o /tmp/hz_splash_pick_test
+/tmp/hz_splash_pick_test
 # ESC held closes Hoptics
 g++ $F "$Z/test/hold_test.cpp" -o /tmp/hz_hold_test
 /tmp/hz_hold_test

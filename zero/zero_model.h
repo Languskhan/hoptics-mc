@@ -1,6 +1,7 @@
 // Hoptics Zero: hx::Model on Linux. The radio is a MeshCore companion reached over a link (hx_link.h); the
 // screens' own data (chat history, ui prefs) lives in the data directory. MIT licence, see LICENSE.
 #pragma once
+#include "zero_appgate.h"
 #include "hx_gps.h"
 #include "hx_link.h"
 #include "hx_mt.h"
@@ -12,7 +13,7 @@
 #include <string>
 #include <vector>
 
-#define HZ_VERSION "0.16.9-beta" // the one place the version is set (build.sh reads it for the Download page)
+#define HZ_VERSION "0.16.13-beta" // the one place the version is set (build.sh reads it for the Download page)
 
 namespace hz
 {
@@ -36,6 +37,9 @@ class ZeroModel : public hx::Model
     // the phone-app relay: serve the companion protocol on this port so the MeshCore app and the screens share the
     // radio. lan: accept private-network addresses (else this Zero only). false: the port couldn't be opened
     bool listenApp(int port, bool lan);
+    // a phone app at an address that is new: 0 none, else ask on the screen and answer for that address
+    uint32_t appAsking() const { return gate.asking(); }
+    void appAnswer(uint32_t ip, bool yes);
     void setUi(hx::Ui *u) { ui = u; }
     void poll(uint32_t ms);
     void pollFds(std::vector<int> &out) const;
@@ -321,7 +325,14 @@ class ZeroModel : public hx::Model
     int appListen = -1, appFd = -1;
     bool appLan = false;
     int appPort = 0;
-    Framer appFramer{'<'};
+    Framer appFramer{'<', true};
+    AppGate gate;
+    struct AppWait {
+        int fd;
+        uint32_t ip, since;
+    };
+    std::vector<AppWait> appWaits; // connected, not let in yet
+    void appDoor();
     std::vector<uint8_t> appOut;
     std::vector<std::vector<uint8_t>> appIn; // commands from the app, waiting for the queue
     std::vector<uint8_t> appFrame;           // the app command in flight

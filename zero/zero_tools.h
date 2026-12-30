@@ -41,7 +41,7 @@ class Tools
     {
     }
     bool open() const { return mode != NONE; }
-    bool busy() const { return mode == FLASHING || mode == WATER || mode == QRTOOLS; } // the screen stays on
+    bool busy() const { return mode == FLASHING || mode == WATER || mode == QRTOOLS || mode == APP_ASK; } // the screen stays on
     // a key while a tool is open (true: it took the key). Keys: the hx::Key values and printable characters
     bool key(uint32_t k);
     void showQr();
@@ -60,7 +60,7 @@ class Tools
     void pollFds(std::vector<int> &out) const;
 
   private:
-    enum Mode { NONE, QR, SCAN, CONFIRM_ADD, FLASH_PICK, FLASH_CONFIRM, FLASHING, DONE, WATER, UPDATE, UPDATE_CONFIRM, TV, QRTOOLS_ASK, QRTOOLS };
+    enum Mode { NONE, QR, SCAN, CONFIRM_ADD, FLASH_PICK, FLASH_CONFIRM, FLASHING, DONE, WATER, UPDATE, UPDATE_CONFIRM, TV, QRTOOLS_ASK, QRTOOLS, APP_ASK };
     struct Child {
         int pid = -1, fd = -1;
         std::string out;
@@ -84,6 +84,8 @@ class Tools
     const char *tvWant = nullptr; // what OK asks the TV switch for: "desktop" or "hoptics"
     uint32_t tvAskedAt = 0, nowMs = 0; // once asked, not again for a while: the switch restarts us
     void saveSeen();
+    void askApp(); // a phone app at a new address wants the radio: the question, while nothing else is open
+    uint32_t appIp = 0, appAskedAt = 0;
 
     ZeroModel &model;
     std::string dir, fwDir;
@@ -103,7 +105,8 @@ class Tools
     int pendType = 1;
     std::vector<std::string> fwFiles, ports;
     int fwSel = 0;
-    uint32_t alertAt = 0, lastPost = 0;
+    uint32_t alertAt = 0, alertFrom = 0, lastPost = 0;
+    bool alertSaid = false;
     std::vector<uint32_t> postTimes;
     std::vector<std::string> seen;
     const Sdr *sdr = nullptr;
