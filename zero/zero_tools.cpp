@@ -505,6 +505,14 @@ bool Tools::key(uint32_t k)
             close();
         }
         return true;
+    case APP_ASK:
+        if (nowMs - appAskedAt < 1500) // it came up while you were typing: that key wasn't an answer
+            return true;
+        if (ok || back) {
+            model.appAnswer(appIp, ok);
+            close();
+        }
+        return true;
     case CONFIRM_ADD:
         if (ok) {
             uint8_t kb[32];
@@ -567,9 +575,25 @@ bool Tools::key(uint32_t k)
 }
 
 // ---- background work ----
+void Tools::askApp()
+{
+    const uint32_t ip = model.appAsking();
+    if (mode == APP_ASK && ip != appIp)
+        close(); // it ran out, or another one is asking
+    if (!ip || mode != NONE)
+        return;
+    appIp = ip, appAskedAt = nowMs;
+    panel("Let a phone app in?");
+    lv_label_set_text_fmt(body, "A MeshCore app at %s wants to use this radio: read messages, send as you and change "
+                                "settings. Allow it only if that's your phone.\n\nOK: allow   ESC: no",
+                          AppGate::text(ip).c_str());
+    mode = APP_ASK;
+}
+
 void Tools::poll(uint32_t ms)
 {
     nowMs = ms;
+    askApp();
     int st = 0;
     if (scanStage == 1 && reap(scanChild, st)) {
         scanStage = 0;

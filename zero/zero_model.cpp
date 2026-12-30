@@ -1045,13 +1045,10 @@ bool ZeroModel::listenApp(int port, bool lan)
     appListen = fd;
     appLan = lan;
     appPort = port;
+    std::string known;
+    if (loadData("app-allowed", known))
+        gate.load(known);
     return true;
-}
-
-static bool privateAddr(uint32_t ip) // host order
-{
-    return (ip >> 24) == 127 || (ip >> 24) == 10 || (ip >> 20) == 0xAC1 /*172.16/12*/ || (ip >> 16) == 0xC0A8 /*192.168*/ ||
-           (ip >> 16) == 0xA9FE /*169.254*/;
 }
 
 void ZeroModel::appClose()
@@ -1170,27 +1167,57 @@ void ZeroModel::appChanged()
     }
 }
 
+// a connection waits here until it has spoken like the MeshCore app and its address is allowed; the app that is
+// connected keeps the radio until then
+void ZeroModel::appDoor()
+{
+    sockaddr_in peer{};
+    socklen_t pl = sizeof(peer);
+    const int c = accept4(appListen, (sockaddr *)&peer, &pl, SOCK_CLOEXEC | SOCK_NONBLOCK);
+    if (c >= 0) {
+        const uint32_t ip = ntohl(peer.sin_addr.s_addr);
+        if (peer.sin_family != AF_INET || !(appLan ? AppGate::isPrivate(ip) : (ip >> 24) == 127) || appWaits.size() >= 8)
+            ::close(c); // only this Zero, or the home network: never the internet
+        else
+            appWaits.push_back({c, ip, nowMs});
+    }
+    gate.tick(nowMs);
+    for (size_t i = 0; i < appWaits.size();) {
+        const AppWait w = appWaits[i];
+        uint8_t first = 0;
+        const ssize_t n = recv(w.fd, &first, 1, MSG_PEEK);
+        const bool gone = n == 0 || (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR);
+        const AppGate::Act act = gone ? AppGate::DROP : gate.look(w.ip, n == 1 ? first : -1, nowMs - w.since, nowMs);
+        if (act == AppGate::WAIT) {
+            i++;
+            continue;
+        }
+        appWaits.erase(appWaits.begin() + (long)i);
+        if (act == AppGate::DROP) {
+            ::close(w.fd);
+            continue;
+        }
+        appClose(); // one app at a time, like the radio itself: the newest wins
+        appFd = w.fd;
+        appVer = APP_VER;
+        int one = 1;
+        setsockopt(appFd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
+        if (ui)
+            ui->toast("Phone app connected");
+    }
+}
+
+void ZeroModel::appAnswer(uint32_t ip, bool yes)
+{
+    if (gate.answer(ip, yes) && yes && !saveData("app-allowed", gate.save()) && ui)
+        ui->toast("Allowed until Hoptics restarts: couldn't save it");
+}
+
 void ZeroModel::appPoll()
 {
     if (appListen < 0)
         return;
-    sockaddr_in peer{};
-    socklen_t pl = sizeof(peer);
-    int c = accept4(appListen, (sockaddr *)&peer, &pl, SOCK_CLOEXEC | SOCK_NONBLOCK);
-    if (c >= 0) {
-        const uint32_t ip = ntohl(peer.sin_addr.s_addr);
-        if (peer.sin_family != AF_INET || !(appLan ? privateAddr(ip) : (ip >> 24) == 127)) {
-            ::close(c); // only this Zero, or the home network: never the internet
-        } else {
-            appClose(); // one app at a time, like the radio itself: the newest wins
-            appFd = c;
-            appVer = APP_VER;
-            int one = 1;
-            setsockopt(c, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
-            if (ui)
-                ui->toast("Phone app connected");
-        }
-    }
+    appDoor();
     if (appFd < 0)
         return;
     uint8_t b[1024];
@@ -1208,6 +1235,11 @@ void ZeroModel::appPoll()
             if (appIn.size() < 256) // apps ask for all 40 channels in one go
                 appIn.emplace_back(f, f + len);
         });
+        if (appFramer.bad()) { // not the MeshCore app: nothing it sent is used
+            fprintf(stderr, "[zero] phone app relay: dropped a connection that doesn't speak MeshCore\n");
+            appClose();
+            return;
+        }
     }
     // the app's commands go ahead of the screens' background requests (the app feels as quick as ever), in order
     size_t at = 0;
@@ -1957,7 +1989,7 @@ bool ZeroModel::appAddress(char *out, size_t n) const
         if (!i->ifa_addr || i->ifa_addr->sa_family != AF_INET || (i->ifa_flags & (IFF_UP | IFF_LOOPBACK)) != IFF_UP)
             continue;
         const uint32_t ip = ntohl(((const sockaddr_in *)i->ifa_addr)->sin_addr.s_addr);
-        if (privateAddr(ip))
+        if (AppGate::isPrivate(ip))
             snprintf(out, n, "%u.%u.%u.%u  port %d", (unsigned)(ip >> 24), (unsigned)(ip >> 16 & 255), (unsigned)(ip >> 8 & 255), (unsigned)(ip & 255), appPort);
     }
     freeifaddrs(a);
