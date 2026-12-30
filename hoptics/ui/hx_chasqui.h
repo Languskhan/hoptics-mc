@@ -9,6 +9,7 @@
 // MIT licence, see LICENSE.
 #pragma once
 #include "chq_fmt.h"
+#include <new>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -236,6 +237,13 @@ class Chasqui
         int lh = 0, ln = 0;
         uint32_t hist[kPerMinute] = {}; // when the last messages went out
         int hh = 0, hn = 0;
+        // as new, where it is: "*p = Post{}" builds a whole second one on the stack first, 17 KB of a 16 KB stack, and
+        // every radio restarted on leaving, joining or creating a team
+        void clear(void)
+        {
+            this->~Post();
+            new (this) Post;
+        }
     };
     std::unique_ptr<Post> p;
     bool begin(const char *name, const uint8_t key[16], bool own, char *err, size_t n);

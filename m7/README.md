@@ -16,7 +16,7 @@ with the Hoptics dashboard at `http://<node-ip>/hoptics`.
 - Regional map: point it at your area's CoreScope analyzer on the System tab (off by default) to name repeaters on the map and in packet paths
 - Overview links to this node on your CoreScope and the MeshCore map (LetsMesh and MeshMapper open their main pages)
 - Discord alert when the spot changes from one day to the next: more repeaters heard well, a busier channel, or a louder noise floor
-- Hold the button 5 s for the setup hotspot (open Wi-Fi, ends after 10 idle minutes); Ethernet first with Wi-Fi as backup comes from the base firmware
+- Hold the button 5 s for the setup hotspot (open Wi-Fi, ends after 10 idle minutes); Ethernet first with Wi-Fi as backup, and back to Ethernet about 10 s after the cable works again (the switching comes from the base firmware and runs while MQTT is on)
 - Status LED (green): short blip every 3 s online, slow blink offline, fast blink while the setup hotspot is on, solid while the button is held
 - Trace route on the Neighbours tab: out through the repeaters you list and back, with the signal at every hop
 - Settings backup and restore on the System tab (no passwords, tokens or keys in the file)
@@ -38,6 +38,9 @@ with the Hoptics dashboard at `http://<node-ip>/hoptics`.
 - Stats feed for Home Assistant / Prometheus (read-only token); automatic rollback after a bad update
 - Home Assistant discovery (System tab): announces the node and a dozen sensors to one of your own MQTT servers, so it appears as a device with no YAML; a shared public analyzer cannot be picked
 - Web page always on while the network is up; advert at boot
+- Chat: tap a message (or its ⋯) for its details, the route it took and what the Hoptics-MC screens offer: reply, private
+  message, node info, path on the map, send again, where it went (Reach), block sender, delete. Block and Delete are kept
+  in the browser only; Chasqui team lines are never blocked
 - Chat: reply button on every channel message (the apps' `@[Name]` + quote format); mesh control strip with traffic
   lamps and a live ticker; animated mesh graphics
 - Regions card (System): see, add, allow or stop regions, set home and default scope, and ask neighbours which
@@ -49,7 +52,7 @@ with the Hoptics dashboard at `http://<node-ip>/hoptics`.
 - Mesh link (MQTT tab, off by default): joins two meshes through a server both owners run, signed frames, rate
   limits, three warnings and a typed confirmation before it turns on
 - Neighbours filter and ping; packet types over time on the Graphs tab
-- Team tab (admin only): the node as a Chasqui command post for a team of Hoptics-MC radios, the P4 Console and
+- Chasqui tab (admin only): the node as a Chasqui command post for a team of Hoptics-MC radios, the P4 Console and
   Hoptics Scope. Create or join a team, see runners on a map, answer calls for help, call the roll and ask again,
   drop markers, set the team's buttons and quick reports. The team code stays in your browser (see docs/CHASQUI.md)
 - Light on the node (0.6.8): an open page fetches only new history and unchanged direct messages cost a few bytes;

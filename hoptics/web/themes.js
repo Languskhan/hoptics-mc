@@ -526,6 +526,10 @@ const HxTheme = (() => {
   // valley; css: the theme's own touches; scene: colours for the valley; prev: the swatch in the picker.
   const THEMES = [
     { id: "hoptics", name: "Hoptics", tag: "The original: glass, teal and the valley at night", prev: "radial-gradient(circle at 50% 40%,#0f2a33,#060c11)", dot: ["#3fd6e0", "#46e08a", "#a78bfa"] },
+    // Hoptics as it is, day and night included, without the wall colours, the valley (#bg here, #sky on the M7) and the
+    // header art (the moving ridge line here; the mesh drawing and the turning M7 on the dashboards)
+    { id: "plain", name: "No background", tag: "Hoptics with no artwork behind the page or in the header", prev: "#071016", dot: ["#3fd6e0", "#46e08a", "#a78bfa"],
+      css: "body,body.day{--wall:var(--bg,#071016)}#bg,#sky,header canvas.mark,header .hxart,header .m7wrap{display:none}" },
     { id: "grid", name: "Grid Runner", tag: "A light-cycle arena: neon floor, wireframe peaks and racing walls of light",
       prev: "linear-gradient(#00f0ff55 1px,transparent 1px) 0 0/10px 10px,linear-gradient(90deg,#00f0ff55 1px,transparent 1px) 0 0/10px 10px,#020509", dot: ["#00f0ff", "#ff7a00", "#dffcff"],
       v: { bg: "#020509", panel: "rgba(0,14,22,.56)", panel2: "rgba(0,240,255,.08)", edge: "rgba(0,240,255,.34)", edge2: "rgba(0,240,255,.62)", text: "#dffcff", muted: "#86c1cc", dim: "#4f7d88",
@@ -841,7 +845,7 @@ const HxTheme = (() => {
     "body.hxt .brandcol .brand,body.hxt .brandcol .eyebrow{text-shadow:none}body.hxt .clock{color:var(--cyan);text-shadow:none}body.hxt .rolepill{color:var(--text)}" +
     "body.hxt .panel{background:color-mix(in srgb,var(--text) 7%,transparent);box-shadow:inset 0 1px 2px rgba(0,0,0,.12)}";
   function cssFor(t) {
-    if (!t.v) return "";
+    if (!t.v) return val(t.css);
     return `body.hxt{${varsFor(t)};color-scheme:${t.v.light ? "light" : "dark"}}` + (t.v.light ? LIGHT : "") + (t.under ? `body.hxt::before{${val(t.under)}}` : "") + (t.over ? `body.hxt::after{${val(t.over)}}` : "") + val(t.css) +
       // film grain over the page art, so flat colour reads like a photo
       (t.grain ? `html[data-hx-theme="${t.id}"]::after{content:'';position:fixed;inset:0;pointer-events:none;z-index:-1;background:${art.grain(t.grain)} 0 0/240px 240px repeat;mix-blend-mode:overlay}` : "") + KEYFRAMES;

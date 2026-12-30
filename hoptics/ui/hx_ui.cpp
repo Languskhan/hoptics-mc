@@ -1311,7 +1311,9 @@ void App::refreshNodes(void)
             lv_obj_remove_state(nodeChips[i], LV_STATE_CHECKED);
         setColor(lv_obj_get_child(nodeChips[i], 0), i == nodeFilter ? C_ON_ACCENT : C_TEXT);
     }
-    const char *query = finding() ? lv_textarea_get_text(nodeFind) : "";
+    // a copy: taking a row away can move the focus, and the text box then lays its text out in new memory
+    const std::string typed = finding() ? lv_textarea_get_text(nodeFind) : "";
+    const char *query = typed.c_str();
     std::vector<Contact> list;
     if (!query[0])
         list.reserve(m.contactCount());
