@@ -32,13 +32,13 @@ HxTheme.feed({ name: "", snr: 0 }); ok(sigilText().length > 0, "empty name still
 for (const bad of [NaN, Infinity, -Infinity, "9", null, undefined, {}, 1e308]) HxTheme.feed({ name: "x", snr: bad }); // must not throw
 HxTheme.feed(null); HxTheme.feed("x"); HxTheme.feed(42);
 ok(true, "bad feeds did not throw");
-// "No background": only the page's background goes; it is saved like any theme and fetches nothing
+// "No background": only the page's background and the header art go; it is saved like any theme and fetches nothing
 let saved = null, fetched = 0;
 global.localStorage.setItem = (k, v) => { if (k === "hx.theme") saved = v; };
 global.Image = class { set src(u) { fetched++; } };
 HxTheme.set("plain");
 ok(HxTheme.current === "plain" && saved === "plain", "No background is picked and saved like the other themes");
-ok(HxTheme._cssFor("plain") === "body,body.day{--wall:var(--bg,#071016)}#bg,#sky{display:none}", "No background only changes the background");
+ok(HxTheme._cssFor("plain") === "body,body.day{--wall:var(--bg,#071016)}#bg,#sky,header canvas.mark,header .hxart,header .m7wrap{display:none}", "No background only hides the background and the header art");
 ok(HxTheme._cssFor("hoptics") === "", "Hoptics itself adds no CSS");
 ok(fetched === 0, "No background fetches no artwork");
 console.log(fails ? `theme_feed_test: ${fails} of ${n} failed` : `theme_feed_test: ${n} checks passed`);
