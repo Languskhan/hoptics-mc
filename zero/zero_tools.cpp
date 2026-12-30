@@ -675,7 +675,7 @@ void Tools::runAlerts()
     if (!alertFrom)
         alertFrom = nowMs | 1;
     if (model.channelByName(alerts.channel.c_str()) < 0) { // the radio's channels aren't read yet, or it isn't joined
-        if (!alertSaid && nowMs - alertFrom > 60000) {
+        if (!alertSaid && (int32_t)(nowMs - alertFrom) > 60000) {
             alertSaid = true;
             fprintf(stderr, "[zero] alerts: join %s first (Chats, join a #hashtag channel)\n", alerts.channel.c_str());
         }
