@@ -1,0 +1,9 @@
+[Unit]
+Description=Hoptics Zero power-on picture: waits for Hoptics Zero to ask (Settings, Start-up splash)
+
+[Path]
+PathExists=/var/lib/hoptics-zero/logo-request
+Unit=hoptics-logo.service
+
+[Install]
+WantedBy=multi-user.target

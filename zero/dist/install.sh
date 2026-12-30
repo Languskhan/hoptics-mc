@@ -146,6 +146,8 @@ install -d -m 0755 /etc/systemd/system/fb_load.service.d
 install -m 0644 hoptics-fb-load.conf /etc/systemd/system/fb_load.service.d/hoptics.conf
 install -m 0755 -o root -g root hoptics-logo.sh /usr/local/lib/hoptics-zero/hoptics-logo.sh
 ln -sfn /usr/local/lib/hoptics-zero/hoptics-logo.sh /usr/local/bin/hoptics-logo
+install -m 0644 hoptics-logo.service /etc/systemd/system/hoptics-logo.service
+install -m 0644 hoptics-logo.path /etc/systemd/system/hoptics-logo.path
 if [ "$BOOT" = hoptics ] && [ ! -e /etc/hoptics-zero/logo-stock ]; then sh /usr/local/lib/hoptics-zero/hoptics-logo.sh hoptics || true; fi
 install -m 0644 90-hoptics-backlight.rules /etc/udev/rules.d/90-hoptics-backlight.rules
 install -m 0644 90-hoptics-rtlsdr.rules /etc/udev/rules.d/90-hoptics-rtlsdr.rules
@@ -227,6 +229,7 @@ systemctl daemon-reload
 systemctl enable hoptics-radio >/dev/null
 if [ "$BOOT" = hoptics ]; then systemctl enable hoptics-zero >/dev/null; else systemctl disable hoptics-zero >/dev/null 2>&1 || true; fi
 systemctl enable --now hoptics-update.path >/dev/null 2>&1 || echo "note: the updater (ctrl+U) couldn't be turned on"
+systemctl enable --now hoptics-logo.path >/dev/null 2>&1 || echo "note: your own power-on picture (Settings) couldn't be turned on"
 systemctl enable --now hoptics-tv.path >/dev/null 2>&1 || echo "note: the TV switch (ctrl+D) couldn't be turned on"
 if [ -n "$REBOOT" ]; then
   echo

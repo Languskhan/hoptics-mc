@@ -68,6 +68,8 @@ g++ -std=c++17 -O2 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Wa
 # the start-up splash's pictures, and the firmware's splash file
 g++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Wall -I"$Z" "$Z/test/splash_test.cpp" "$Z/zero_splash.cpp" -o /tmp/hz_splash_test
 /tmp/hz_splash_test
+g++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Wall -Wextra -I"$Z" "$Z/test/splash_pick_test.cpp" "$Z/zero_splash_pick.cpp" -o /tmp/hz_splash_pick_test
+/tmp/hz_splash_pick_test
 # ESC held closes Hoptics
 g++ $F "$Z/test/hold_test.cpp" -o /tmp/hz_hold_test
 /tmp/hz_hold_test

@@ -6,10 +6,10 @@ case "$1" in remove|deconfigure) ;; *) exit 0 ;; esac
 LIB=/usr/lib/hoptics-zero
 ETC=/etc/hoptics-zero
 if [ -d /run/systemd/system ]; then
-  systemctl stop hoptics-zero.service hoptics-radio.service hoptics-update.path hoptics-tv.path 2>/dev/null || true
-  systemctl stop hoptics-tv.service hoptics-splash.service 2>/dev/null || true
+  systemctl stop hoptics-zero.service hoptics-radio.service hoptics-update.path hoptics-tv.path hoptics-logo.path 2>/dev/null || true
+  systemctl stop hoptics-tv.service hoptics-logo.service hoptics-splash.service 2>/dev/null || true
 fi
-systemctl disable hoptics-zero.service hoptics-radio.service hoptics-update.path hoptics-tv.path >/dev/null 2>&1 || true
+systemctl disable hoptics-zero.service hoptics-radio.service hoptics-update.path hoptics-tv.path hoptics-logo.path >/dev/null 2>&1 || true
 rm -f "$ETC/package-units"
 OWNER=$(head -c 32 "$ETC/launcher-user" 2>/dev/null | tr -cd 'a-z0-9_-')
 if [ -n "$OWNER" ] && [ "$OWNER" != root ] && id "$OWNER" >/dev/null 2>&1; then

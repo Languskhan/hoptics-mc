@@ -383,7 +383,7 @@ void splashStill(uint16_t *out)
 // The file: "SPLASH ASM", then the LCD's bus and its set-up commands, each 0x10 0 0, a 16-bit length and the bytes to
 // send. The picture is 320 of those in a row, 170 pixels each (big-endian RGB565, the LCD upright): the first starts
 // with 0x2C, the LCD's "here come the pixels", and the rest have a 1 as their third byte (they carry on from it).
-bool splashPowerOn(uint8_t *file, size_t len)
+bool splashPowerOn(uint8_t *file, size_t len, const uint16_t *pic)
 {
     constexpr size_t kRow = 340, kRows = 320, kFirst = 6, kNext = 5, kAll = kFirst + kRow + (kRows - 1) * (kNext + kRow);
     static const uint8_t first[kFirst] = {0x10, 0, 0, 0x55, 1, 0x2C}, next[kNext] = {0x10, 0, 1, 0x54, 1};
@@ -395,8 +395,9 @@ bool splashPowerOn(uint8_t *file, size_t len)
     for (size_t r = 1; r < kRows; r++)
         if (memcmp(at + kFirst + kRow + (r - 1) * (kNext + kRow), next, kNext))
             return false;
-    static uint16_t pic[W * H];
-    splashStill(pic);
+    static uint16_t still[W * H];
+    if (!pic)
+        splashStill(still), pic = still;
     for (int r = 0; r < W; r++) { // the LCD's top row is the picture's right-hand column
         uint8_t *d = at + kFirst + (size_t)r * (kNext + kRow);
         for (int c = 0; c < H; c++, d += 2) {

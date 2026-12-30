@@ -46,13 +46,13 @@ dpkg-deb -Zxz --root-owner-group -b "$T/evil" "$T/x/evil.deb" >/dev/null
 printf '#!/bin/sh\nwhile [ $# -gt 1 ]; do [ "$1" = -o ] && o=$2; shift; done\nexec cp "/srv/pub/${1##*/}" "$o"\n' > "$T/x/curl"
 publish='rm -f /srv/pub/*; cp /srv/x/v2/hoptics-zero.deb /srv/x/v2/SHA256SUMS-deb.txt /srv/pub/; echo 9.2.0-beta > /srv/pub/version.txt'
 ask() { in_ "rm -f /var/lib/hoptics-update/status; echo $1 > /var/lib/hoptics-zero/update-request; for i in \$(seq 90); do grep -Eq 'state=(done|error|available|current)' /var/lib/hoptics-update/status 2>/dev/null && break; sleep 1; done; sleep 1"; }
-up='systemctl is-active hoptics-radio hoptics-zero hoptics-update.path hoptics-tv.path'
+up='systemctl is-active hoptics-radio hoptics-zero hoptics-update.path hoptics-tv.path hoptics-logo.path'
 inst() { echo "sudo -u pi sudo apt-get install -y --no-install-recommends $1"; }
 
 echo "== a fresh Zero"; boot
 check "apt installs it" "$(inst /srv/x/v1/hoptics-zero.deb)"
 check "everything is running" "$up"
-check "and on at boot" "systemctl is-enabled hoptics-radio hoptics-zero hoptics-splash hoptics-update.path hoptics-tv.path"
+check "and on at boot" "systemctl is-enabled hoptics-radio hoptics-zero hoptics-splash hoptics-update.path hoptics-tv.path hoptics-logo.path"
 check "each program runs as its own user" "[ \"\$(ps -o user= -p \$(systemctl show -p MainPID --value hoptics-zero))\" = hoptics ] && ps -o user:20= -p \$(systemctl show -p MainPID --value hoptics-radio) | grep -qx 'hoptics-radio *'"
 # the start-up splash and the stock logo, which sysinit.target starts again with anything started later
 check "installing doesn't start the splash over Hoptics" "[ -d /run/hoptics-splash ] && ! systemctl is-active hoptics-splash && [ \"\$(systemctl show -p ExecMainStartTimestampMonotonic --value hoptics-splash)\" = 0 ]"
@@ -62,11 +62,12 @@ in_ 'systemctl start hoptics-splash; sleep 1' >/dev/null 2>&1 || true
 check "the splash stops it" "[ -d /run/hoptics-splash ] && ! systemctl is-active fb_load"
 in_ 'systemctl start sysinit.target; systemctl start fb_load hoptics-splash; sleep 1' >/dev/null 2>&1 || true
 check "and it stays off, and the splash runs once a boot" "! systemctl is-active fb_load && ! systemctl is-active hoptics-splash && [ \"\$(systemctl show -p ConditionResult --value fb_load)\" = no ] && [ \"\$(systemctl show -p ConditionResult --value hoptics-splash)\" = no ]"
+check "a splash picked in Settings starts the power-on picture's helper" "printf 5 > /var/lib/hoptics-zero/splash; echo 1 > /var/lib/hoptics-zero/logo-request; for i in 1 2 3 4 5 6 7 8 9 10; do [ -e /var/lib/hoptics-zero/logo-request ] || break; sleep .5; done; rm -f /var/lib/hoptics-zero/splash; [ ! -e /var/lib/hoptics-zero/logo-request ] && systemctl is-active hoptics-logo.path"
 check "MeshZero is off" "! systemctl is-active meshzero && ! systemctl is-enabled meshzero"
 check "the sudo rule: three commands for pi, valid" "visudo -c && grep -qx 'pi ALL=(root) NOPASSWD: /usr/bin/systemctl start hoptics-zero.service, /usr/bin/systemctl start hoptics-radio.service, /usr/bin/systemctl stop hoptics-radio.service' /etc/sudoers.d/hoptics-zero && [ \"\$(stat -c %a:%U /etc/sudoers.d/hoptics-zero)\" = 440:root ]"
 check "nothing in /usr/local" "! find /usr/local -name '*hoptics*' | grep ."
 check "the packaged files are whole" "dpkg --verify hoptics-zero && ! dpkg --verify hoptics-zero | grep ."
-check "the units verify" "systemd-analyze verify --man=no hoptics-radio.service hoptics-splash.service hoptics-zero.service hoptics-update.service hoptics-tv.service"
+check "the units verify" "systemd-analyze verify --man=no hoptics-radio.service hoptics-splash.service hoptics-zero.service hoptics-update.service hoptics-tv.service hoptics-logo.service"
 check "the script installer refuses to run over it" "cd /srv/x/v1/hoptics-zero && ! sh ./install.sh && [ ! -e /usr/local/lib/hoptics-zero ]"
 in_ 'mkdir -p /var/lib/hoptics-radio/identity; echo KEY1 > /var/lib/hoptics-radio/identity/_main.id; echo "# mine" >> /etc/hoptics-zero/hoptics-zero.env'
 

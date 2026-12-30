@@ -32,7 +32,7 @@ install -m 0644 "$S/version" "$LIB/version"
 for f in boot import logo open tv tv-mode; do ln -s "../lib/hoptics-zero/hoptics-$f.sh" "$P/usr/bin/hoptics-$f"; done
 ln -s ../lib/hoptics-zero/hoptics-uninstall.sh "$P/usr/bin/hoptics-zero-uninstall"
 ln -s ../lib/hoptics-zero/rtl_test "$P/usr/bin/hoptics-rtl-test"
-for f in hoptics-radio.service hoptics-splash.service hoptics-zero.service hoptics-update.service hoptics-update.path hoptics-tv.service hoptics-tv.path; do
+for f in hoptics-radio.service hoptics-splash.service hoptics-zero.service hoptics-update.service hoptics-update.path hoptics-tv.service hoptics-tv.path hoptics-logo.service hoptics-logo.path; do
   put 0644 "$S/$f" "$P/usr/lib/systemd/system/$f"; done
 put 0644 "$S/hoptics-tv-lightdm.conf" "$P/usr/lib/systemd/system/lightdm.service.d/hoptics-tv.conf"
 put 0644 "$S/hoptics-fb-load.conf" "$P/usr/lib/systemd/system/fb_load.service.d/hoptics.conf"
