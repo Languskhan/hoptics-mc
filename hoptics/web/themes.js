@@ -50,7 +50,7 @@ const HxTheme = (() => {
     T("fieldops", "Field Ops", "Olive, sand and orange over camouflage", {}),
     T("bunker", "Bunker", "One green tube, deep underground", { font: MONO, mapf: "invert(1) grayscale(1) brightness(.6) sepia(1) hue-rotate(80deg) saturate(3)" }),
     T("bluffman", "Bluffman", "A comic-book night over the city", { at: "left center" }),
-    T("nightred", "Night red", "Dim red on black, so your eyes stay used to the dark", { mapf: "invert(1) grayscale(1) brightness(.45) sepia(1) hue-rotate(-50deg) saturate(6)" }),
+    T("nightred", "Night red", "Dim red on black, so your eyes stay used to the dark", { css: "body.hxt .m7wrap{filter:grayscale(1) brightness(.5) sepia(1) hue-rotate(-50deg) saturate(5)}", mapf: "invert(1) grayscale(1) brightness(.45) sepia(1) hue-rotate(-50deg) saturate(6)" }),
     T("amber", "Amber CRT", "An amber tube with a radar scope", { font: MONO, at: "right center", mapf: "invert(1) grayscale(1) brightness(.6) sepia(1) saturate(4)" }),
     T("dracula", "Dracula", "The well-known dark palette, with a castle under the moon", { at: "right center" }),
     T("waterfall", "Waterfall", "A receiver's display: blue for quiet, yellow and red for strong", {}),
@@ -80,15 +80,18 @@ const HxTheme = (() => {
     return Object.entries({ ...shared, ...(page === "m7" ? m7 : page === "mt" ? mt : mc) }).map(([k, x]) => k + ":" + x).join(";");
   }
   // light themes: the pages were drawn for dark glass, so a few of their white-on-dark touches are turned round
+  // parts the pages colour by hand for Hoptics' own look: in the theme's colours instead
+  const OWN = "body.hxt nav .badge{color:var(--onbtn)}body.hxt #name{background:none;-webkit-background-clip:border-box;background-clip:border-box;color:var(--text);filter:none}" +
+    "body.hxt .clock{color:var(--cyan);text-shadow:none}body.hxt .rolepill{color:var(--text);background:color-mix(in srgb,var(--cyan) 18%,transparent);box-shadow:none}";
   const LIGHT = "body.hxt nav button.on{background:color-mix(in srgb,var(--cyan) 15%,transparent);color:var(--text);box-shadow:none}body.hxt .hxart{opacity:.25}" +
-    "body.hxt input,body.hxt select,body.hxt textarea{color:var(--text)}body.hxt #name{background:none;-webkit-background-clip:border-box;background-clip:border-box;color:var(--text);filter:none}" +
-    "body.hxt .brandcol .brand,body.hxt .brandcol .eyebrow{text-shadow:none}body.hxt .clock{color:var(--cyan);text-shadow:none}body.hxt .rolepill{color:var(--text)}" +
+    "body.hxt input,body.hxt select,body.hxt textarea{color:var(--text)}" +
+    "body.hxt .brandcol .brand,body.hxt .brandcol .eyebrow{text-shadow:none}" +
     "body.hxt #ctrl .panel{background:color-mix(in srgb,var(--text) 7%,transparent);box-shadow:inset 0 1px 2px rgba(0,0,0,.12)}";
   function cssFor(t) {
     if (!t.c) return val(t.css);
     // the picture, mixed with the background so the words on the page stay easy to read
     const veil = `color-mix(in srgb,${t.c.bg} ${t.light ? 45 : 40}%,transparent)`;
-    return `body.hxt{${varsFor(t)};color-scheme:${t.light ? "light" : "dark"}}` + (t.light ? LIGHT : "") + "body.hxt nav .badge{color:var(--onbtn)}" + NOART +
+    return `body.hxt{${varsFor(t)};color-scheme:${t.light ? "light" : "dark"}}` + (t.light ? LIGHT : "") + OWN + NOART +
       (t.pic ? `body.hxt::before{content:'';position:fixed;inset:0;z-index:-1;pointer-events:none;background:linear-gradient(${veil},${veil}),${t.pic} ${t.at || "center"}/cover no-repeat}` : "") + val(t.css);
   }
 
