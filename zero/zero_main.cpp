@@ -959,7 +959,8 @@ int main(int argc, char **argv)
     static std::vector<std::string> pictures = {"/boot/firmware/hoptics-wallpaper.png", dataDir + "/wallpaper.png"};
     app.ownPicture = [](std::vector<uint8_t> &px, int32_t &w, int32_t &h) { return hz::pictureFrom(pictures, px, w, h); };
     static const std::string splashDir = dataDir;
-    app.onSplash = [](int pick) -> const char * {
+    if (!hz::storeApp()) // (the Store edition has no services, so no start-up splash to choose)
+        app.onSplash = [](int pick) -> const char * {
         static uint16_t fit[hz::kSplashW * hz::kSplashH];
         const bool mine = pick >= hz::kPickMine;
         if (mine) {
