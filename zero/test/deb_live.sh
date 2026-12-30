@@ -31,7 +31,7 @@ mkdir -p "$T/x"
 make_build() { # version, folder
   mkdir -p "$2/hoptics-zero/licenses"; cp -r "$Z/dist/." "$2/hoptics-zero/"
   for p in hoptics-zero hoptics-radio; do printf '#!/bin/sh\n# %s\nexec sleep infinity\n' "$1" > "$2/hoptics-zero/$p"; done
-  for p in rtl_sdr rtl_test; do printf '#!/bin/sh\nexit 0\n' > "$2/hoptics-zero/$p"; done
+  for p in rtl_sdr rtl_test hoptics-splash; do printf '#!/bin/sh\nexit 0\n' > "$2/hoptics-zero/$p"; done
   echo "$1" > "$2/hoptics-zero/version"; echo stand-in > "$2/hoptics-zero/licenses/x.txt"
   chmod 0755 "$2"/hoptics-zero/*.sh "$2"/hoptics-zero/hoptics-{zero,radio}
   DEB_ARCH=$ARCH bash "$Z/deb/build.sh" "$2/hoptics-zero" "$2" >/dev/null
@@ -50,13 +50,13 @@ inst() { echo "sudo -u pi sudo apt-get install -y --no-install-recommends $1"; }
 echo "== a fresh Zero"; boot
 check "apt installs it" "$(inst /srv/x/v1/hoptics-zero.deb)"
 check "everything is running" "$up"
-check "and on at boot" "systemctl is-enabled hoptics-radio hoptics-zero hoptics-update.path hoptics-tv.path"
+check "and on at boot" "systemctl is-enabled hoptics-radio hoptics-zero hoptics-splash hoptics-update.path hoptics-tv.path"
 check "each program runs as its own user" "[ \"\$(ps -o user= -p \$(systemctl show -p MainPID --value hoptics-zero))\" = hoptics ] && ps -o user:20= -p \$(systemctl show -p MainPID --value hoptics-radio) | grep -qx 'hoptics-radio *'"
 check "MeshZero is off" "! systemctl is-active meshzero && ! systemctl is-enabled meshzero"
 check "the sudo rule: three commands for pi, valid" "visudo -c && grep -qx 'pi ALL=(root) NOPASSWD: /usr/bin/systemctl start hoptics-zero.service, /usr/bin/systemctl start hoptics-radio.service, /usr/bin/systemctl stop hoptics-radio.service' /etc/sudoers.d/hoptics-zero && [ \"\$(stat -c %a:%U /etc/sudoers.d/hoptics-zero)\" = 440:root ]"
 check "nothing in /usr/local" "! find /usr/local -name '*hoptics*' | grep ."
 check "the packaged files are whole" "dpkg --verify hoptics-zero && ! dpkg --verify hoptics-zero | grep ."
-check "the units verify" "systemd-analyze verify --man=no hoptics-radio.service hoptics-zero.service hoptics-update.service hoptics-tv.service"
+check "the units verify" "systemd-analyze verify --man=no hoptics-radio.service hoptics-splash.service hoptics-zero.service hoptics-update.service hoptics-tv.service"
 check "the script installer refuses to run over it" "cd /srv/x/v1/hoptics-zero && ! sh ./install.sh && [ ! -e /usr/local/lib/hoptics-zero ]"
 in_ 'mkdir -p /var/lib/hoptics-radio/identity; echo KEY1 > /var/lib/hoptics-radio/identity/_main.id; echo "# mine" >> /etc/hoptics-zero/hoptics-zero.env'
 
@@ -78,7 +78,7 @@ ask check
 check "then it's up to date" "grep -qx state=current /var/lib/hoptics-update/status"
 check "home screen at boot: refused with no launcher" "! hoptics-boot launcher"
 in_ 'printf "[Desktop Entry]\nName=x\n" > /usr/share/APPLaunch/applications/other.desktop; hoptics-boot launcher' >/dev/null 2>&1
-check "home screen at boot: set" "[ \"\$(hoptics-boot)\" = launcher ] && ! systemctl is-enabled hoptics-zero"
+check "home screen at boot: set, and the splash off with it" "[ \"\$(hoptics-boot)\" = launcher ] && ! systemctl is-enabled hoptics-zero && ! systemctl is-enabled hoptics-splash"
 check "reinstalling keeps that choice" "apt-get install -y --reinstall --no-install-recommends /srv/x/v2/hoptics-zero.deb && [ \"\$(hoptics-boot)\" = launcher ] && ! systemctl is-enabled hoptics-zero"
 
 echo "== removal"

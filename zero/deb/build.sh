@@ -22,17 +22,17 @@ put() { # mode, from, to: text with the package's folders in it
   chmod "$1" "$3"
 }
 install -m 0755 "$S/hoptics-zero" "$S/hoptics-radio" "$P/usr/bin/"
-install -m 0755 "$S/rtl_sdr" "$S/rtl_test" "$LIB/"
-for f in hoptics-cap-pins hoptics-hold hoptics-open hoptics-tv hoptics-tv-mode hoptics-update; do put 0755 "$S/$f.sh" "$LIB/$f.sh"; done
+install -m 0755 "$S/rtl_sdr" "$S/rtl_test" "$S/hoptics-splash" "$LIB/"
+for f in hoptics-cap-pins hoptics-hold hoptics-logo hoptics-open hoptics-tv hoptics-tv-mode hoptics-update; do put 0755 "$S/$f.sh" "$LIB/$f.sh"; done
 for f in hoptics-boot hoptics-import hoptics-uninstall; do put 0755 "$H/$f.sh" "$LIB/$f.sh"; done
 put 0644 "$S/alerts.py" "$LIB/alerts.py"
 put 0644 "$S/reach.py" "$LIB/reach.py"
 put 0644 "$S/hoptics-zero.env" "$LIB/hoptics-zero.env"
 install -m 0644 "$S/version" "$LIB/version"
-for f in boot import open tv tv-mode; do ln -s "../lib/hoptics-zero/hoptics-$f.sh" "$P/usr/bin/hoptics-$f"; done
+for f in boot import logo open tv tv-mode; do ln -s "../lib/hoptics-zero/hoptics-$f.sh" "$P/usr/bin/hoptics-$f"; done
 ln -s ../lib/hoptics-zero/hoptics-uninstall.sh "$P/usr/bin/hoptics-zero-uninstall"
 ln -s ../lib/hoptics-zero/rtl_test "$P/usr/bin/hoptics-rtl-test"
-for f in hoptics-radio.service hoptics-zero.service hoptics-update.service hoptics-update.path hoptics-tv.service hoptics-tv.path; do
+for f in hoptics-radio.service hoptics-splash.service hoptics-zero.service hoptics-update.service hoptics-update.path hoptics-tv.service hoptics-tv.path; do
   put 0644 "$S/$f" "$P/usr/lib/systemd/system/$f"; done
 put 0644 "$S/hoptics-tv-lightdm.conf" "$P/usr/lib/systemd/system/lightdm.service.d/hoptics-tv.conf"
 for f in "$S"/90-hoptics-*.rules; do put 0644 "$f" "$P/usr/lib/udev/rules.d/$(basename "$f")"; done

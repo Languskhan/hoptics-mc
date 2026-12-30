@@ -834,6 +834,12 @@ int main(int argc, char **argv)
         fprintf(stderr, "[zero] can't open %s: %s\n", fbDev.c_str(), strerror(errno));
         return 1;
     }
+    if (!fileFb) { // have the LCD show this framebuffer: the splash or the stock logo may not have
+        fb_var_screeninfo v = gFb.v;
+        v.activate = FB_ACTIVATE_NOW | FB_ACTIVATE_FORCE;
+        if (ioctl(gFb.fd, FBIOPUT_VSCREENINFO, &v))
+            fprintf(stderr, "[zero] LCD: can't set its mode: %s\n", strerror(errno));
+    }
     // the UI is landscape; a panel that is portrait in memory gets turned
     const int rotation = rot >= 0 ? rot : (gFb.h > gFb.w ? 90 : 0);
     const bool turned = rotation == 90 || rotation == 270;

@@ -22,14 +22,14 @@ if [ -f "$OLDLIB/hoptics-update.sh" ] || [ -f "$OLDLIB/hoptics-uninstall.sh" ]; 
     systemctl stop hoptics-zero.service hoptics-radio.service hoptics-tv.path hoptics-update.path 2>/dev/null || true
   fi
   systemctl disable hoptics-zero.service hoptics-radio.service hoptics-tv.path hoptics-update.path >/dev/null 2>&1 || true
-  for u in hoptics-zero.service hoptics-radio.service hoptics-update.service hoptics-update.path hoptics-tv.service hoptics-tv.path; do
+  for u in hoptics-zero.service hoptics-splash.service hoptics-radio.service hoptics-update.service hoptics-update.path hoptics-tv.service hoptics-tv.path; do
     rm -f "/etc/systemd/system/$u" "/etc/systemd/system/multi-user.target.wants/$u"
   done
   rm -f /etc/systemd/system/lightdm.service.d/hoptics-tv.conf \
     /etc/udev/rules.d/90-hoptics-cap.rules /etc/udev/rules.d/90-hoptics-backlight.rules \
     /etc/udev/rules.d/90-hoptics-rtlsdr.rules /etc/modprobe.d/hoptics-rtlsdr-blacklist.conf "$ETC/hoptics-zero.env.example"
   rmdir /etc/systemd/system/lightdm.service.d 2>/dev/null || true
-  for p in hoptics-zero hoptics-radio hoptics-tv hoptics-open hoptics-tv-mode hoptics-rtl-test hoptics-zero-uninstall; do
+  for p in hoptics-zero hoptics-radio hoptics-tv hoptics-open hoptics-tv-mode hoptics-logo hoptics-rtl-test hoptics-zero-uninstall; do
     rm -f "/usr/local/bin/$p"
   done
   rm -rf "$OLDLIB"
@@ -123,7 +123,11 @@ if [ ! -f "$ETC/package-units" ]; then
   : > "$ETC/package-units"
 else
   FIRST=""
+  # Hoptics has the screen at boot: the splash that came with 0.16.12 goes with it
+  if systemctl -q is-enabled hoptics-zero.service 2>/dev/null; then systemctl enable hoptics-zero.service >/dev/null 2>&1 || true; fi
 fi
+# Hoptics' picture at power-on too, unless you've picked the stock one (sudo hoptics-logo stock)
+if [ "$BOOT" = hoptics ] && [ ! -e "$ETC/logo-stock" ]; then sh "$LIB/hoptics-logo.sh" hoptics || true; fi
 live || exit 0
 # an install or update never takes the TV from a desktop that's running: it keeps it until ctrl+D or the next boot
 if systemctl -q is-active lightdm.service 2>/dev/null; then

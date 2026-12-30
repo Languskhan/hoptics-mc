@@ -11,7 +11,7 @@ ok() { echo "ok   $1"; }
 bad() { echo "FAIL $1"; fails=$((fails + 1)); }
 check() { if eval "$2"; then ok "$1"; else bad "$1"; fi; }
 
-for f in install.sh hoptics-open.sh hoptics-hold.sh hoptics-uninstall.sh hoptics-update.sh hoptics-tv.sh hoptics-cap-pins.sh hoptics-tv-mode.sh; do
+for f in install.sh hoptics-open.sh hoptics-hold.sh hoptics-uninstall.sh hoptics-update.sh hoptics-tv.sh hoptics-cap-pins.sh hoptics-tv-mode.sh hoptics-logo.sh; do
   check "$f parses" "sh -n '$D/$f'"
 done
 
@@ -39,11 +39,14 @@ ok "updater accepts every file name"
 check "radio conflicts with MeshZero" "grep -Eq '^Conflicts=.*meshzero\.service' '$D/hoptics-radio.service'"
 check "the home screen is kept paused while Hoptics runs" "grep -q '^ExecStartPost=+-/usr/local/lib/hoptics-zero/hoptics-hold.sh' '$D/hoptics-zero.service' && grep -q 'hoptics-hold.sh /usr/local/lib/hoptics-zero/hoptics-hold.sh' '$D/install.sh'"
 check "the stock boot logo is stopped first" "grep -q '^ExecStartPre=+-/usr/bin/systemctl --no-block stop fb_load.service' '$D/hoptics-zero.service'"
+check "the splash lets go of the screen first" "grep -q '^ExecStartPre=+-/usr/bin/systemctl stop hoptics-splash.service' '$D/hoptics-zero.service'"
+check "the splash is turned on and off with Hoptics" "grep -qx 'Also=hoptics-splash.service' '$D/hoptics-zero.service'"
+check "the splash takes the stock logo's place" "grep -q '^ExecStartPre=+-/usr/bin/systemctl --no-block stop fb_load.service' '$D/hoptics-splash.service' && ! grep -q '^OnFailure=' '$D/hoptics-splash.service'"
 check "and woken after it stops" "grep -q '^ExecStopPost=+-/usr/bin/pkill -CONT -f M5CardputerZero' '$D/hoptics-zero.service'"
 check "radio conflicts with MeshCoreRPI" "grep -Eq '^Conflicts=.*raspberrypimc-companion\.service' '$D/hoptics-radio.service'"
 if command -v systemd-analyze >/dev/null; then
   mkdir -p "$T/units"
-  for u in hoptics-radio.service hoptics-zero.service hoptics-update.service hoptics-update.path hoptics-tv.service hoptics-tv.path; do
+  for u in hoptics-radio.service hoptics-splash.service hoptics-zero.service hoptics-update.service hoptics-update.path hoptics-tv.service hoptics-tv.path; do
     sed -e 's#^ExecStart=\([^ ]*\)#ExecStart=/bin/true#' -e 's#^ExecStartPre=.*##' -e 's#^ExecStopPost=.*##' "$D/$u" > "$T/units/$u"
   done
   out=$(cd "$T/units" && SYSTEMD_LOG_LEVEL=warning systemd-analyze verify --man=no ./*.service ./*.path 2>&1 | grep -v -E 'not found|Failed to (prepare|load)|loading' || true)
@@ -180,8 +183,26 @@ for w in 'tools vim' 'tools;reboot' toolsx apt check ''; do
   check "updater: no apt for '$w'" "[ ! -e '$T/apt.log' ]"
 done
 
+# --- the power-on picture: swapped, put back, and left alone when anything is off
+L="$T/logo"; mkdir -p "$L"
+printf '#!/bin/sh\n[ "$1" = --power-on ] && grep -q STOCK "$2" && echo HOPTICS > "$3"\n' > "$T/fake-splash"; chmod 755 "$T/fake-splash"
+logo() { HOPTICS_BOOT_DIR="$L" HOPTICS_SPLASH="$T/fake-splash" HOPTICS_LOGO_KEEP="$T/logo-keep" sh "$D/hoptics-logo.sh" "$@" > "$T/logo-out" 2>&1; }
+printf 'gpu_mem=128\r\nsplash_screen=a_b.bin\r\n' > "$L/config.txt"; echo STOCK > "$L/a_b.bin"
+check "logo: starts as stock" "logo && grep -qx stock '$T/logo-out'"
+check "logo: hoptics, with the stock one kept" "logo hoptics && grep -qx HOPTICS '$L/a_b.bin' && grep -qx STOCK '$L/a_b.bin.hoptics-bak'"
+check "logo: twice is the same" "logo hoptics && grep -qx HOPTICS '$L/a_b.bin' && grep -qx STOCK '$L/a_b.bin.hoptics-bak' && logo && grep -qx hoptics '$T/logo-out'"
+check "logo: restore isn't a choice to keep" "logo restore && grep -qx STOCK '$L/a_b.bin' && [ ! -e '$T/logo-keep' ] && logo hoptics"
+check "logo: stock again, kept as the choice, nothing left behind" "logo stock && [ -e '$T/logo-keep' ] && grep -qx STOCK '$L/a_b.bin' && [ \"\$(ls '$L' | wc -l)\" = 2 ]"
+check "logo: installs leave a picked stock one alone" "grep -q '! -e /etc/hoptics-zero/logo-stock' '$D/install.sh'"
+echo OTHER > "$L/a_b.bin"
+check "logo: another kind of file is left alone" "! logo hoptics && grep -qx OTHER '$L/a_b.bin' && [ \"\$(ls '$L' | wc -l)\" = 2 ]"
+for n in '' ../x /etc/passwd .hidden 'a b' 'a;b'; do
+  printf 'splash_screen=%s\n' "$n" > "$L/config.txt"
+  check "logo: no to the name '$n'" "! logo hoptics"
+done
+
 # --- the uninstaller undoes what the installer adds
-for p in /usr/local/bin/hoptics-rtl-test /etc/sudoers.d/hoptics-zero applications/hoptics-zero.desktop share/images/hoptics_100.png /usr/local/bin/hoptics-open /usr/local/bin/hoptics-tv-mode tv-mode \
+for p in /usr/local/bin/hoptics-rtl-test /etc/sudoers.d/hoptics-zero applications/hoptics-zero.desktop share/images/hoptics_100.png /usr/local/bin/hoptics-open /usr/local/bin/hoptics-tv-mode tv-mode hoptics-splash.service /usr/local/bin/hoptics-logo \
   /usr/local/bin/hoptics-zero-uninstall hoptics-radio.service lightdm.service.d/hoptics-tv.conf meshzero; do
   check "uninstall removes or restores $p" "grep -q '$p' '$D/hoptics-uninstall.sh'"
 done

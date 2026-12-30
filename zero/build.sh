@@ -72,10 +72,12 @@ for f in hx_link hx_gps hx_mt hx_sdr zero_model zero_dash zero_dash_pages zero_d
 LINK="-pie -static-libstdc++ -static-libgcc"; [ "$ARCH" = arm64 ] && LINK="-static-pie"; [ "$ARCH" = asan ] && LINK="-pie"
 $CXX $OPT $OPTL $LINK -Wl,-z,relro,-z,now -o "$B/hoptics-zero" \
   "$B"/obj/hx_*.o "$B"/obj/zero_*.o "$B"/obj/font_*.o "$B/liblvgl.a" "$B/libpngdec.a" "$B/libed25519.a" -lm -pthread
+# the start-up splash: a small program of its own, so it's up long before Hoptics is
+$CXX $CXXF $OPTL $LINK -Wl,-z,relro,-z,now -o "$B/hoptics-splash" "$Z/zero_splash_main.cpp" "$Z/zero_splash.cpp" -lm
 echo "-> $B/hoptics-zero"
 if [ "$ARCH" = arm64 ]; then
   O="$Z/out/hoptics-zero"; rm -rf "$Z/out"; mkdir -p "$O"
-  $STRIP -o "$O/hoptics-zero" "$B/hoptics-zero"
+  $STRIP -o "$O/hoptics-zero" "$B/hoptics-zero"; $STRIP -o "$O/hoptics-splash" "$B/hoptics-splash"
   # Hoptics Radio: MeshCore driving the cap, so a stock Zero needs no other companion
   ARCH=arm64 bash "$Z/radio/build.sh"
   install -m 0755 "$Z/radio/build-arm64/hoptics-radio" "$O/hoptics-radio"
@@ -94,7 +96,7 @@ if [ "$ARCH" = arm64 ]; then
   git -C "$BD/rtl-sdr-blog" archive --format=tar.gz --prefix=rtl-sdr-blog/ -o "$L/source/rtl-sdr-blog.tar.gz" HEAD
   git -C "$BD/libusb" archive --format=tar.gz --prefix=libusb/ -o "$L/source/libusb.tar.gz" HEAD
   cp "$Z/sdr/build.sh" "$L/source/build-rtl-sdr.sh"; cp "$Z/sdr/libusb_config.h" "$L/source/libusb_config.h"
-  cp -r "$Z/dist/." "$O/"; rm -rf "$O/__pycache__"; chmod 0755 "$O/install.sh" "$O/hoptics-update.sh" "$O/hoptics-tv.sh" "$O/hoptics-open.sh" "$O/hoptics-uninstall.sh" "$O/hoptics-hold.sh" "$O/hoptics-tv-mode.sh"
+  cp -r "$Z/dist/." "$O/"; rm -rf "$O/__pycache__"; chmod 0755 "$O/install.sh" "$O/hoptics-update.sh" "$O/hoptics-tv.sh" "$O/hoptics-open.sh" "$O/hoptics-uninstall.sh" "$O/hoptics-hold.sh" "$O/hoptics-tv-mode.sh" "$O/hoptics-logo.sh"
   # the version, for the updater to compare with what it finds published (ctrl+U)
   sed -n 's/^#define HZ_VERSION "\([^"]*\)".*/\1/p' "$Z/zero_model.h" | head -1 > "$O/version"
   (cd "$Z/out" && tar czf hoptics-zero.tar.gz hoptics-zero && sha256sum hoptics-zero.tar.gz > SHA256SUMS.txt)
