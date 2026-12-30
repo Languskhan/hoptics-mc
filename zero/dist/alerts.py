@@ -3,7 +3,7 @@
 # earthquakes (USGS) within a radius. Prints one line per alert: ALERT<TAB>id<TAB>text (text short enough for the
 # mesh). Hoptics Zero decides what gets posted, how often, and never posts the same id twice. Python standard
 # library only; HTTPS with certificate checks; every reply size-capped and treated as untrusted. MIT licence.
-import argparse, json, math, ssl, sys, time, urllib.request
+import argparse, json, math, re, ssl, sys, time, urllib.request
 from datetime import datetime
 
 UA = "HopticsZero/0.7 alerts (MeshCore handheld; https://github.com/Languskhan/hoptics-mc)"
@@ -25,9 +25,19 @@ def clean(s, n):
     return s[:n]
 
 
+def zone(lat, lon):
+    """the forecast zone the point is in, by name; "" when it can't be had"""
+    try:
+        z = str(get(f"https://api.weather.gov/points/{lat:.4f},{lon:.4f}")["properties"]["forecastZone"])
+        z = re.fullmatch(r"https://api\.weather\.gov/zones/forecast/([A-Z]{3}[0-9]{3})", z)
+        return clean(get(f"https://api.weather.gov/zones/forecast/{z[1]}")["properties"]["name"], 60) if z else ""
+    except Exception:
+        return ""
+
+
 def weather(lat, lon):
     d = get(f"https://api.weather.gov/alerts/active?point={lat:.4f},{lon:.4f}")
-    out = []
+    out, here = [], None
     for f in (d.get("features") or [])[:50]:
         p = f.get("properties") or {}
         if p.get("status") != "Actual" or p.get("messageType") not in ("Alert", "Update"):
@@ -40,9 +50,14 @@ def weather(lat, lon):
             until = " until " + datetime.fromisoformat(ends).strftime("%a %H:%M")
         except ValueError:
             pass
-        area = clean(p.get("areaDesc", ""), 60).split(";")[0]
-        text = clean(f"WX {p.get('event', 'Alert')}{until} - {area}", 130)
-        out.append((clean(p.get("id", ""), 200), text))
+        # an alert lists every area it covers, often far away ones first: name the one this point is in
+        if here is None:
+            here = zone(lat, lon)
+        areas = [a.strip() for a in str(p.get("areaDesc") or "").split(";") if a.strip()]
+        area = here or (clean(areas[0], 60) + (f" and {len(areas) - 1} more" if len(areas) > 1 else "") if areas else "")
+        text = clean(f"WX {p.get('event', 'Alert')}{until}" + (f" - {area}" if area else ""), 130)
+        # NWS gives every update of an alert a new id: it's the same alert until its kind or its end changes
+        out.append((clean(f"wx {clean(ends, 40)} {p.get('event', '')}", 200), text))
     return out
 
 

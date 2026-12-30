@@ -665,22 +665,30 @@ void Tools::poll(uint32_t ms)
     if (alerts.on) {
         if (alertChild.pid >= 0 && reap(alertChild, st))
             alertsResult(alertChild.out);
-        if (alertChild.pid < 0 && (alertAt == 0 || (int32_t)(ms - alertAt) > 300000)) {
-            alertAt = ms | 1;
+        if (alertChild.pid < 0 && (alertAt == 0 || (int32_t)(ms - alertAt) > 300000))
             runAlerts();
-        }
     }
 }
 
 void Tools::runAlerts()
 {
+    if (!alertFrom)
+        alertFrom = nowMs | 1;
+    if (model.channelByName(alerts.channel.c_str()) < 0) { // the radio's channels aren't read yet, or it isn't joined
+        if (!alertSaid && (int32_t)(nowMs - alertFrom) > 60000) {
+            alertSaid = true;
+            fprintf(stderr, "[zero] alerts: join %s first (Chats, join a #hashtag channel)\n", alerts.channel.c_str());
+        }
+        return; // it starts as soon as the channel is there
+    }
     double lat = alerts.lat, lon = alerts.lon;
     int32_t la, lo;
     if (!alerts.fixedPos) {
         if (!model.gpsFix(la, lo))
-            return; // no position yet: next time
+            return; // no position yet: it starts with the first one
         lat = la / 1e6, lon = lo / 1e6;
     }
+    alertAt = nowMs | 1;
     if (seen.empty())
         loadSeen();
     char a[32], b[32], k[16];
@@ -730,8 +738,6 @@ void Tools::alertsResult(const std::string &out)
         }
         i = e + 1;
     }
-    if (ch < 0)
-        fprintf(stderr, "[zero] alerts: join %s first (Chats, join a #hashtag channel)\n", alerts.channel.c_str());
 }
 
 void Tools::loadSeen()

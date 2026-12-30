@@ -34,7 +34,8 @@ cat > "$T/bin/id" <<'ID'
 #!/bin/sh
 echo "${FAKE_UID:-0}"
 ID
-chmod +x "$T/bin/systemctl" "$T/bin/id"
+printf '#!/bin/sh\necho "$*" >> "%s/splash"\nexit 1\n' "$S" > "$T/bin/plymouth" # (no splash running: it fails)
+chmod +x "$T/bin/systemctl" "$T/bin/id" "$T/bin/plymouth"
 export PATH="$T/bin:$PATH"
 
 fails=0
@@ -93,10 +94,12 @@ check() { # name, expected exit
 boot() { fresh; touch "$S/zero-enabled"; echo starting > "$S/system-state"
   echo 'HOPTICS_ARGS=--radio cap=tcp:127.0.0.1:5000 --hdmi auto' > "$T/etc/hoptics-zero/hoptics-zero.env"; }
 boot; check "booting, Hoptics on the TV" 1
+[ "$(cat "$S/splash" 2>/dev/null)" = quit ] || { echo "FAIL may-start: the desktop held back should end the splash"; fails=$((fails + 1)); }
 boot; echo initializing > "$S/system-state"; check "early boot" 1
 boot; echo running > "$S/system-state"; check "after boot (a manual start)" 0
 boot; echo degraded > "$S/system-state"; check "after boot, degraded" 0
 boot; rm "$S/zero-enabled"; check "Hoptics disabled" 0
+[ ! -e "$S/splash" ] || { echo "FAIL may-start: a desktop that starts ends the splash itself"; fails=$((fails + 1)); }
 boot; echo 'HOPTICS_ARGS=--radio cap=tcp:127.0.0.1:5000' > "$T/etc/hoptics-zero/hoptics-zero.env"; check "no --hdmi" 0
 boot; echo '# HOPTICS_ARGS=--hdmi auto' > "$T/etc/hoptics-zero/hoptics-zero.env"; check "--hdmi only in a comment" 0
 boot; rm "$T/etc/hoptics-zero/hoptics-zero.env"; check "no settings file" 0

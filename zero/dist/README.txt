@@ -88,7 +88,8 @@ TV showing only a zoomed-in corner? Some TVs don't offer 1080p to the Zero, so H
 under the 1080p picture (Hoptics says so on the Zero about 8 seconds after the TV comes on). Fix it with
 sudo hoptics-tv-mode 1080p (or 720p), then sudo reboot. It backs up the boot line first (cmdline.txt.hoptics-bak);
 sudo hoptics-tv-mode auto takes it out again, and plain hoptics-tv-mode shows what's set. The installer's
---tv-mode 1080p does the same.
+--tv-mode 1080p does the same. Set before 0.16.11? Run it once more and reboot: the old 1080p setting didn't work on
+a TV that lists no 1080p, and it made the Zero think a TV was always plugged in.
 Next to each section's title, tabs show unread messages (who from), new nodes and a radio that dropped out (one
 set up but never plugged in only says "not connected" in the top line).
 Click the unread tab and the Messages page opens on the newest unread chat. Click the new nodes tab and Nodes shows
