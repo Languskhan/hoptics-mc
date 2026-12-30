@@ -205,6 +205,7 @@ int32_t W(void) { return lv_display_get_horizontal_resolution(lv_display_get_def
 int32_t H(void) { return lv_display_get_vertical_resolution(lv_display_get_default()); }
 bool LAND = true;
 constexpr int32_t PAD = 6;
+#define STAR "\xE2\x98\x85" // a favourite (U+2605, in the symbol fonts)
 int32_t STATUS_H = 20, RAIL_W = 46, NAV_H = 40;
 
 constexpr lv_obj_flag_t F_STOP = LV_OBJ_FLAG_USER_1;   // reachable with keys
@@ -1213,15 +1214,15 @@ void App::buildNodes(lv_obj_t *p)
     lv_obj_t *chips = plain(p);
     lv_obj_set_size(chips, LV_PCT(100), LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(chips, LV_FLEX_FLOW_ROW_WRAP);
-    lv_obj_set_style_pad_column(chips, LAND ? 3 : 4, 0);
+    lv_obj_set_style_pad_column(chips, LAND ? 2 : 4, 0);
     lv_obj_set_style_pad_row(chips, 4, 0);
-    // wide screens: smaller, so all six fit on one row
-    static const char *names[6] = {"All", "Chat", "Repeaters", "Rooms", "Sensors", "Find"};
-    for (int i = 0; i < 6; i++) {
+    // wide screens: smaller, so they all fit on one row
+    static const char *names[7] = {"All", "Chat", "Repeaters", "Rooms", "Sensors", "Find", STAR};
+    for (int i : {0, 6, 1, 2, 3, 4, 5}) { // (the star, favourites, comes second)
         lv_obj_t *b = lv_button_create(chips);
         lv_obj_remove_style_all(b);
         lv_obj_set_size(b, LV_SIZE_CONTENT, 24);
-        lv_obj_set_style_pad_hor(b, LAND ? 5 : 9, 0);
+        lv_obj_set_style_pad_hor(b, LAND ? 4 : 9, 0);
         lv_obj_set_style_radius(b, 12, 0);
         lv_obj_set_style_bg_color(b, C_CARD2, 0);
         lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
@@ -1304,7 +1305,7 @@ void App::refreshNodes(void)
         keepKey = rowKeys[lv_obj_get_index(keep)];
     if (!keysUsed && keep != nodeFind)
         keep = nullptr;
-    for (int i = 0; i < 5; i++) {
+    for (int i : {0, 1, 2, 3, 4, 6}) {
         if (i == nodeFilter)
             lv_obj_add_state(nodeChips[i], LV_STATE_CHECKED);
         else
@@ -1320,7 +1321,7 @@ void App::refreshNodes(void)
     Contact c;
     static const NodeType want[5] = {NodeType::Unknown, NodeType::Chat, NodeType::Repeater, NodeType::Room, NodeType::Sensor};
     for (size_t i = 0; i < m.contactCount(); i++)
-        if (m.contactAt(i, c) && (nodeFilter == 0 || c.type == want[nodeFilter]) && nodeMatches(c, query))
+        if (m.contactAt(i, c) && (nodeFilter == 0 || (nodeFilter == 6 ? c.favourite : c.type == want[nodeFilter])) && nodeMatches(c, query))
             list.push_back(c);
     std::sort(list.begin(), list.end(), [](const Contact &a, const Contact &b) {
         if (a.favourite != b.favourite)
@@ -1350,6 +1351,7 @@ void App::refreshNodes(void)
     if (list.empty()) {
         nodeEmpty = label(nodeList, F14, C_MUTED,
                           query[0] ? "No node matches that."
+                          : nodeFilter == 6 ? "No favourites yet.\nOpen a node and pick " STAR " Favourite."
                                    : "No nodes here yet.\nThey appear as their adverts are heard. Use Home > Advert to announce yourself.");
         wrap(nodeEmpty);
         lv_obj_set_style_pad_top(nodeEmpty, 30, 0);
@@ -1408,7 +1410,8 @@ void App::refreshNodes(void)
         }
         memcpy(rowKeys[i].data(), n.key, 6);
         badgeSet(lv_obj_get_child(r, 0), n.key, n.name);
-        setText(lv_obj_get_child(r, 1), n.name[0] ? n.name : "(no name)");
+        const char *nm = n.name[0] ? n.name : "(no name)";
+        setText(lv_obj_get_child(r, 1), n.favourite ? (std::string(STAR " ") + nm).c_str() : nm);
         lv_obj_t *sub = lv_obj_get_child(r, 2);
         lv_obj_t *tp = lv_obj_get_child(sub, 0);
         const lv_color_t tc = typeColor(n.type);
@@ -1556,6 +1559,23 @@ void App::openNode(const uint8_t key[6])
         const bool asking = ntUntil && !memcmp(ntKey, key, 6);
         lv_obj_t *tb = button(acts, asking ? "Asking..." : LV_SYMBOL_LIST " Telemetry", C_GREEN, bw, 32);
         lv_obj_add_event_cb(tb, [](lv_event_t *) { self->nodeTelemetry(); }, LV_EVENT_CLICKED, nullptr);
+    }
+    if (m.canFavourite(key)) {
+        lv_obj_t *fb = button(acts, c.favourite ? STAR " Unfavourite" : STAR " Favourite", C_AMBER, bw, 32);
+        lv_obj_add_event_cb(
+            fb,
+            [](lv_event_t *e) {
+                Contact n;
+                if (!self->m.findContact(self->nodeOvKey, n))
+                    return;
+                const bool on = !n.favourite;
+                if (!self->m.setFavourite(self->nodeOvKey, on))
+                    return self->toast("Couldn't change it");
+                lv_label_set_text(lv_obj_get_child((lv_obj_t *)lv_event_get_current_target(e), 0), on ? STAR " Unfavourite" : STAR " Favourite");
+                self->dirtyContacts = true;
+                self->toast(on ? LV_SYMBOL_OK " Favourite: first in Nodes" : "Not a favourite any more");
+            },
+            LV_EVENT_CLICKED, nullptr);
     }
     lv_obj_t *rp = button(acts, LV_SYMBOL_REFRESH " Reset path", C_AMBER, bw, 32);
     lv_obj_add_event_cb(
@@ -3001,9 +3021,10 @@ void App::refreshChannels(void)
 void App::buildNotif(lv_obj_t *parent)
 {
     lv_obj_t *c = card(parent, "NOTIFICATIONS");
-    wrap(label(c, F10, C_DIM, "Which channel messages pop up on the screen. Direct messages always do. The sound follows "
+    wrap(label(c, F10, C_DIM, "Which messages pop up over the screen. One that doesn't is still in Chats, as unread. The sound follows "
                               "Screen & sound; this is the note itself."));
-    static const int16_t NTF[] = {0, 1, 2};
+    static const int16_t NTF[] = {0, 1, 2}, NTD[] = {0, 2};
+    addSetting(c, "ui:notif_dm", "Direct messages", "All messages\nNone", NTD, 2);
     addSetting(c, "ui:notif", "Channels, unless set below", "All messages\nOnly mentions of me\nNone", NTF, 3);
     notifDefault = nullptr;
     notifList = plain(c);
@@ -3056,11 +3077,11 @@ void App::refreshNotif(void)
     }
 }
 
-// what this conversation may do on the screen: a direct message always pops up, a channel follows its own setting
+// what this conversation may do on the screen: direct messages have one setting, a channel follows its own
 int App::channelNotif(const ConvKey &k) const
 {
     if (k.dm)
-        return 0;
+        return m.uiPref("notif_dm", 0) == 2 ? 2 : 0;
     char key[16];
     snprintf(key, sizeof(key), "notif_%u", (unsigned)k.channel);
     const int per = m.uiPref(key, 0);

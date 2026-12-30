@@ -211,9 +211,9 @@ class App : public Ui
     lv_obj_t *liveList = nullptr, *liveEmpty = nullptr;
     bool dirtyLive = true;
     // nodes
-    lv_obj_t *nodeList = nullptr, *nodeChips[6] = {}, *nodeEmpty = nullptr, *nodeMore = nullptr, *nodeFind = nullptr; // the "no nodes yet" note; "Show more"
+    lv_obj_t *nodeList = nullptr, *nodeChips[7] = {}, *nodeEmpty = nullptr, *nodeMore = nullptr, *nodeFind = nullptr; // the "no nodes yet" note; "Show more"
     size_t nodeShown = 40;
-    int nodeFilter = 0;
+    int nodeFilter = 0; // 0 all, 1 to 4 a type, 6 favourites (5 is the Find chip)
     bool dirtyContacts = true;
     uint32_t contactsSeen = 0xffffffff;
     // chats

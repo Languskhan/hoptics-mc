@@ -84,6 +84,10 @@ On the Heltec kits, the user button is Back.
   info**, **Send again** and **Delete**.
 - Tap a new message's pop-up to jump to that chat; with a keyboard, **R** (outside a text box) opens the chat the
   last message came in on. A half-typed message stays with the chat it was typed in.
+- **More → Messages → Notifications**: turn pop-ups off for direct messages, for every channel, or for one channel. A
+  message that doesn't pop up is still in Chats, as unread.
+- **Favourites**: open a node and pick **★ Favourite**. It gets a ★ and comes first in Nodes, the ★ filter shows only
+  favourites, and it's still one after a restart (wait 10 seconds before restarting).
 - Tap each number on Home for its detail screen.
 - **Nodes → find one**: with a keyboard just start typing a name (or the start of a key); without one, tap **Find**.
   Enter opens the first match, Backspace with nothing typed (or Back) closes the search. The list itself shows the

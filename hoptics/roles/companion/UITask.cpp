@@ -1169,6 +1169,22 @@ bool UITask::resetPath(const uint8_t key[6])
     return true;
 }
 
+// a favourite is MeshCore's own mark (the phone apps' too): bit 0 of the contact's flags. The other bits stay as they are
+bool UITask::canFavourite(const uint8_t key[6]) const { return the_mesh.lookupContactByPubKey(key, 6) != nullptr; }
+
+bool UITask::setFavourite(const uint8_t key[6], bool on)
+{
+    ContactInfo *c = the_mesh.lookupContactByPubKey(key, 6);
+    if (!c)
+        return false;
+    if (c->isFav() == on)
+        return true;
+    c->flags = (uint8_t)(on ? c->flags | 1 : c->flags & ~1);
+    the_mesh.dirty_contacts_expiry = the_mesh.futureMillis(5000); // saved with the next lazy contacts write
+    contactsVer++;
+    return true;
+}
+
 bool UITask::setNodeName(const char *name)
 {
     if (!name || !name[0])
