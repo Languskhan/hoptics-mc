@@ -26,7 +26,6 @@ void bootShow(const char *board, const char *version, int art); // art: which bo
 void bootStep(int step);                                        // MeshCore's start-up step that just finished, 0-8
 void bootError(const char *what, const char *todo);             // start-up stopped: why, and what to do
 void bootDone(void);
-const uint8_t *themeArt(int i, int32_t &w, int32_t &h); // a theme's own picture (HX_THEME_PACK), or null
 const uint8_t *bootArt(int i, int32_t &w, int32_t &h); // the boot pictures (RGB565, this panel's size), or null
 
 class App : public Ui
@@ -582,6 +581,8 @@ class App : public Ui
     uint16_t *wpBuf = nullptr;
     int wpPic = -1, wpTheme = -1;
     const lv_image_dsc_t *wallpaper(void);
+    lv_image_dsc_t lockDsc = {}; // the lock screen's: a theme's own picture undimmed, only while it is locked
+    uint16_t *lockBuf = nullptr;
     lv_obj_t *lockObj = nullptr, *lockTime = nullptr, *lockDate = nullptr, *lockInfo = nullptr;
     void lock(void);
     void unlock(void);

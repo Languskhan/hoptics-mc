@@ -36,7 +36,9 @@ jobs:
           python harness/launcher_test.py
           python harness/cert_retry_test.py
           node harness/web/core_test.js
-          node harness/web/theme_feed_test.js
+          node harness/web/themes_test.js
+          python tools/make_theme_web.py --check
+          python tools/make_theme_c.py --check
           node harness/web/reach_test.js
           node harness/web/manage_test.js
           node harness/web/scene_test.js

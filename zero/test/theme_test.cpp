@@ -30,7 +30,7 @@ int main()
     std::vector<uint8_t> aurora, px;
     tvBackground(0, 320, 180, aurora);
     CHECK(aurora.size() == 320 * 180 * 2, "size");
-    for (int t : {-5, 9, kThemePack + kThemePackN, 999, 2147483647}) // no such theme, or one with no look of its own here
+    for (int t : {-5, (int)hx::TH_PLAIN, (int)hx::TH_COUNT, 999, 2147483647}) // no such theme, or one with the standard colours
     {
         setPalette(t);
         CHECK(lv_color_eq(pal.card, std_), "theme %d", t);
@@ -39,7 +39,8 @@ int main()
         int32_t w = 0, h = 0;
         const uint8_t *p = tvArt(t - kThemePack, len);
         std::vector<uint8_t> rgb;
-        CHECK(p && pngRgb(std::vector<uint8_t>(p, p + len), rgb, w, h) && w == 960 && h == 540 && rgb.size() == 960 * 540 * 3, "theme %d picture", t);
+        const bool plain = t == hx::TH_NIGHTRED || t == hx::TH_EPAPER; // no picture, on purpose
+        CHECK(plain ? !p && !len : p && pngRgb(std::vector<uint8_t>(p, p + len), rgb, w, h) && w == 960 && h == 540 && rgb.size() == 960 * 540 * 3, "theme %d picture", t);
         CHECK(setPalette(t) && paletteTheme() == t, "theme %d", t);
         for (int H : {540, 720, 1080}) {
             tvBackground(t, H * 16 / 9, H, px);
@@ -65,9 +66,12 @@ int main()
         snprintf(want, sizeof(want), "#%02X%02X%02X A#ll", pal.cyan.red, pal.cyan.green, pal.cyan.blue);
         CHECK(hintText("#22D3EE A#ll") == want, "theme %d hint %s", t, hintText("#22D3EE A#ll").c_str());
     }
+    setPalette(hx::TH_PLAIN);
+    tvBackground(hx::TH_PLAIN, 320, 180, px);
+    CHECK(px.size() == aurora.size() && std::equal(px.begin() + 2, px.end(), px.begin()), "Plain is one flat colour");
     setPalette(0);
     CHECK(hintText("#22D3EE Tab# #FBBF24 O#ps") == "#22D3EE Tab# #FBBF24 O#ps", "standard hint");
-    tvBackground(12, 0, 10, px), tvBackground(12, -4, 10, px), tvBackground(12, 100000, 100000, px); // refused, not a fault
+    tvBackground(hx::TH_TERMINAL, 0, 10, px), tvBackground(hx::TH_TERMINAL, -4, 10, px), tvBackground(hx::TH_TERMINAL, 100000, 100000, px); // refused, not a fault
     printf(fails ? "theme_test: %d failed\n" : "theme_test ok\n", fails);
     return fails != 0;
 }

@@ -1058,7 +1058,7 @@ int main(int argc, char **argv)
         dash.app = &app;
         dash.trails = &trails;
         dash.reach = &reach;
-        hz::setPalette(model.uiPref("theme", 0));
+        hz::setPalette(hx::themeOf(model));
         dash.begin(tv, dataDir);
         gDash = &dash;
         dashOn = true;
@@ -1230,7 +1230,7 @@ int main(int argc, char **argv)
                 dash.setSdr(sdr.running(), sdr.center, sdr.rate);
         }
         app.loop(ms);
-        if (hz::setPalette(model.uiPref("theme", 0)) && dashOn) // the theme was changed on the Zero: the TV follows
+        if (hz::setPalette(hx::themeOf(model)) && dashOn) // the theme was changed on the Zero: the TV follows
             dash.themeChanged();
         app.setKeyNote(gSymLock ? "SYM LOCK" : gSym || gSymOnce ? "SYM" : gCaps ? "CAPS" : "");
         if (tools.busy())
