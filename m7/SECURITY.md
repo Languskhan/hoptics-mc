@@ -15,13 +15,15 @@ as hostile input.
 - **Admin only.** Every data endpoint and the firmware upload need the admin session. The session cookie is
   HttpOnly and SameSite=Lax and expires after 20 minutes unused.
 - **Password guessing is slowed down.** 5 wrong passwords lock sign-in for 30 s, and each further lockout
-  doubles the wait (up to about an hour). The web page refuses to sign in at all while the admin password is a
+  doubles the wait (up to about an hour). Each address on the network has its own count, over HTTPS too, so someone
+  guessing can't lock you out. The web page refuses to sign in at all while the admin password is a
   default (`password`, `hello`) or shorter than 6 characters.
 - **No DNS rebinding.** On your network the node only answers requests addressed to its IP or its own
   `meshcore-…` name, so a website can't point its own domain at the node and talk to it.
 - **Firmware updates fail closed.** Only the signed-in admin, from the node's own page (Origin checked), one
   upload at a time; the file must be an ESP32-S3 app image; it goes into the spare slot and the node switches
   only if the whole image arrived and its checksum verified. A dropped upload is discarded.
+- **Nothing is uploaded until you say where.** A new node has no MQTT server picked.
 - **Replies are size-capped.** Packet and history lists come in pages so no request can make the node build a
   huge reply in RAM.
 - **Responses** carry `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`.
@@ -40,6 +42,11 @@ as hostile input.
   1-140 bytes with no control characters, one at a time and at least 5 s apart. Channel keys are added in the
   browser and sent only with the message; the node doesn't store them.
 
+- **The Chasqui tab keeps the team code in the browser.** Like the hashtag channels, the code is stored by the
+  admin's browser only and sent with each line, through the same paced chat route (admin only, 1-140 bytes, no
+  control characters); the node never stores it, and viewers never get the tab or the key. Team lines are parsed
+  with the same grammar as the radios (checked against hoptics/ui/chq_fmt.h by m7/harness/chq_page_test.js), names
+  and notes are cut to length and escaped, positions are range-checked, and at most 64 runners and 64 markers are kept.
 - **Direct messages are off by default and kept apart from the repeater.** The chat identity has its own key (in
   NVS, never sent to the page, never the repeater's first key byte). It only decrypts packets addressed to it from
   contacts whose adverts it heard or the owner saved, answers with the companion firmware's ACK and path replies,

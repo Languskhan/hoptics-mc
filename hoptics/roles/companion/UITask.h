@@ -64,6 +64,8 @@ class UITask : public AbstractUITask, public hx::Model
     hx::Stats stats() const override;
     size_t contactCount() const override;
     bool contactAt(size_t i, hx::Contact &out) const override;
+    bool contactSaved(const uint8_t key[6]) const override;
+    bool addContact(const uint8_t key[6]) override;
     bool findContact(const uint8_t key[6], hx::Contact &out) const override;
     size_t channelCount() const override;
     bool channelAt(size_t i, hx::Channel &out) const override;
@@ -71,6 +73,8 @@ class UITask : public AbstractUITask, public hx::Model
     uint32_t sendText(const hx::ConvKey &to, const char *text) override;
     bool sendAdvert(bool flood) override;
     bool resetPath(const uint8_t key[6]) override;
+    bool canFavourite(const uint8_t key[6]) const override;
+    bool setFavourite(const uint8_t key[6], bool on) override;
     bool setNodeName(const char *name) override;
     bool setRadio(const hx::Radio &r) override;
     bool bluetoothEnabled() const override;
@@ -168,6 +172,14 @@ class UITask : public AbstractUITask, public hx::Model
     void traceBack(const uint8_t *raw, int len, float snr);
     bool ready = false;
     uint32_t contactsVer = 1;
+    // nodes heard on the radio (signed adverts, checked by MeshCore) that it didn't add under the auto-add settings:
+    // Nodes lists them after the contacts, with Add contact, as the Zero does. Kept in order, newest last; the oldest
+    // goes when it's full. A node saved since (by this screen, a later advert or the phone app) is dropped
+    static constexpr int MAX_HEARD = 8;
+    mutable ContactInfo heard[MAX_HEARD];
+    mutable int nHeard = 0, heardAt = -1; // heardAt: MeshCore's contact count when the list was last checked
+    void heardDrop(int i) const;
+    void heardPrune() const;
     struct Pending {
         uint32_t ack = 0, deadline = 0;
     } pending[8];
