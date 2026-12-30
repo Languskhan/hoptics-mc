@@ -162,13 +162,17 @@ int Chasqui::find(void)
 
 void Chasqui::save(void)
 {
-    char b[512];
+    // Off the stack: save() runs inside an LVGL event handler (joining a team from More > Messages), where the UI
+    // task's stack is already deep; nearly a kilobyte of locals here was enough to run it out. The UI is
+    // single-threaded, and save() does not call itself, so one copy is all that is needed.
+    static char b[512];
     if (on()) {
-        char l[96], q[300];
+        static char l[96], q[300];
         chq_make_labels(l, sizeof(l), labels_);
         int k = 0;
         q[0] = 0;
-        for (int i = 0; i < nq; i++)
+        // snprintf returns what it *would* have written: without this guard a long quick list would walk past q
+        for (int i = 0; i < nq && k >= 0 && (size_t)k < sizeof(q); i++)
             k += snprintf(q + k, sizeof(q) - (size_t)k, "%s%s=%s", i ? "|" : "", quick_[i].key, quick_[i].text);
         snprintf(b, sizeof(b), "v2\t%s\t%u\t%u\t%02x%02x%02x%02x\t%s\t%s\t%c%c", team_, beaconMin, mySt, print_[0], print_[1],
                  print_[2], print_[3], l + 3, q, autoAns ? '1' : '0', helpRep ? '1' : '0');
@@ -1202,7 +1206,7 @@ void Chasqui::savePost(void)
         h.savePost("");
         return;
     }
-    char b[160];
+    static char b[160]; // as in save(): called from the same deep UI-event stack
     snprintf(b, sizeof(b), "p1\t%02x%02x%02x%02x\t%d%d\t%u\n", print_[0], print_[1], print_[2], print_[3], p->on, p->own, p->seq);
     std::string o = b;
     for (int i = 0; i < p->nroles; i++) {

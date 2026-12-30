@@ -211,9 +211,9 @@ class App : public Ui
     lv_obj_t *liveList = nullptr, *liveEmpty = nullptr;
     bool dirtyLive = true;
     // nodes
-    lv_obj_t *nodeList = nullptr, *nodeChips[6] = {}, *nodeEmpty = nullptr, *nodeMore = nullptr, *nodeFind = nullptr; // the "no nodes yet" note; "Show more"
+    lv_obj_t *nodeList = nullptr, *nodeChips[7] = {}, *nodeEmpty = nullptr, *nodeMore = nullptr, *nodeFind = nullptr; // the "no nodes yet" note; "Show more"
     size_t nodeShown = 40;
-    int nodeFilter = 0;
+    int nodeFilter = 0; // 0 all, 1 to 4 a type, 6 favourites (5 is the Find chip)
     bool dirtyContacts = true;
     uint32_t contactsSeen = 0xffffffff;
     // chats
@@ -306,6 +306,8 @@ class App : public Ui
     Chasqui *chq = nullptr;
     int chqLevel = 0; // Model::chasquiLevel(): 0 none, 1 compact, 2 full
     lv_obj_t *chqOv = nullptr, *chqTitle = nullptr, *chqBody = nullptr, *chqHead = nullptr, *chqHeadSub = nullptr;
+    lv_obj_t *notifList = nullptr, *notifDefault = nullptr;
+    std::string notifSig;
     lv_obj_t *chqStBtn[7] = {}, *chqHelpBtn = nullptr, *chqRollCard = nullptr, *chqRollTxt = nullptr, *chqRollBtn = nullptr;
     lv_obj_t *chqList = nullptr, *chqMarks = nullptr, *chqMarkList = nullptr;
     lv_obj_t *chqHome = nullptr, *chqHomeTxt = nullptr;
@@ -397,7 +399,7 @@ class App : public Ui
     std::string mapLast;            // the last packet's route, for the strip
     // settings
     lv_obj_t *setName = nullptr, *setPreset = nullptr, *setTx = nullptr, *setBt = nullptr, *setBtPin = nullptr,
-             *setRepeat = nullptr, *setTheme = nullptr, *setBright = nullptr, *setAbout = nullptr;
+             *setRepeat = nullptr, *setTheme = nullptr, *setBright = nullptr, *setKbBright = nullptr, *setAbout = nullptr;
     lv_obj_t *custFreq = nullptr, *custBw = nullptr, *custSf = nullptr, *custCr = nullptr, *custNote = nullptr;
     void loadCustom(void);
     void applyCustom(void);
@@ -436,6 +438,9 @@ class App : public Ui
     void feedServerFromField(void);
     int wfListSeen = -3; // the scan result the list shows
     void wifiConnectFromFields(void);
+    void buildNotif(lv_obj_t *parent);       // More > Messages: which channels may pop a message up
+    void refreshNotif(void);                 // its per-channel rows, after the channels change
+    int channelNotif(const ConvKey &k) const; // 0 every message, 1 only mentions of this node, 2 nothing
     void addSetting(lv_obj_t *parent, const char *key, const char *label, const char *opts, const int16_t *vals, int nvals,
                     const char *help = nullptr);
     bool readSetting(const char *key, int32_t &v) const;
@@ -448,6 +453,7 @@ class App : public Ui
     uint32_t lastInput = 0, lastTick = 0, lastSlow = 0;
     uint32_t lastTyped = 0; // the keyboard light (T-Deck): last key typed, and the level it is set to (-1 not yet)
     int keyLight = -1;
+    bool mapPanMode = false; // on the Map: the d-pad pans instead of moving between controls (the map key toggles it)
     void keyLightTick(uint32_t t);
     lv_group_t *group = nullptr;
 
