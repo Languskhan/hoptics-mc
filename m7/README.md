@@ -38,6 +38,9 @@ with the Hoptics dashboard at `http://<node-ip>/hoptics`.
 - Stats feed for Home Assistant / Prometheus (read-only token); automatic rollback after a bad update
 - Home Assistant discovery (System tab): announces the node and a dozen sensors to one of your own MQTT servers, so it appears as a device with no YAML; a shared public analyzer cannot be picked
 - Web page always on while the network is up; advert at boot
+- Chat: tap a message (or its ⋯) for its details, the route it took and what the Hoptics-MC screens offer: reply, private
+  message, node info, path on the map, send again, where it went (Reach), block sender, delete. Block and Delete are kept
+  in the browser only; Chasqui team lines are never blocked
 - Chat: reply button on every channel message (the apps' `@[Name]` + quote format); mesh control strip with traffic
   lamps and a live ticker; animated mesh graphics
 - Regions card (System): see, add, allow or stop regions, set home and default scope, and ask neighbours which
