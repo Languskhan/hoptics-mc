@@ -306,7 +306,10 @@ void ZeroModel::pump(uint32_t ms)
 {
     if (links.empty() || !links[0]->up())
         return;
-    if (inFlight && (int32_t)(ms - flightAt) > (int32_t)timeoutFor(flightKind)) {
+    // the app reading the contacts waits as long as the screens do: with an app that asks only for what changed, the
+    // radio can go through hundreds of them before it has anything to send
+    const uint8_t waitAs = flightKind == K_APP && !appFrame.empty() && appFrame[0] == CMD_GET_CONTACTS ? (uint8_t)K_CONTACTS : (uint8_t)flightKind;
+    if (inFlight && (int32_t)(ms - flightAt) > (int32_t)timeoutFor(waitAs)) {
         // no answer (a phone app may own the companion, or it dropped the command): give up on this one
         if ((flightKind == K_DM || flightKind == K_CHAN) && ui)
             ui->onDelivered(flightId, false);
@@ -678,8 +681,10 @@ void ZeroModel::onFrame(size_t link, const uint8_t *p, size_t n)
             appChanged();
         if (code == RESP_OK || code == RESP_SENT)
             appAnswered();
-        if (appFrame[0] == CMD_GET_CONTACTS && (code == RESP_CONTACTS_START || code == RESP_CONTACT))
-            return; // more follow
+        if (appFrame[0] == CMD_GET_CONTACTS && (code == RESP_CONTACTS_START || code == RESP_CONTACT)) {
+            flightAt = nowMs; // still coming: a long list isn't a radio that stopped answering
+            return;           // more follow
+        }
         done();
         return;
     }
