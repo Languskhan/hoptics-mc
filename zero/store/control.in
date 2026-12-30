@@ -1,0 +1,17 @@
+Package: hoptics
+Version: @VERSION@
+Architecture: arm64
+Maintainer: Languskhan <146501697+Languskhan@users.noreply.github.com>
+Installed-Size: @SIZE@
+Section: hamradio
+Priority: optional
+Homepage: https://github.com/Languskhan/hoptics-mc
+Depends: passwd, systemd, util-linux
+Recommends: python3, ca-certificates, zbar-tools, rpicam-apps, esptool
+Conflicts: hoptics-zero
+Description: MeshCore on the Cardputer Zero, with its own screens
+ Hoptics turns the Cardputer Zero with the Cap LoRa-1262 into a MeshCore node:
+ chats, nodes, an offline map, live packets, and a dashboard on a TV.
+ .
+ It runs as an ordinary app: no root, no services, and the radio is on only
+ while Hoptics is open.

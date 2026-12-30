@@ -1,0 +1,41 @@
+#!/bin/sh
+# Hoptics, the Store edition (MIT licence). Nothing here starts a program or changes another app's: it lets the Zero's own
+# user reach the cap, the screen and the keys, and the first time, copies the data of a full Hoptics Zero install.
+set -e
+case "$1" in configure) ;; *) exit 0 ;; esac
+
+OWNER=""
+for u in "${SUDO_USER:-}" pi "$(getent passwd 1000 | cut -d: -f1)"; do
+  case "$u" in ''|root) continue ;; esac
+  printf '%s' "$u" | grep -Eq '^[a-z_][a-z0-9_-]{0,31}$' && id "$u" >/dev/null 2>&1 || continue
+  [ -n "$OWNER" ] || OWNER=$u
+  for g in video input spi gpio i2c dialout plugdev; do
+    getent group "$g" >/dev/null || continue
+    id -nG "$u" | tr ' ' '\n' | grep -qx "$g" || usermod -aG "$g" "$u" || true
+  done
+done
+systemd-tmpfiles --create /usr/lib/tmpfiles.d/hoptics.conf 2>/dev/null || true
+if [ -d /run/systemd/system ]; then
+  udevadm control --reload 2>/dev/null || true
+  udevadm trigger --subsystem-match=usb 2>/dev/null || true
+fi
+
+# A full Hoptics Zero install keeps its node's identity, contacts, channels and chats in root's folders. Copied (the
+# originals stay), written by the user itself, and only when this edition has none of its own.
+if [ -n "$OWNER" ] && [ -f /var/lib/hoptics-radio/identity/_main.id ]; then
+  home=$(getent passwd "$OWNER" | cut -d: -f6)
+  as() { runuser -u "$OWNER" -- "$@"; }
+  D="$home/.local/share/hoptics"
+  if [ -d "$home" ] && ! as test -e "$D/radio/identity/_main.id"; then
+    if (umask 077; as mkdir -p "$D/radio" "$D/zero") &&
+      tar -C /var/lib/hoptics-radio -cf - . | as tar -C "$D/radio" --no-same-owner -xf - &&
+      { [ ! -d /var/lib/hoptics-zero ] ||
+        tar -C /var/lib/hoptics-zero --exclude=./tiles-cache --exclude=./update-request --exclude=./tv-request -cf - . |
+          as tar -C "$D/zero" --no-same-owner -xf -; }; then
+      echo "hoptics: copied your node's identity, contacts, channels and chats"
+    else
+      echo "hoptics: couldn't copy the earlier install's data (it's still in /var/lib/hoptics-radio)"
+    fi
+  fi
+fi
+exit 0
