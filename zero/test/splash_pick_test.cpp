@@ -37,7 +37,7 @@ int main()
     for (auto s : {std::pair<int, int>{640, 340}, {2560, 1600}, {1, 1}, {1, 1600}, {2560, 1}, {100, 100}, {33, 999}, {321, 171}}) {
         const Pic p = fit(s.first, s.second, 0xABCD);
         for (uint16_t v : p) CHECK(v == 0 || v == 0xABCD);
-        CHECK(p[H / 2 * W + W / 2] == 0xABCD);
+        CHECK(p[H / 2 * W + W / 2] || p[(H / 2 - 1) * W + W / 2] || p[H / 2 * W + W / 2 - 1]); // (one pixel wide: either side of the middle)
     }
     CHECK(fit(640, 340, 0xFFFF) == Pic(W * H, 0xFFFF));
     const Pic sq = fit(100, 100, 0xFFFF);
