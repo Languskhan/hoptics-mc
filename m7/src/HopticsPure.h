@@ -16,6 +16,12 @@ inline int hexVal(char c) {
   return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
 }
 
+// whether the node must stay on its present network link (Ethernet or Wi-Fi): setup, a firmware upload, or the restart
+// after one. An open dashboard alone is not a reason.
+constexpr bool pinNetwork(bool hotspot, bool first_setup, bool uploading, bool restarting) {
+  return hotspot || first_setup || uploading || restarting;
+}
+
 // a whole decimal number lo..hi, nothing else in [s, s+n)
 inline bool parseUint(const char* s, size_t n, uint32_t lo, uint32_t hi, uint32_t* out) {
   if (!s || n == 0 || n > 9) return false;

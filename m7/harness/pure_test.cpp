@@ -334,6 +334,12 @@ int main() {
       if (g.size() > a.size()) fails++;
     }
   }
+  // the dashboard being open must not hold the node on Wi-Fi while Ethernet is up; setup, an upload and a restart must
+  CHECK(!hxp::pinNetwork(false, false, false, false));
+  CHECK(hxp::pinNetwork(true, false, false, false));
+  CHECK(hxp::pinNetwork(false, true, false, false));
+  CHECK(hxp::pinNetwork(false, false, true, false));
+  CHECK(hxp::pinNetwork(false, false, false, true));
   printf("pure_test: %d checks, %d failed\n", checks, fails);
   return fails ? 1 : 0;
 }
