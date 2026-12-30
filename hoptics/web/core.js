@@ -92,7 +92,7 @@ const cardPath = {
 function keyColor(key) {
   let h = 2166136261;
   for (let i = 0; i < key.length; i++) h = Math.imul(h ^ key.charCodeAt(i), 16777619);
-  const hue = (h >>> 0) % 360, day = document.body.classList.contains("day");
+  const hue = (h >>> 0) % 360, day = document.body.classList.contains("day") || (typeof HxTheme !== "undefined" && HxTheme.light); // darker on a light page
   return `hsl(${hue} ${day ? 70 : 65}% ${day ? 42 : 62}%)`;
 }
 function initials(name) {

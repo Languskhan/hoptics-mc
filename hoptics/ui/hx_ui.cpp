@@ -153,8 +153,8 @@ void palette(int t)
     };
     switch (t) {
     case TH_8BIT: // 8-Bit: four shades of pea green, square, a pixel font
-        set(0xAEBE62, 0x9DAE54, 0xBCCB74, 0xA3B45A, 0x4E6632, 0x1B2D16, 0x36502A, 0x44602F, 0x223A1B, 0x2A4420, 0x36502A,
-            0x14240F, 0x2F4A25, 0x36502A, 0x2A4420, 0x36502A, 0xC6D480, 0xA9BA60, 0xC6D480);
+        set(0xAEBE62, 0x9DAE54, 0xBCCB74, 0xA3B45A, 0x4E6632, 0x1B2D16, 0x284020, 0x2C4422, 0x223A1B, 0x2A4420, 0x36502A,
+            0x14240F, 0x2F4A25, 0x36502A, 0x2A4420, 0x36502A, 0xC6D480, 0xB4C46C, 0xC6D480);
         T_BORDERS = true, T_MONO = true, T_RADIUS = 0;
         break;
     case TH_CONTAINMENT: // Containment: a sealed lab, white on black with one red
@@ -175,8 +175,8 @@ void palette(int t)
         break;
     }
     case TH_WAIFU: // Waifu: pastel, with the night-shift radio operator
-        set(0xF7E3F4, 0xFFF2FA, 0xFFF8FD, 0xF6E3F5, 0xE9A9D2, 0x47295A, 0x7A5690, 0x8E6CA3, 0xD03C8C, 0x2C8A74, 0xB0621A,
-            0xD12B52, 0x7A4FD6, 0xE0559E, 0x3B78C9, 0xD6549B, 0xFFFFFF, 0xFFE0F0, 0xFFFFFF);
+        set(0xF7E3F4, 0xFFF2FA, 0xFFF8FD, 0xF6E3F5, 0xE9A9D2, 0x47295A, 0x6E4A84, 0x755089, 0xD03C8C, 0x2C8A74, 0xB0621A,
+            0xD12B52, 0x7A4FD6, 0xE0559E, 0x3B78C9, 0xD6549B, 0xFFFFFF, 0xFFF4FA, 0xFFFFFF);
         C_EDGE = lv_color_hex(0xF09CCB);
         T_BORDERS = T_GLASS = true, T_RADIUS = 16;
         break;
@@ -6542,9 +6542,9 @@ void App::lock(void)
         lv_obj_set_size(plate, right ? 196 : 216, 134);
         lv_obj_align(plate, LV_ALIGN_CENTER, dx, dy);
         lv_obj_set_style_bg_color(plate, C_BG, 0);
-        lv_obj_set_style_bg_opa(plate, th == TH_BLUFFMAN ? LV_OPA_TRANSP : th == TH_TERMINAL || th == TH_WAIFU ? LV_OPA_60 : LV_OPA_80, 0); // (Bluffman: its sky is quiet there already)
+        lv_obj_set_style_bg_opa(plate, th == TH_BLUFFMAN && !tall ? LV_OPA_TRANSP : th == TH_TERMINAL || th == TH_WAIFU || th == TH_BLUFFMAN ? LV_OPA_60 : LV_OPA_80, 0); // (Bluffman: a wide screen's sky is quiet there already)
         lv_obj_set_style_radius(plate, T_RADIUS, 0);
-        lv_obj_set_style_border_width(plate, th == TH_BLUFFMAN ? 0 : 1, 0);
+        lv_obj_set_style_border_width(plate, th == TH_BLUFFMAN && !tall ? 0 : 1, 0);
         lv_obj_set_style_border_color(plate, T_GLASS ? C_CYAN : C_LINE, 0);
         lv_obj_move_to_index(plate, 0);
         lv_obj_align(lockTime, LV_ALIGN_CENTER, dx, dy - 36);
