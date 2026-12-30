@@ -428,6 +428,7 @@ const HxReach = (() => {
       body.append(el('div', { class: 'g' }, view, el('div', { class: card + ' hxc' }, el('h3', { text: 'Packets' }), el('div', { class: 'rw', style: 'margin:8px 0' }, segs, el('button', { type: 'button', text: 'Refresh', onclick: fill })), el('div', { class: 'rw' }, q, el('button', { type: 'button', text: 'Follow', onclick: goHash })), rowsBox)));
       // nothing sent since the radio started: open on what it heard
       if (list === 'sent' && !A.packets().some((p) => p.tx && p.flood)) segs[1].click(); else fill();
+      if (picked) show(picked); // the packet asked for (follow), or the one open before leaving the tab
     }
 
     // -------------------------------------------- test a node
