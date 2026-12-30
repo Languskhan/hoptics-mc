@@ -72,7 +72,7 @@ which board and version you used.
 
 ## Checks on every pull request
 
-cppcheck; the parsers under ASan/UBSan (`harness/parse`, `harness/feed`); the same parsers fuzzed with libFuzzer
+cppcheck; the parsers under ASan/UBSan (`harness/parse`, `harness/feed`, `harness/nmea`); the same parsers fuzzed with libFuzzer
 (`harness/fuzz/run.sh`), which covers what a browser sends the web server (paths, %-escapes, JSON fields) including
 hostile input; session expiry (`harness/parse`); the web page's crypto against Node's (`harness/web`). New code that reads outside input
 gets a test there, including the hostile cases.

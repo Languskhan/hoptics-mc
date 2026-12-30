@@ -337,7 +337,21 @@ void App::chqHomeCard(lv_obj_t *parent)
     stop(chqHome);
     lv_obj_add_flag(chqHome, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_set_style_bg_color(chqHome, C_CARD2, LV_STATE_PRESSED);
-    lv_obj_add_event_cb(chqHome, [](lv_event_t *) { self->openChq(); }, LV_EVENT_CLICKED, nullptr);
+    // in a team: the team page. Not in one: More > Messages, with the cursor in the team name, so the only way in
+    // is no longer buried in the settings (the Zero shows it on its home screen the same way)
+    lv_obj_add_event_cb(
+        chqHome,
+        [](lv_event_t *) {
+            if (self->chq->on())
+                return self->openChq();
+            self->selectTab(T_MORE);
+            self->openMore(M_MESSAGES);
+            if (self->chqName) {
+                lv_obj_scroll_to_view_recursive(self->chqName, LV_ANIM_ON);
+                self->refocus(self->chqName);
+            }
+        },
+        LV_EVENT_CLICKED, nullptr);
     chqHomeTxt = label(chqHome, F14, C_TEXT, "");
     wrap(chqHomeTxt);
     chqRefreshHome();
@@ -348,9 +362,14 @@ void App::chqRefreshHome(void)
     if (!chqLevel || !chqHome)
         return;
     const bool in = chq->on();
-    lv_obj_set_flag(chqHome, LV_OBJ_FLAG_HIDDEN, !in);
-    if (!in)
+    lv_obj_remove_flag(chqHome, LV_OBJ_FLAG_HIDDEN); // shown either way: out of a team it is the way in
+    if (!in) {
+        setText(chqHomeTxt, "Not in a team.\nOpen to join one, or start one.");
+        setColor(chqHomeTxt, C_MUTED);
+        lv_obj_set_style_border_width(chqHome, T_BORDERS ? 1 : 0, 0);
+        lv_obj_set_style_border_color(chqHome, T_GLASS ? edgeColor() : C_LINE, 0);
         return;
+    }
     int help = 0;
     for (int i = 0; i < chq->runnerCount(); i++)
         help += chq->runner(i).help;

@@ -243,6 +243,14 @@ class Fake : public hx::Model
     uint8_t teamKey[16] = {};
     void randomBytes(uint8_t *o, size_t n) override { for (size_t i = 0; i < n; i++) o[i] = (uint8_t)rand(); }
     bool resetPath(const uint8_t *) override { return true; }
+    bool canFavourite(const uint8_t k[6]) const override { hx::Contact c; return findContact(k, c); }
+    bool setFavourite(const uint8_t k[6], bool on) override
+    {
+        for (auto &c : contacts)
+            if (!memcmp(c.key, k, 6))
+                return c.favourite = on, true;
+        return false;
+    }
     bool setNodeName(const char *n) override
     {
         strncpy(name, n, 31);
@@ -661,6 +669,27 @@ struct HarnessAccess {
     static void chqAnswer(App &a, bool y) { a.chqAnswer(y); }
     static bool chqAsking(App &a) { return a.chqBox && !lv_obj_has_flag(a.chqBox, LV_OBJ_FLAG_HIDDEN); }
     static int chqAskKind(App &a) { return a.chqAsk; }
+    static lv_obj_t *focusedObj(App &a) { return lv_group_get_focused(a.group); }
+    static bool panMode(App &a) { return a.mapPanMode; }
+    static void tapChip(App &a, int i) { lv_obj_send_event(a.nodeChips[i], LV_EVENT_CLICKED, nullptr); }
+    static bool toastUp(App &a) { return !lv_obj_has_flag(a.toastBox, LV_OBJ_FLAG_HIDDEN); }
+    static void toastDown(App &a) { lv_obj_add_flag(a.toastBox, LV_OBJ_FLAG_HIDDEN); }
+    static uint32_t unread(App &a, const ConvKey &k) { return (uint32_t)a.conv(k).unread; }
+    static bool tapText(lv_obj_t *o, const char *has) // the button under o whose words have this
+    {
+        for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++) {
+            lv_obj_t *c = lv_obj_get_child(o, (int32_t)i);
+            if (lv_obj_check_type(c, &lv_label_class) && strstr(lv_label_get_text(c), has))
+                return lv_obj_send_event(o, LV_EVENT_CLICKED, nullptr), true;
+            if (tapText(c, has))
+                return true;
+        }
+        return false;
+    }
+    static bool tapNode(App &a, const char *has) { return tapText(a.nodeOvBody, has); }
+    static void toPopUps(App &a) { lv_obj_scroll_to_view_recursive(a.notifList, LV_ANIM_OFF); }
+    static void shutNode(App &a) { a.closeNode(); }
+    static void mapCentreAt(App &a, double &x, double &y) { x = a.mapCX, y = a.mapCY; }
     static void chqFields(App &a, const char *name, const char *code)
     {
         lv_textarea_set_text(a.chqName, name);
@@ -697,6 +726,92 @@ static void shot(const char *name)
 }
 
 #ifndef HX_HARNESS_NO_MAIN // the browser demo (demo/) reuses the fake model above and has its own main
+// random taps, holds, drags, keys and traffic: looks for crashes only (build it with ASan/UBSan).
+// HX_MONKEY=<seed> harness_land 320 240 dir; HX_MONKEY_S = seconds (45)
+static lv_point_t mkAt;
+static bool mkDown = false;
+static int monkey(hx::App &app, uint32_t seed)
+{
+    using HA = hx::HarnessAccess;
+    uint32_t x = seed * 2654435761u | 1;
+    auto rnd = [&](uint32_t n) { x ^= x << 13; x ^= x >> 17; x ^= x << 5; return x % n; };
+    lv_indev_t *in = lv_indev_create();
+    lv_indev_set_type(in, LV_INDEV_TYPE_POINTER);
+    lv_indev_set_read_cb(in, [](lv_indev_t *, lv_indev_data_t *d) { d->point = mkAt; d->state = mkDown ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED; });
+    const uint32_t keys[] = {hx::K_UP, hx::K_DOWN, hx::K_LEFT, hx::K_RIGHT, hx::K_ENTER, hx::K_ENTER, hx::K_BACK, hx::K_HOME, hx::K_BKSP, hx::K_TAB, hx::K_QUICK};
+    uint8_t key[16];
+    for (int i = 0; i < 16; i++)
+        key[i] = (uint8_t)(i * 7 + 3);
+    char code[34], err[96];
+    chq_code_make(key, code);
+    const time_t end = time(nullptr) + (getenv("HX_MONKEY_S") ? atoi(getenv("HX_MONKEY_S")) : 45);
+    unsigned long n = 0, joins = 0, leaves = 0;
+    for (; time(nullptr) < end; n++) {
+        const uint32_t what = rnd(100);
+        app.touched();
+        if (what < 45) { // a tap, a hold or a drag
+            mkAt.x = (int)rnd(WD), mkAt.y = (int)rnd(HT);
+            mkDown = true;
+            pump(rnd(8) ? 40 : 700);
+            if (!rnd(4))
+                for (int i = 0; i < 4; i++) {
+                    mkAt.y = LV_CLAMP(0, mkAt.y + (int)rnd(81) - 40, HT - 1);
+                    mkAt.x = LV_CLAMP(0, mkAt.x + (int)rnd(41) - 20, WD - 1);
+                    pump(20);
+                }
+            mkDown = false;
+            pump(40);
+        } else if (what < 75)
+            app.key(rnd(5) ? keys[rnd(sizeof(keys) / sizeof(keys[0]))] : rnd(2) ? hx::K_GOTO + rnd(6) : 32 + rnd(95));
+        else if (what < 85) {
+            hx::Packet k;
+            k.type = (hx::PktType)rnd(8), k.direct = rnd(2), k.pathLen = (uint8_t)rnd(6), k.rssi = -60 - (int)rnd(70), k.snr4 = (int)rnd(80) - 40, k.time = NOW, k.len = 60;
+            for (int h = 0; h < k.pathLen; h++)
+                k.path[h] = (uint8_t)rnd(256);
+            strncpy(k.from, rnd(2) ? "Auburn W6EK" : "Nobody", sizeof(k.from) - 1);
+            app.onPacket(k);
+        } else if (what < 92) {
+            hx::Message mm;
+            mm.conv.channel = (int)rnd(3);
+            mm.time = NOW;
+            strncpy(mm.from, "Trail Tracker", sizeof(mm.from) - 1);
+            mm.text = rnd(2) ? "Radio check @[Me] https://example.com/a.jpg" : "\xF0\x9F\x98\x80 hi";
+            app.onMessage(mm);
+        } else if (what < 95) {
+            if (HA::chq(app).on()) { // out through the question box, as a finger does
+                HA::chqAsk(app, 4);
+                pump(30);
+                if (HA::chqAsking(app) && HA::chqAskKind(app) == 4)
+                    HA::chqAnswer(app, true), leaves++;
+            } else if (rnd(2) ? HA::chq(app).join("Ridge Team", code, err, sizeof(err)) : HA::chq(app).create("Ridge Team", err, sizeof(err)))
+                joins++;
+        } else if (what < 98) { // straight to a page blind taps seldom find, or an answer from a repeater (its bytes are anyone's)
+            hx::Contact ct;
+            if (gFake->contactCount())
+                gFake->contactAt(rnd((uint32_t)gFake->contactCount()), ct);
+            uint8_t lpp[64];
+            for (auto &b : lpp)
+                b = (uint8_t)rnd(256);
+            switch (rnd(9)) {
+            case 0: HA::chqOpen(app); break;
+            case 1: HA::reach(app); break;
+            case 2: HA::remote(app, ct.key); break;
+            case 3: HA::node(app, ct.key); break;
+            case 4: HA::more(app, (int)rnd(6)); break;
+            case 5: HA::stat(app, (int)rnd(4)); break;
+            case 6: app.onRemoteLogin(ct.key, rnd(4) != 0, (uint8_t)rnd(4)); break;
+            case 7: app.onRemoteTelemetry(ct.key, lpp, (int)rnd(sizeof(lpp) + 1)); break;
+            default: app.onRemoteReply(ct.key, rnd(2) ? "> 910.525,62.5,7,5" : "Unknown command"); break;
+            }
+        }
+        else
+            fakeMs += rnd(120000); // the screen locks, timers run out
+        pump(20);
+    }
+    printf("monkey %lu: %lu steps, %lu teams joined, %lu left, no crash\n", (unsigned long)seed, n, joins, leaves);
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     if (argc > 2) {
@@ -742,6 +857,8 @@ int main(int argc, char **argv)
     app.begin();
     pump(100);
     shot("01_home");
+    if (const char *seed = getenv("HX_MONKEY"))
+        return monkey(app, (uint32_t)atoi(seed));
 
     // traffic
     struct P {
@@ -1321,6 +1438,21 @@ int main(int argc, char **argv)
         shot("21b_manage_logging_in");
         pump(1600);
         shot("21c_manage_status");
+        {   // the d-pad on Manage > Status moves the selection on each press (it used to scroll the whole page first)
+            lv_obj_t *start = HA::focusedObj(app);
+            int moved = 0;
+            for (int i = 0; i < 6; i++) {
+                lv_obj_t *was = HA::focusedObj(app);
+                app.key(hx::K_DOWN);
+                pump(120);
+                if (HA::focusedObj(app) != was)
+                    moved++;
+            }
+            if (moved < 3 || HA::focusedObj(app) == start) { printf("manage: Down didn't move through the buttons (%d of 6)\n", moved); return 1; }
+            for (int i = 0; i < 6; i++)
+                app.key(hx::K_UP);
+            pump(120);
+        }
         HA::remoteAsk(app, 4); // telemetry
         pump(1200);
         HA::remoteScroll(app, 170);
@@ -2045,6 +2177,100 @@ int main(int argc, char **argv)
         app.selectTab(hx::App::T_MAP);
         pump(300);
         shot("32_map_miles");
+    {   // favourites: marked on a node's page, starred and first in Nodes, and a filter of their own
+        using HA = hx::HarnessAccess;
+        std::vector<hx::Contact> was = model.contacts;
+        for (auto &c : model.contacts) c.favourite = false;
+        app.selectTab(hx::App::T_NODES);
+        HA::tapChip(app, 6);
+        pump(200);
+        HA::refreshNodes(app);
+        shot("nodes_fav_none");
+        HA::tapChip(app, 0);
+        const hx::Contact pick = model.contacts.back();
+        HA::node(app, pick.key);
+        pump(200);
+        shot("node_favourite");
+        if (!HA::tapNode(app, "Favourite") || !model.contacts.back().favourite) { printf("favourites: the button didn't mark it\n"); return 1; }
+        if (!HA::tapNode(app, "Unfavourite") || model.contacts.back().favourite) { printf("favourites: it couldn't be undone\n"); return 1; }
+        HA::tapNode(app, "Favourite");
+        HA::shutNode(app);
+        HA::refreshNodes(app);
+        const std::string starred = std::string("\xE2\x98\x85 ") + pick.name;
+        if (HA::firstRow(app) != starred) { printf("favourites: %s isn't first with a star\n", pick.name); return 1; }
+        pump(200);
+        shot("nodes_fav");
+        if (!HA::chipsOneRow(app) && lv_display_get_horizontal_resolution(nullptr) > 240) { printf("favourites: the chips don't fit on a row\n"); return 1; }
+        HA::tapChip(app, 6);
+        HA::refreshNodes(app);
+        if (HA::rows(app) != 1 || HA::firstRow(app) != starred) { printf("favourites: the filter shows others\n"); return 1; }
+        HA::tapChip(app, 0);
+        model.contacts = was;
+        HA::refreshNodes(app);
+    }
+    {   // which messages pop up: each kind can be kept off the screen, and is still unread in Chats
+        using HA = hx::HarnessAccess;
+        app.selectTab(hx::App::T_HOME);
+        hx::ConvKey ch, dm;
+        ch.channel = model.channels[0].index;
+        dm.dm = true;
+        memcpy(dm.key, model.contacts[0].key, 6);
+        const auto pops = [&](const hx::ConvKey &k, const char *text) {
+            HA::toastDown(app);
+            const uint32_t n = HA::unread(app, k);
+            hx::Message g{};
+            g.conv = k;
+            snprintf(g.from, sizeof(g.from), "Tester");
+            g.text = text;
+            app.onMessage(g);
+            if (HA::unread(app, k) != n + 1) { printf("pop-ups: a message wasn't counted as unread\n"); exit(1); }
+            return HA::toastUp(app);
+        };
+        const std::string me = std::string("@[") + model.nodeName() + "] hi";
+        char one[16];
+        snprintf(one, sizeof(one), "notif_%u", (unsigned)ch.channel);
+        struct { int all, chan, direct; bool plain, mention, dm; } T[] = {
+            {0, 0, 0, true, true, true}, {1, 0, 0, false, true, true}, {2, 0, 0, false, false, true}, {2, 0, 2, false, false, false},
+            {2, 1, 2, true, true, false}, {0, 3, 0, false, false, true}, {0, 2, 0, false, true, true}, {99, -7, 55, true, true, true}};
+        for (auto &t : T) {
+            model.setUiPref("notif", t.all), model.setUiPref(one, t.chan), model.setUiPref("notif_dm", t.direct);
+            if (pops(ch, "hello") != t.plain || pops(ch, me.c_str()) != t.mention || pops(dm, "hello") != t.dm) {
+                printf("pop-ups: wrong with %d %d %d\n", t.all, t.chan, t.direct);
+                return 1;
+            }
+        }
+        model.setUiPref("notif", 0), model.setUiPref(one, 0), model.setUiPref("notif_dm", 0);
+        HA::toastDown(app);
+        app.selectTab(hx::App::T_MORE);
+        HA::more(app, 1);
+        HA::toPopUps(app);
+        pump(200);
+        shot("more_messages_popups");
+        app.selectTab(hx::App::T_HOME);
+    }
+    {   // the map key on the map: the d-pad pans; OK gives the controls back; D pans up
+        using HA = hx::HarnessAccess;
+        app.selectTab(hx::App::T_MAP);
+        pump(200);
+        double x0, y0, x1, y1;
+        HA::mapCentreAt(app, x0, y0);
+        app.key(hx::K_GOTO + hx::App::T_MAP);
+        if (!HA::panMode(app)) { printf("map: the map key didn't start panning\n"); return 1; }
+        app.key(hx::K_UP);
+        app.key(hx::K_LEFT);
+        pump(200);
+        HA::mapCentreAt(app, x1, y1);
+        if (x1 == x0 && y1 == y0) { printf("map: the d-pad didn't pan\n"); return 1; }
+        app.key(hx::K_ENTER);
+        if (HA::panMode(app)) { printf("map: OK didn't stop panning\n"); return 1; }
+        HA::mapCentreAt(app, x0, y0);
+        app.key('d');
+        pump(200);
+        HA::mapCentreAt(app, x1, y1);
+        if (y1 >= y0) { printf("map: D didn't pan up\n"); return 1; }
+        app.selectTab(hx::App::T_HOME);
+        if (HA::panMode(app)) { printf("map: panning outlived the map\n"); return 1; }
+    }
         H::node(app, model.contacts[0].key);
         pump(200);
         shot("32b_node_miles");

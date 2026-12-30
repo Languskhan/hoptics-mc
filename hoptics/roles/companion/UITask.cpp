@@ -43,7 +43,7 @@
 // The screen runs in Arduino's loop task. Its 8 KB default ran out in LVGL's layout and focus chains when the
 // More tab opened (stack canary, loopTask); 16 KB is the usual fix (arduino-esp32's SET_LOOP_TASK_STACK_SIZE).
 // The status line reports what is left, so a creeping need shows before it crashes.
-SET_LOOP_TASK_STACK_SIZE(16 * 1024);
+SET_LOOP_TASK_STACK_SIZE(24 * 1024); // 16 KB still ran out joining a Chasqui team from More > Messages
 
 #ifndef HOPTICS_VERSION
 #define HOPTICS_VERSION "0.1.0"
@@ -189,6 +189,14 @@ uint32_t lvNext = 0; // when LVGL next has a timer due
 
 void UITask::loop()
 {
+#ifndef HOPTICS_LITE // only the boards with a switch for it on their own screen can turn it back on
+    static bool bleChecked = false;
+    if (!bleChecked) { // MeshCore starts every connection at power-up; the owner had this one off
+        bleChecked = true;
+        if (_interfaceManager && uiPref("ble_off", 0))
+            disableBluetooth();
+    }
+#endif
     const uint32_t t0 = micros();
     if (load.prev && t0 - load.prev > load.worst)
         load.worst = t0 - load.prev;
@@ -1161,6 +1169,22 @@ bool UITask::resetPath(const uint8_t key[6])
     return true;
 }
 
+// a favourite is MeshCore's own mark (the phone apps' too): bit 0 of the contact's flags. The other bits stay as they are
+bool UITask::canFavourite(const uint8_t key[6]) const { return the_mesh.lookupContactByPubKey(key, 6) != nullptr; }
+
+bool UITask::setFavourite(const uint8_t key[6], bool on)
+{
+    ContactInfo *c = the_mesh.lookupContactByPubKey(key, 6);
+    if (!c)
+        return false;
+    if (c->isFav() == on)
+        return true;
+    c->flags = (uint8_t)(on ? c->flags | 1 : c->flags & ~1);
+    the_mesh.dirty_contacts_expiry = the_mesh.futureMillis(5000); // saved with the next lazy contacts write
+    contactsVer++;
+    return true;
+}
+
 bool UITask::setNodeName(const char *name)
 {
     if (!name || !name[0])
@@ -1193,6 +1217,7 @@ bool UITask::setBluetooth(bool on)
     if (!_interfaceManager)
         return false;
     on ? enableBluetooth() : disableBluetooth();
+    setUiPref("ble_off", on ? 0 : 1); // loop() keeps it off after a restart
     return true;
 }
 bool UITask::repeatEnabled() const { return prefs && prefs->isRepeatEn(); }

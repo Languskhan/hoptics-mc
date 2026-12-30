@@ -73,6 +73,8 @@ class UITask : public AbstractUITask, public hx::Model
     uint32_t sendText(const hx::ConvKey &to, const char *text) override;
     bool sendAdvert(bool flood) override;
     bool resetPath(const uint8_t key[6]) override;
+    bool canFavourite(const uint8_t key[6]) const override;
+    bool setFavourite(const uint8_t key[6], bool on) override;
     bool setNodeName(const char *name) override;
     bool setRadio(const hx::Radio &r) override;
     bool bluetoothEnabled() const override;

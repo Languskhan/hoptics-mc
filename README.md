@@ -110,7 +110,8 @@ with the palette button at the top of the page: **Hoptics** (default), **Grid Ru
 no blur, thick outlines, Atkinson Hyperlegible); Night Ops keeps everything dim red for night vision. Each changes the
 colours, glass, type, card shapes, the background art and the 3D valley behind the page. Charts carry the chart styles
 from Hoptics Scope (stacked and line time charts, week heatmap, packet flow, honeycomb, radar, bars), switched per card.
-Both are saved in your browser only: each person who opens the page picks their own, and nothing is sent to the node.
+**No background**, in the same list, is Hoptics with no artwork behind the page or in the header; day and night still work with it.
+The theme and the chart styles are saved in your browser only: each person who opens the page picks their own, and nothing is sent to the node.
 
 ## The bare Heltec V4 and V4-R8 (Hoptics-MC Lite)
 
@@ -155,7 +156,8 @@ kits. Use it with the MeshCore apps over Bluetooth as usual; the web page is ext
 
 ## Battery
 
-On a battery, every Hoptics-MC board warns when the cell is getting low and powers itself down near empty
+On a battery, every Hoptics-MC board (but the Station G2, which has no battery reading, and for now the
+ThinkNode M9, where it is still to be tested) warns when the cell is getting low and powers itself down near empty
 (`AUTO_SHUTDOWN_MILLIVOLTS`, 3.4 V), rather than fading out mid-packet or taking the cell down to where it loses life.
 Charge it and press reset to bring it back. Nothing happens to a board on USB with no battery: the node acts only on
 readings a working cell could give, only after minutes of them, and only for a cell it has already seen healthy
