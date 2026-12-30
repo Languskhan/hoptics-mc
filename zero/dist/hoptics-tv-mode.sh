@@ -16,9 +16,10 @@ if [ $# -eq 0 ]; then
   if [ -n "$v" ]; then echo "$v"; else echo "auto (no HDMI mode set: the TV's EDID decides)"; fi
   exit 0
 fi
+# MR: the reduced-blanking 1080p. Without it, a TV that lists no 1080p gets timings too fast for the Zero, which drops them
 case "$1" in
-  1080p) TOKEN="video=HDMI-A-1:1920x1080@60D" ;;
-  720p) TOKEN="video=HDMI-A-1:1280x720@60D" ;;
+  1080p) TOKEN="video=HDMI-A-1:1920x1080MR@60" ;;
+  720p) TOKEN="video=HDMI-A-1:1280x720@60" ;;
   auto) TOKEN="" ;;
   *) echo "usage: sudo hoptics-tv-mode 1080p|720p|auto"; exit 2 ;;
 esac

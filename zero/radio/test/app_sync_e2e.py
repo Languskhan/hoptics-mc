@@ -5,8 +5,8 @@ radio on the air, and a stand-in for the MeshCore app on the relay.
   ARCH=host bash zero/build.sh && ARCH=sim bash zero/radio/build.sh && python3 zero/radio/test/app_sync_e2e.py
 
 Checks: the app reads every channel (one at a time and all at once), messages heard while no app was connected reach
-it once, a channel joined in the app shows on the Zero, an app that goes quiet doesn't stop the Zero's messages, and a
-web page's request never reaches the radio.
+it once, a channel joined in the app shows on the Zero, an app that goes quiet doesn't stop the Zero's messages, a
+web page's request never reaches the radio, and the alerts bot starts as soon as its channel is joined.
 """
 import hashlib, os, socket, struct, subprocess, sys, tempfile, time
 
@@ -51,9 +51,16 @@ def main():
     B = Radio("B", 15401, 16401, [16400], os.path.join(w, "b"))
     A.start(), B.start()
     log = open(os.path.join(w, "zero.log"), "wb")
+    # a stand-in for the alerts helper (run as python3): the same alert every time
+    os.mkdir(os.path.join(w, "bin"))
+    with open(os.path.join(w, "bin/python3"), "w") as f:
+        f.write("#!/bin/sh\nprintf 'ALERT\\tid1\\tWX Test Advisory\\n'\n")
+    os.chmod(f.name, 0o755)
+    env = dict(os.environ, PATH=os.path.join(w, "bin") + ":" + os.environ["PATH"])
     zero = subprocess.Popen([os.path.join(Z, "build-host/hoptics-zero"), "--radio", "cap=tcp:127.0.0.1:15400", "--app-port", "15402",
-                             "--fb", os.path.join(w, "fb.raw"), "--size", "320x170", "--data", os.path.join(w, "z"), "--gps", "off"],
-                            stdin=subprocess.PIPE, stderr=log, stdout=log)
+                             "--fb", os.path.join(w, "fb.raw"), "--size", "320x170", "--data", os.path.join(w, "z"), "--gps", "off",
+                             "--alerts", "--alerts-channel", "#alert", "--alerts-at", "38.58,-121.49"],
+                            env=env, stdin=subprocess.PIPE, stderr=log, stdout=log)
     try:
         b = Client(15401)
         app_start(b)
@@ -138,6 +145,11 @@ def main():
         time.sleep(2)
         zero.stdin.write(b"p"), zero.stdin.flush()
         time.sleep(1)
+        said = lambda: open(log.name, "rb").read().count(b"alerts: posted to #alert: WX Test Advisory")
+        check(said() == 0, "no alert is posted before its channel is joined")
+        check(join(a, 3, "#alert") == b"\0", "the app joins #alert")
+        time.sleep(5)
+        check(said() == 1, "the alerts start as soon as it is, not minutes later, and one is posted once")
         a.close()
         b.close()
         check(zero.poll() is None, "Hoptics Zero is still running")

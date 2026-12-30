@@ -103,7 +103,8 @@ class Tools
     int pendType = 1;
     std::vector<std::string> fwFiles, ports;
     int fwSel = 0;
-    uint32_t alertAt = 0, lastPost = 0;
+    uint32_t alertAt = 0, alertFrom = 0, lastPost = 0;
+    bool alertSaid = false;
     std::vector<uint32_t> postTimes;
     std::vector<std::string> seen;
     const Sdr *sdr = nullptr;

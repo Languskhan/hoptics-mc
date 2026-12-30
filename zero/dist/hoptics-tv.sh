@@ -27,6 +27,8 @@ if [ "${1:-}" = may-start ]; then
   case "$(systemctl is-system-running 2>/dev/null)" in
     initializing|starting)
       echo "hoptics-tv: the TV is Hoptics' at boot (ctrl+D on the Zero, or sudo hoptics-tv desktop, starts the desktop)"
+      # the desktop is what ends the start-up splash: without it the splash, and so the start-up, would never finish
+      timeout 5 plymouth quit > /dev/null 2>&1 || true
       exit 1 ;;
   esac
   go
