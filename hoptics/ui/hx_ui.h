@@ -362,6 +362,8 @@ class App : public Ui
     int rcSentAt = 0;
     bool rcDirty = false;
     Reach *rc = nullptr;
+    ConvKey rcChat;          // the conversation Reach was opened from ("Where it went"): Back returns to it
+    bool rcFromChat = false;
     lv_obj_t *rcOv = nullptr, *rcTitle = nullptr, *rcTabs = nullptr, *rcBody = nullptr;
     void buildReach(void);
     void openReach(const RcSent *s = nullptr);
@@ -548,6 +550,7 @@ class App : public Ui
     void mapTap(lv_point_t pt);
     void refreshMapStrip(void);
     bool mapXY(int32_t lat, int32_t lon, int32_t &x, int32_t &y) const;
+    bool flightPlace(struct MapFlight &f) const; // a packet line's stops on the screen, kept per view
     void goBack(void);
     void wake(void);
     // wallpaper (a boot picture, dimmed toward the theme's background, in PSRAM) and the lock screen
