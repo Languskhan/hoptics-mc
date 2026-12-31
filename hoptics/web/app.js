@@ -529,7 +529,7 @@ function teamPins(d, now) {
   for (const m of (Array.isArray(d.marks) ? d.marks : []).slice(0, 64)) {
     const p = m && at(m.pos); if (!p) continue;
     const kind = CHQ_MK[Number.isInteger(m.k) ? m.k : 5] || "Note", label = pinText(m.l, 24), by = m.mine === true ? "you" : pinText(m.o, 32);
-    out.push({ pin: "m|" + m.o + "|" + m.id, mark: true, ...p, name: label ? kind + ": " + label : kind, sub: kind, col: "--violet", by, seen: when(m.age) });
+    out.push({ pin: "m|" + m.o + "|" + m.id, mark: true, ...p, name: label ? kind + ": " + label : kind, sub: kind, col: "--violet", by, old: m.old === true, seen: when(m.age) });
   }
   const run = [];
   for (const u of (Array.isArray(d.runners) ? d.runners : []).slice(0, 64)) {
@@ -937,7 +937,7 @@ V.map = {
     e.h.textContent = p.name; e.s.textContent = p.mark ? "Team marker" : p.sub; e.s.style.color = p.help ? css("--red") : "";
     e.kv.replaceChildren();
     const add = (k, v) => e.kv.append(el("span", "", k), el("span", "", v));
-    if (p.mark) { add("Kind", p.sub); add("Placed by", p.by || "?"); add("Age", age(p.seen)); }
+    if (p.mark) { add("Kind", p.sub); add("Placed by", p.by || "?"); add("Age", p.old ? "from before the restart" : age(p.seen)); }
     else { add("Heard", age(p.seen)); add("Position", age(p.posAt)); add("Hops", p.hops < 0 ? "-" : p.hops === 0 ? "direct" : String(p.hops)); if (p.note) add("Note", p.note); }
     if (me) { add("Distance", km(distKm(me, p))); add("Bearing", Math.round(bearing(me, p)) + "° " + compass(bearing(me, p))); }
     this.place();
@@ -2183,7 +2183,7 @@ V.team = {
     for (const u of R) {
       const r = el("div", "chqrow" + (u.help ? " help" : "")), dot = el("i"); dot.style.background = css(CHQ_COL[u.st] || "--muted");
       r.append(dot, el("b", "", u.n || "?"), el("span", "", st(u.st) + (u.ans ? " ✓" : "")), el("span", "muted", ago(nowS() - (u.age || 0)) + (u.hops >= 0 ? " · " + u.hops + " hop" + (u.hops === 1 ? "" : "s") : "")),
-        el("span", "muted", where(u.pos)), el("span", "muted", u.note || ""));
+        el("span", "muted", where(u.pos) + (u.pos && u.page >= 900 ? ", " + ago(nowS() - u.page) : "")), el("span", "muted", u.note || ""));
       this.list.append(r);
     }
     this.mlist.replaceChildren();

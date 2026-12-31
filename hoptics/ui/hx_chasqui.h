@@ -50,7 +50,7 @@ class ChasquiHost
 class Chasqui
 {
   public:
-    static constexpr int kRunners = 24, kMarks = 32;
+    static constexpr int kRunners = 24, kMarks = 32, kMyMarks = 16; // kMyMarks: placed by hand; quick reports add 8 at most
     static constexpr uint32_t kGapMs = 3000, kPosGapMs = 20000, kAlarmGapMs = 60000;
     // the command post's gaps, the console's: a roll call a minute, asking again 30 s, its own lines 10 s apart, the
     // team's settings for newcomers 10 minutes apart, and at most 10 messages a minute, 1 s apart
@@ -85,6 +85,7 @@ class Chasqui
         double lat, lon;
         uint32_t ms;
         bool mine;
+        bool old;                  // from the saved file: placed before the restart, and ms is only the start
     };
     struct Roll {
         uint16_t seq;              // 0: none yet
@@ -175,6 +176,8 @@ class Chasqui
     int markCount(void) const { return nm; }
     const Mark &markAt(int i) const { return mk[i]; }
     const Roll &roll(void) const { return roll_; }
+    static constexpr uint32_t kOldPosMs = 15 * 60000u;
+    bool oldPos(const Runner &u) const { return u.hasPos && h.ms() - u.posMs >= kOldPosMs; } // where they were, not where they are
     uint32_t helpCount(void) const { return helpN; } // NEED HELP calls received (a change = a new alarm)
     const char *lastHelp(void) const { return helpFrom; }
     uint32_t version(void) const { return ver; }     // changes with anything above
@@ -213,6 +216,9 @@ class Chasqui
     bool autoAns = false, helpRep = true, helpOn = false;
     char helpLine[128] = {};
     uint32_t helpAt = 0, heardN = 0, autoN = 0;
+    int clearLeft = 0;       // after a call for help: how often the new status still goes again (a lost "OK" leaves you red)
+    uint32_t clearAt = 0, clearWait = 0, autoWait = 0;
+    uint32_t jitter(uint32_t most); // 0 to most ms: so a team's radios don't all send at the same moment
     int helpTries = 0, nAck = 0;
     char ack[3][48] = {};
     double posLa = 0, posLo = 0; // where the last position went from (the smart beacon)
@@ -266,7 +272,7 @@ class Chasqui
     int find(void); // the team channel's slot now: its name and its key fingerprint, -1 if it's gone
     void markPut(const char *owner, const char *id, int kind, double la, double lo, const char *label, bool mine);
     void markDel(const char *owner, const char *id);
-    bool canSend(char *err, size_t n);
+    bool canSend(char *err, size_t n, bool urgent = false); // urgent: a call for help waits for no gap
     bool out(const char *wire, char *err, size_t n);
 };
 } // namespace hx

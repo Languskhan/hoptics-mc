@@ -87,8 +87,13 @@ can change them. Names of 8 letters or fewer per word fit best on the buttons. N
    under More > Messages > CHASQUI TEAM > **Repeat NEED HELP**).
 5. When you're safe, tap **OK**. That clears it for everyone.
 
+From 0.3.18: the call never waits for the gap between messages, and if the radio is too busy to take it, it keeps trying
+until it goes. A radio that restarts during your call carries on with it. **OK** goes twice more by itself, so a lost one
+doesn't leave you red on someone's screen.
+
 When a **teammate** calls for help, your radio wakes, plays the alert tone and shows who it is, how far and which
-way, and their note. **Open team** shows them at the top of the list, in red.
+way, and their note. **Open team** shows them at the top of the list, in red. If their call itself got lost, the next
+message that says HELP (a position, a status, an answer) sounds it instead.
 
 ## Roll call
 
@@ -98,7 +103,7 @@ position, if the GPS has a fix). **Later** closes the box; the roll call stays o
 
 The command post can **ask again** only those who haven't answered: if that's you, the box comes back. Under
 More > Messages > CHASQUI TEAM, **Auto-answer roll calls** answers a roll call by itself after a minute (off unless
-you switch it on).
+you switch it on), and up to 20 seconds more, so a whole team doesn't answer at the same moment.
 
 When you join, the command post answers your first message: "The command post hears you".
 
@@ -117,9 +122,11 @@ at most once a minute, and every 15 minutes when you stay put), or every 5, 10 o
 - **Drop a marker**: pick the kind (rally point, hazard, water, medical, checkpoint, note), add a label if you
   like, and tap **Drop**. It goes at your position, or at the cross on the map: move the Map first so the cross is where
   you want it, then pick **At the cross on the map**.
-- Remove one of **your own** markers with its **X**.
+- Remove one of **your own** markers with its **X**. You can have 16 at once.
+- When the list is full (32), the oldest marker of whoever placed the most goes, never one of yours.
 - On the **Map** tab, teammates show as dots in their status colour (green OK, cyan moving, amber rally, red help,
-  grey out) and markers as violet tags.
+  grey out) and markers as violet tags. A hollow dot with an age is an old position (15 minutes or more): where they
+  were, not where they are.
 
 ## What goes on air, and when
 
