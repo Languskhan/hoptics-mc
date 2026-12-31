@@ -49,9 +49,9 @@ const g = new Proxy({ measureText: (t) => ({ width: t.length * 6 }), fillText: (
 let chq = null, asked = 0, tick = null, built = null;
 const UI = { view: "map", built: new Set(["map"]) }, S = { snap: {}, beams: [], nodes: new Map() }, doc = { hidden: false };
 class SlippyMap { constructor(h, o) { this.o = o; this.z = 12; built = this; } size() { return [800, 600]; } xy(la, lo) { return [400 + (lo - P[1]) * 1e4, 300 - (la - P[0]) * 1e4]; } render() { drawn.length = rings.length = 0; this.o.onDraw(g, this, 800, 600); } view() {} fit() {} overlay() {} }
-const V = new Function("$", "el", "css", "svgIcon", "SlippyMap", "UI", "S", "API", "document", "innerWidth", "nowS", "myPos", "ago", "clamp", "km", "distKm", "bearing", "compass", "performance", "avatar", "NT", "NT_COLOR", "ptColor", "beamPoints", "toast", "setInterval", "requestAnimationFrame", "card", "seg",
+const V = new Function("$", "el", "css", "svgIcon", "SlippyMap", "UI", "S", "API", "document", "innerWidth", "nowS", "myPos", "ago", "clamp", "km", "distKm", "bearing", "compass", "performance", "avatar", "NT", "NT_COLOR", "ptColor", "beamPoints", "toast", "setInterval", "requestAnimationFrame", "card", "seg", "fullBtn",
   "const V = {};" + pure + mapSrc + teamSrc + "return V;")(() => host, (t, c, x) => new El(t, c, x), (v) => v, () => new El("svg"), SlippyMap, UI, S, { chq: async () => { asked++; return chq; } }, doc, 1000, () => 1000, () => null, (t) => 1000 - t + "s", (v, a, b) => Math.max(a, Math.min(b, v)),
-  String, () => 0, () => 0, () => "N", { now: () => 0 }, () => new El("i"), {}, {}, () => "", () => [], () => {}, (f, ms) => { ok(ms === 3000, "the Chasqui poll's own pace"); ok(!tick, "one timer only"); tick = f; return 1; }, () => 0, () => new El("div"), () => new El("div"));
+  String, () => 0, () => 0, () => "N", { now: () => 0 }, () => new El("i"), {}, {}, () => "", () => [], () => {}, (f, ms) => { ok(ms === 3000, "the Chasqui poll's own pace"); ok(!tick, "one timer only"); tick = f; return 1; }, () => 0, () => new El("div"), () => new El("div"), () => new El("button"));
 const settle = () => new Promise((r) => setImmediate(r));
 (async () => {
   chq = { on: false, level: 2 };
