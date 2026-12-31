@@ -1212,7 +1212,7 @@ void Chasqui::savePost(void)
         return;
     }
     static char b[160]; // as in save(): called from the same deep UI-event stack
-    snprintf(b, sizeof(b), "p1\t%02x%02x%02x%02x\t%d%d\t%u\n", print_[0], print_[1], print_[2], print_[3], p && p->on, p && p->own, p ? p->seq : 0);
+    snprintf(b, sizeof(b), "p1\t%02x%02x%02x%02x\t%d%d\t%u\n", print_[0], print_[1], print_[2], print_[3], p && p->on, p && p->own, p ? (unsigned)p->seq : 0u);
     std::string o = b;
     for (int i = 0; p && i < p->nroles; i++) {
         snprintf(b, sizeof(b), "R\t%u\t%s\n", p->roles[i].role, p->roles[i].name);
