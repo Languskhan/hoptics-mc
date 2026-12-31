@@ -1,0 +1,157 @@
+diff --git a/src/helpers/MQTTDefaults.h b/src/helpers/MQTTDefaults.h
+index a25aeb2..e005aa1 100644
+--- a/src/helpers/MQTTDefaults.h
++++ b/src/helpers/MQTTDefaults.h
+@@ -18,10 +18,10 @@
+ //   -D MQTT_DEFAULT_TIMEZONE_OFFSET=-5
+ 
+ #ifndef MQTT_DEFAULT_SLOT1_PRESET
+-#define MQTT_DEFAULT_SLOT1_PRESET "analyzer-us"
++#define MQTT_DEFAULT_SLOT1_PRESET "none"
+ #endif
+ #ifndef MQTT_DEFAULT_SLOT2_PRESET
+-#define MQTT_DEFAULT_SLOT2_PRESET "analyzer-eu"
++#define MQTT_DEFAULT_SLOT2_PRESET "none"
+ #endif
+ #ifndef MQTT_DEFAULT_SLOT3_PRESET
+ #define MQTT_DEFAULT_SLOT3_PRESET "none"
+diff --git a/src/helpers/esp32/WebConfigServer.cpp b/src/helpers/esp32/WebConfigServer.cpp
+index b47c967..5de3d9f 100644
+--- a/src/helpers/esp32/WebConfigServer.cpp
++++ b/src/helpers/esp32/WebConfigServer.cpp
+@@ -704,6 +704,11 @@ static bool hxFromProxy(AsyncWebServerRequest* req) {
+   return c && c->remoteIP() == IPAddress(127, 0, 0, 1);
+ }
+ 
++// who is asking: over HTTPS the connection comes from our own TLS front door, which knows the browser's address
++static uint32_t hxClientIp(AsyncWebServerRequest* req) {
++  return hxFromProxy(req) ? hx::tlsClientIp(req->client()->remotePort()) : (uint32_t)req->client()->remoteIP();
++}
++
+ // A web page on another site can point its own domain name at this node's IP (DNS rebinding). Browsers always
+ // send the name they used in Host, so in LAN mode anything that isn't an IPv4 address or a meshcore-* local
+ // name is refused.
+@@ -945,7 +950,13 @@ void WebConfigServer::handleLogin(AsyncWebServerRequest* req) {
+     return;
+   }
+   uint32_t now = millis();
++#ifdef HOPTICS_M7
++  static hxp::LoginGuard guard;   // each address has its own count; only the web server's task comes here
++  const uint32_t from = hxClientIp(req);
++  if (guard.locked(from, now)) {
++#else
+   if (_login_lock_until && (int32_t)(now - _login_lock_until) < 0) {
++#endif
+ #ifdef HOPTICS_M7
+     req->send(429, "application/json", "{\"error\":\"too many wrong passwords, try again later\"}");
+ #else
+@@ -964,25 +975,22 @@ void WebConfigServer::handleLogin(AsyncWebServerRequest* req) {
+   const size_t expected_size = _initial_setup ? sizeof(_setup_code)
+                                                : sizeof(_prefs->password);
+   if (!fixedTimeEquals(pwd, expected, expected_size)) {
+-    if (++_login_fails >= 5) {
+ #ifdef HOPTICS_M7
+-      // 30 s, then 1, 2, 4 ... minutes, up to about an hour, until a correct password
+-      const uint8_t n = _login_locks < 7 ? _login_locks : 7;
+-      if (_login_locks < 255) _login_locks++;
+-      _login_lock_until = now + (30000UL << n);
++    guard.wrong(from, now);
+ #else
++    if (++_login_fails >= 5) {
+       _login_lock_until = now + 30000;
+-#endif
+       if (_login_lock_until == 0) _login_lock_until = 1;
+       _login_fails = 0;
+     }
++#endif
+     req->send(401, "application/json", "{\"error\":\"wrong password\"}");
+     return;
+   }
+   _login_fails = 0;
+   _login_lock_until = 0;
+ #ifdef HOPTICS_M7
+-  _login_locks = 0;
++  guard.right(from);
+   if (!_initial_setup && (!strcmp(_prefs->password, "password") || !strcmp(_prefs->password, "hello") ||
+                           strlen(_prefs->password) < 6)) {
+     // anyone on the network could guess these; make the owner pick a real one first
+@@ -1798,8 +1806,7 @@ struct HxViewSess { char tok[33]; uint32_t seen; };
+ static HxViewSess s_hv[4];
+ static uint8_t s_hv_salt[16], s_hv_hash[32];
+ static bool s_hv_loaded = false, s_hv_on = false;
+-static uint8_t s_hv_fail = 0;
+-static uint32_t s_hv_lock_until = 0, s_hv_lock_ms = 30000;
++static hxp::LoginGuard s_hv_guard;   // wrong passwords, by address
+ static const uint32_t kHvTtlMs = 12UL * 3600UL * 1000UL;
+ 
+ static void hvLoad() {
+@@ -1873,6 +1880,12 @@ void WebConfigServer::hxUpload(AsyncWebServerRequest* req, size_t index, uint8_t
+   if (index == 0) {
+     if (s_hx_up_req && s_hx_up_req != req) return;  // another upload is running; this one gets 409
+     if (_mode != MODE_LAN || !checkAuth(req) || !hxSameOrigin(req) || !req->hasHeader("X-Hoptics")) return;  // the dashboard alone sends it
++    req->onDisconnect([req]() {  // dropped mid-way, or after a refusal: discard what arrived and let the next one in
++      if (s_hx_up_req != req) return;
++      if (Update.isRunning()) Update.abort();
++      s_hx_up_req = nullptr;
++      s_hx_up_ok = false;
++    });
+     if (len < 16 || data[0] != 0xE9 || data[12] != 0x09 || data[13] != 0x00) {  // image magic, chip id ESP32-S3
+       s_hx_up_req = req;
+       s_hx_up_ok = false;
+@@ -1885,12 +1898,6 @@ void WebConfigServer::hxUpload(AsyncWebServerRequest* req, size_t index, uint8_t
+     s_hx_tag = hx::BoardTagScan();
+     s_hx_up_ok = Update.begin(UPDATE_SIZE_UNKNOWN, U_FLASH);
+     if (!s_hx_up_ok) { snprintf(s_hx_up_err, sizeof(s_hx_up_err), "can't start: %s", Update.errorString()); return; }
+-    req->onDisconnect([req]() {  // dropped mid-way: discard what arrived
+-      if (s_hx_up_req != req) return;
+-      if (Update.isRunning()) Update.abort();
+-      s_hx_up_req = nullptr;
+-      s_hx_up_ok = false;
+-    });
+     Serial.println("Hoptics: firmware upload started");
+   }
+   if (req != s_hx_up_req || !s_hx_up_ok) return;
+@@ -2136,7 +2143,8 @@ void WebConfigServer::handleHxViewLogin(AsyncWebServerRequest* req) {
+   hvLoad();
+   if (!s_hv_on) { req->send(404, "application/json", "{\"error\":\"viewer sign-in is off on this node\"}"); return; }
+   const uint32_t now = millis();
+-  if (s_hv_lock_until && (int32_t)(s_hv_lock_until - now) > 0) {
++  const uint32_t from = hxClientIp(req);
++  if (s_hv_guard.locked(from, now)) {
+     req->send(429, "application/json", "{\"error\":\"too many wrong passwords, try again later\"}");
+     return;
+   }
+@@ -2146,17 +2154,11 @@ void WebConfigServer::handleHxViewLogin(AsyncWebServerRequest* req) {
+   const bool ok = pw.length() >= 8 && pw.length() <= 64 && hvSame(h, s_hv_hash, 32);
+   memset(h, 0, sizeof(h));
+   if (!ok) {
+-    if (++s_hv_fail >= 5) {
+-      s_hv_fail = 0;
+-      s_hv_lock_until = (now + s_hv_lock_ms) | 1;
+-      s_hv_lock_ms = s_hv_lock_ms >= 1800000UL ? 3600000UL : s_hv_lock_ms * 2;
+-    }
++    s_hv_guard.wrong(from, now);
+     req->send(401, "application/json", "{\"error\":\"wrong password\"}");
+     return;
+   }
+-  s_hv_fail = 0;
+-  s_hv_lock_ms = 30000;
+-  s_hv_lock_until = 0;
++  s_hv_guard.right(from);
+   int slot = 0;
+   for (int k = 0; k < 4; k++) {
+     if (!s_hv[k].tok[0] || now - s_hv[k].seen > kHvTtlMs) { slot = k; break; }
+diff --git a/src/helpers/esp32/WebConfigServer.h b/src/helpers/esp32/WebConfigServer.h
+index a2dd0c7..f334b28 100644
+--- a/src/helpers/esp32/WebConfigServer.h
++++ b/src/helpers/esp32/WebConfigServer.h
+@@ -177,9 +177,6 @@ private:
+   uint32_t _session_last_seen = 0;
+   uint32_t _setup_reminder_at = 0;
+   uint8_t _login_fails = 0;
+-#ifdef HOPTICS_M7
+-  uint8_t _login_locks = 0;  // lockouts in a row: each one doubles the wait
+-#endif
+   uint32_t _login_lock_until = 0;
+ 
+   // Once set (via /api/portal/exit), OS captive probes get native "success"

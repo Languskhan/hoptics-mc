@@ -162,6 +162,9 @@ struct Sess {
   mbedtls_ssl_context ssl;
 };
 Sess* sess = nullptr;    // kSess of them, in PSRAM
+// who is behind each connection to our own web server: written here, read by its task for the wrong-password count
+struct Behind { volatile uint32_t ip; volatile uint16_t port; } behind[kSess] = {};
+uint32_t from_ip[kSess] = {};
 
 int bioSend(void* c, const unsigned char* b, size_t n) {
   const int r = lwip_send(((Sess*)c)->fd, b, n, 0);
@@ -189,7 +192,7 @@ void nonblock(int fd) {
   lwip_fcntl(fd, F_SETFL, f | O_NONBLOCK);
 }
 
-int openUpstream() {
+int openUpstream(int slot) {
   const int up = lwip_socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
   if (up < 0) return -1;
   struct sockaddr_in a = {};
@@ -199,6 +202,13 @@ int openUpstream() {
   struct timeval tv = {2, 0};
   lwip_setsockopt(up, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
   if (lwip_connect(up, (struct sockaddr*)&a, sizeof(a)) != 0) { lwip_close(up); return -1; }
+  struct sockaddr_in me = {};
+  socklen_t ml = sizeof(me);
+  behind[slot].port = 0;
+  if (lwip_getsockname(up, (struct sockaddr*)&me, &ml) == 0) {
+    behind[slot].ip = from_ip[slot];
+    behind[slot].port = ntohs(me.sin_port);
+  }
   nonblock(up);
   return up;
 }
@@ -279,7 +289,7 @@ bool pump(Sess& s) {
     // whose body is still coming), so drop the connection rather than pass those bytes on as a new request
     if (s.up >= 0 && s.hdr_done && s.keep) return false;
     if (s.up < 0) {
-      s.up = openUpstream();
+      s.up = openUpstream((int)(&s - sess));
       if (s.up < 0) { fail("couldn't reach the web page", 0); return false; }
       newReply(s);
     }
@@ -330,7 +340,7 @@ void task(void*) {
   nonblock(ls);
   {  // self-test: if this node can't reach its own page, stay off rather than redirect everyone to a dead door
     int up = -1;
-    for (int i = 0; i < 5 && up < 0; i++) { up = openUpstream(); if (up < 0) vTaskDelay(pdMS_TO_TICKS(1000)); }
+    for (int i = 0; i < 5 && up < 0; i++) { up = openUpstream(0); if (up < 0) vTaskDelay(pdMS_TO_TICKS(1000)); }
     if (up < 0) {
       snprintf(last_err, sizeof(last_err), "can't reach the page internally: HTTPS stays off");
       lwip_close(ls);
@@ -391,6 +401,7 @@ void task(void*) {
           memset(&s, 0, sizeof(s));
           s.used = true;
           s.fd = fd;
+          from_ip[slot] = from.sin_addr.s_addr;
           s.up = -1;
           s.at = millis();
           nonblock(fd);
@@ -513,6 +524,11 @@ void writeTls(Print& out) {
 }
 
 // the certificate, so a phone or computer can trust it
+uint32_t tlsClientIp(uint16_t port) {
+  for (const Behind& b : behind) if (port && b.port == port) return b.ip;
+  return 0;
+}
+
 const uint8_t* tlsCert(size_t& len) { len = tlsActive() ? der_len : 0; return tlsActive() ? der : nullptr; }
 
 }  // namespace hx

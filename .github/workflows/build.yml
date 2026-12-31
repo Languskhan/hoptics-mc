@@ -36,11 +36,15 @@ jobs:
           python harness/launcher_test.py
           python harness/cert_retry_test.py
           node harness/web/core_test.js
-          node harness/web/theme_feed_test.js
+          node harness/web/themes_test.js
+          python tools/make_theme_web.py --check
+          python tools/make_theme_c.py --check
           node harness/web/reach_test.js
           node harness/web/manage_test.js
           node harness/web/scene_test.js
+          node m7/harness/chq_page_test.js
           node harness/web/region_test.js
+          node harness/web/upload_test.js
           for f in hoptics/web/*.js; do node --check "$f"; done
 
       - name: Card paths, %-escapes and JSON for the web server (ASan/UBSan)
@@ -58,6 +62,9 @@ jobs:
       - name: Site check analysis, hostile readings included (ASan/UBSan)
         run: bash harness/sitecheck/run.sh
 
+      - name: GPS sentences, hostile ones included (ASan/UBSan)
+        run: bash harness/nmea/run.sh
+
       - name: City locator, hostile card files included (ASan/UBSan)
         run: bash harness/city/run.sh
 
@@ -65,7 +72,7 @@ jobs:
         run: bash harness/chasqui/run.sh
 
       - name: Fuzz the parsers that read strangers' input (libFuzzer, ASan/UBSan)
-        timeout-minutes: 17 # nine fuzzers at 90 s each, plus building them
+        timeout-minutes: 20 # eleven fuzzers at 90 s each, plus building them
         run: |
           sudo apt-get install -y -qq clang libclang-rt-18-dev > /dev/null
           bash harness/fuzz/run.sh 90

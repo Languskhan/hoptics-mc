@@ -147,7 +147,7 @@ const API = DEMO ? DEMO.api : {
       x.setRequestHeader("Content-Type", "application/octet-stream");
       x.setRequestHeader("X-Hoptics", "1");
       x.upload.onprogress = (e) => e.lengthComputable && progress(e.loaded / e.total);
-      x.onload = () => { let j = {}; try { j = JSON.parse(x.responseText); } catch (e) { } done(x.status === 200 ? { ok: true, confirm: j.confirm === true } : { ok: false, status: x.status, error: j.error || "No answer (" + x.status + ")" }); };
+      x.onload = () => { let j = {}; try { j = JSON.parse(x.responseText) || {}; } catch (e) { } done(x.status === 200 ? { ok: true, confirm: j.confirm === true } : { ok: false, status: x.status, error: j.error || "No answer (" + x.status + ")" }); };
       x.onerror = () => done({ ok: false, error: "The connection dropped" });
       x.send(file);
     });
@@ -473,7 +473,7 @@ const ICON = {
   reach: "M12 12h.01M8.5 15.5a5 5 0 0 1 0-7m7 0a5 5 0 0 1 0 7M5.6 18.4a9 9 0 0 1 0-12.8m12.8 0a9 9 0 0 1 0 12.8",
   manage: "M12 8a4 4 0 1 1 0 8 4 4 0 0 1 0-8zm0-6v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2",
 };
-const VIEWS = [["overview", "Overview"], ["live", "Live"], ["map", "Map"], ["messages", "Messages"], ["reach", "Reach"], ["los", "Line of sight"], ["nodes", "Nodes"], ["manage", "Manage"], ["team", "Team"], ["device", "Device"], ["site", "Site check"], ["files", "Files"]];
+const VIEWS = [["overview", "Overview"], ["live", "Live"], ["map", "Map"], ["messages", "Messages"], ["reach", "Reach"], ["los", "Line of sight"], ["nodes", "Nodes"], ["manage", "Manage"], ["team", "Chasqui"], ["device", "Device"], ["site", "Site check"], ["files", "Files"]];
 function svgIcon(d) {
   const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("fill", "none"); s.setAttribute("stroke", "currentColor"); s.setAttribute("stroke-width", "1.8"); s.setAttribute("stroke-linecap", "round"); s.setAttribute("stroke-linejoin", "round");
@@ -2005,7 +2005,7 @@ V.team = {
   d: null, timer: 0, busy: false,
   build() {
     const v = $("v-team"), grid = el("div", "grid");
-    this.off = card("Team", "c12"); this.offTxt = this.off.appendChild(el("p", "muted"));
+    this.off = card("Chasqui", "c12"); this.offTxt = this.off.appendChild(el("p", "muted"));
     this.you = card("Your status", "c6"); this.head = this.you.appendChild(el("div", "chqhead")); this.sub = this.you.appendChild(el("p", "muted"));
     this.stRow = this.you.appendChild(el("div", "siterow"));
     const ar = this.you.appendChild(el("div", "siterow"));
@@ -2250,7 +2250,7 @@ function showLogin() {
 }
 // the background and header art (scene.js), in this page's colours
 // themes (hoptics/web/themes.js, shared with the Hoptics dashboard): picked per browser. Hoptics keeps day / night;
-// the other themes are dark, so day mode is put aside while one is on and comes back with Hoptics.
+// the other themes bring their own light or dark, so day mode is put aside while one is on and comes back with Hoptics.
 HxTheme.init({ page: "mc" });
 const sceneColors = () => HxTheme.scene(() => ({ line: css("--cyan"), acc: css("--cyan"), text: css("--text"), soft: css("--muted"), bg: css("--bg"), glow: document.body.classList.contains("day") ? 0.35 : 1 }));
 HxScene.backdrop($("bg"), sceneColors);
@@ -2284,7 +2284,7 @@ function buildShell() {
     b.onclick = () => UI.go(v); nav.append(b);
   }
   const theme = () => { const day = document.body.classList.contains("day"); $("themeBtn").replaceChildren(svgIcon(day ? "M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z" : "M12 4V2m0 20v-2m8-8h2M2 12h2m13.7-5.7 1.4-1.4M4.9 19.1l1.4-1.4m0-11.4L4.9 4.9m14.2 14.2-1.4-1.4M12 7a5 5 0 1 1 0 10 5 5 0 0 1 0-10z")); };
-  const dayFits = () => HxTheme.current === "hoptics";
+  const dayFits = () => HxTheme.current === "hoptics" || HxTheme.current === "plain";
   if (store("day") === "1" && dayFits()) document.body.classList.add("day");
   theme(); $("themeBtn").classList.toggle("hidden", !dayFits());
   HxTheme.button($("themePick"));

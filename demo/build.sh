@@ -30,6 +30,12 @@ for O in land port; do
 done
 $CXX -c ../hoptics/ui/hx_ui.cpp -o $B/hx_ui.o
 $CXX -c ../hoptics/ui/hx_sitecheck.cpp -o $B/hx_sitecheck.o
+# the themes' pictures and their decoder (PNGdec, Apache-2.0)
+P=$B/PNGdec
+[ -d "$P/src" ] || git clone -q --depth 1 -b 1.1.7 https://github.com/bitbank2/PNGdec.git "$P"
+for f in "$P"/src/*.c; do o=$B/png_$(basename "$f" .c).o; [ -f "$o" ] || $CC -w -D__LINUX__ -I"$P/src" -c "$f" -o "$o"; done
+[ -f $B/png_PNGdec.o ] || $CXX -w -D__LINUX__ -I"$P/src" -c "$P/src/PNGdec.cpp" -o $B/png_PNGdec.o
+$CXX -D__LINUX__ -I"$P/src" -c ../hoptics/ui/hx_themeart.cpp -o $B/hx_themeart.o
 $CXX -c ../hoptics/ui/hx_chasqui.cpp -o $B/hx_chasqui.o
 $CXX -c tiles_demo.cpp -o $B/tiles_demo.o
 $CXX -I../hoptics/ui/map -c demo.cpp -o $B/demo.o
@@ -37,7 +43,7 @@ mkdir -p out
 for O in land port; do
   $CXX -I$B/boot_$O -c ../hoptics/ui/hx_bootscreen.cpp -o $B/boot_$O.o
   $ZIG c++ $T -Os -mexec-model=reactor -Wl,--strip-all \
-    $B/demo.o $B/hx_ui.o $B/hx_sitecheck.o $B/hx_chasqui.o $B/tiles_demo.o $B/boot_$O.o $B/hx_emoji_*.o $B/hx_text_*.o $B/hx_sym_*.o $B/liblvgl.a \
+    $B/demo.o $B/hx_ui.o $B/hx_sitecheck.o $B/hx_themeart.o $B/png_*.o $B/hx_chasqui.o $B/tiles_demo.o $B/boot_$O.o $B/hx_emoji_*.o $B/hx_mono_*.o $B/hx_text_*.o $B/hx_sym_*.o $B/liblvgl.a \
     -o out/hx-mc-$O.wasm
 done
 ls -l out

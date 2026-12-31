@@ -203,13 +203,13 @@ const HxReach = (() => {
   const CSS = `.hxr{--c1:var(--cyan,#22d3ee);--ob:var(--green,#34d399);--ht:var(--amber,#fbbf24);--bd:var(--red,#f87171);--mu:var(--muted,var(--dim,#9fb0bf));--ln:var(--line,var(--edge,rgba(255,255,255,.14)));--in:var(--card2,var(--hi,rgba(255,255,255,.08)))}
 .hxr *{box-sizing:border-box;min-width:0}.hxr h3{margin:0}.hxr p{margin:4px 0}.hxr .mu{color:var(--mu);font-size:13px}
 .hxr button,.hxr select,.hxr input[type=text]{font:inherit;color:inherit;min-height:38px;border-radius:10px;border:1px solid var(--ln);background:var(--in);padding:0 12px}.hxr button{cursor:pointer}.hxr button:hover{border-color:var(--c1)}.hxr button:disabled{opacity:.5;cursor:default}.hxr :focus-visible{outline:2px solid var(--c1);outline-offset:2px}
-.hxr select option{color:#0b1420;background:#fff}.hxr button.go{background:var(--btn,var(--c1));color:var(--onbtn,#02161a);border-color:transparent;font-weight:650}.hxr button[aria-selected=true],.hxr button[aria-pressed=true]{border-color:var(--c1);color:var(--c1);font-weight:650}
+.hxr select option{color:var(--ink,#0b1420);background:var(--opb,#fff)}.hxr button.go{background:var(--btn,var(--c1));color:var(--onbtn,#02161a);border-color:transparent;font-weight:650}.hxr button[aria-selected=true],.hxr button[aria-pressed=true]{border-color:var(--c1);color:var(--c1);font-weight:650}
 .hxr .rw{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.hxr .top{margin-bottom:12px;justify-content:space-between}.hxr .g{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:12px}.hxr .h{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
-.hxr .st{position:relative;height:440px;border-radius:14px;overflow:hidden;border:1px solid var(--ln);background:rgba(4,14,20,.55);margin:10px 0}.hxr .st canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:pan-y;cursor:grab}
+.hxr .st{position:relative;height:440px;border-radius:14px;overflow:hidden;border:1px solid var(--ln);background:var(--st,rgba(4,14,20,.55));margin:10px 0}.hxr .st canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:pan-y;cursor:grab}
 .hxr .tl{position:absolute;inset:0;filter:invert(1) hue-rotate(180deg) brightness(.8) contrast(.92) saturate(.55)}.hxr .tl img{position:absolute;left:0;top:0;max-width:none;opacity:0;transition:opacity .25s}.hxr .tl img.ok{opacity:1}
-.hxr .at{position:absolute;left:8px;bottom:8px;padding:2px 7px;border-radius:7px;font-size:11.5px;background:rgba(10,24,32,.8);color:#e8eef5}.hxr .at a{color:inherit}.hxr .st.mp .nm{padding:8px 10px;margin:-6px 0 0 -8px;border-radius:10px;background:rgba(10,24,32,.72);color:#e8eef5}.hxr .st.mp .nm span{color:#b9c6d2}
+.hxr .at{position:absolute;left:8px;bottom:8px;padding:2px 7px;border-radius:7px;font-size:11.5px;background:var(--st,rgba(10,24,32,.8));color:var(--ink,#e8eef5)}.hxr .at a{color:inherit}html:not([data-hx-theme=nightred]) .hxr .st.mp{--st:rgba(10,24,32,.8);--ink:#e8eef5;--mu:#b9c6d2;--c1:#22d3ee}.hxr .st.mp{background:#0a1820}html[data-hx-theme=nightred] .hxr .st.mp{background:#000}html[data-hx-theme=nightred] .hxr .tl{filter:invert(1) grayscale(1) brightness(.45) sepia(1) hue-rotate(-50deg) saturate(6)}.hxr .st.mp .nm{padding:8px 10px;margin:-6px 0 0 -8px;border-radius:10px;background:var(--st,rgba(10,24,32,.72));color:var(--ink,#e8eef5)}
 .hxr .fl:fullscreen{display:flex;flex-direction:column;padding:10px;background:var(--bg,#08131a);overflow:auto}.hxr .fl:fullscreen .st{flex:1 1 auto;height:auto;min-height:240px;margin:0 0 8px}.hxr .fl:fullscreen canvas{touch-action:none}
-.hxr .nm{position:absolute;left:14px;top:10px;pointer-events:none;display:grid;gap:4px;font-variant-numeric:tabular-nums}.hxr .nm b{display:block;font-size:26px;line-height:1}.hxr .nm span{font-size:12.5px;color:var(--mu)}.hxr .zm{position:absolute;right:10px;top:10px;display:grid;gap:6px}.hxr .zm button{width:42px;padding:0;background:rgba(10,24,32,.8);color:#e8eef5}.hxr .zm button[aria-pressed=true]{color:var(--c1)}
+.hxr .nm{position:absolute;left:14px;top:10px;pointer-events:none;display:grid;gap:4px;font-variant-numeric:tabular-nums}.hxr .nm b{display:block;font-size:26px;line-height:1}.hxr .nm span{font-size:12.5px;color:var(--mu)}.hxr .zm{position:absolute;right:10px;top:10px;display:grid;gap:6px}.hxr .zm button{width:42px;padding:0;background:var(--st,rgba(10,24,32,.8));color:var(--ink,#e8eef5)}.hxr .zm button[aria-pressed=true]{color:var(--c1)}
 .hxr input[type=range]{flex:1;accent-color:var(--c1);height:38px;padding:0;margin:0}.hxr ol{display:flex;flex-wrap:wrap;gap:6px;list-style:none;margin:8px 0 0;padding:0}.hxr ol li{background:var(--in);border:1px solid var(--ln);border-radius:9px;padding:4px 9px;font-size:13px}.hxr ol li.me{border-color:var(--c1)}.hxr ol li.q{border-style:dashed}.hxr ol li.end{border-color:var(--ht)}.hxr ol small{display:block;color:var(--mu)}
 .hxr .ls{display:grid;gap:6px;margin-top:8px;max-height:470px;overflow:auto}.hxr .ls button{display:grid;grid-template-columns:1fr auto;gap:0 8px;text-align:left;padding:8px 11px}.hxr .ls b,.hxr .ls span{white-space:nowrap}.hxr .ls small{grid-column:1/-1;color:var(--mu)}
 .hxr .ok{color:var(--ob)}.hxr .wn{color:var(--ht)}.hxr .no{color:var(--bd)}.hxr .vd{font-size:26px;line-height:1.15;font-weight:700;margin:4px 0 8px}.hxr .cm{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:10px 0}.hxr .cm div{background:var(--in);border-radius:11px;padding:9px}.hxr .cm b{display:block;font-size:21px;line-height:1.1}.hxr .cm span{display:block;font-size:12.5px;color:var(--mu)}
@@ -387,6 +387,12 @@ const HxReach = (() => {
       return F;
     }
 
+    // what is drawn on a map: the theme's colours, or on the street map, which is dark in every theme, light ones (Night red stays red)
+    const inks = (map) => {
+      const cs = getComputedStyle(box), own = !map || document.documentElement.dataset.hxTheme === 'nightred', col = (v, d) => (own && cs.getPropertyValue(v).trim()) || d;
+      return { c1: col('--cyan', '#22d3ee'), ob: col('--green', '#34d399'), ht: col('--amber', '#fbbf24'), ink: col('--ink', '#e8eef5'), mu: col('--stmu', '#9fb0bf'), ring: col('--ring', map ? 'rgba(150,210,235,.34)' : 'rgba(120,190,215,.17)') };
+    };
+
     // -------------------------------------------- the replay map
     function stage(f, ref) {
       map?.stop();
@@ -394,14 +400,15 @@ const HxReach = (() => {
       const play = el('button', { class: 'go', type: 'button', text: 'Replay', onclick: () => (on ? ((on = false), draw()) : start()) }), range = el('input', { type: 'range', min: 0, max: 1000, value: 1000, 'aria-label': 'Replay position', oninput: () => { on = false; const v = range.value; time = (v / 1000) * last; draw(); range.value = v; } });
       const last = Math.max(1, f.depth, ...f.observers.map((o) => (o.via || o.path).length + 1)), still = matchMedia('(prefers-reduced-motion:reduce)').matches;
       let time = last, on = false, prev = 0, sel = null, dead = false;
-      const cs = getComputedStyle(box), col = (v, d) => cs.getPropertyValue(v).trim() || d, C = { c1: col('--cyan', '#22d3ee'), ob: col('--green', '#34d399'), ht: col('--amber', '#fbbf24'), ink: '#e8eef5', mu: '#9fb0bf', ring: 'rgba(120,190,215,.17)' };
+      let C = inks(false);
       const start0 = placed(f.origin) ? f.origin : null, upOf = (n) => { for (let x = n, i = 0; x && i < 64; x = x.up, i++) if (placed(x)) return x; return start0; };
       const F = field({ label: `Map of the packet: ${f.hops.length} repeaters, ${f.observers.length} observers`, nums, streets: 'pick', points: () => [ref, f.origin, ...f.hops, ...f.observers], paint, tap: (x, y) => { const q = f.observers.filter(placed).map((o) => { const p = F.P(o); return [Math.hypot(p[0] - x, p[1] - y), o]; }).sort((a, b) => a[0] - b[0])[0]; if (q && q[0] < 24) pick(q[1]); } }), { g, P, name: lab } = F, draw = () => F.draw();
       function paint() {
+        C = inks(F.on);
         const { W, H, z } = F, line2 = (A1, B1, c, w, al, dash) => { g.beginPath(); g.moveTo(...A1); g.lineTo(...B1); g.setLineDash(dash || []); g.strokeStyle = c; g.lineWidth = w; g.globalAlpha = al; g.stroke(); g.globalAlpha = 1; g.setLineDash([]); };
         if (placed(ref)) {
           const m = P(ref), u = mi ? 1.609344 : 1, kpx = z / (111.2 * Math.cos(ref.lat * RAD)), st = [1, 2, 5, 10, 20, 50, 100, 200, 500].find((s) => s * u * kpx > 62) || 1000;
-          for (let i = 1; i < 7; i++) { const r = i * st * u * kpx; if (r > W + H) break; F.keep(m[0] + 5, m[1] + r - 16, 46, 14); g.beginPath(); g.arc(m[0], m[1], r, 0, 7); g.strokeStyle = F.on ? 'rgba(150,210,235,.34)' : C.ring; g.lineWidth = 1; g.stroke(); F.text(`${i * st} ${mi ? 'mi' : 'km'}`, m[0] + 5, m[1] + r - 5, C.mu); }
+          for (let i = 1; i < 7; i++) { const r = i * st * u * kpx; if (r > W + H) break; F.keep(m[0] + 5, m[1] + r - 16, 46, 14); g.beginPath(); g.arc(m[0], m[1], r, 0, 7); g.strokeStyle = C.ring; g.lineWidth = 1; g.stroke(); F.text(`${i * st} ${mi ? 'mi' : 'km'}`, m[0] + 5, m[1] + r - 5, C.mu); }
         }
         const hot = sel ? sel.via || sel.path : null;
         for (const n of f.hops) {
@@ -495,6 +502,7 @@ const HxReach = (() => {
       body.append(el('div', { class: 'g' }, view, el('div', { class: card + ' hxc' }, el('h3', { text: 'Packets' }), el('div', { class: 'rw', style: 'margin:8px 0' }, segs, el('button', { type: 'button', text: 'Refresh', onclick: fill })), el('div', { class: 'rw' }, q, el('button', { type: 'button', text: 'Follow', onclick: goHash })), rowsBox)));
       // nothing sent since the radio started: open on what it heard
       if (list === 'sent' && !A.packets().some((p) => p.tx && p.flood)) segs[1].click(); else fill();
+      if (picked) show(picked); // the packet asked for (follow), or the one open before leaving the tab
     }
 
     // -------------------------------------------- test a node
@@ -584,13 +592,13 @@ const HxReach = (() => {
         const ground = () => field({ label: 'Links on a street map', streets: 'on', points: () => [t, ...near],
           tap: (x, y) => { const q = near.map((l) => { const p = F.P(l); return [Math.hypot(p[0] - x, p[1] - y), l]; }).sort((a, b) => a[0] - b[0])[0]; if (q && q[0] < 24) { sel = L.links.indexOf(q[1]); mark2(); } },
           paint({ g, P, name }) {
-            const cs = getComputedStyle(box), col = (v, d) => cs.getPropertyValue(v).trim() || d, c1 = col('--cyan', '#22d3ee'), ht = col('--amber', '#fbbf24'), me = P(t), top = [...near].sort((a) => (a === L.links[sel] ? 1 : -1));
+            const { c1, ht, ink } = inks(true), me = P(t), top = [...near].sort((a) => (a === L.links[sel] ? 1 : -1));
             for (const l of top) { const on = l === L.links[sel]; g.beginPath(); g.moveTo(...me); g.lineTo(...P(l)); g.setLineDash(l.they ? [] : [4, 5]); g.strokeStyle = on ? ht : c1; g.lineWidth = on ? 4 : 1.5 + (2.5 * l.they) / mx; g.stroke(); }
             g.setLineDash([]);
             for (const l of top) { g.beginPath(); g.arc(...P(l), l === L.links[sel] ? 8 : 6, 0, 7); g.fillStyle = l === L.links[sel] ? ht : c1; g.fill(); }
-            g.beginPath(); g.arc(...me, 6, 0, 7); g.fillStyle = '#e8eef5'; g.fill(); g.beginPath(); g.arc(...me, 12, 0, 7); g.strokeStyle = '#e8eef5'; g.lineWidth = 1.6; g.stroke();
-            for (const l of top.reverse()) name(l.name || l.key, P(l), l === L.links[sel] ? ht : '#e8eef5');
-            name(t.name, [me[0] + 5, me[1]], '#e8eef5');
+            g.beginPath(); g.arc(...me, 6, 0, 7); g.fillStyle = ink; g.fill(); g.beginPath(); g.arc(...me, 12, 0, 7); g.strokeStyle = ink; g.lineWidth = 1.6; g.stroke();
+            for (const l of top.reverse()) name(l.name || l.key, P(l), l === L.links[sel] ? ht : ink);
+            name(t.name, [me[0] + 5, me[1]], ink);
           } });
         const seen = el('div'), kinds = ['Compass', 'Map'].map((k, i) => el('button', { type: 'button', text: k, title: i ? 'Street map (from OpenStreetMap, which then sees the area you look at)' : '', onclick: () => { store.set('hx.reach.streets', !!i); draw(); } }));
         const draw = () => { const on = store.get('hx.reach.streets', false) === true; map?.stop(); map = F = on ? ground() : null; kinds.forEach((b, i) => b.setAttribute('aria-pressed', !!i === on)); seen.replaceChildren(on ? F.box : svg); if (!on) compass(); };
