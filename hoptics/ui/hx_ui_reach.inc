@@ -12,13 +12,15 @@ struct App::Reach {
     int page = P_PACKETS;
     // a packet open on the map
     bool view = false;
+    bool direct = false; // opened straight onto this packet (a message's "Where it went"): Back leaves Reach
     uint8_t hash[8] = {};
     PktType type = PktType::Other;
     uint32_t at = 0;
     hxr::Trip trip;
     int pick = 0;        // the observer whose route is lit
     uint32_t play = 0;   // lv tick the replay started at, 0: shown whole
-    uint32_t drawn = 0;
+    uint32_t drawn = 0, testLook = 0, listed = 0; // lv ticks: the replay's last frame, the test's last look, the list's last draw
+    bool asked = false; // the open packet went to the server
     // the rows of the list, as built
     struct Row {
         uint8_t hash[8];
@@ -81,6 +83,20 @@ std::string rcCode(const uint8_t *c, int n)
     for (int i = 0; i < n && i < 3; i++)
         snprintf(b + 2 * i, sizeof(b) - 2 * (size_t)i, "%02X", c[i]);
     return b;
+}
+// a name as font f can draw it (hx_text.h): styled letters made plain, no empty boxes. or: what to show when nothing is left
+std::string rcShown(const char *s, const lv_font_t *f, const std::string &or_ = "?")
+{
+    std::string o = hxtext::drawable(s, [f](uint32_t cp) {
+        lv_font_glyph_dsc_t d;
+        return lv_font_get_glyph_dsc(f, &d, cp, 0) && !d.is_placeholder;
+    });
+    return o.empty() ? or_ : o;
+}
+std::string rcStop(const hxr::Stop &p, const lv_font_t *f) // a repeater on a route: its name, else its code
+{
+    const std::string code = rcCode(p.code, p.size);
+    return p.at.name[0] ? rcShown(p.at.name, f, code) + (p.guess ? "?" : "") : code;
 }
 lv_obj_t *rcRow(lv_obj_t *parent, int32_t h) // a list row to tap
 {
@@ -190,8 +206,11 @@ void App::openReach(const RcSent *s)
 {
     if (!rcOv)
         return;
-    if (chatOpen)
+    rcFromChat = chatOpen;
+    if (chatOpen) {
+        rcChat = chatKey;
         closeChat();
+    }
     if (!rc) {
         rc = new Reach;
         std::string d;
@@ -199,8 +218,10 @@ void App::openReach(const RcSent *s)
         if (m.loadData("reach_test", d) && d.size() < 80 && sscanf(d.c_str(), "%d %d %d %d %d %d", &v, &a, &b, &c, &km, &asked) == 6 && v == 1)
             rc->last[0] = a, rc->last[1] = b, rc->last[2] = c, rc->last[3] = km, rc->last[4] = asked, rc->haveLast = true;
     }
-    if (s)
+    if (s) {
         rcOpen(s->hash, s->type, s->t);
+        rc->direct = rc->view;
+    }
     lv_obj_remove_flag(rcOv, LV_OBJ_FLAG_HIDDEN);
     lv_obj_move_foreground(rcOv);
     lv_obj_move_foreground(toastBox);
@@ -218,12 +239,13 @@ void App::closeReach(void)
     lv_obj_clean(rcTabs);
     delete rc;
     rc = nullptr;
+    rcFromChat = false;
     refocus();
 }
 
 bool App::rcBack(void) // a packet's map goes back to the list; false: close
 {
-    if (!rc || !rc->view)
+    if (!rc || !rc->view || rc->direct)
         return false;
     rc->view = false;
     m.reachDrop();
@@ -297,7 +319,7 @@ void App::rcOpen(const uint8_t hash[8], PktType type, uint32_t at)
     memcpy(rc->hash, hash, 8);
     rc->type = type, rc->at = at;
     rc->pick = 0;
-    m.reachPacket(hash); // no server set: only what this radio heard shows
+    rc->asked = m.reachPacket(hash); // no server set, or Wi-Fi off: only what this radio heard shows
     if (const hxr::Result *r = m.reach())
         rc->seq = r->seq;
     rcBuild(rc->hash, rc->trip);
@@ -334,7 +356,11 @@ void App::rcDraw(lv_event_t *e)
     // names go where there is room
     std::vector<lv_area_t> used;
     used.push_back({ox, oy, ox + w, oy + 17}); // the counts
-    auto name = [&](const char *s, int32_t x, int32_t y, lv_color_t c) {
+    auto name = [&](const char *raw, int32_t x, int32_t y, lv_color_t c) {
+        const std::string shown = rcShown(raw, F10, "");
+        const char *s = shown.c_str();
+        if (!s[0])
+            return;
         lv_point_t z;
         lv_text_get_size(&z, s, F10, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
         const int32_t tries[4][2] = {{7, -6}, {-z.x - 7, -6}, {-z.x / 2, -18}, {-z.x / 2, 6}};
@@ -468,16 +494,20 @@ void App::rcCaption(void)
     const bool busyNow = r && r->state == hxr::Result::BUSY;
     if (rc->pick >= (int)t.seers.size()) {
         const std::string srv = m.feed().server;
-        setText(rc->line1, busyNow ? "Asking the server..." : srv.empty() ? "Only what this radio heard" : r && r->state == hxr::Result::FAILED ? "The server didn't help" : "No observer has it");
+        setText(rc->line1, busyNow                                        ? "Asking the server..."
+                           : srv.empty() || !rc->asked                   ? "Only what this radio heard"
+                           : r && r->state == hxr::Result::FAILED        ? "The server didn't help"
+                                                                         : "No observer has it");
         setText(rc->line2, busyNow          ? "A busy server can take a while."
                            : srv.empty()    ? "Set a server in More > Connect > Live feed."
+                           : !rc->asked     ? "Wi-Fi is off. Turn it on in More to ask the server."
                            : r && r->err[0] ? r->err
                                             : "That is normal. It doesn't mean it was lost.");
         return;
     }
     const hxr::Seer &s = t.seers[(size_t)rc->pick];
     char b[120];
-    snprintf(b, sizeof(b), "%d/%d  %s", rc->pick + 1, (int)t.seers.size(), s.at.name);
+    snprintf(b, sizeof(b), "%d/%d  %s", rc->pick + 1, (int)t.seers.size(), rcShown(s.at.name, F12).c_str());
     std::string one = b;
     if (s.km >= 0)
         one += "  " + rcDist(s.km);
@@ -489,7 +519,7 @@ void App::rcCaption(void)
     std::string via;
     for (int i : s.path) {
         const hxr::Stop &p = t.stops[(size_t)i];
-        via += (via.empty() ? "" : " > ") + (p.at.name[0] ? std::string(p.at.name) + (p.guess ? "?" : "") : rcCode(p.code, p.size));
+        via += (via.empty() ? "" : " > ") + rcStop(p, F10);
     }
     setText(rc->line2, via.empty() ? "heard it directly" : via.c_str());
 }
@@ -568,6 +598,8 @@ void App::rcShow(int p)
             m.reachDrop();
         if (p == Reach::P_HEARS)
             rc->hearsAsked = m.reachLinks();
+        if (p == Reach::P_TRACE && !rc->tracing)
+            rc->near.clear(); // repeaters heard since it was last open
     }
     rcRender();
 }
@@ -667,7 +699,7 @@ void App::rcPacketsPage(void)
         rcBuild(s.hash, t);
         for (auto &p : t.stops)
             if (p.depth == 1)
-                by += (by.empty() ? "" : ", ") + (p.at.name[0] ? std::string(p.at.name) + (p.guess ? "?" : "") : rcCode(p.code, p.size));
+                by += (by.empty() ? "" : ", ") + rcStop(p, F10);
         char b[24];
         snprintf(b, sizeof(b), s.heard == 1 ? "%u echo" : "%u echoes", s.heard);
         add(s.hash, s.type, s.t, s.heard ? b : "no echo", s.heard ? C_GREEN : C_DIM, by.empty() ? "" : "by " + by);
@@ -688,7 +720,7 @@ void App::rcPacketsPage(void)
         n++;
         char b[16];
         snprintf(b, sizeof(b), p.pathLen == 1 ? "%u hop" : "%u hops", p.pathLen);
-        add(p.hash, p.type, p.time, p.pathLen ? b : "direct", C_MUTED, p.from);
+        add(p.hash, p.type, p.time, p.pathLen ? b : "direct", C_MUTED, rcShown(p.from, F10, ""));
     }
     if (!n)
         wrap(label(rcBody, F12, C_MUTED, "Nothing heard yet."));
@@ -746,7 +778,7 @@ void App::rcTestPage(void)
             b,
             [](lv_event_t *) {
                 Reach &r = *self->rc;
-                r.view = true, r.type = PktType::Advert, r.pick = 0;
+                r.view = true, r.type = PktType::Advert, r.pick = 0, r.asked = r.testAsked;
                 r.trip = r.testTrip;
                 r.play = lv_tick_get() | 1;
                 self->rcRender();
@@ -776,7 +808,7 @@ void App::rcTestStart(void)
     rc->testAsk = rc->testFrom;
     rc->testHash = false;
     rc->tested = false;
-    rc->testAsked = m.feed().server[0] != 0;
+    rc->testAsked = m.feed().server[0] != 0 && m.wifi().state != WifiStatus::OFF; // else only what this radio hears counts
     rcRender();
 }
 
@@ -866,7 +898,7 @@ void App::rcHearsPage(void)
     for (int i = 0; i < L.n; i++) {
         const hxr::Link &l = L.link[i];
         lv_obj_t *w = rcRow(rcBody, 46);
-        lv_obj_t *nm = label(w, F14, C_TEXT, l.who.name[0] ? l.who.name : "?");
+        lv_obj_t *nm = label(w, F14, C_TEXT, rcShown(l.who.name, F14, l.key[0] ? l.key : "?").c_str());
         lv_obj_set_pos(nm, 8, 3);
         lv_obj_set_width(nm, W() - 2 * PAD - 84);
         oneLine(nm);
@@ -915,7 +947,7 @@ void App::rcTracePage(void)
     lv_obj_t *c = card(rcBody, "TRACE A ROUTE");
     std::string way = "You";
     for (auto &k : rc->way)
-        way += std::string(" > ") + k.name;
+        way += " > " + rcShown(k.name, F12, rcCode(k.key, 2));
     wrap(label(c, F12, C_MUTED, rc->way.empty() ? "Pick up to 6 repeaters in order. One small packet goes out along them and back." : (way + ", and back").c_str()));
     lv_obj_t *r = plain(c);
     lv_obj_set_size(r, LV_PCT(100), 30);
@@ -961,7 +993,7 @@ void App::rcTracePage(void)
         char b[8];
         snprintf(b, sizeof(b), "%d", at);
         lv_obj_align(label(w, F14, at ? C_CYAN : C_DIM, at ? b : "+"), LV_ALIGN_LEFT_MID, 8, 0);
-        lv_obj_t *nm = label(w, F14, at ? C_CYAN : C_TEXT, k.name[0] ? k.name : rcCode(k.key, 2).c_str());
+        lv_obj_t *nm = label(w, F14, at ? C_CYAN : C_TEXT, rcShown(k.name, F14, rcCode(k.key, 2)).c_str());
         lv_obj_set_width(nm, W() - 2 * PAD - 24 - 74);
         oneLine(nm);
         lv_obj_align(nm, LV_ALIGN_LEFT_MID, 24, 0);
@@ -1008,7 +1040,7 @@ void App::rcTraceSend(void)
     rc->trNames.assign(1, "You");
     for (size_t i = 0; i < all.size() && i < sizeof(codes); i++) {
         codes[i] = all[i].key[0];
-        rc->trNames.push_back(all[i].name[0] ? all[i].name : rcCode(all[i].key, 2));
+        rc->trNames.push_back(rcShown(all[i].name, F12, rcCode(all[i].key, 2)));
     }
     rc->trNames.push_back("You");
     if (!m.sendTrace(codes, (int)all.size()))
@@ -1035,8 +1067,8 @@ void App::rcTick(uint32_t t)
                 rcRender();
         }
     }
-    if (rc->testFrom && t - rc->drawn >= 500) {
-        rc->drawn = t;
+    if (rc->testFrom && t - rc->testLook >= 500) {
+        rc->testLook = t;
         rcTestTick(t);
         if (!rc)
             return;
@@ -1045,15 +1077,21 @@ void App::rcTick(uint32_t t)
     if (r && r->seq != rc->seq) {
         rc->seq = r->seq;
         if (rc->view && r->state != hxr::Result::BUSY && !rc->testFrom) {
+            std::string was; // the observer picked stays picked when more of the answer comes in
+            if (rc->pick < (int)rc->trip.seers.size())
+                was = rc->trip.seers[(size_t)rc->pick].at.name;
             rcBuild(rc->hash, rc->trip);
             rc->pick = 0;
+            for (size_t i = 0; !was.empty() && i < rc->trip.seers.size(); i++)
+                if (was == rc->trip.seers[i].at.name)
+                    rc->pick = (int)i;
             rc->play = t | 1;
             rcCaption();
         } else if (!rc->view && rc->page == Reach::P_HEARS)
             rcRender();
     }
-    if (rcDirty && !rc->view && rc->page == Reach::P_PACKETS && t - rc->drawn >= 1000) {
-        rc->drawn = t;
+    if (rcDirty && !rc->view && rc->page == Reach::P_PACKETS && t - rc->listed >= 1000) {
+        rc->listed = t;
         rcRender();
     }
     if (rc->view && rc->play && rc->map && t - rc->drawn >= 40) { // the replay
