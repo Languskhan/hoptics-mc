@@ -86,7 +86,7 @@ if [ "$ARCH" = arm64 ]; then
   cp "$BD/RadioLib/license.txt" "$L/RadioLib.txt"; cp "$BD/CayenneLPP/LICENSE.md" "$L/CayenneLPP.txt"
   cp "$BD/base64_arduino/LICENSE" "$L/base64_arduino.txt"; sed -n '1,22p' "$BD/arduinolibs/libraries/Crypto/Crypto.h" > "$L/Crypto.txt"
   # and of hoptics-zero itself
-  cp "$BD/lvgl/LICENCE.txt" "$L/LVGL.txt"; cp "$BD/PNGdec/LICENSE" "$L/PNGdec.txt"; cp "$R"/hoptics/ui/fonts/*.txt "$Z"/fonts/*.txt "$L/"
+  cp "$BD/lvgl/LICENCE.txt" "$L/LVGL.txt"; cp "$BD/PNGdec/LICENSE" "$L/PNGdec.txt"; cp "$R"/hoptics/ui/fonts/*.txt "$L/"; cp "$Z"/fonts/*.txt "$L/"  # two copies: both folders have the JetBrains Mono one
   # the waterfall's rtl_sdr and rtl_test (RTL-SDR Blog drivers, GPL-2.0, with libusb, LGPL-2.1), with their source
   ARCH=arm64 bash "$Z/sdr/build.sh"
   install -m 0755 "$Z/sdr/build-arm64/rtl_sdr" "$O/rtl_sdr"; install -m 0755 "$Z/sdr/build-arm64/rtl_test" "$O/rtl_test"
