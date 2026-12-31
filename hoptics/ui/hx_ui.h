@@ -555,6 +555,8 @@ class App : public Ui
     uint16_t *wpBuf = nullptr;
     int wpPic = -1, wpTheme = -1;
     const lv_image_dsc_t *wallpaper(void);
+    lv_image_dsc_t lockDsc = {}; // the lock screen's: a theme's own picture undimmed, only while it is locked
+    uint16_t *lockBuf = nullptr;
     lv_obj_t *lockObj = nullptr, *lockTime = nullptr, *lockDate = nullptr, *lockInfo = nullptr;
     void lock(void);
     void unlock(void);
