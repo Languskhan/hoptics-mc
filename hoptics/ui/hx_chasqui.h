@@ -178,6 +178,8 @@ class Chasqui
     const Roll &roll(void) const { return roll_; }
     static constexpr uint32_t kOldPosMs = 15 * 60000u;
     bool oldPos(const Runner &u) const { return u.hasPos && h.ms() - u.posMs >= kOldPosMs; } // where they were, not where they are
+    bool calling(void) const { return helpOn; }                 // your call for help is open: it repeats by itself
+    bool callSent(void) const { return helpOn && helpTries; }   // ... and has gone out at least once
     uint32_t helpCount(void) const { return helpN; } // NEED HELP calls received (a change = a new alarm)
     const char *lastHelp(void) const { return helpFrom; }
     uint32_t version(void) const { return ver; }     // changes with anything above
