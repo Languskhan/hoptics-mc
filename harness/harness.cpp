@@ -670,6 +670,14 @@ struct HarnessAccess {
     static void chqClose(App &a) { a.closeChq(); }
     static void chqAsk(App &a, int k) { a.chqAskBox(k); }
     static void chqAnswer(App &a, bool y) { a.chqAnswer(y); }
+    static void chqWhere(App &a, int i) { lv_dropdown_set_selected(a.chqBoxWhere, i); }
+    static bool underCross(App &a, double la, double lo) // is this place at the middle of the map, where the cross is?
+    {
+        int32_t x, y;
+        return a.mapXY((int32_t)lround(la * 1e6), (int32_t)lround(lo * 1e6), x, y) && abs(x - lv_obj_get_width(a.mapObj) / 2) <= 1 &&
+               abs(y - lv_obj_get_height(a.mapObj) / 2) <= 1;
+    }
+    static int chqWhereNow(App &a) { return (int)lv_dropdown_get_selected(a.chqBoxWhere); }
     static bool chqAsking(App &a) { return a.chqBox && !lv_obj_has_flag(a.chqBox, LV_OBJ_FLAG_HIDDEN); }
     static int chqAskKind(App &a) { return a.chqAsk; }
     static lv_obj_t *focusedObj(App &a) { return lv_group_get_focused(a.group); }
@@ -1993,6 +2001,28 @@ int main(int argc, char **argv)
             app.selectTab(hx::App::T_MAP);
             pump(500);
             shot("47_chasqui_map");
+            // a marker goes where it was asked to: at the radio, or at the cross on the map
+            auto drop = [&](int where, double &la, double &lo) {
+                pump(7000); // lines to the team are spaced out
+                HA::chqAsk(app, 5);
+                if (HA::chqWhereNow(app) != 0) return false; // it starts on the radio's own position
+                HA::chqWhere(app, where);
+                const int had = HA::chq(app).markCount();
+                HA::chqAnswer(app, true);
+                if (HA::chq(app).markCount() != had + 1) return false;
+                for (int i = 0; i <= had; i++)
+                    if (HA::chq(app).markAt(i).mine) la = HA::chq(app).markAt(i).lat, lo = HA::chq(app).markAt(i).lon;
+                return true;
+            };
+            double aLa = 0, aLo = 0, bLa = 0, bLo = 0;
+            app.selectTab(hx::App::T_MAP);
+            for (int i = 0; i < 5; i++) app.key('c'); // the map moves east, away from the radio
+            pump(100);
+            if (!drop(0, aLa, aLo) || !drop(1, bLa, bLo)) { printf("chasqui: marker not dropped\n"); return 1; }
+            printf("chasqui: marker at the radio %.5f,%.5f, at the cross %.5f,%.5f\n", aLa, aLo, bLa, bLo);
+            if (!HA::underCross(app, bLa, bLo) || HA::underCross(app, aLa, aLo)) { printf("chasqui: the cross's marker isn't at the cross\n"); return 1; }
+            pump(300);
+            shot("47b_chasqui_map_cross");
         }
         HA::chqClose(app);
         app.selectTab(hx::App::T_HOME);
