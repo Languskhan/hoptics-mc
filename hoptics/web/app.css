@@ -150,7 +150,7 @@ border:1px solid var(--line2);box-shadow:0 10px 30px rgba(0,0,0,.35);font-size:1
 .chans button:hover{background:var(--card2)}
 .chans button.on{background:var(--card2);border-color:var(--line2);color:var(--text)}
 .chans .hash{width:30px;height:30px;border-radius:10px;display:grid;place-items:center;background:var(--card2);color:var(--cyan);font-weight:700}
-.chans .u{margin-left:auto;font-size:11px;background:var(--cyan);color:#03141a;border-radius:9px;padding:0 6px;font-weight:700}
+.chans .u{margin-left:auto;font-size:11px;background:var(--cyan);color:var(--onbtn);border-radius:9px;padding:0 6px;font-weight:700}
 .msgs{display:flex;flex-direction:column;gap:10px;max-height:620px;overflow:auto;padding:4px 6px 4px 0}
 .m{display:flex;gap:10px;align-items:flex-start;max-width:760px}
 .m .bub{background:var(--card2);border:1px solid var(--line);border-radius:4px 14px 14px 14px;padding:8px 12px;min-width:0}

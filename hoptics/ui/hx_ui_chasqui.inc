@@ -192,17 +192,11 @@ void App::chqMoreCard(lv_obj_t *parent)
     lv_obj_add_event_cb(
         j,
         [](lv_event_t *) {
-            char err[96];
-            const bool ok = self->chq->join(lv_textarea_get_text(self->chqName), lv_textarea_get_text(self->chqCode), err, sizeof(err));
-            if (ok) {
-                lv_textarea_set_text(self->chqCode, ""); // the code doesn't stay in a text field
-                self->chqHelpSeen = self->chqHelpSounded = self->chq->helpCount();
-                self->kbHide();
-            }
-            self->chqSay(ok, LV_SYMBOL_OK " Joined. Set your status on the team page.", err);
-            self->chqRefreshMore();
-            if (ok)
-                self->openChq();
+            snprintf(self->chqDoName, sizeof(self->chqDoName), "%s", lv_textarea_get_text(self->chqName));
+            snprintf(self->chqDoCode, sizeof(self->chqDoCode), "%s", lv_textarea_get_text(self->chqCode));
+            lv_textarea_set_text(self->chqCode, ""); // the code doesn't stay in a text field
+            self->kbHide();
+            self->chqDo = CD_JOIN; // chqTick does it: see ChqDo
         },
         LV_EVENT_CLICKED, nullptr);
     if (chq->postCapable()) { // or start one: this radio is then its command post, as the P4 Console is
@@ -210,14 +204,9 @@ void App::chqMoreCard(lv_obj_t *parent)
         lv_obj_add_event_cb(
             cr,
             [](lv_event_t *) {
-                char err[96];
-                const bool ok = self->chq->create(lv_textarea_get_text(self->chqName), err, sizeof(err));
-                if (ok) {
-                    self->chqHelpSeen = self->chqHelpSounded = self->chq->helpCount();
-                    self->kbHide();
-                }
-                self->chqSay(ok, LV_SYMBOL_OK " Team made. Code, on this page, is what the others type.", err);
-                self->chqRefreshMore();
+                snprintf(self->chqDoName, sizeof(self->chqDoName), "%s", lv_textarea_get_text(self->chqName));
+                self->kbHide();
+                self->chqDo = CD_CREATE; // chqTick does it: see ChqDo
             },
             LV_EVENT_CLICKED, nullptr);
         wrap(label(chqOut, F10, C_DIM, "Create: type a team name above, no code. This radio becomes the command post and makes the code."));
@@ -348,7 +337,21 @@ void App::chqHomeCard(lv_obj_t *parent)
     stop(chqHome);
     lv_obj_add_flag(chqHome, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_set_style_bg_color(chqHome, C_CARD2, LV_STATE_PRESSED);
-    lv_obj_add_event_cb(chqHome, [](lv_event_t *) { self->openChq(); }, LV_EVENT_CLICKED, nullptr);
+    // in a team: the team page. Not in one: More > Messages, with the cursor in the team name, so the only way in
+    // is no longer buried in the settings (the Zero shows it on its home screen the same way)
+    lv_obj_add_event_cb(
+        chqHome,
+        [](lv_event_t *) {
+            if (self->chq->on())
+                return self->openChq();
+            self->selectTab(T_MORE);
+            self->openMore(M_MESSAGES);
+            if (self->chqName) {
+                lv_obj_scroll_to_view_recursive(self->chqName, LV_ANIM_ON);
+                self->refocus(self->chqName);
+            }
+        },
+        LV_EVENT_CLICKED, nullptr);
     chqHomeTxt = label(chqHome, F14, C_TEXT, "");
     wrap(chqHomeTxt);
     chqRefreshHome();
@@ -359,9 +362,14 @@ void App::chqRefreshHome(void)
     if (!chqLevel || !chqHome)
         return;
     const bool in = chq->on();
-    lv_obj_set_flag(chqHome, LV_OBJ_FLAG_HIDDEN, !in);
-    if (!in)
+    lv_obj_remove_flag(chqHome, LV_OBJ_FLAG_HIDDEN); // shown either way: out of a team it is the way in
+    if (!in) {
+        setText(chqHomeTxt, "Not in a team.\nOpen to join one, or start one.");
+        setColor(chqHomeTxt, C_MUTED);
+        lv_obj_set_style_border_width(chqHome, T_BORDERS ? 1 : 0, 0);
+        lv_obj_set_style_border_color(chqHome, T_GLASS ? edgeColor() : C_LINE, 0);
         return;
+    }
     int help = 0;
     for (int i = 0; i < chq->runnerCount(); i++)
         help += chq->runner(i).help;
@@ -534,6 +542,13 @@ void App::buildChq(void)
         lv_obj_t *dm = button(chqMarks, LV_SYMBOL_PLUS " Drop a marker", C_VIOLET, LV_PCT(100), 30);
         lv_obj_add_event_cb(dm, [](lv_event_t *) { self->chqAskBox(CA_MARK); }, LV_EVENT_CLICKED, nullptr);
     }
+
+    // leaving, at the foot of the page: the same question and the same work as the one on More > Messages, which is
+    // a long way from here when you are on the team page
+    lv_obj_t *lvc = card(chqBody, "LEAVE");
+    wrap(label(lvc, F10, C_DIM, "The team's channel is removed from this radio. You need the code to join again."));
+    lv_obj_t *lvb = button(lvc, LV_SYMBOL_CLOSE " Leave team", C_RED, LV_PCT(100), 32);
+    lv_obj_add_event_cb(lvb, [](lv_event_t *) { self->chqAskBox(CA_LEAVE); }, LV_EVENT_CLICKED, nullptr);
 
     // the box that asks (over everything, like "Apply radio change?")
     chqBox = plain(scr);
@@ -879,10 +894,8 @@ void App::chqAnswer(bool yes)
                 openChq();
             break;
         case CA_LEAVE:
-            chq->leave();
-            chqHelpSeen = chqHelpSounded = chq->helpCount(); // an alarm still waiting goes with the team
+            chqDo = CD_LEAVE; // chqTick does it: see ChqDo
             closeChq();
-            toast("Left the team");
             break;
         case CA_MARK: {
             double la, lo;
@@ -913,6 +926,42 @@ void App::chqTick(uint32_t t)
 {
     if (!chqLevel || !chq)
         return;
+    if (chqDo) { // left for the main loop by a button's callback, where this work overflows the stack: see ChqDo
+        const int job = chqDo;
+        chqDo = CD_NONE;
+        char err[96];
+        bool ok = false;
+        switch (job) {
+        case CD_LEAVE:
+            chq->leave();
+            chqHelpSeen = chqHelpSounded = chq->helpCount(); // an alarm still waiting goes with the team
+            closeChq();
+            chqRefreshMore();
+            chqRefreshHome();
+            toast("Left the team");
+            return; // no team now: the rest of this pass has nothing to do
+        case CD_JOIN:
+            ok = chq->join(chqDoName, chqDoCode, err, sizeof(err));
+            memset(chqDoCode, 0, sizeof(chqDoCode)); // the code doesn't stay in memory either
+            if (ok)
+                chqHelpSeen = chqHelpSounded = chq->helpCount();
+            chqSay(ok, LV_SYMBOL_OK " Joined. Set your status on the team page.", err);
+            chqRefreshMore();
+            if (ok)
+                openChq();
+            break;
+        case CD_CREATE:
+            ok = chq->create(chqDoName, err, sizeof(err));
+            if (ok)
+                chqHelpSeen = chqHelpSounded = chq->helpCount();
+            chqSay(ok, LV_SYMBOL_OK " Team made. Code, on this page, is what the others type.", err);
+            chqRefreshMore();
+            break;
+        default:
+            break;
+        }
+        memset(chqDoName, 0, sizeof(chqDoName));
+    }
     chq->tick();
     if (!chq->on())
         return;

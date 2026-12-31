@@ -15,7 +15,7 @@ namespace hx
 namespace
 {
 lv_obj_t *bootScr = nullptr, *bootLine = nullptr, *bootBar = nullptr, *bootNote = nullptr;
-// the Midnight theme's colours (the user's theme isn't loaded yet)
+// the Hoptics theme's colours (the user's theme isn't loaded yet)
 const lv_color_t BG = lv_color_hex(0x0A0F14), CARD2 = lv_color_hex(0x1B2531), LINE = lv_color_hex(0x243141),
                  TEXT = lv_color_hex(0xE6EDF3), MUTED = lv_color_hex(0x8695A5), DIM = lv_color_hex(0x55636F),
                  CYAN = lv_color_hex(0x22D3EE), GREEN = lv_color_hex(0x34D399), VIOLET = lv_color_hex(0xA78BFA),

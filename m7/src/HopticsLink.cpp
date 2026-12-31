@@ -34,7 +34,16 @@
 namespace hx {
 namespace {
 
-portMUX_TYPE lmux = portMUX_INITIALIZER_UNLOCKED;
+portMUX_TYPE lmux = portMUX_INITIALIZER_UNLOCKED;   // the in-queue, shared with the MQTT task
+
+// The web server's task saves settings and reads the status; the loop task does everything else, and only it ever
+// touches the connection (freeing it from the web task crashed the node: harness/link). Lock guards cfg, state,
+// last_off, the peer fields, the airtime record and `changed`. Never hold it across a network call.
+SemaphoreHandle_t mu = xSemaphoreCreateMutex();
+struct Lock {
+  Lock() { xSemaphoreTake(mu, portMAX_DELAY); }
+  ~Lock() { xSemaphoreGive(mu); }
+};
 
 constexpr uint32_t kLifeS = 24UL * 3600UL;   // a link lasts a day unless renewed
 constexpr uint16_t kDefaultShare = 10;       // tenths of a percent of channel time: 1 %
@@ -57,6 +66,7 @@ struct Cfg {
 };
 Cfg cfg;
 bool loaded = false;
+bool changed = false;    // the page saved new settings: the loop task drops the old connection and starts over
 
 // the kinds a link may carry: channel messages, direct messages with their acks and paths, adverts
 constexpr uint16_t kAllowedTypes = (1u << PAYLOAD_TYPE_GRP_TXT) | (1u << PAYLOAD_TYPE_TXT_MSG) | (1u << PAYLOAD_TYPE_ACK) |
@@ -111,9 +121,9 @@ void rollInj(uint32_t now_ms) {
 }
 uint32_t injHour() { uint32_t s = 0; for (int i = 0; i < 60; i++) s += inj_min[i]; return s; }
 
-void makeTopics() {
+void makeTopics(const Cfg& c) {   // loop task, with no connection open
   uint8_t h[32];
-  hmac(cfg.key, (const uint8_t*)"hoptics-link-topic", 18, h);   // the topic says nothing about the key itself
+  hmac(c.key, (const uint8_t*)"hoptics-link-topic", 18, h);   // the topic says nothing about the key itself
   char id[17];
   for (int i = 0; i < 8; i++) snprintf(id + i * 2, 3, "%02x", h[i]);
   const uint8_t* me = selfPub();
@@ -122,7 +132,7 @@ void makeTopics() {
   snprintf(topic_sub, sizeof(topic_sub), "hoptics/link/%s/+", id);
   snprintf(topic_pub, sizeof(topic_pub), "hoptics/link/%s/%02x%02x%02x%02x", id, me[0], me[1], me[2], me[3]);
   snprintf(client_id, sizeof(client_id), "hoptics-link-%02x%02x%02x%02x", me[0], me[1], me[2], me[3]);
-  snprintf(uri, sizeof(uri), "mqtts://%s:%u", cfg.host, (unsigned)cfg.port);
+  snprintf(uri, sizeof(uri), "mqtts://%s:%u", c.host, (unsigned)c.port);
 }
 
 bool save() {
@@ -147,7 +157,7 @@ bool presetHost(const char* host) {
   return false;
 }
 
-void stopClient() {
+void stopClient() {   // loop task only
   if (client) {
     client->disconnect();
     delete client;
@@ -155,15 +165,15 @@ void stopClient() {
   }
 }
 
-void turnOff(const char* why) {
+void turnOff(const char* why) {   // with the lock held; the loop task closes the connection on its next pass
   cfg.on = 0;
+  changed = true;
   save();
-  stopClient();
   snprintf(last_off, sizeof(last_off), "%s", why);
   snprintf(state, sizeof(state), "off");
 }
 
-void load() {
+void load() {   // with the lock held
   if (loaded) return;
   loaded = true;
   memset(&cfg, 0, sizeof(cfg));
@@ -182,7 +192,6 @@ void load() {
       cfg = c;
   }
   p.end();
-  if (cfg.on) makeTopics();
 }
 
 // MQTT task: decode the hex frame and queue it. Anything else on the topic is ignored.
@@ -206,12 +215,17 @@ void onFrame(char* topic, char* payload, int, int, bool) {
   portEXIT_CRITICAL(&lmux);
 }
 
-void startClient(MQTTBridge& bridge) {
-  stopClient();
+void setState(const char* s) {
+  Lock l;
+  if (!changed) snprintf(state, sizeof(state), "%s", s);   // the page's own "starting" or "off" wins until we act on it
+}
+
+void startClient(MQTTBridge& bridge, const Cfg& c) {   // c stays put while the connection lives: the client keeps pointers
+  makeTopics(c);
   client = new (std::nothrow) PsychicMqttClient();
-  if (!client) { snprintf(state, sizeof(state), "out of memory"); return; }
+  if (!client) { setState("out of memory"); return; }
   client->setServer(uri);
-  client->setCredentials(cfg.user, cfg.pass);
+  client->setCredentials(c.user, c.pass);
   client->setClientId(client_id);
   client->setCleanSession(true);
   client->setKeepAlive(60);
@@ -220,11 +234,11 @@ void startClient(MQTTBridge& bridge) {
   client->connect();
 }
 
-bool publish(const hxp::LinkHdr& h, const uint8_t* data, size_t len) {
+bool publish(const uint8_t key[32], const hxp::LinkHdr& h, const uint8_t* data, size_t len) {
   if (!client || !client->connected()) return false;
   static uint8_t frame[kFrameMax];
   static char hex[kFrameMax * 2 + 1];
-  const size_t fl = hxp::linkSeal(cfg.key, hmac, h, data, len, frame, sizeof(frame));
+  const size_t fl = hxp::linkSeal(key, hmac, h, data, len, frame, sizeof(frame));
   if (!fl) return false;
   for (size_t i = 0; i < fl; i++) snprintf(hex + i * 2, 3, "%02x", frame[i]);
   return client->publish(topic_pub, 0, false, hex, (int)(fl * 2)) >= 0;
@@ -240,12 +254,20 @@ void jsonText(Print& out, const char* s) {
 
 // loop task, for every packet heard on the air: remember it, and queue it for the far end if it qualifies
 void linkOnRx(const mesh::Packet* p) {
-  if (!loaded || !cfg.on || !p) return;
+  if (!p) return;
+  uint16_t types;
+  uint8_t max_hops;
+  {
+    Lock l;
+    if (!loaded || !cfg.on) return;
+    types = cfg.types;
+    max_hops = cfg.max_hops;
+  }
   const uint32_t hk = hash32(p);
   heard.add(hk);
   if (!outq || !p->isRouteFlood()) return;
   const uint8_t type = p->getPayloadType();
-  if (type > 15 || !(cfg.types & (1u << type)) || p->getPathHashCount() > cfg.max_hops) return;
+  if (type > 15 || !(types & (1u << type)) || p->getPathHashCount() > max_hops) return;
   if (crossed.has(hk)) return;   // already sent, or it came from the link
   uint8_t raw[hxp::kLinkPktMax + 1];
   const uint8_t len = p->writeTo(raw);
@@ -263,14 +285,39 @@ void linkOnRx(const mesh::Packet* p) {
 // loop task: keep the connection, send what's queued and a heartbeat, and hand back one verified packet to put on the
 // air (returns its length, 0 for none). The radio gives each packet's time on air.
 size_t linkTick(MQTTBridge& bridge, mesh::Radio& radio, uint32_t now_utc, uint8_t* pkt_out, size_t cap) {
-  load();
-  if (!cfg.on) return 0;
-  if (now_utc < 1700000000UL) { snprintf(state, sizeof(state), "waiting for the clock (NTP)"); return 0; }
-  if (cfg.until && now_utc > cfg.until) { turnOff("its 24 hours ran out (turn it on again to renew)"); return 0; }
-  if (!client) { startClient(bridge); return 0; }
-  if (!client->connected()) { snprintf(state, sizeof(state), "connecting to %.40s", cfg.host); return 0; }
+  static Cfg c;   // this task's copy: the page can save new settings at any moment
+  bool restart;
+  {
+    Lock l;
+    load();
+    if (cfg.on && cfg.until && now_utc >= 1700000000UL && now_utc > cfg.until)
+      turnOff("its 24 hours ran out (turn it on again to renew)");
+    restart = changed;
+    changed = false;
+    if (!restart) c = cfg;
+  }
+  if (restart) {   // close the old connection first, then take the new settings on the next pass
+    stopClient();
+    portENTER_CRITICAL(&lmux);
+    in_count = 0;
+    portEXIT_CRITICAL(&lmux);
+    out_count = 0;   // what was queued for the old server doesn't go to the new one
+    last_hb_ms = 0;
+    memset(&b_out, 0, sizeof(b_out));
+    over_at = over_n = 0;
+    return 0;
+  }
+  if (!c.on) return 0;
+  if (now_utc < 1700000000UL) { setState("waiting for the clock (NTP)"); return 0; }
+  if (!client) { startClient(bridge, c); return 0; }
+  if (!client->connected()) {
+    char t[sizeof(state)];
+    snprintf(t, sizeof(t), "connecting to %.40s", c.host);
+    setState(t);
+    return 0;
+  }
   const uint32_t ms = millis();
-  snprintf(state, sizeof(state), "%s", peer_seen_utc && now_utc - peer_seen_utc < 180 ? "linked" : "connected, waiting for the far end");
+  setState(peer_seen_utc && now_utc - peer_seen_utc < 180 ? "linked" : "connected, waiting for the far end");
   const uint8_t* me = selfPub();
   hxp::LinkHdr h = {hxp::KIND_PACKET, now_utc, 0, {0}};
   if (me) memcpy(h.sender, me, 4);
@@ -279,12 +326,12 @@ size_t linkTick(MQTTBridge& bridge, mesh::Radio& radio, uint32_t now_utc, uint8_
     hxp::LinkHdr hb = h;
     hb.kind = hxp::KIND_HEARTBEAT;
     hb.counter = ++counter ^ (esp_random() << 16);
-    publish(hb, nullptr, 0);
+    publish(c.key, hb, nullptr, 0);
   }
   if (out_count) {   // one packet out per tick
     OutPkt& o = outq[out_head];
     h.counter = ++counter ^ (esp_random() << 16);
-    if (publish(h, o.b, o.len)) n_out++;
+    if (publish(c.key, h, o.b, o.len)) n_out++;
     out_head = (out_head + 1) % kOut;
     out_count--;
   }
@@ -298,29 +345,33 @@ size_t linkTick(MQTTBridge& bridge, mesh::Radio& radio, uint32_t now_utc, uint8_
   hxp::LinkHdr g;
   const uint8_t* p;
   size_t pl;
-  const hxp::LinkErr e = hxp::linkOpen(cfg.key, hmac, now_utc, f.b, f.len, &g, &p, &pl);
+  const hxp::LinkErr e = hxp::linkOpen(c.key, hmac, now_utc, f.b, f.len, &g, &p, &pl);
   if (e == hxp::LINK_OLD) { d_old++; return 0; }
   if (e != hxp::LINK_OK) { d_bad++; return 0; }
   if (ctrs.has(g.counter)) { d_old++; return 0; }   // replayed
   ctrs.add(g.counter);
   if (me && !memcmp(g.sender, me, 4)) return 0;     // our own
-  if (!cfg.peer_set) {                               // the first peer to link is the peer
-    memcpy(cfg.peer, g.sender, 4);
-    cfg.peer_set = 1;
-    save();
-  } else if (memcmp(cfg.peer, g.sender, 4) != 0) {   // someone else with the key: report, don't use
-    d_other++;
-    memcpy(other_sender, g.sender, 4);
-    other_at = now_utc;
-    return 0;
+  {
+    Lock l;
+    if (changed) return 0;                             // the settings this frame belongs to are gone
+    if (!cfg.peer_set) {                               // the first peer to link is the peer
+      memcpy(cfg.peer, g.sender, 4);
+      cfg.peer_set = 1;
+      save();
+    } else if (memcmp(cfg.peer, g.sender, 4) != 0) {   // someone else with the key: report, don't use
+      d_other++;
+      memcpy(other_sender, g.sender, 4);
+      other_at = now_utc;
+      return 0;
+    }
+    peer_seen_utc = now_utc;
   }
-  peer_seen_utc = now_utc;
   if (g.kind == hxp::KIND_HEARTBEAT) { n_hb++; return 0; }
   if (pl > cap || pl < 2) { d_bad++; return 0; }
   // the packet's header says what it is: only the kinds picked, and only floods
   const uint8_t hdr = p[0];
   const uint8_t route = hdr & PH_ROUTE_MASK, type = (hdr >> PH_TYPE_SHIFT) & PH_TYPE_MASK;
-  if ((route != ROUTE_TYPE_FLOOD && route != ROUTE_TYPE_TRANSPORT_FLOOD) || !(cfg.types & (1u << type))) { d_type++; return 0; }
+  if ((route != ROUTE_TYPE_FLOOD && route != ROUTE_TYPE_TRANSPORT_FLOOD) || !(c.types & (1u << type))) { d_type++; return 0; }
   static mesh::Packet tmp;
   if (!tmp.readFrom(p, (uint8_t)pl)) { d_bad++; return 0; }
   const uint32_t hk = hash32(&tmp);
@@ -328,8 +379,10 @@ size_t linkTick(MQTTBridge& bridge, mesh::Radio& radio, uint32_t now_utc, uint8_
   if (heard.has(hk)) { d_heard++; crossed.add(hk); return 0; }    // already on our air
   // airtime: the link's share of the last hour (with a 3-minute burst allowance), and the law
   const uint32_t toa = radio.getEstAirtimeFor((int)pl);
+  Lock l;   // the status page rolls the airtime record too
+  if (changed) return 0;   // turned off or set up again meanwhile
   rollInj(ms);
-  const uint32_t share_hour = (uint32_t)cfg.share * 3600UL, share_min = (uint32_t)cfg.share * 60UL * 3UL;
+  const uint32_t share_hour = (uint32_t)c.share * 3600UL, share_min = (uint32_t)c.share * 60UL * 3UL;
   if (injHour() + toa > share_hour || inj_min[inj_slot % 60] + toa > share_min) {
     d_air++;
     if (!over_at || ms - over_at > 3600000UL) { over_at = ms | 1; over_n = 0; }
@@ -353,9 +406,10 @@ void linkMarkInjected(const mesh::Packet* p) { crossed.add(hash32(p)); }
 // From the web page. Turning it on needs confirm == "I understand this can flood the mesh"; an empty password or key
 // keeps the saved one. Turning it on again renews its 24 hours.
 bool linkConfigure(const LinkSettings& s, char* err, size_t err_len) {
+  Lock l;
   load();
   if (!s.on) {
-    turnOff("turned off on the page");
+    if (cfg.on) turnOff("turned off on the page");
     return true;
   }
   Cfg c = cfg;
@@ -403,16 +457,15 @@ bool linkConfigure(const LinkSettings& s, char* err, size_t err_len) {
   const Cfg old = cfg;
   cfg = c;
   if (!save()) { cfg = old; snprintf(err, err_len, "can't save"); return false; }
-  stopClient();   // the loop task connects with the new settings
-  makeTopics();
-  memset(&b_out, 0, sizeof(b_out));
-  over_at = over_n = 0;
+  changed = true;   // the loop task connects with the new settings
+  peer_seen_utc = 0;
   last_off[0] = 0;
   snprintf(state, sizeof(state), "starting");
   return true;
 }
 
 bool linkRepair() {   // forget the pinned peer: the next one to link is accepted
+  Lock l;
   load();
   cfg.peer_set = 0;
   other_at = 0;
@@ -420,6 +473,7 @@ bool linkRepair() {   // forget the pinned peer: the next one to link is accepte
 }
 
 void writeLink(Print& out) {
+  Lock l;
   load();
   bool key_set = false;
   for (int i = 0; i < 32; i++) if (cfg.key[i]) key_set = true;
