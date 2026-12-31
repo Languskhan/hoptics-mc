@@ -3,6 +3,9 @@
 // live clock and a trickle of made-up traffic. The page (site/demo/hx-demo.js) draws the frame buffer and passes in
 // touches and keys. Every node, name and message is invented. MIT licence, see LICENSE.
 #define HX_HARNESS_NO_MAIN
+#define private public // like the MT demo: hx_theme below picks a theme the way the settings page does
+#include "../hoptics/ui/hx_ui.h"
+#undef private
 #include "../harness/harness.cpp"
 #include <ctime>
 
@@ -380,4 +383,16 @@ EXPORT("hx_key") void hx_key(uint32_t k)
     if (k >= 0xD800 && k < 0xE000)
         return;
     app->key(k);
+}
+
+// a theme by its number (hoptics/ui/hx_themes.h), as if picked under More > Screen, shown on Home; any other number
+// changes nothing. Returns the theme in use.
+EXPORT("hx_theme") int hx_theme(int t)
+{
+    if (phase == P_RUN && t >= 0 && t < hx::TH_COUNT) {
+        gDemo->setUiPref(hx::THEME_KEY, t);
+        app->applyTheme(t);
+        app->key(hx::K_GOTO + hx::App::T_HOME);
+    }
+    return hx::themeOf(*gDemo);
 }

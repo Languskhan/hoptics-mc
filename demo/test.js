@@ -23,10 +23,10 @@ async function run(mod, board, w, h, tag) {
   let mem;
   const wasi = {
     fd_write: (fd, iov, n, out) => { const v = new DataView(mem.buffer); let t = 0; for (let i = 0; i < n; i++) t += v.getUint32(iov + i * 8 + 4, true); v.setUint32(out, t, true); return 0; },
-    fd_close: () => 0, fd_seek: () => 70,
+    fd_close: () => 0, fd_seek: () => 70, environ_sizes_get: (c, b) => { const v = new DataView(mem.buffer); v.setUint32(c, 0, true); v.setUint32(b, 0, true); return 0; }, environ_get: () => 0, fd_prestat_get: () => 8, proc_exit: (c) => { throw new Error(`exit ${c}`); },
     clock_time_get: (id, prec, out) => { new DataView(mem.buffer).setBigUint64(out, BigInt(Date.now()) * 1000000n, true); return 0; },
   };
-  const { instance } = await WebAssembly.instantiate(fs.readFileSync(path.join(__dirname, "out", mod)), { wasi_snapshot_preview1: wasi, hx: { tile: () => 0 } });
+  const { instance } = await WebAssembly.instantiate(fs.readFileSync(path.join(__dirname, "out", mod)), { wasi_snapshot_preview1: new Proxy(wasi, { get: (o, k) => o[k] || (() => 52) }), hx: { tile: () => 0 } });
   const e = instance.exports;
   mem = e.memory;
   e._initialize();
