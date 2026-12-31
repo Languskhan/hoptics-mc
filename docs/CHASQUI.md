@@ -115,7 +115,8 @@ at most once a minute, and every 15 minutes when you stay put), or every 5, 10 o
 
 - The team page's **MARKERS** list shows each marker's kind, label, distance and direction, and who placed it.
 - **Drop a marker**: pick the kind (rally point, hazard, water, medical, checkpoint, note), add a label if you
-  like, and tap **Drop**. It goes at your position, or at the centre of the map without a GPS fix.
+  like, and tap **Drop**. It goes at your position, or at the cross on the map: move the Map first so the cross is where
+  you want it, then pick **At the cross on the map**.
 - Remove one of **your own** markers with its **X**.
 - On the **Map** tab, teammates show as dots in their status colour (green OK, cyan moving, amber rally, red help,
   grey out) and markers as violet tags.

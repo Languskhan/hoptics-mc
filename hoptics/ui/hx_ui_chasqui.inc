@@ -568,6 +568,8 @@ void App::buildChq(void)
     if (chqLevel >= 2) {
         chqBoxKind = dropdown(bc, "Rally point\nHazard\nWater\nMedical\nCheckpoint\nNote");
         lv_obj_set_width(chqBoxKind, LV_PCT(100));
+        chqBoxWhere = dropdown(bc, "At my position\nAt the cross on the map");
+        lv_obj_set_width(chqBoxWhere, LV_PCT(100));
         chqBoxLabel = lv_textarea_create(bc);
         lv_textarea_set_one_line(chqBoxLabel, true);
         lv_textarea_set_max_length(chqBoxLabel, 24);
@@ -839,10 +841,20 @@ void App::chqAskBox(int kind)
     case CA_MARK: {
         if (chqLevel < 2)
             return;
-        if (!chqFix(m) && !mapFitted)
+        const bool fix = chqFix(m);
+        if (!fix && !mapFitted)
             return toast("No GPS fix: open the Map and centre it where the marker goes");
         title = LV_SYMBOL_PLUS " DROP A MARKER";
-        snprintf(b, sizeof(b), "%s", chqFix(m) ? "At your position." : "No GPS fix: at the centre of the map.");
+        if (!mapFitted)
+            snprintf(b, sizeof(b), "To put it elsewhere, open the Map first and move it there.");
+        else if (!fix)
+            snprintf(b, sizeof(b), "No GPS fix: it goes at the cross on the map.");
+        else { // where the cross is, so nobody has to guess
+            char where[32];
+            chqWhere(m, worldToLat(mapCY, mapZ), mapCX / (256.0 * (double)(1u << mapZ)) * 360.0 - 180.0, where, sizeof(where));
+            snprintf(b, sizeof(b), "The cross on the map is %s of you.", where);
+        }
+        lv_dropdown_set_selected(chqBoxWhere, fix ? 0 : 1);
         yes = LV_SYMBOL_OK " Drop", yc = C_VIOLET;
         lv_textarea_set_text(chqBoxLabel, "");
         lv_dropdown_set_selected(chqBoxKind, MK_NOTE);
@@ -858,6 +870,7 @@ void App::chqAskBox(int kind)
     if (chqBoxKind) {
         lv_obj_set_flag(chqBoxKind, LV_OBJ_FLAG_HIDDEN, kind != CA_MARK);
         lv_obj_set_flag(chqBoxLabel, LV_OBJ_FLAG_HIDDEN, kind != CA_MARK);
+        lv_obj_set_flag(chqBoxWhere, LV_OBJ_FLAG_HIDDEN, kind != CA_MARK);
     }
     // the button's colours follow what it does
     lv_obj_set_style_bg_color(chqBoxYes, yc, 0);
@@ -897,13 +910,13 @@ void App::chqAnswer(bool yes)
             break;
         case CA_MARK: {
             double la, lo;
-            if (!chqHost->myPos(la, lo)) { // no fix: the centre of the map (Web Mercator back to degrees)
+            if (lv_dropdown_get_selected(chqBoxWhere) == 1) { // the cross: the centre of the map
                 if (!mapFitted)
-                    return toast("No GPS fix: open the Map and centre it where the marker goes"), refocus();
-                const double n = 256.0 * (double)(1u << mapZ);
-                lo = mapCX / n * 360.0 - 180.0;
-                la = atan(sinh(M_PI * (1 - 2 * mapCY / n))) * 180.0 / M_PI;
-            }
+                    return toast("Open the Map first and move it to where the marker goes"), refocus();
+                la = worldToLat(mapCY, mapZ);
+                lo = mapCX / (256.0 * (double)(1u << mapZ)) * 360.0 - 180.0;
+            } else if (!chqHost->myPos(la, lo)) // never somewhere else than what was picked
+                return toast("No GPS fix: pick the cross on the map instead"), refocus();
             const uint32_t k = lv_dropdown_get_selected(chqBoxKind);
             chqSay(chq->mark((int)(k < MK_N ? k : MK_NOTE), la, lo, lv_textarea_get_text(chqBoxLabel), err, sizeof(err)),
                    LV_SYMBOL_OK " Marker sent to the team", err);
@@ -1054,6 +1067,17 @@ void App::chqMapDraw(lv_layer_t *layer, int32_t ox, int32_t oy)
         char nm[18];
         snprintf(nm, sizeof(nm), "%s", u.name);
         text(layer, nm, ox + x + 8, oy + y - 6, F10, u.help ? C_RED : C_TEXT, LV_OPA_COVER);
+    }
+    // the cross: where "Drop a marker" can put one
+    const int32_t cx = ox + lv_obj_get_width(mapObj) / 2, cy = oy + lv_obj_get_height(mapObj) / 2;
+    for (int i = 0; i < 4; i++) { // a dark edge, then the cross itself
+        const int32_t e = i < 2 ? 1 : 0, l = 7 + e;
+        const lv_area_t a = i % 2 ? lv_area_t{cx - e, cy - l, cx + e, cy + l} : lv_area_t{cx - l, cy - e, cx + l, cy + e};
+        lv_draw_rect_dsc_t d;
+        lv_draw_rect_dsc_init(&d);
+        d.bg_color = e ? mapBg() : C_VIOLET;
+        d.bg_opa = LV_OPA_COVER;
+        lv_draw_rect(layer, &d, &a);
     }
 }
 
