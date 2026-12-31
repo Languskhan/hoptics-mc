@@ -41,7 +41,7 @@ mkdir -p "$B/boot"
 [ -f "$B/boot/hx_boot_bg.h" ] || python3 "$R/tools/png_to_lvgl.py" "$B/boot/hx_boot_bg.h" "$R"/assets/boot_bg_ridgelines_320x240.png \
   "$R"/assets/boot_bg_constellation_320x240.png "$R"/assets/boot_bg_aurora_320x240.png > /dev/null
 # the themes' TV pictures (assets/themes/tv), kept as the PNGs they are, in hx_themes.h's order from the first with its own look
-if [ ! -f "$B/boot/hx_tvthemes.h" ] || [ -n "$(find "$R/assets/themes/tv" -newer "$B/boot/hx_tvthemes.h" -name '*.png')" ]; then
+if [ ! -f "$B/boot/hx_tvthemes.h" ] || [ "$Z/build.sh" -nt "$B/boot/hx_tvthemes.h" ] || [ -n "$(find "$R/assets/themes/tv" -newer "$B/boot/hx_tvthemes.h" -name '*.png')" ]; then
   python3 - "$R/assets/themes/tv" > "$B/boot/hx_tvthemes.h.new" <<'PY'
 import sys
 N = "8bit containment terminal rainbow waifu fieldops bunker bluffman - amber dracula waterfall -".split()  # -: no picture
@@ -59,6 +59,7 @@ print("static const size_t kTvArtLen[] = {" + ", ".join(str(len(d)) for d in D) 
 PY
   mv "$B/boot/hx_tvthemes.h.new" "$B/boot/hx_tvthemes.h"
 fi
+rm -f "$B/obj/zero_themeart.o"   # now the shared hx_themeart: an older build folder still has it
 CXXF="-std=c++17 $OPT -Wall -Wno-unused-function -Wno-deprecated-declarations -fstack-protector-strong -D_FORTIFY_SOURCE=2 $DEFS $INC"
 $CXX $CXXF -c "$R/hoptics/ui/hx_ui.cpp" -o "$B/obj/hx_ui.o"
 $CXX $CXXF -c "$R/hoptics/ui/map/hx_tiles.cpp" -o "$B/obj/hx_tiles.o"

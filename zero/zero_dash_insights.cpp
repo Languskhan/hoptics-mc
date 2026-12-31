@@ -747,7 +747,8 @@ void Dashboard::buildInsights()
     if (paletteTheme() >= kThemePack) { // the heat map from the card's colour up to the theme's
         st.ramped = true;
         for (int k = 0; k < 8; k++)
-            st.ramp[k] = k < 5 ? lv_color_mix(CYAN, pal.card2, (uint8_t)(k * 52)) : lv_color_mix(TEXT, CYAN, (uint8_t)((k - 5) * 60));
+            st.ramp[k] = lv_color_eq(CYAN, TEXT) ? lv_color_mix(TEXT, pal.card2, (uint8_t)(k * 36)) // E-paper: one ink, even steps
+                         : k < 5 ? lv_color_mix(CYAN, pal.card2, (uint8_t)(k * 52)) : lv_color_mix(TEXT, CYAN, (uint8_t)((k - 5) * 60));
     }
     st.scale = std::max(1, px(1));
 
