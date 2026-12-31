@@ -314,7 +314,7 @@ class App : public Ui
     lv_obj_t *chqOut = nullptr, *chqIn = nullptr, *chqName = nullptr, *chqCode = nullptr, *chqTeamLbl = nullptr, *chqCodeLbl = nullptr,
              *chqBeacon = nullptr, *chqPostSw = nullptr; // chqPostSw: only on a node that can be a command post
     lv_obj_t *chqBox = nullptr, *chqBoxTitle = nullptr, *chqBoxText = nullptr, *chqBoxYes = nullptr, *chqBoxNo = nullptr,
-             *chqBoxKind = nullptr, *chqBoxLabel = nullptr;
+             *chqBoxKind = nullptr, *chqBoxLabel = nullptr, *chqBoxWhere = nullptr;
     // v2: quick reports, who answered your call for help, the two choices kept with the team
     lv_obj_t *chqQuickCard = nullptr, *chqQuickBtn[CHQ_QUICKS] = {}, *chqAckCard = nullptr, *chqAckTxt = nullptr, *chqAutoSw = nullptr,
              *chqRepSw = nullptr;
