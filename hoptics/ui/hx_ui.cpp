@@ -474,6 +474,8 @@ lv_color_t pktColor(PktType t)
         return C_BLUE;
     }
 }
+// the bright dots on the map: white, or a dark one-colour theme's own brightest (Night red shows no white)
+lv_color_t dotColor(void) { return T_MONO && lv_color_luminance(C_BG) < 60 ? C_TEXT : lv_color_white(); }
 // a badge's colour and initials, set again only where they changed (a reused Nodes row gets another node's)
 void badgeSet(lv_obj_t *b, const uint8_t *key, const char *name)
 {
@@ -502,7 +504,11 @@ void badgeSet(lv_obj_t *b, const uint8_t *key, const char *name)
         snprintf(ini, sizeof(ini), "%02X", key[0]);
     lv_obj_t *l = lv_obj_get_child(b, 0);
     setText(l, ini);
-    setColor(l, lv_color_luminance(c) > 140 ? lv_color_hex(0x05090F) : lv_color_white());
+    const int lum = lv_color_luminance(c);
+    if (T_MONO) // one colour: whichever of its own two ends stands out more
+        setColor(l, abs(lum - lv_color_luminance(C_BG)) > abs(lum - lv_color_luminance(C_TEXT)) ? C_BG : C_TEXT);
+    else
+        setColor(l, lum > 140 ? lv_color_hex(0x05090F) : lv_color_white());
 }
 lv_obj_t *badge(lv_obj_t *parent, const uint8_t *key, const char *name, int32_t size)
 {
@@ -4358,6 +4364,10 @@ void App::addSetting(lv_obj_t *parent, const char *key, const char *labelText, c
                     self->wpBuf = nullptr;
                     self->wpPic = -1;
                 }
+                if (self->m.uiPref("wall", 0) > 0 && themeOf(self->m) == TH_PLAIN) {
+                    self->refreshSettings();
+                    return self->toast(LV_SYMBOL_OK " Saved. Plain shows no pictures: pick another theme to see it");
+                }
                 if (!wp && v == 4) {
                     self->refreshSettings();
                     return self->toast("No picture found: put hoptics-wallpaper.png (up to 2560x1600) on the SD card's boot drive");
@@ -5922,7 +5932,7 @@ void App::mapDraw(lv_event_t *e)
             }
             line(layer, ox + px[seg], oy + py[seg], ox + hx, oy + hy, 2, f.color, LV_OPA_60);
             dot(layer, ox + hx, oy + hy, 7, f.color, LV_OPA_30);
-            dot(layer, ox + hx, oy + hy, 3, lv_color_white(), LV_OPA_COVER);
+            dot(layer, ox + hx, oy + hy, 3, dotColor(), LV_OPA_COVER);
         } else {
             uint32_t r = el - travel;
             if (r < RIPPLE_MS)
@@ -5993,7 +6003,7 @@ void App::mapDraw(lv_event_t *e)
     // this radio
     if (me) {
         dot(layer, ox + mx, oy + my, 9, C_CYAN, LV_OPA_20);
-        dot(layer, ox + mx, oy + my, 5, lv_color_white(), LV_OPA_COVER);
+        dot(layer, ox + mx, oy + my, 5, dotColor(), LV_OPA_COVER);
         dot(layer, ox + mx, oy + my, 4, C_CYAN, LV_OPA_COVER);
         text(layer, "you", ox + mx + 8, oy + my + 2, F10, C_CYAN, LV_OPA_COVER);
     }

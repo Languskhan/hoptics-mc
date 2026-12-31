@@ -100,17 +100,16 @@ build by channel (Stable, Beta, Testing) and checks each file before it installs
   chat text, message sounds with a volume setting), **Location** (GPS, the street map) and **System** (time zone,
   restart, device log, about). Back, Left, or More again returns to the six.
 
-## Web page themes and chart styles
+## Themes and chart styles
 
-The companion page and the Hoptics dashboard (M7, G2, RC32, Heltec) share one look and one set of 21 themes, picked
-with the palette button at the top of the page: **Hoptics** (default), **Grid Runner**, **Outrun**, **Hellfire**,
-**Hail the Mesh**, **Geometry**, **Terminal**, **Prism**, **Dracula**, **Nord**, **Tokyo Night**, **Catppuccin Mocha**,
-**Daylight**, **High Contrast**, **Night Ops**, **Vintage Shack**, **Topo**, **Sonar**, **Mount Struggle**, **8-Bit Mesh** and
-**Winter Lights**. Daylight, Topo, Vintage Shack and Mount Struggle are light; High Contrast is built for low vision (no motion,
-no blur, thick outlines, Atkinson Hyperlegible); Night Ops keeps everything dim red for night vision. Each changes the
-colours, glass, type, card shapes, the background art and the 3D valley behind the page. Charts carry the chart styles
+Every Hoptics colour screen and web page has the same 15 themes: **Hoptics** (default), **Plain** (the same colours with
+no pictures), **8-Bit**, **Containment**, **Terminal**, **Rainbow**, **Waifu**, **Field Ops**, **Bunker**, **Bluffman**,
+**Night red** (red on black, for night vision), **Amber CRT**, **Dracula**, **Waterfall** and **E-paper** (black on white, for
+bright sun). Pick one under More → Display on a radio, or with the palette button at the top of a web page. Everything is
+built in: no theme fetches anything. A pick from an older version is carried over to the nearest of these.
+
+Charts carry the chart styles
 from Hoptics Scope (stacked and line time charts, week heatmap, packet flow, honeycomb, radar, bars), switched per card.
-**No background**, in the same list, is Hoptics with no artwork behind the page or in the header; day and night still work with it.
 The theme and the chart styles are saved in your browser only: each person who opens the page picks their own, and nothing is sent to the node.
 
 ## The bare Heltec V4 and V4-R8 (Hoptics-MC Lite)
