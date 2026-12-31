@@ -775,6 +775,7 @@ V.map = {
     zin.onclick = () => { const [w, h] = this.m.size(); this.m.zoomAt(1, w / 2, h / 2); }; zout.onclick = () => { const [w, h] = this.m.size(); this.m.zoomAt(-1, w / 2, h / 2); };
     fit.onclick = () => this.fit(); mine.onclick = () => { const p = myPos(); if (p) this.m.view(p.lat, p.lon, Math.max(this.m.z, 12)); else toast("This node has no position yet"); };
     ctl.append(zin, zout, fit, mine); const full = fullBtn(host); if (full) ctl.append(full);
+    this.putBtn = el("button", "btn hidden"); this.putBtn.append(svgIcon("M12 3l9 9-9 9-9-9z")); this.putBtn.title = "Place a team marker"; this.putBtn.onclick = () => this.put ? this.endPut() : this.startPut(5, ""); ctl.append(this.putBtn); // only while on a team
     const lay = el("details", "layers"), sum = el("summary", "", "Layers");
     lay.open = innerWidth > 720; lay.append(sum);
     for (const [k, n, c] of [["rep", "Repeaters", "--green"], ["comp", "Companions", "--blue"], ["room", "Rooms and sensors", "--violet"], ["team", "Team", "--amber"], ["beams", "Live beams", "--cyan"], ["labels", "Names", "--muted"]]) {
@@ -790,11 +791,24 @@ V.map = {
   },
   // the Chasqui team's answer: nothing is drawn off a team or with the layer off. An open teammate or marker follows it
   setTeam(d) {
-    this.teamRow.classList.toggle("hidden", !(d && d.on === true));
+    const off = !(d && d.on === true);
+    this.teamRow.classList.toggle("hidden", off); this.putBtn.classList.toggle("hidden", off); if (off && this.put) this.endPut();
     this.pins = this.show.team ? teamPins(d, nowS()) : [];
     if (this.sel && this.sel.pin) { this.sel = this.pins.find((p) => p.pin === this.sel.pin) || null; if (this.sel) this.fillPin(); else this.cardEl.classList.add("hidden"); }
     if (UI.view === "map") this.m.render();
   },
+  // a new team marker: click the map for its place (again to move it), then Send
+  startPut(kind, label) {
+    const c = this.cardEl, k = el("select"), l = el("input"), row = el("div"), send = el("button", "btn sm primary", "Send to the team"), no = el("button", "btn sm", "Cancel");
+    CHQ_MK.forEach((t, i) => { const o = el("option", "", t); o.value = String(i); k.append(o); }); k.value = String(kind);
+    l.maxLength = 24; l.placeholder = "Label (optional)"; l.autocomplete = "off"; l.value = label; k.style.width = l.style.width = "100%"; l.style.margin = "6px 0 8px"; row.style.cssText = "display:flex;gap:6px";
+    const p = this.put = { lat: null, lon: null, at: el("div", "muted") };
+    send.onclick = async () => { if (p.lat !== null && await V.team.act("mark", { n: Number(k.value), s: l.value, la: p.lat, lo: p.lon }) && this.put === p) this.endPut(); };
+    no.onclick = () => this.endPut();
+    row.append(send, no); c.replaceChildren(el("h4", "", "New marker"), p.at, k, l, row); c.classList.add("hidden");
+    this.sel = null; this.putBtn.style.color = css("--amber"); this.m.render(); toast("Click the map where the marker goes");
+  },
+  endPut() { this.put = this.sel = null; this.putBtn.style.color = ""; this.cardEl.classList.add("hidden"); this.m.render(); },
   nodesShown() {
     return [...S.nodes.values()].filter((n) => n.lat !== undefined && n.lat !== null && (n.lat || n.lon) &&
       (n.type === 2 ? this.show.rep : n.type === 1 || !n.type ? this.show.comp : this.show.room));
@@ -883,10 +897,20 @@ V.map = {
       g.fillStyle = p.help ? css("--bg") : css("--text"); g.fillText(t2, bx + 5, y + 0.5);
     }
     g.globalAlpha = 1;
+    if (this.put && this.put.lat !== null) { // the new marker, not sent yet
+      const [x, y] = m.xy(this.put.lat, this.put.lon);
+      g.fillStyle = css("--amber"); g.strokeStyle = css("--text"); g.lineWidth = 2; g.beginPath(); g.moveTo(x, y - 9); g.lineTo(x + 9, y); g.lineTo(x, y + 9); g.lineTo(x - 9, y); g.closePath(); g.fill(); g.stroke();
+    }
     if (this.sel) this.place();
     if (UI.view === "map" && (S.beams.length || mp) && !m.anim) m.anim = requestAnimationFrame(() => { m.anim = 0; m.overlay(); });
   },
   click(x, y) {
+    if (this.put) {
+      const at = this.m.ll(x, y), p = this.put;
+      p.lat = Number(at.lat.toFixed(5)); p.lon = Number(((((at.lon + 180) % 360 + 360) % 360) - 180).toFixed(5)); // (the map goes on past the date line)
+      p.at.textContent = p.lat.toFixed(5) + ", " + p.lon.toFixed(5);
+      this.sel = p; this.cardEl.classList.remove("hidden"); this.m.render(); return;
+    }
     let best = null, bd = 400;
     for (const n of this.nodesShown()) { const [nx, ny] = this.m.xy(n.lat, n.lon), d = (nx - x) ** 2 + (ny - y) ** 2; if (d < bd) { bd = d; best = n; } }
     for (const p of this.pins) { const [nx, ny] = this.m.xy(p.lat, p.lon), d = (nx - x) ** 2 + (ny - y) ** 2; if (d <= bd) { bd = d; best = p; } } // drawn on top, so they win
@@ -1651,6 +1675,15 @@ V.device = {
   build() {
     const v = $("v-device"), grid = el("div", "grid");
     const id = card("This node", "c4"); this.id = id.appendChild(el("div", "kvlist"));
+    // a bare Heltec's GNSS connector: the attached module's switch (off until it is turned on here)
+    this.gps = id.appendChild(el("div")); this.gps.style.marginTop = "10px"; this.gps.hidden = true;
+    this.gpsBtn = el("button", "btn sm"); this.gpsMsg = el("p", "dim"); this.gpsMsg.style.margin = "6px 0 0"; this.gps.append(this.gpsBtn, this.gpsMsg);
+    this.gpsBtn.onclick = async () => {
+      if (DEMO) { toast("Not in the demo"); return; }
+      const on = !(me().gps || {}).on;
+      this.gpsBtn.disabled = true; const a = await API.settings({ gps: on }); this.gpsBtn.disabled = false;
+      toast(a.ok ? "GPS module turned " + (on ? "on" : "off") : a.error); Poll.tick();
+    };
     const radio = card("Radio", "c4"); this.radio = radio.appendChild(el("div", "kvlist"));
     const sys = card("System", "c4"); this.sys = sys.appendChild(el("div"));
     const bat = card("Battery, 24 h", "c6"); this.bat = new Chart(bat.appendChild(el("div")), { height: 190, type: "area", unit: " V", yFmt: (v) => v.toFixed(2) });
@@ -1863,6 +1896,11 @@ V.device = {
       ["Position", myPos() ? myPos().lat.toFixed(4) + ", " + myPos().lon.toFixed(4) + (n.posSrc ? " (" + n.posSrc + ")" : "") : "not set"],
       ["Place", typeof n.cityInfo === "string" ? n.cityInfo : ""],
       ["GPS", n.gps ? (n.gps.on ? (n.gps.fix ? "fix, " : "searching, ") + n.gps.sats + " satellites" : "off") : "none"], ["Wi-Fi", n.rssi ? n.rssi + " dBm" : ""]]);
+    this.gps.hidden = !n.gps || n.gps.module === undefined;
+    if (!this.gps.hidden) {
+      this.gpsBtn.style.display = n.gps.module ? "" : "none"; this.gpsBtn.textContent = n.gps.on ? "Turn the GPS module off" : "Turn the GPS module on";
+      this.gpsMsg.textContent = n.gps.module ? "It uses noticeably more battery while it is on." : "No GPS module was found when the node started. Attach it to the GNSS connector with the power off, then start the node.";
+    }
     kv(this.radio, [["Frequency", r.freq ? r.freq.toFixed(3) + " MHz" : ""], ["Bandwidth", r.bw ? r.bw + " kHz" : ""], ["Spreading factor", r.sf ? "SF" + r.sf : ""], ["Coding rate", r.cr ? "4/" + r.cr : ""], ["Transmit power", r.tx ? r.tx + " dBm" : ""],
       ["Heard", (st.rx || 0) + " (" + (st.flood || 0) + " flood, " + (st.direct || 0) + " direct)"], ["Sent", String(st.tx || 0)], ["Duplicates dropped", String(st.dups || 0)], ["Last signal", st.lastRssi ? st.lastRssi + " dBm / " + st.lastSnr + " dB" : "-"]]);
     this.sys.replaceChildren();
@@ -2096,7 +2134,8 @@ V.team = {
     this.mKind = el("select"); CHQ_MK.forEach((t, i) => { const o = el("option", "", t); o.value = String(i); this.mKind.append(o); });
     this.mLabel = el("input"); this.mLabel.maxLength = 24; this.mLabel.placeholder = "Label (optional)"; this.mLabel.autocomplete = "off";
     const mb = el("button", "btn", "Drop at my position"); mb.onclick = () => this.act("mark", { n: Number(this.mKind.value), s: this.mLabel.value });
-    mr.append(this.mKind, this.mLabel, mb);
+    const mm = el("button", "btn", "Place on the map"); mm.onclick = () => { UI.go("map"); V.map.startPut(Number(this.mKind.value), this.mLabel.value); };
+    mr.append(this.mKind, this.mLabel, mb, mm);
     grid.append(this.off, this.you, this.rollC, this.qc, this.set, this.mates, this.marks); v.append(grid);
     this.watch();
   },
@@ -2113,7 +2152,7 @@ V.team = {
   async act(op, extra) {
     if (this.busy) return; this.busy = true;
     const r = await API.chqDo(op, extra).catch(() => ({ ok: false, error: "No answer from the node" }));
-    this.busy = false; toast(r.ok ? r.msg : r.error); this.load();
+    this.busy = false; toast(r.ok ? r.msg : r.error); this.load(); return r.ok;
   },
   async load() { const d = await API.chq().catch(() => null); if (d && typeof d === "object") { this.d = d; this.render(); if (UI.built.has("map")) V.map.setTeam(d); } },
   render() { if (this.d && UI.view === "team") this.draw(); },

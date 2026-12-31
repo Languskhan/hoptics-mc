@@ -328,8 +328,23 @@ void command(hx::Model &m, const char *line)
             Serial.println("hx: ok, feed from every region the server has");
         break;
     }
+    case hxlitecmd::GPS: { // how it is doing, never where it is
+        bool on = false, fix = false;
+        char how[150];
+        const bool found = m.gpsFound(how, sizeof(how));
+        const int sats = m.gpsSatellites(on, fix);
+        if (!found)
+            Serial.println("hx: gps not found when the node started; attach it with the power off, then start the node");
+        else if (!on)
+            Serial.println("hx: gps found, off");
+        else
+            Serial.printf("hx: gps found, on, %s, %d satellites\n", fix ? "fix" : "searching", sats);
+        if (how[0])
+            Serial.printf("hx: gps %s\n", how);
+        break;
+    }
     case hxlitecmd::HELP:
-        Serial.println("hx: commands: hx status | hx ssid <name> | hx pass <password> | hx web on | hx web off | hx newpin | hx tz <minutes from UTC>"
+        Serial.println("hx: commands: hx status | hx gps | hx ssid <name> | hx pass <password> | hx web on | hx web off | hx newpin | hx tz <minutes from UTC>"
                        " | hx feed on | hx feed off | hx feed server <address> | hx feed region <SMF or SMF,RNO, or all>");
         break;
     default:

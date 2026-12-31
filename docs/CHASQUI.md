@@ -180,7 +180,7 @@ v2 shows it to them as "Rosa is on the way".
 
 Signed in to the radio's web page (More > Connect > Web page), the **Team** tab shows the same team page: your
 status buttons, Share position, NEED HELP (it asks first) and who answered it, the roll call with **Answer**, the
-quick reports, your teammates with their distance and direction, the markers (drop one at your position, remove your
+quick reports, your teammates with their distance and direction, the markers (drop one at your position or pick its place on the map, remove your
 own), and the beacon, Auto-answer and Repeat NEED HELP settings. Joining, leaving and the team code stay on the
 radio's screen: the code never goes to the page.
 
@@ -213,6 +213,10 @@ you'd share the team's airtime with.
 
 From Hoptics-MC 0.3.15 the web page's **Map** has a **Team** layer while the radio is on a team: teammates in their
 status colour, a red ring round anyone who needs help, and the team's markers. Tap one for its status, age and hops.
+From 0.3.17 its diamond button places a marker: tap the map, pick the kind and a label, then send it.
+
+A radio keeps the markers it placed across a restart (from 0.3.17), so it can still remove them from everyone's map.
+Teammates' markers aren't kept: only a command post on the Cardputer Zero keeps those.
 
 ## Planned
 

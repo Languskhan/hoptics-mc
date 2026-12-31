@@ -19,6 +19,7 @@ struct Query {
     enum Kind : uint8_t { NONE, STATE, LOG, SEND, JOIN, BACKUP, RESTORE, SITE, SITE_RUN, REMOTE, REMOTE_STATE, NODE_SET, ADVERT, CHQ, CHQ_DO, TRACE, TRACE_STATE } kind = NONE;
     uint8_t op = 0; // CHQ_DO
     int num = 0;    // CHQ_DO
+    double la = 0, lo = 0; // CHQ_DO: where a marker goes (NAN: at this radio)
     enum Action : uint8_t { A_NONE, A_LOGIN, A_STATUS, A_NEIGH, A_ACL, A_TELEM, A_CMD, A_CLOSE };
     uint8_t action = A_NONE; // REMOTE: what to do
     uint8_t key[6] = {}; // REMOTE: the node; SEND with dm: the room to post to
@@ -41,6 +42,7 @@ struct Query {
     uint8_t sf = 0, cr = 0;
     int8_t tx = 0, hash = -1;
     int8_t feed = -1;   // NODE_SET: the node's own live feed (-1: unchanged, 0 off, 1 on)
+    int8_t gps = -1;    // NODE_SET: the attached GPS module, the same way; never with anything else
     bool hasServer = false; // NODE_SET: the feed's server is in text ("" removes it); never with hasName
     bool hasRegion = false; // NODE_SET: the feed's region filter is in region ("" for all)
     char region[32] = "";

@@ -111,6 +111,8 @@ int main()
         const char *a;
         OK(parse("hx status", a) == STATUS && !a[0]);
         OK(parse("hx", a) == HELP);
+        OK(parse("hx gps", a) == GPS && !a[0]);
+        OK(parse("hx gps on", a) == UNKNOWN && parse("hx gpsx", a) == UNKNOWN && parse("hx gps ", a) == UNKNOWN);
         OK(parse("hx ", a) == HELP);
         OK(parse("hx help", a) == HELP);
         OK(parse("hx web on", a) == WEB_ON);
@@ -410,6 +412,13 @@ int main()
         OK(sb("{\"hash\":1,\"feed\":true}") && st.hash == 1 && st.feed == 1);
         OK(!sb("{\"feed\":1}") && !sb("{\"feed\":\"true\"}") && !sb("{\"feed\":null}") && !sb("{\"feed\":true,\"feed\":false}"));
         OK(!sb("{\"feed\":true,\"hash\":9}") && st.feed < 0); // all or nothing
+        // the attached GPS module: true or false, once, and never with anything else
+        OK(sb("{\"gps\":true}") && st.gps == 1 && st.feed < 0 && st.hash < 0 && !st.hasName);
+        OK(sb("{\"gps\":false}") && st.gps == 0);
+        OK(sb("{\"feed\":true}") && st.gps < 0);
+        OK(!sb("{\"gps\":1}") && !sb("{\"gps\":\"true\"}") && !sb("{\"gps\":null}") && !sb("{\"gps\":true,\"gps\":false}") && !sb("{\"gps\":tru}"));
+        OK(!sb("{\"gps\":true,\"feed\":true}") && !sb("{\"hash\":1,\"gps\":true}") && !sb("{\"name\":\"x\",\"gps\":false}") && st.gps < 0 && !st.hasName);
+        OK(!sb("{}") && !sb("{\"other\":1}"));
         // the feed's server: alone or with feed, "" removes it, only plain characters
         OK(sb("{\"feedServer\":\"scope.sacmesh.org\"}") && st.hasServer && !strcmp(st.server, "scope.sacmesh.org") && st.feed < 0);
         OK(sb("{\"feedServer\":\"wss://scope.example.net:8443/ws\",\"feed\":true}") && st.hasServer && st.feed == 1);
@@ -509,14 +518,21 @@ int main()
            !tb("{\"p\":\"a4\",\"p\":\"a4\"}") && !tb(""));
     }
     { // POST /api/chq: the Team tab's actions
-        uint8_t op = 9; int n = 9; char t[64];
-        auto cb = [&](const char *j) { return hxparse::chqBody(j, j + strlen(j), op, n, t, sizeof(t)); };
+        uint8_t op = 9; int n = 9; char t[64]; double la = 9, lo = 9;
+        auto cb = [&](const char *j) { return hxparse::chqBody(j, j + strlen(j), op, n, t, sizeof(t), la, lo); };
         OK(cb("{\"op\":\"status\",\"n\":1}") && op == hxparse::CHQ_STATUS && n == 1 && !t[0]);
         OK(cb("{\"op\":\"help\",\"s\":\"fell at the ford\"}") && op == hxparse::CHQ_HELP && !strcmp(t, "fell at the ford"));
         OK(cb(" { \"x\":[1,{}], \"op\" : \"answer\" } ") && op == hxparse::CHQ_ANSWER && n == 0);
         OK(cb("{\"op\":\"quick\",\"n\":7}") && op == hxparse::CHQ_QUICK && n == 7);
         OK(cb("{\"op\":\"unmark\",\"s\":\"q1a\"}") && op == hxparse::CHQ_UNMARK && !strcmp(t, "q1a"));
         OK(cb("{\"op\":\"repeat\",\"n\":0}") && op == hxparse::CHQ_REPEAT && n == 0);
+        OK(cb("{\"op\":\"mark\",\"n\":2,\"s\":\"Oak\"}") && op == hxparse::CHQ_MARK && std::isnan(la) && std::isnan(lo)); // at the radio
+        OK(cb("{\"op\":\"mark\",\"n\":2,\"s\":\"Oak\",\"la\":38.67851,\"lo\":-121.2258}") && n == 2 && la == 38.67851 && lo == -121.2258);
+        OK(cb("{\"op\":\"mark\",\"la\":-90,\"lo\":180}") && la == -90 && lo == 180);
+        const char *place[] = {"\"la\":1", "\"lo\":1", "\"la\":90.1,\"lo\":1", "\"la\":1,\"lo\":-180.1", "\"la\":\"1\",\"lo\":1", "\"la\":true,\"lo\":1",
+                               "\"la\":null,\"lo\":null", "\"la\":1e999,\"lo\":1", "\"la\":1,\"la\":2,\"lo\":1", "\"la\":1,\"lo\":[1]"};
+        for (const char *q : place) { const std::string j = std::string("{\"op\":\"mark\",") + q + "}"; OK(!cb(j.c_str()) && op == hxparse::CHQ_NONE && std::isnan(la) && std::isnan(lo)); }
+        OK(!cb("{\"op\":\"pos\",\"la\":1,\"lo\":1}") && !cb("{\"op\":\"help\",\"la\":1,\"lo\":1}")); // only a marker has a place
         const char *bad[] = {"{}", "{\"op\":\"join\"}", "{\"op\":\"leave\"}", "{\"op\":\"code\"}", "{\"op\":1}", "{\"op\":\"status\",\"n\":16}",
                              "{\"op\":\"status\",\"n\":-1}", "{\"op\":\"status\",\"n\":1.5}", "{\"op\":\"status\",\"n\":\"1\"}", "{\"op\":\"status\",\"n\":1e30}",
                              "{\"op\":\"status\",\"op\":\"help\"}", "{\"op\":\"help\",\"s\":1}", "{\"op\":\"statusX\"}", "{\"op\":\"STATUS\"}", "[\"status\"]", "",
@@ -526,7 +542,7 @@ int main()
         OK(!cb(longs.c_str()) && !t[0]);
         const char cut[] = "{\"op\":\"help\",\"s\":\"x\"}";
         for (size_t i = 0; i + 1 < sizeof(cut); i++)
-            OK(!hxparse::chqBody(cut, cut + i, op, n, t, sizeof(t)) && op == hxparse::CHQ_NONE);
+            OK(!hxparse::chqBody(cut, cut + i, op, n, t, sizeof(t), la, lo) && op == hxparse::CHQ_NONE);
     }
     { // hx_text: mesh text made well-formed UTF-8 (channel messages, room posts, repeater answers)
         auto wf = [](const std::string &x) { // a strict check, written apart from the cleaner

@@ -462,6 +462,12 @@ bool settingsBody(const char *p, const char *end, Settings &out)
             }
             seenFeed = true;
             out.feed = *v.p == 't' ? 1 : 0;
+        } else if (is(k, "gps")) {
+            if (out.gps >= 0 || v.kind != 'b') {
+                bad = true;
+                return;
+            }
+            out.gps = *v.p == 't' ? 1 : 0;
         } else if (is(k, "feedServer")) {
             // an empty string is a real value here (text() may refuse it), so it is told apart first
             if (out.hasServer || v.kind != 's' || (v.n && !text(v, out.server, sizeof(out.server)))) {
@@ -483,19 +489,20 @@ bool settingsBody(const char *p, const char *end, Settings &out)
     });
     if ((out.hasServer || out.hasRegion) && (out.hasName || out.hasRadio || out.hash >= 0))
         bad = true;
-    if (!parsed || bad || (!out.hasName && !out.hasRadio && !out.hasServer && !out.hasRegion && out.hash < 0 && out.feed < 0)) {
+    const bool others = out.hasName || out.hasRadio || out.hasServer || out.hasRegion || out.hash >= 0 || out.feed >= 0;
+    if (!parsed || bad || others == (out.gps >= 0)) { // nothing at all, or the GPS together with something else
         out = Settings();
         return false;
     }
     return true;
 }
 
-bool chqBody(const char *p, const char *end, uint8_t &op, int &num, char *text, size_t n)
+bool chqBody(const char *p, const char *end, uint8_t &op, int &num, char *text, size_t n, double &la, double &lo)
 {
     char o[8] = "";
-    int seenOp = 0, seenN = 0, seenS = 0;
+    int seenOp = 0, seenN = 0, seenS = 0, seenLa = 0, seenLo = 0;
     bool bad = false;
-    op = CHQ_NONE, num = 0;
+    op = CHQ_NONE, num = 0, la = lo = NAN;
     if (n)
         text[0] = 0;
     const bool parsed = object(p, end, [&](const Value &k, const Value &v) {
@@ -508,13 +515,21 @@ bool chqBody(const char *p, const char *end, uint8_t &op, int &num, char *text, 
             num = (int)(x < 0 ? 0 : x);
         } else if (is(k, "s"))
             bad |= seenS++ || !n || !hxparse::text(v, text, n);
+        else if (is(k, "la")) {
+            la = v.kind == 'n' ? number(v, NAN) : NAN;
+            bad |= seenLa++ || !(la >= -90 && la <= 90);
+        } else if (is(k, "lo")) {
+            lo = v.kind == 'n' ? number(v, NAN) : NAN;
+            bad |= seenLo++ || !(lo >= -180 && lo <= 180);
+        }
     });
     static const char *const names[] = {"", "status", "help", "pos", "quick", "answer", "mark", "unmark", "beacon", "auto", "repeat"};
     for (uint8_t i = 1; i < sizeof(names) / sizeof(names[0]) && !bad; i++)
         if (!strcmp(o, names[i]))
             op = i;
+    bad |= seenLa != seenLo || (seenLa && op != CHQ_MARK);
     if (!parsed || bad || op == CHQ_NONE) {
-        op = CHQ_NONE, num = 0;
+        op = CHQ_NONE, num = 0, la = lo = NAN;
         if (n)
             text[0] = 0;
         return false;

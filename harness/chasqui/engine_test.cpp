@@ -16,7 +16,8 @@ struct Host : hx::ChasquiHost {
     struct Ch { std::string name; uint8_t key[16]; };
     std::vector<Ch> ch = std::vector<Ch>(8);
     std::vector<std::string> sent, shown;
-    std::string file;
+    std::string file, postFile;
+    int postSaves = 0;
     bool sendOk = true;
     uint32_t air = 0;
     uint32_t ms() override { return t; }
@@ -41,6 +42,8 @@ struct Host : hx::ChasquiHost {
     bool airtime(uint32_t &m) override { m = air; return true; }
     bool save(const std::string &d) override { file = d; return true; }
     bool load(std::string &d) override { d = file; return !file.empty(); }
+    bool savePost(const std::string &d) override { postFile = d, postSaves++; return true; }
+    bool loadPost(std::string &d) override { d = postFile; return !d.empty(); }
     void random(uint8_t *o, size_t n) override { for (size_t i = 0; i < n; i++) o[i] = (uint8_t)rand(); }
 };
 
@@ -336,6 +339,34 @@ int main()
             c.onMessage(0, rand() % 2 ? "Base" : "Runner One", j, 1, false, sh, sizeof sh);
             CHECK(c.quickCount() >= 1 && c.quickCount() <= CHQ_QUICKS && c.helpAnswers() <= 3);
         }
+    }
+    { // ---- a runner's own markers are still its own after a restart: it can take them off every map
+        Host h; uint8_t k[16]; for (int i = 0; i < 16; i++) k[i] = (uint8_t)(i * 7 + 1);
+        char code[34], err[96], sh[160]; chq_code_make(k, code);
+        std::string id;
+        {
+            hx::Chasqui c(h); c.begin(); CHECK(c.join("Ridge", code, err, sizeof err)); h.t += 60000; c.tick();
+            CHECK(c.mark(MK_WATER, 38.5, -121.5, "Spring", err, sizeof err));
+            id = c.markAt(0).id;
+            const int saves = h.postSaves;
+            c.onMessage(c.channel(), "Kai", "^M abc HAZ 38.6,-121.6 Tree", 1, false, sh, sizeof sh);
+            CHECK(c.markCount() == 2 && h.postSaves == saves && h.postFile.find("Kai") == std::string::npos); // a teammate's costs no write
+        }
+        const std::string kept = h.postFile;
+        {
+            hx::Chasqui c(h); c.begin(); h.t += 60000; c.tick();
+            CHECK(c.markCount() == 1 && c.markAt(0).mine && c.markAt(0).kind == MK_WATER && !strcmp(c.markAt(0).label, "Spring") && !c.post());
+            CHECK(c.unmark(id.c_str(), err, sizeof err) && !c.markCount() && h.sent.back() == "^M " + id + " DEL");
+        }
+        { hx::Chasqui c(h); c.begin(); CHECK(c.on() && !c.markCount()); } // removed stays removed
+        // another team's file, one that claims a teammate's marker or a command post, and cut or odd ones
+        const size_t fp = kept.find('\t') + 1;
+        std::string other = kept; other[fp] = other[fp] == '0' ? '1' : '0';
+        h.postFile = other; { hx::Chasqui c(h); c.begin(); CHECK(c.on() && !c.markCount()); }
+        h.postFile = kept.substr(0, fp + 8) + "\t11\t5\nR\t2\tKai\nG\tKai\nM\t1\t0\tabc\t38.6,-121.6\tKai\tTree\nM\t9\t1\tabd\t38.6,-121.6\tMe\tx\nM\t1\t1\tabe\t99,1\tMe\tx\n";
+        { hx::Chasqui c(h); c.begin(); CHECK(c.on() && !c.markCount() && !c.post() && !c.owns()); }
+        for (size_t i = 0; i < kept.size(); i++) { h.postFile = kept.substr(0, i); hx::Chasqui c(h); c.begin(); CHECK(c.on() && !c.markCount()); }
+        h.postFile = kept; { hx::Chasqui c(h); c.begin(); CHECK(c.markCount() == 1); c.leave(); CHECK(h.postFile.empty()); }
     }
     { // ---- distance and bearing
         double km; int deg;
