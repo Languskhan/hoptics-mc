@@ -83,7 +83,7 @@ const HxTheme = (() => {
   // parts the pages colour by hand for Hoptics' own look: in the theme's colours instead
   const OWN = "body.hxt nav .badge{color:var(--onbtn)}body.hxt #name{background:none;-webkit-background-clip:border-box;background-clip:border-box;color:var(--text);filter:none}" +
     "body.hxt .clock{color:var(--cyan);text-shadow:none}body.hxt .rolepill{color:var(--text);background:color-mix(in srgb,var(--cyan) 18%,transparent);box-shadow:none}";
-  const LIGHT = "body.hxt nav button.on{background:color-mix(in srgb,var(--cyan) 15%,transparent);color:var(--text);box-shadow:none}body.hxt .hxart{opacity:.25}" +
+  const LIGHT = "body.hxt .av{color:#fff}body.hxt nav button.on{background:color-mix(in srgb,var(--cyan) 15%,transparent);color:var(--text);box-shadow:none}body.hxt .hxart{opacity:.25}" +
     "body.hxt input,body.hxt select,body.hxt textarea{color:var(--text)}" +
     "body.hxt .brandcol .brand,body.hxt .brandcol .eyebrow{text-shadow:none}" +
     "body.hxt #ctrl .panel{background:color-mix(in srgb,var(--text) 7%,transparent);box-shadow:inset 0 1px 2px rgba(0,0,0,.12)}";
@@ -146,7 +146,7 @@ const HxTheme = (() => {
     cur = t.id;
     if (!quiet) try { localStorage.setItem(KEY, cur); } catch (e) { /* storage blocked: still applies for this visit */ }
     styleEl.textContent = cssFor(t);
-    document.body.classList.toggle("hxt", !!t.c);
+    document.body.classList.toggle("hxt", !!t.c); document.body.classList.toggle("hxl", !!t.light);
     document.documentElement.dataset.hxTheme = cur;
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.setAttribute("content", t.c ? t.c.bg : page === "mc" ? "#070a14" : "#071016");
@@ -167,5 +167,5 @@ const HxTheme = (() => {
   }
   // colours for the 3D valley and the header mark: the theme's, or the page's own (fallback) for Hoptics
   const scene = (fallback) => { const t = byId(cur); return t && t.c ? { line: t.c.cyan, acc: t.c.cyan, text: t.c.text, soft: t.c.muted, bg: t.c.bg, glow: t.light ? 0.35 : 0.8 } : fallback(); };
-  return { init, set, button, scene, get light() { const t = byId(cur); return !!(t && t.light); }, list: () => THEMES.map((t) => ({ id: t.id, name: t.name })), get current() { return cur; }, _cssFor: (id) => cssFor(byId(id)) };
+  return { init, set, button, scene, get mono() { return cur === "nightred"; }, get light() { const t = byId(cur); return !!(t && t.light); }, list: () => THEMES.map((t) => ({ id: t.id, name: t.name })), get current() { return cur; }, _cssFor: (id) => cssFor(byId(id)) };
 })();

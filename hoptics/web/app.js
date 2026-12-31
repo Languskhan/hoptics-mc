@@ -2237,7 +2237,7 @@ function showLogin() {
 }
 // the background and header art (scene.js), in this page's colours
 // themes (hoptics/web/themes.js, shared with the Hoptics dashboard): picked per browser. Hoptics keeps day / night;
-// the other themes are dark, so day mode is put aside while one is on and comes back with Hoptics.
+// the other themes bring their own light or dark, so day mode is put aside while one is on and comes back with Hoptics.
 HxTheme.init({ page: "mc" });
 const sceneColors = () => HxTheme.scene(() => ({ line: css("--cyan"), acc: css("--cyan"), text: css("--text"), soft: css("--muted"), bg: css("--bg"), glow: document.body.classList.contains("day") ? 0.35 : 1 }));
 HxScene.backdrop($("bg"), sceneColors);
