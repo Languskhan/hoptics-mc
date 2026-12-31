@@ -66,7 +66,7 @@ const HxTheme = (() => {
     const v = { ...c, panel: mix(c.card, 92), panel2: mix(c.card2, 90), edge: c.edge, edge2: c.cyan, orange: c.amber, onAcc: c.onAccent, radius: c.radius + "px", blur: "0px", font: t.font, hfont: t.hfont };
     const glass = "none";
     const shared = { "--text": v.text, "--cyan": v.cyan, "--green": v.green, "--amber": v.amber, "--red": v.red, "--violet": v.violet, "--blue": v.blue, "--pink": v.pink, "--orange": v.orange,
-      "--wall": v.bg, "--st": mix(v.bg, 88), "--ink": v.text, "--stmu": v.muted, "--ring": v.edge, "--radius": v.radius, "--font": v.font || SANS, "--hfont": v.hfont || "inherit", "--hcase": "none", "--htrack": "normal",
+      "--wall": v.bg, "--st": mix(v.bg, 88), "--ink": v.text, "--stmu": v.muted, "--ring": v.edge, "--opb": v.bg, "--radius": v.radius, "--font": v.font || SANS, "--hfont": v.hfont || "inherit", "--hcase": "none", "--htrack": "normal",
       "--btn": v.cyan, "--onbtn": v.onAcc, "--sky": "0", "--pop": mix(v.bg, 96),
       "--hc-ink2": v.muted, "--hc-ink3": v.dim, "--hc-grid": v.panel2, "--hc-pop": "color-mix(in srgb," + v.bg + " 94%,transparent)", "--hc-edge": v.edge2, "--hc-hi": v.panel2, "--hc-bg": v.bg };
     const m7 = { "--dim": v.muted, "--faint": v.panel2, "--glass": v.panel, "--glass2": v.panel2, "--edge": v.edge, "--th": "color-mix(in srgb," + v.bg + " 94%,transparent)", "--opt": v.bg,
