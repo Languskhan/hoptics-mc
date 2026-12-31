@@ -174,7 +174,7 @@ void Dashboard::buildReach()
     };
     static const char *const kLegend[] = {"1 hop", "2", "3", "4 or more", "not sure which repeater", "observer"};
     for (int i = 0; i < 6; i++) {
-        mark(dot(lg), i == 5 ? lv_color_hex(0xF472B6) : i == 4 ? MUTED : hopColor(i + 1), i == 5, i == 4);
+        mark(dot(lg), i == 5 ? (lv_color_t)Fixed{0xF472B6} : i == 4 ? MUTED : hopColor(i + 1), i == 5, i == 4);
         lv_obj_t *l = lv_label_create(lg);
         lv_obj_set_style_text_font(l, fSmall, 0);
         lv_obj_set_style_text_color(l, TEXT, 0);
@@ -586,7 +586,7 @@ void Dashboard::renderReach(bool force)
         if (k >= stops)
             continue;
         const bool w = k < nw;
-        mark(r.dot, w ? lv_color_hex(0xF472B6) : hopColor(t.hops[(size_t)(k - nw)].d), w, !w && t.hops[(size_t)(k - nw)].guess);
+        mark(r.dot, w ? (lv_color_t)Fixed{0xF472B6} : hopColor(t.hops[(size_t)(k - nw)].d), w, !w && t.hops[(size_t)(k - nw)].guess);
         set(r.name, stopName(k));
         set(r.sub, stopText(k));
         state(r.row, LV_STATE_CHECKED, k == sel);

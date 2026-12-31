@@ -11,7 +11,7 @@ namespace hz
 {
 namespace
 {
-const lv_color_t DARK = lv_color_hex(0x060C12), TEXT = lv_color_hex(0xFFFFFF), HINT = lv_color_hex(0x9AA8B6);
+const Fixed DARK{0x060C12}, TEXT{0xFFFFFF}, HINT{0x9AA8B6};
 // the ground, where no street is drawn, and what is written straight on it: the theme's
 bool themed() { return paletteTheme() >= kThemePack; }
 lv_color_t ground() { return themed() ? pal.light ? pal.card2 : pal.bar : lv_color_hex(0x07151A); }
@@ -170,7 +170,10 @@ void MapPane::request(int dx, int dy)
     v.z = (uint8_t)z;
     v.ox = (int32_t)lround(cx) - w / 2, v.oy = (int32_t)lround(cy) - h / 2;
     v.w = (int16_t)w, v.h = (int16_t)h;
-    v.style = pal.light ? hoptics::MapStyle::Light : hoptics::MapStyle::Dark;
+    v.style = pal.light                               ? hoptics::MapStyle::Light
+              : paletteTheme() == hx::TH_NIGHTRED ? hoptics::MapStyle::Red
+              : paletteTheme() == hx::TH_AMBER    ? hoptics::MapStyle::Amber
+                                                  : hoptics::MapStyle::Dark;
     v.bg = lv_color_to_u16(ground());
     if (dx || dy)
         tiles.shiftAndRequest(dx, dy, v);

@@ -343,20 +343,20 @@ static void themes()
     d->openMessages(), turn(1100);
     CHECK(click("half!!") && d->typing()); // (what messages() left there)
     keys(" a line");
-    for (int t : {10, 11, 12, 13, 14, 15, 16, 3, 14, 0}) {
+    for (int t : {2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 1, 6, 0}) {
         CHECK(hz::setPalette(t));
         d->themeChanged(), turn(1100);
         CHECK(says("half!! a line") && says("Messages"));
     }
     d->setKeys(false);
-    for (int t : {10, 12, 13, 16, 0, 14}) {
+    for (int t : {2, 4, 5, 8, 0, 10, 14, 6}) {
         hz::setPalette(t), d->themeChanged(), turn(40);
         for (const char *p : {"Deck", "Nodes", "Messages", "Insights", "Team", "Reach"}) {
             CHECK(click(p));
-            turn(1100), hz::setPalette(t == 10 ? 11 : 10), d->themeChanged(), hz::setPalette(t), d->themeChanged(), turn(40);
+            turn(1100), hz::setPalette(t == 2 ? 3 : 2), d->themeChanged(), hz::setPalette(t), d->themeChanged(), turn(40);
         }
     }
-    hz::setPalette(10), d->themeChanged(), turn(40); // the rest in the widest letters
+    hz::setPalette(hx::TH_8BIT), d->themeChanged(), turn(40); // the rest in the widest letters
 }
 
 int main(int argc, char **argv)

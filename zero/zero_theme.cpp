@@ -27,7 +27,7 @@ namespace hz
 {
 namespace
 {
-// the standard look, then the eight of hx_ui's theme pack in their order (the same colours as the Zero's screens).
+// the standard look (Hoptics and Plain), then the themes from kThemePack on in their order (the same colours as the Zero's screens).
 // bg bar card card2 line text muted | cyan green amber red blue violet lilac mint pink | panel hover press note dim
 // | helpRow
 constexpr int kCols = 22;
@@ -66,7 +66,27 @@ const uint32_t kCol[1 + kThemePackN][kCols] = {
     // Bluffman: a comic-book night, navy and yellow
     {0x050A1C, 0x081028, 0x0D1736, 0x16244D, 0x3A4F8E, 0xF2F4FF, 0xA3B1D6,
      0xFFD21F, 0x3DDC84, 0xFF9F2E, 0xFF5A5A, 0x4DA3FF, 0xA78BFA, 0xC4B5FD, 0x6EE7B7, 0xFF7AA8,
-     0x081028, 0x1D2E5E, 0x2A3F78, 0x16244D, 0xA3B1D6, 0x5A1620}};
+     0x081028, 0x1D2E5E, 0x2A3F78, 0x16244D, 0xA3B1D6, 0x5A1620},
+    // Night red: every colour a red, lighter than on the Zero's own screen: a TV is read from across a room
+    {0x000000, 0x070000, 0x110202, 0x1C0303, 0x4A0C0C, 0xFF8A7A, 0xE8685A,
+     0xFF6A5A, 0xE86A58, 0xFF7E52, 0xFF6656, 0xE0705E, 0xE0705E, 0xFF8A7A, 0xFF8A7A, 0xFF7A6A,
+     0x0A0101, 0x260606, 0x3A0808, 0x1C0303, 0xE8685A, 0x4A0808},
+    // Amber CRT
+    {0x050400, 0x0A0800, 0x120E02, 0x1C1604, 0x5A4410, 0xFFC24A, 0xC99428,
+     0xFFB000, 0xE8DC6A, 0xFFD166, 0xFF7A48, 0xFFC857, 0xE0A030, 0xFFE0A0, 0xE8DC6A, 0xFF8C42,
+     0x0A0800, 0x2A2006, 0x3A2C08, 0x1C1604, 0xC99428, 0x5A2008},
+    // Dracula
+    {0x282A36, 0x21222C, 0x2B2D3A, 0x3A3C4E, 0x565A75, 0xF8F8F2, 0xBEC4E2,
+     0xBD93F9, 0x50FA7B, 0xFFB86C, 0xFF8080, 0x8BE9FD, 0xBD93F9, 0xD6BCFF, 0x8CFBA8, 0xFF79C6,
+     0x21222C, 0x3A3C4E, 0x4A3F6B, 0x343746, 0xBEC4E2, 0x5A2430},
+    // Waterfall: blue for quiet, yellow and red for strong
+    {0x02030F, 0x050820, 0x0A1036, 0x141C52, 0x2A3A8C, 0xEAF2FF, 0xA9B8E6,
+     0xFFD23F, 0x2EE6A8, 0xFFA62B, 0xFF6A5C, 0x3FB4FF, 0x9A8BFF, 0xC4B5FD, 0x7DF0CC, 0xFF7AB0,
+     0x050820, 0x1B2668, 0x243280, 0x141C52, 0xA9B8E6, 0x5A1620},
+    // E-paper: ink on paper
+    {0xF4F4EF, 0xFFFFFF, 0xFFFFFF, 0xECECE6, 0x1A1A1A, 0x000000, 0x2B2B2B,
+     0x000000, 0x14532D, 0x6B3F00, 0x9B1C1C, 0x123F7A, 0x3B2A78, 0x3B2A78, 0x14532D, 0x7A1F4F,
+     0xFFFFFF, 0xE4E4DE, 0xD2D2CC, 0xECECE6, 0x2B2B2B, 0xF6D5D5}};
 struct Shape {
     int radius;
     uint8_t cardOpa;
@@ -74,7 +94,8 @@ struct Shape {
 };
 const Shape kShape[1 + kThemePackN] = {{12, LV_OPA_80, false}, {0, 235, true},  {3, 224, false}, {2, 217, false},
                                        {16, 235, true},        {16, 230, true}, {4, 224, false}, {6, 217, false},
-                                       {10, 236, false}};
+                                       {10, 236, false},       {8, 235, false}, {2, 224, false}, {10, 230, false},
+                                       {6, 224, false},        {2, 245, true}};
 int now = -1;
 
 bool inPack(int t) { return t >= kThemePack && t < kThemePack + kThemePackN; }
@@ -105,6 +126,15 @@ bool setPalette(int t)
     now = t;
     pal = make(inPack(t) ? 1 + t - kThemePack : 0);
     return true;
+}
+
+Fixed::operator lv_color_t() const
+{
+    const lv_color_t c = lv_color_hex(hex);
+    if (paletteTheme() != hx::TH_NIGHTRED)
+        return c;
+    const int l = lv_color_luminance(c), hi = std::max(0, l - 150); // lighter ones a little paler, so they stay apart
+    return lv_color_make((uint8_t)std::min(255, l * 3 / 2), (uint8_t)hi, (uint8_t)hi);
 }
 
 lv_color_t ink(lv_color_t c)
@@ -156,7 +186,7 @@ TvFonts tvFonts(int theme, int H)
     static const TvFonts kPixel[3] = {{&hx_emoji_12, &hx_emoji_14, &hx_tvpix_16, &hx_tvpix_32, &hx_tvpix_24},
                                       {&hx_tvpix_16, &hx_tvpix_16, &hx_tvpix_24, &hx_tvpix_32, &hx_tvpix_32},
                                       {&hx_tvpix_16, &hx_tvpix_24, &hx_tvpix_32, &hx_tvpix_48, &hx_tvpix_32}};
-    return theme == 10 ? kPixel[k] : theme == 12 || theme == 16 ? kMono[k] : kUsual[k];
+    return theme == hx::TH_8BIT ? kPixel[k] : theme == hx::TH_TERMINAL || theme == hx::TH_BUNKER || theme == hx::TH_AMBER ? kMono[k] : kUsual[k];
 }
 
 void tvBackground(int theme, int w, int h, std::vector<uint8_t> &px)
@@ -173,7 +203,7 @@ void tvBackground(int theme, int w, int h, std::vector<uint8_t> &px)
         pngRgb(std::vector<uint8_t>(png, png + len), art, aw, ah);
     if (!art.empty()) { // smoothly to the screen's size (16:9 like the picture), a quarter of the way to the ground colour
         const int bR = pal.bg.red, bG = pal.bg.green, bB = pal.bg.blue;
-        const bool sharp = theme == 10; // square pixels stay square
+        const bool sharp = theme == hx::TH_8BIT; // square pixels stay square
         for (int y = 0; y < h; y++) {
             const int64_t v = std::max<int64_t>(0, (((int64_t)2 * y + 1) * ah * 128) / h - 128); // the source row, in 256ths
             const int y0 = std::min<int>((int)(v >> 8), ah - 1), y1 = std::min(y0 + 1, ah - 1), fy = sharp ? 0 : (int)(v & 255);
@@ -191,6 +221,10 @@ void tvBackground(int theme, int w, int h, std::vector<uint8_t> &px)
                 out[(size_t)y * w + x] = (uint16_t)(R << 11 | G << 5 | B);
             }
         }
+        return;
+    }
+    if (theme == hx::TH_PLAIN || inPack(theme)) {
+        std::fill_n(out, (size_t)w * h, lv_color_to_u16(pal.bg));
         return;
     }
     // the aurora: dark navy, a cyan glow low on the left and a violet one high on the right, dithered so the 16-bit

@@ -159,9 +159,9 @@ void Dashboard::buildTeam()
     };
     // a call for help, over the top of the map: the banner stays until someone deals with it
     tAlarm = panel(8, 8, 586, 48, RED);
-    lv_obj_set_style_bg_color(tAlarm, lv_color_hex(0x7F1D1D), 0);
-    tAlarmT = mk(tAlarm, fBody, lv_color_white(), 0, -px(3), px(330));
-    tAlarmS = mk(tAlarm, fSmall, lv_color_white(), 0, px(16), px(330));
+    lv_obj_set_style_bg_color(tAlarm, Fixed{0x7F1D1D}, 0);
+    tAlarmT = mk(tAlarm, fBody, Fixed{0xFFFFFF}, 0, -px(3), px(330));
+    tAlarmS = mk(tAlarm, fSmall, Fixed{0xFFFFFF}, 0, px(16), px(330));
     lv_obj_t *ab = buttons(tAlarm, true);
     auto err = [] { static char e[96]; e[0] = 0; return e; }; // one page, one main loop
     tAlarmB[0] = button(ab, "Show", TEXT, P, [this] { teamSelect(tAlarmFor, true); });
@@ -671,7 +671,7 @@ void Dashboard::renderTeam(bool force)
         set(tAlarmS, std::string("You answer: ") + c->stName(c->myStatus()));
     }
     see(tAlarmB[0], h && h->hasPos), see(tAlarmB[1], h != nullptr), see(tAlarmB[2], (h && post) || roll), see(tAlarmB[3], h != nullptr);
-    lv_obj_set_style_bg_color(tAlarm, roll ? lv_color_hex(0x5B4107) : lv_color_hex(0x7F1D1D), 0);
+    lv_obj_set_style_bg_color(tAlarm, roll ? Fixed{0x5B4107} : Fixed{0x7F1D1D}, 0);
     lv_obj_set_style_border_color(tAlarm, roll ? AMBER : RED, 0);
     // the teammate chosen
     const hx::Chasqui::Runner *u = nullptr;

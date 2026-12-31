@@ -1,5 +1,6 @@
 // Hoptics Zero: the nodes on the TV's map (zero_nodemap.h). MIT licence, see LICENSE.
 #include "zero_nodemap.h"
+#include "zero_theme.h"
 #include "zero_insights.h"
 #include <algorithm>
 
@@ -7,8 +8,8 @@ namespace hz
 {
 namespace
 {
-const lv_color_t DARK = lv_color_hex(0x060C12), TEXT = lv_color_hex(0xFFFFFF), CYAN = lv_color_hex(0x22D3EE), GREEN = lv_color_hex(0x34D399),
-                 AMBER = lv_color_hex(0xFBBF24), VIOLET = lv_color_hex(0xA78BFA), GREY = lv_color_hex(0x94A3B8);
+const Fixed DARK{0x060C12}, TEXT{0xFFFFFF}, CYAN{0x22D3EE}, GREEN{0x34D399},
+            AMBER{0xFBBF24}, VIOLET{0xA78BFA}, GREY{0x94A3B8};
 }
 
 lv_color_t NodeMap::color(hx::NodeType t)

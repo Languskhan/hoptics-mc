@@ -86,7 +86,7 @@ void drawLogo(lv_event_t *e)
     const int32_t s = std::min(lv_area_get_width(&a), lv_area_get_height(&a));
     if (s < 8)
         return;
-    const lv_color_t c0 = lv_color_hex(0x3FD6E0), c1 = lv_color_hex(0xA78BFA);
+    const lv_color_t c0 = Fixed{0x3FD6E0}, c1 = Fixed{0xA78BFA};
     auto X = [&](float v) { return a.x1 + (int32_t)(v * (float)s / 32.0f + 0.5f); };
     auto Y = [&](float v) { return a.y1 + (int32_t)(v * (float)s / 32.0f + 0.5f); };
     // the gradient along the diagonal: 0 at the top left, 1 at the bottom right (in the 32-unit design)
@@ -128,7 +128,7 @@ void drawLogo(lv_event_t *e)
     dot.radius = (uint16_t)width(2.0f);
     dot.width = dot.radius; // filled
     for (int k = 0; k < 4; k++) {
-        dot.color = lv_color_hex(dotC[k]);
+        dot.color = Fixed{dotC[k]};
         dot.center.x = X(pt[k][0]), dot.center.y = Y(pt[k][1]);
         lv_draw_arc(layer, &dot);
     }

@@ -1,4 +1,4 @@
-// Hoptics Zero: the themes' TV pictures, as PNGs (zero/themes/tv, drawn by tools/make_theme_art.py). MIT licence, see LICENSE.
+// Hoptics Zero: the themes' TV pictures, as PNGs (assets/themes/tv). MIT licence, see LICENSE.
 #include "zero_theme.h"
 #include "hx_tvthemes.h" // made by build.sh
 
