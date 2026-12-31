@@ -1,5 +1,6 @@
 // Hoptics Zero: a Chasqui team on the map (zero_teammap.h). MIT licence, see LICENSE.
 #include "zero_teammap.h"
+#include "zero_theme.h"
 #include "zero_insights.h"
 #include "zero_model.h"
 #include <algorithm>
@@ -11,10 +12,10 @@ namespace hz
 {
 namespace
 {
-const lv_color_t DARK = lv_color_hex(0x060C12), TEXT = lv_color_hex(0xFFFFFF), CYAN = lv_color_hex(0x22D3EE),
-                 GREEN = lv_color_hex(0x34D399), AMBER = lv_color_hex(0xFBBF24), RED = lv_color_hex(0xF87171),
-                 BLUE = lv_color_hex(0x60A5FA), GREY = lv_color_hex(0x94A3B8), VIOLET = lv_color_hex(0xA78BFA),
-                 ORANGE = lv_color_hex(0xFB923C), MINT = lv_color_hex(0x6EE7B7);
+const Fixed DARK{0x060C12}, TEXT{0xFFFFFF}, CYAN{0x22D3EE},
+            GREEN{0x34D399}, AMBER{0xFBBF24}, RED{0xF87171},
+            BLUE{0x60A5FA}, GREY{0x94A3B8}, VIOLET{0xA78BFA},
+            ORANGE{0xFB923C}, MINT{0x6EE7B7};
 std::string firstChar(const std::string &s)
 {
     size_t n = 1;
@@ -239,7 +240,7 @@ void TeamMap::paint(lv_layer_t *layer, const lv_area_t &a, bool streets)
         taken.push_back({x - r, y - r, x + r, y + r});
         const std::string nm = ins::tvText(u.name, look.name);
         const bool must = on || u.help;
-        names.push_back({x, y, u.help ? r * 3 + 3 : r + 4, look.big || must ? nm : firstChar(nm), u.help ? lv_color_hex(0xFCA5A5) : TEXT, must, must || look.big ? look.name : look.small});
+        names.push_back({x, y, u.help ? r * 3 + 3 : r + 4, look.big || must ? nm : firstChar(nm), u.help ? Fixed{0xFCA5A5} : TEXT, must, must || look.big ? look.name : look.small});
     }
     if (meIn) {
         dot(layer, a, mx, my, r + thin, TEXT);

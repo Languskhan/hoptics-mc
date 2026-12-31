@@ -28,6 +28,11 @@ extern Palette pal;
 int paletteTheme();     // the theme pal holds; -1: none set yet (it starts as the standard look)
 bool setPalette(int t); // true: it changed. A number no theme has: the standard look
 
+// a colour that means the same in every theme (a map's marker, the logo): only a shade of red in Night red
+struct Fixed {
+    uint32_t hex;
+    operator lv_color_t() const;
+};
 // a fixed colour (a map's: a status, a hop) as words on this theme's cards: darkened on a light one until it reads
 lv_color_t ink(lv_color_t c);
 // a line of words with the theme's picture straight behind it: a card-coloured ground, so it reads anywhere

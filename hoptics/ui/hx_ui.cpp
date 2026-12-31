@@ -6011,7 +6011,7 @@ void App::mapDraw(lv_event_t *e)
     if (m.canPinPosition()) { // what the others are told, when it was chosen by hand
         int32_t pla, plo, px, py;
         if (!mapPick && m.pinnedPosition(pla, plo) && mapXY(pla, plo, px, py)) {
-            dot(layer, ox + px, oy + py, 5, lv_color_white(), LV_OPA_COVER);
+            dot(layer, ox + px, oy + py, 5, dotColor(), LV_OPA_COVER);
             dot(layer, ox + px, oy + py, 4, C_AMBER, LV_OPA_COVER);
             text(layer, "shared", ox + px + 8, oy + py - 12, F10, C_AMBER, LV_OPA_COVER);
         }

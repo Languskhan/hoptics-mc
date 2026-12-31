@@ -128,6 +128,15 @@ bool setPalette(int t)
     return true;
 }
 
+Fixed::operator lv_color_t() const
+{
+    const lv_color_t c = lv_color_hex(hex);
+    if (paletteTheme() != hx::TH_NIGHTRED)
+        return c;
+    const int l = lv_color_luminance(c), hi = std::max(0, l - 150); // lighter ones a little paler, so they stay apart
+    return lv_color_make((uint8_t)std::min(255, l * 3 / 2), (uint8_t)hi, (uint8_t)hi);
+}
+
 lv_color_t ink(lv_color_t c)
 {
     if (pal.light)
