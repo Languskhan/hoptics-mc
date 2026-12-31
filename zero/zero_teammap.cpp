@@ -237,8 +237,11 @@ void TeamMap::paint(lv_layer_t *layer, const lv_area_t &a, bool streets)
             ring(layer, a, x, y, pulse ? r * 3 : r * 2, look.big ? 4 : 2, RED, pulse ? LV_OPA_50 : LV_OPA_80);
         dot(layer, a, x, y, r + thin + (on ? 1 : 0), on ? TEXT : DARK, u.post);
         dot(layer, a, x, y, r, teamColor(u.st), u.post);
+        const bool old = c->oldPos(u); // hollow, with its age: where they were, not where they are
+        if (old)
+            dot(layer, a, x, y, r / 2 + 1, DARK, u.post);
         taken.push_back({x - r, y - r, x + r, y + r});
-        const std::string nm = ins::tvText(u.name, look.name);
+        const std::string nm = ins::tvText(u.name, look.name) + (old && (look.big || on || u.help) ? " " + teamAge(u.posMs) : "");
         const bool must = on || u.help;
         names.push_back({x, y, u.help ? r * 3 + 3 : r + 4, look.big || must ? nm : firstChar(nm), u.help ? Fixed{0xFCA5A5} : TEXT, must, must || look.big ? look.name : look.small});
     }

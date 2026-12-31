@@ -620,7 +620,7 @@ void Dashboard::renderTeam(bool force)
         lv_obj_set_style_radius(r.dot, u.post ? 2 : LV_RADIUS_CIRCLE, 0);
         std::string s = u.note[0] ? std::string(u.note) : u.post ? "command post" : teamHops(u);
         const std::string wh = u.hasPos ? teamWhere(*app, u.lat, u.lon) : "no position";
-        set(r.sub, s + (s.empty() || wh.empty() ? "" : "  ") + wh + "  " + teamAge(u.seenMs));
+        set(r.sub, s + (s.empty() || wh.empty() ? "" : "  ") + wh + "  " + teamAge(u.seenMs) + (c->oldPos(u) ? "  (place: " + teamAge(u.posMs) + ")" : ""));
         lv_obj_set_style_bg_color(r.row, pal.helpRow, 0);
         lv_obj_set_style_bg_opa(r.row, u.help ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
         const bool sel = tMap && tMap->selected() == u.name;
@@ -689,7 +689,7 @@ void Dashboard::renderTeam(bool force)
         const std::string wh = teamWhere(*app, mark->lat, mark->lon), age = teamAge(mark->ms);
         set(tCardT, std::string(teamMarkWord(mark->kind)) + (mark->label[0] ? ": " + std::string(mark->label) : ""));
         colour(tCardT, VIOLET);
-        set(tCardS, (mark->mine ? std::string("Yours") : "From " + std::string(mark->owner)) + (wh.empty() ? "" : "   " + wh) + (age == "now" ? "   placed now" : "   placed " + age + " ago"));
+        set(tCardS, (mark->mine ? std::string("Yours") : "From " + std::string(mark->owner)) + (wh.empty() ? "" : "   " + wh) + (mark->old ? "   placed before the restart" : age == "now" ? "   placed now" : "   placed " + age + " ago"));
         set(lv_obj_get_child(tCardB[4], 0), mark->mine ? LV_SYMBOL_TRASH "  Remove  (Del)" : LV_SYMBOL_TRASH "  Hide here  (Del)");
         for (int i = 0; i < 3; i++)
             see(tCardB[i], false);
@@ -697,7 +697,7 @@ void Dashboard::renderTeam(bool force)
         set(tCardT, std::string(u->name) + "   " + c->stName(u->st));
         colour(tCardT, ink(teamColor(u->st)));
         const std::string wh = u->hasPos ? teamWhere(*app, u->lat, u->lon) : "no position", age = teamAge(u->seenMs);
-        set(tCardS, (u->going ? "You're on the way   " : u->acked ? "Answered   " : "") + wh + (wh.empty() ? "" : "   ") + (age == "now" ? "heard now" : "heard " + age + " ago"));
+        set(tCardS, (u->going ? "You're on the way   " : u->acked ? "Answered   " : "") + wh + (wh.empty() ? "" : "   ") + (age == "now" ? "heard now" : "heard " + age + " ago") + (c->oldPos(*u) ? "   place " + teamAge(u->posMs) + " old" : ""));
         see(tCardB[0], u->help && !u->going), see(tCardB[1], u->help && post && !u->acked), see(tCardB[2], post);
         set(lv_obj_get_child(tCardB[2], 0), std::string("Role: ") + (u->role ? hx::Chasqui::roleName(u->role) : "none"));
     }

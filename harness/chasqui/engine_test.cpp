@@ -1,6 +1,7 @@
 // The runner's Chasqui engine (hoptics/ui/hx_chasqui.cpp) on a PC, under ASan/UBSan: the team, the gaps between
 // messages, roll calls, NEED HELP, the beacon, markers, and hostile input from the team channel and the saved file.
 #include "hx_chasqui.h"
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <string>
@@ -298,6 +299,8 @@ int main()
         CHECK(c.onMessage(0, "Ridge Base", "^K HEARD Runner Two", 1, false, sh, sizeof sh) && c.heardCount() == hn + 1);
         // roll call again by name: only the runners named are asked; an answered one stays answered
         h.t += 3100; c.setStatus(ST_OK, err, sizeof err);
+        n = h.sent.size(); for (int i = 0; i < 60; i++) { h.t += 5000; c.tick(); }
+        CHECK(h.sent.size() == n + 2 && h.sent.back() == "^S OK"); // after a call for help, "OK" goes twice more
         CHECK(c.onMessage(0, "Ridge Base", "^R 21", 1, false, sh, sizeof sh) && c.roll().open);
         c.dismissRoll(); uint32_t cnt = c.roll().count;
         CHECK(c.onMessage(0, "Ridge Base", "^R 21 Kai,Lena", 1, false, sh, sizeof sh) && !c.roll().open && c.roll().count == cnt);
@@ -306,7 +309,7 @@ int main()
         CHECK(c.onMessage(0, "Ridge Base", "^R 21 Runner One", 1, false, sh, sizeof sh) && !c.roll().open && c.roll().answered);
         // answers by itself after a minute, only when chosen
         CHECK(c.onMessage(0, "Ridge Base", "^R 22", 1, false, sh, sizeof sh) && c.roll().open);
-        n = h.sent.size(); h.t += 61000; c.tick(); CHECK(h.sent.size() == n && c.roll().open);
+        n = h.sent.size(); h.t += 80000; c.tick(); CHECK(h.sent.size() == n && c.roll().open);
         c.setAutoAnswer(true); uint32_t an = c.autoAnswered(); c.tick();
         CHECK(h.sent.size() == n + 1 && h.sent.back().rfind("^A 22 OK", 0) == 0 && c.autoAnswered() == an + 1 && !c.roll().open);
         { hx::Chasqui c2(h); c2.begin(); CHECK(c2.autoAnswer() && !c2.repeatHelp()); }
@@ -335,6 +338,68 @@ int main()
             j[L] = 0;
             c.onMessage(0, rand() % 2 ? "Base" : "Runner One", j, 1, false, sh, sizeof sh);
             CHECK(c.quickCount() >= 1 && c.quickCount() <= CHQ_QUICKS && c.helpAnswers() <= 3);
+        }
+    }
+    { // ---- a call for help gets out, is heard, and ends for everyone
+        uint8_t k[16]; for (int i = 0; i < 16; i++) k[i] = (uint8_t)(i * 7 + 1);
+        char code[34], err[96], sh[160]; chq_code_make(k, code);
+        auto team = [&](hx::Chasqui &c, Host &h) { c.begin(); CHECK(c.join("Ridge", code, err, sizeof err)); h.t += 60000; c.tick(); };
+        { // right after another message, and with the radio too busy to take it: tried until it goes, even with repeats off
+            Host h; hx::Chasqui c(h); team(c, h);
+            CHECK(c.setStatus(ST_MOVE, err, sizeof err) && c.help("fell", err, sizeof err) && h.sent.back() == "^H 38.67890,-121.22580 fell");
+            CHECK(!c.help("fell", err, sizeof err)); // the same again at once: not needed
+            Host b; hx::Chasqui d(b); team(d, b); d.setRepeatHelp(false);
+            b.sendOk = false; CHECK(!d.help("fell", err, sizeof err) && strstr(err, "as soon as it can") && d.myStatus() == ST_HELP);
+            for (int i = 0; i < 20; i++) { b.t += 1000; d.tick(); }
+            CHECK(b.sent.empty()); b.sendOk = true;
+            for (int i = 0; i < 200; i++) { b.t += 1000; d.tick(); }
+            CHECK(b.sent.size() == 1 && b.sent[0] == "^H 38.67890,-121.22580 fell");
+            // cancelled before it ever went: it must not go later
+            Host x; hx::Chasqui e(x); team(e, x); x.sendOk = false; e.help("", err, sizeof err); x.sendOk = true; x.t += 1000;
+            CHECK(e.setStatus(ST_OK, err, sizeof err)); for (int i = 0; i < 60; i++) { x.t += 5000; e.tick(); }
+            for (const std::string &w : x.sent) CHECK(w[1] != 'H');
+        }
+        { // the radio restarts during the call: it goes on, and answers show
+            Host h; { hx::Chasqui c(h); team(c, h); CHECK(c.help("fell", err, sizeof err)); }
+            const size_t n = h.sent.size(); hx::Chasqui c(h); c.begin(); h.t += 31000; c.tick();
+            CHECK(h.sent.size() == n + 1 && h.sent.back() == "^H 38.67890,-121.22580");
+            CHECK(c.onMessage(c.channel(), "Base", "^K ACK Runner One", 1, false, sh, sizeof sh) && c.helpAnswers() == 1);
+            h.t += 60000; c.tick(); CHECK(h.sent.size() == n + 1);
+        }
+        for (const char *first : {"^P 38.6,-121.2 HELP", "^S HELP", "^A 5 HELP"}) { // the call itself was lost
+            Host h; hx::Chasqui c(h); team(c, h); const uint32_t n = c.helpCount();
+            CHECK(c.onMessage(c.channel(), "Bo", first, 1, false, sh, sizeof sh) && c.helpCount() == n + 1 && !strcmp(c.lastHelp(), "Bo"));
+            h.t += 1000; c.onMessage(c.channel(), "Bo", "^H - fell", 1, false, sh, sizeof sh); CHECK(c.helpCount() == n + 1); // one alarm
+            h.t += 1000; c.onMessage(c.channel(), "Bo", "^H -", 1, false, sh, sizeof sh); CHECK(!strcmp(c.runner(0).note, "fell")); // what happened stays
+            h.t += 300000; c.onMessage(c.channel(), "Bo", first, 1, false, sh, sizeof sh); CHECK(c.helpCount() == n + 1); // beacons don't sound it again
+        }
+        { // one teammate's markers can't push out yours or everyone else's, and your own number is limited
+            Host h; hx::Chasqui c(h); team(c, h); CHECK(c.mark(MK_WATER, 38.5, -121.5, "Spring", err, sizeof err));
+            c.onMessage(c.channel(), "Kai", "^M abc HAZ 38.6,-121.6 Tree", 1, false, sh, sizeof sh);
+            for (int i = 0; i < 90; i++) { char l[64]; snprintf(l, sizeof l, "^M z%c%c NOTE 38.6,-121.6", 'a' + i / 26, 'a' + i % 26); h.t += 1000; c.onMessage(c.channel(), "Bo", l, 1, false, sh, sizeof sh); }
+            int mine = 0, kai = 0; for (int i = 0; i < c.markCount(); i++) mine += c.markAt(i).mine, kai += !strcmp(c.markAt(i).owner, "Kai");
+            CHECK(c.markCount() == hx::Chasqui::kMarks && mine == 1 && kai == 1);
+            for (int i = 1; i < hx::Chasqui::kMyMarks; i++) { h.t += 5000; CHECK(c.mark(MK_NOTE, 38.5, -121.5, "", err, sizeof err)); }
+            h.t += 5000; CHECK(!c.mark(MK_NOTE, 38.5, -121.5, "", err, sizeof err) && strstr(err, "16 at most"));
+        }
+        { // clear all: the team's are hidden here at once, your own come off everyone's map; one placed meanwhile stays
+            Host h; hx::Chasqui c(h); team(c, h);
+            for (int i = 0; i < 3; i++) { h.t += 5000; CHECK(c.mark(MK_WATER, 38.5, -121.5, "", err, sizeof err)); }
+            c.onMessage(c.channel(), "Kai", "^M abc HAZ 38.6,-121.6 Tree", 1, false, sh, sizeof sh);
+            const size_t n = h.sent.size(); CHECK(c.clearMarks() == 3 && c.markCount() == 3);
+            h.t += 5000; CHECK(c.mark(MK_CP, 38.5, -121.5, "New", err, sizeof err));
+            h.sendOk = false; for (int i = 0; i < 20; i++) { h.t += 1000; c.tick(); } CHECK(c.markCount() == 4); h.sendOk = true; // not told: not gone
+            for (int i = 0; i < 60; i++) { h.t += 1000; c.tick(); }
+            CHECK(c.markCount() == 1 && !strcmp(c.markAt(0).label, "New") && h.sent.size() == n + 4 && c.clearMarks() == 1);
+        }
+        { // a team answering by itself spreads out over 20 s
+            uint32_t lo = ~0u, hi = 0;
+            for (int i = 0; i < 40; i++) {
+                Host h; hx::Chasqui c(h); team(c, h); c.setAutoAnswer(true); c.onMessage(c.channel(), "Base", "^R 7", 1, false, sh, sizeof sh);
+                const uint32_t t0 = h.t; while (h.sent.empty() && h.t - t0 < 100000) { h.t += 250; c.tick(); }
+                lo = std::min(lo, h.t - t0), hi = std::max(hi, h.t - t0);
+            }
+            CHECK(lo >= 60000 && hi <= 81000 && hi - lo > 10000);
         }
     }
     { // ---- distance and bearing

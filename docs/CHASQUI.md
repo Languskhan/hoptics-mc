@@ -87,8 +87,13 @@ can change them. Names of 8 letters or fewer per word fit best on the buttons. N
    under More > Messages > CHASQUI TEAM > **Repeat NEED HELP**).
 5. When you're safe, tap **OK**. That clears it for everyone.
 
+From Hoptics Zero 0.16.16: the call never waits for the gap between messages, and if the radio is too busy to take it, it keeps trying
+until it goes. A radio that restarts during your call carries on with it. **OK** goes twice more by itself, so a lost one
+doesn't leave you red on someone's screen.
+
 When a **teammate** calls for help, your radio wakes, plays the alert tone and shows who it is, how far and which
-way, and their note. **Open team** shows them at the top of the list, in red.
+way, and their note. **Open team** shows them at the top of the list, in red. If their call itself got lost, the next
+message that says HELP (a position, a status, an answer) sounds it instead.
 
 ## Roll call
 
@@ -98,7 +103,7 @@ position, if the GPS has a fix). **Later** closes the box; the roll call stays o
 
 The command post can **ask again** only those who haven't answered: if that's you, the box comes back. Under
 More > Messages > CHASQUI TEAM, **Auto-answer roll calls** answers a roll call by itself after a minute (off unless
-you switch it on).
+you switch it on), and up to 20 seconds more, so a whole team doesn't answer at the same moment.
 
 When you join, the command post answers your first message: "The command post hears you".
 
@@ -116,7 +121,8 @@ at most once a minute, and every 15 minutes when you stay put), or every 5, 10 o
 - The team page's **MARKERS** list shows each marker's kind, label, distance and direction, and who placed it.
 - **Drop a marker**: pick the kind (rally point, hazard, water, medical, checkpoint, note), add a label if you
   like, and tap **Drop**. It goes at your position, or at the centre of the map without a GPS fix.
-- Remove one of **your own** markers with its **X**.
+- Remove one of **your own** markers with its **X**. You can have 16 at once.
+- When the list is full (32), the oldest marker of whoever placed the most goes, never one of yours.
 - On the **Map** tab, teammates show as dots in their status colour (green OK, cyan moving, amber rally, red help,
   grey out) and markers as violet tags.
 
@@ -149,9 +155,12 @@ The Zero can be a runner or a command post, on its own screen and on the TV (HDM
 | arrows (or F, X, Z, C), + and -, A | move, zoom, show the whole team |
 | S, R, P | your status, a quick report, share your position |
 | M | a marker at the cross on the map, with a label if you like |
-| L, K, G | teammates, markers (X removes yours from everyone's map, and hides a teammate's on this Zero), the team log |
+| L, K, G | teammates, markers (X removes yours from everyone's map, and hides a teammate's on this Zero; **Clear all markers** is the last line), the team log |
 | H | **NEED HELP**: a tap asks first; hold it for 1.5 seconds and it goes at once |
-| O | the command post (Ops): call the roll, ask again, the status names, the quick reports |
+| O | the command post (Ops): call the roll, ask again, the status names, the quick reports, the log, the markers |
+
+**Clear all markers** (K, or O > Markers) takes yours off everyone's map, one message each, and hides the others' on this
+Zero. A hollow dot with an age is an old position: where they were, not where they are.
 
 **On the TV:** the **Team** tab. Drag the map, zoom with the wheel, click a teammate. The team and its log are beside
 it and the actions under it (NEED HELP always asks there). With ctrl+T the keys work it too: OK on the map, then the
