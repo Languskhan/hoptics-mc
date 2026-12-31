@@ -191,6 +191,8 @@ The observer and repeater dashboard (`http://<node>/hoptics`, dashboard 0.6.8 an
 the node a command post. These boards have no team screen, so the team is made or joined on the page: **Create**
 gives a code for the radios, or **Join** takes a code from a radio or the console. Then:
 
+- runners and markers on the **Live map** tab too, from dashboard 0.7.6: tap one for its status, age and hops, or untick
+  **Team** to hide them
 - runners on a map and in a table: status (with the team's names for it), last heard, position, signal and roll call
 - calls for help at the top, with **Answer** (`^K ACK`), who is on the way, and the nearest teammate and medic
   (roles: Runner, Lead, Medic, Sweep, Driver, kept in the browser)
@@ -205,6 +207,16 @@ gets it only with each line it sends (one at a time, 6 s apart). The page follow
 catches up from the node's last 1024 packets when it opens again; it is admin only, and viewers never see it. A
 **mesh link** that carries channel messages carries the team's lines too (still encrypted), so only link to a mesh
 you'd share the team's airtime with.
+
+## On the radio's web page
+
+From Hoptics-MC 0.3.15 the web page's **Map** has a **Team** layer while the radio is on a team: teammates in their
+status colour, a red ring round anyone who needs help, and the team's markers. Tap one for its status, age and hops.
+
+## Planned
+
+- M9 as a Chasqui command post (create a team, roll call, ask again, ACK help, roles, markers, ^L/^U settings): planned.
+  Needs chasquiPost() true on the M9 and the chasqui_post save file.
 
 ## Radios on older firmware
 

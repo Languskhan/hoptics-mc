@@ -364,7 +364,7 @@ void App::chqRefreshHome(void)
     const bool in = chq->on();
     lv_obj_remove_flag(chqHome, LV_OBJ_FLAG_HIDDEN); // shown either way: out of a team it is the way in
     if (!in) {
-        setText(chqHomeTxt, "Not in a team.\nOpen to join one, or start one.");
+        setText(chqHomeTxt, chq->postCapable() ? "Not in a team.\nOpen to join one, or start one." : "Not in a team.\nOpen to join one.");
         setColor(chqHomeTxt, C_MUTED);
         lv_obj_set_style_border_width(chqHome, T_BORDERS ? 1 : 0, 0);
         lv_obj_set_style_border_color(chqHome, T_GLASS ? edgeColor() : C_LINE, 0);
@@ -1127,7 +1127,8 @@ void App::webChq(std::string &o)
         jsStr(o, k.id);
         o += ",\"l\":";
         jsStr(o, k.label);
-        jsf(o, ",\"k\":%u,\"mine\":%s,\"pos\":[%.5f,%.5f]}", k.kind < MK_N ? k.kind : MK_NOTE, k.mine ? "true" : "false", k.lat, k.lon);
+        jsf(o, ",\"k\":%u,\"age\":%lu,\"mine\":%s,\"pos\":[%.5f,%.5f]}", k.kind < MK_N ? k.kind : MK_NOTE, age(k.ms), k.mine ? "true" : "false",
+            k.lat, k.lon);
     }
     o += "]}";
 }
