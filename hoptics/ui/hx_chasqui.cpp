@@ -56,6 +56,7 @@ void Chasqui::defaults(void)
     nq = CHQ_QUICKS;
     qPendTotal = qPendMask = 0;
     autoAns = false, helpRep = true, helpOn = false;
+    clearLeft = 0, autoWait = 60000;
     helpLine[0] = 0;
     helpTries = nAck = 0;
     posHave = false;
@@ -147,6 +148,9 @@ void Chasqui::begin(void)
         mySt = ST_OK;
     chan = find();
     lastFind = beaconAt = h.ms();
+    // the radio restarted during your call for help: it is still open, so it goes again and answers still show
+    if (mySt == ST_HELP)
+        helpOn = true, helpTries = 1, helpAt = h.ms();
     loadPost();
     ver++;
 }
@@ -346,13 +350,20 @@ void Chasqui::markPut(const char *owner, const char *id, int kind, double la, do
     if (k < 0) {
         if (nm < kMarks)
             k = nm++;
-        else { // full: the oldest goes
+        else { // full: the oldest of whoever has the most gives way, so one busy teammate can't push out everyone
+               // else's. Never your own: the others would keep it with nobody to remove it
             const uint32_t now = h.ms();
             uint32_t old = 0;
-            k = 0;
-            for (int i = 0; i < nm; i++)
-                if (now - mk[i].ms >= old)
-                    old = now - mk[i].ms, k = i;
+            int most = 0;
+            for (int i = 0; i < nm; i++) {
+                int c = 0;
+                for (int j = 0; j < nm; j++)
+                    c += !strcmp(mk[i].owner, mk[j].owner);
+                if (!mk[i].mine && (c > most || (c == most && now - mk[i].ms >= old)))
+                    most = c, old = now - mk[i].ms, k = i;
+            }
+            if (k < 0)
+                return;
         }
     }
     Mark &m = mk[k];
@@ -453,15 +464,9 @@ bool Chasqui::onMessage(int channel, const char *from, const char *text, int8_t 
     case CQ_HELP:
         if (!wasHelp) // a new call; a repeat of one that was answered stays answered
             u->acked = u->going = false, u->by[0] = 0;
-        // the alarm: a new call for help, or the same caller again a minute or more later (a flood of the same
-        // call can't keep waking and sounding the radio)
-        if (!u->help || !u->alarmMs || after(now, u->alarmMs, kAlarmGapMs)) {
-            helpN++;
-            copy(helpFrom, who, sizeof(helpFrom));
-            u->alarmMs = now | 1;
-        }
         u->st = ST_HELP, u->help = true;
-        copy(u->note, m.note, sizeof(u->note));
+        if (!wasHelp || m.note[0]) // a repeat without the words (its radio restarted): what happened stays
+            copy(u->note, m.note, sizeof(u->note));
         logAdd(LG_HELP, who, "NEEDS HELP%s%s%s%s", ll[0] ? " at " : " (no position)", ll, m.note[0] ? ": " : "", m.note);
         break;
     case CQ_ROLL: {
@@ -495,6 +500,7 @@ bool Chasqui::onMessage(int channel, const char *from, const char *text, int8_t 
             roll_.ms = now;
             roll_.answered = done;
             roll_.open = !done;
+            autoWait = 60000 + jitter(20000);
             roll_.count++;
         }
         break;
@@ -595,6 +601,14 @@ bool Chasqui::onMessage(int channel, const char *from, const char *text, int8_t 
     }
     if (!u->help)
         u->acked = u->going = false, u->by[0] = 0;
+    // the alarm: a new call for help, whichever line brings it (the call itself can be lost, and a position or an answer
+    // that says HELP be the first heard), or the same call again a minute or more later (a flood of it can't keep waking
+    // and sounding the radio)
+    else if (!wasHelp || (m.type == CQ_HELP && (!u->alarmMs || after(now, u->alarmMs, kAlarmGapMs)))) {
+        helpN++;
+        copy(helpFrom, who, sizeof(helpFrom));
+        u->alarmMs = now | 1;
+    }
     if (post() && !u->post && (m.type <= CQ_REPORT || m.type == CQ_QUICK))
         greetNew(who);
     sortRunners();
@@ -603,13 +617,15 @@ bool Chasqui::onMessage(int channel, const char *from, const char *text, int8_t 
 }
 
 // ------------------------------------------------------------------ out
-bool Chasqui::canSend(char *err, size_t n)
+bool Chasqui::canSend(char *err, size_t n, bool urgent)
 {
     if (!on())
         return say(err, n, "Join a team first"), false;
     chan = find(); // checked again just before anything goes out
     if (chan < 0)
         return say(err, n, "The team's channel isn't on this radio: leave the team and join again"), false;
+    if (urgent)
+        return true;
     const uint32_t now = h.ms();
     uint32_t wait = 0;
     // the 3 s between Chasqui messages. A command post's tap needn't wait behind a line it sent by itself: NEED HELP
@@ -661,6 +677,8 @@ bool Chasqui::setStatus(int st, char *err, size_t n)
     chq_make_stat(b, sizeof(b), st, "");
     if (!out(b, err, n))
         return false;
+    clearLeft = mySt == ST_HELP ? 2 : clearLeft;
+    clearAt = h.ms(), clearWait = 15000 + jitter(10000);
     mySt = (uint8_t)st;
     helpOn = false, nAck = 0; // OK again (or any status): the call for help is over
     save();
@@ -691,18 +709,23 @@ bool Chasqui::sharePos(char *err, size_t n)
 
 bool Chasqui::help(const char *note, char *err, size_t n)
 {
-    if (!canSend(err, n))
+    // the first call waits for no gap; the same again soon after does
+    if (!canSend(err, n, !helpOn || !helpTries))
         return false;
     double la = 0, lo = 0;
     bool has = h.myPos(la, lo);
     char b[120];
     chq_make_help(b, sizeof(b), has, la, lo, note);
-    if (!out(b, err, n))
-        return false;
+    const bool ok = out(b, err, n), again = helpOn && helpTries;
+    if (!ok && again)
+        return false; // the call that went out still stands, with its answers
     mySt = ST_HELP;
     chq_clean(note ? note : "", helpLine, sizeof(helpLine)); // the note goes again with each repeat
-    helpOn = true, helpAt = h.ms(), helpTries = 1, nAck = 0;
+    helpOn = true, helpAt = h.ms(), helpTries = ok, nAck = 0, clearLeft = 0; // no tries yet: tick() keeps at it
     save();
+    ver++;
+    if (!ok)
+        return say(err, n, "Radio busy: NEED HELP goes as soon as it can"), false;
     logAdd(LG_HELP, "You", "Sent NEED HELP");
     return true;
 }
@@ -763,6 +786,11 @@ bool Chasqui::mark(int kind, double la, double lo, const char *label, char *err,
 {
     if (kind < 0 || kind >= MK_N || !(la >= -90 && la <= 90 && lo >= -180 && lo <= 180))
         return say(err, n, "Bad marker"), false;
+    int byHand = 0;
+    for (int i = 0; i < nm; i++)
+        byHand += mk[i].mine && mk[i].id[0] != 'q'; // (a quick report's pin starts with q)
+    if (byHand >= kMyMarks)
+        return say(err, n, "Remove one of your markers first (16 at most)"), false;
     if (!canSend(err, n))
         return false;
     static const char A[] = "0123456789abcdefghijklmnopqrstuvwxyz";
@@ -772,6 +800,8 @@ bool Chasqui::mark(int kind, double la, double lo, const char *label, char *err,
         h.random(rnd, sizeof(rnd));
         for (int i = 0; i < 3; i++)
             id[i] = A[rnd[i] % 36];
+        if (id[0] == 'q') // the quick reports' own
+            id[0] = 'm';
         bool used = false;
         for (int i = 0; i < nm; i++)
             used |= mk[i].mine && !strcmp(mk[i].id, id);
@@ -791,6 +821,24 @@ bool Chasqui::mark(int kind, double la, double lo, const char *label, char *err,
     logAdd(LG_MARK, "You", "Marker %s%s%s", CHQ_MK[kind], m.note[0] ? " " : "", m.note);
     logMark(me, id);
     return true;
+}
+
+int Chasqui::clearMarks(void)
+{
+    int mine = 0, hid = 0;
+    for (int i = nm - 1; i >= 0; i--) {
+        if (mk[i].mine) {
+            mk[i].going = true, mine++;
+            continue;
+        }
+        const Mark was = mk[i];
+        markDel(was.owner, was.id);
+        hid++;
+    }
+    if (hid)
+        logAdd(LG_MARK, "You", "Hid %d of the team's markers here", hid);
+    ver++;
+    return mine;
 }
 
 const Chasqui::Mark *Chasqui::markFor(const char *owner, const char *id) const
@@ -834,6 +882,13 @@ bool Chasqui::unmark(const char *id, char *err, size_t n)
     return true;
 }
 
+uint32_t Chasqui::jitter(uint32_t most)
+{
+    uint8_t r[2];
+    h.random(r, sizeof(r));
+    return (uint32_t)(((uint64_t)(r[0] << 8 | r[1]) * most) >> 16);
+}
+
 void Chasqui::setBeacon(uint8_t minutes)
 {
     if (minutes != 0 && minutes != kSmart && minutes != 5 && minutes != 10 && minutes != 15)
@@ -869,24 +924,46 @@ void Chasqui::tick(void)
     if (!on() || chan < 0)
         return;
     char e[8];
-    // v2: NEED HELP again every 30 s, three repeats at most, until someone answers it (^K) or you change status
-    if (helpOn && helpRep && mySt == ST_HELP && !nAck && helpTries < 4 && after(now, helpAt, 30000u * (uint32_t)helpTries)) {
+    // v2: NEED HELP again every 30 s, three repeats at most, until someone answers it (^K) or you change status. One
+    // the radio was too busy to send at all is tried every 3 s until it goes, repeats switched on or not
+    if (helpOn && mySt == ST_HELP && !nAck && (!helpTries || (helpRep && helpTries < 4)) &&
+        after(now, helpAt, helpTries ? 30000u * (uint32_t)helpTries : 3000u)) {
         double la = 0, lo = 0;
         const bool has = h.myPos(la, lo);
         char b[120];
         chq_make_help(b, sizeof(b), has, la, lo, helpLine);
-        if (canSend(e, sizeof(e)) && out(b, e, sizeof(e)))
-            helpTries++;
+        if (canSend(e, sizeof(e), true) && out(b, e, sizeof(e))) {
+            if (!helpTries++)
+                helpAt = now, logAdd(LG_HELP, "You", "Sent NEED HELP");
+        } else if (!helpTries)
+            helpAt = now;
         else
             helpAt = now - 30000u * (uint32_t)helpTries + 3000; // too soon or busy: again in 3 s
     }
-    // v2: a roll call answers itself after a minute, if you chose that
-    if (autoAns && roll_.seq && roll_.open && !roll_.answered && after(now, roll_.ms, 60000)) {
+    // after a call for help your new status goes twice more: nobody confirms it, and a lost one leaves you red
+    if (clearLeft && mySt != ST_HELP && after(now, clearAt, clearWait)) {
+        char b[96];
+        chq_make_stat(b, sizeof(b), mySt, "");
+        clearAt = now, clearWait = 3000;
+        if (canSend(e, sizeof(e)) && out(b, e, sizeof(e)))
+            clearLeft--, clearWait = 35000 + jitter(20000);
+    }
+    // v2: a roll call answers itself after a minute, if you chose that (and up to 20 s more, each radio its own: a whole
+    // team answering at the same moment would drown itself out)
+    if (autoAns && roll_.seq && roll_.open && !roll_.answered && after(now, roll_.ms, autoWait)) {
         if (answerRoll(e, sizeof(e)))
             autoN++, ver++;
         else
-            roll_.ms = now - 60000 + 3000;
+            roll_.ms = now - autoWait + 3000;
     }
+    // clearMarks: your own, each as soon as the gap between messages lets it
+    for (int i = 0; i < nm; i++)
+        if (mk[i].going) {
+            const Mark was = mk[i];
+            if (canSend(e, sizeof(e)))
+                unmark(was.id, e, sizeof(e));
+            break;
+        }
     // the beacon: only when switched on; its gap doubled while the channel is busy. A share by hand counts too
     if (!beaconMin)
         return;
@@ -1313,7 +1390,7 @@ void Chasqui::loadPost(void)
             chq_clean(f[5].c_str(), owner, sizeof(owner));
             chq_clean(f[6].c_str(), lab, sizeof(lab));
             if (kind >= 0 && mine >= 0 && chq_id_ok(f[3].c_str()) && chq_parse_ll(f[4].c_str(), &la, &lo) && owner[0] && nm < kMarks)
-                markPut(owner, f[3].c_str(), kind, la, lo, lab, mine == 1);
+                markPut(owner, f[3].c_str(), kind, la, lo, lab, mine == 1), mk[nm - 1].old = true;
         }
     }
     p->dirty = false;

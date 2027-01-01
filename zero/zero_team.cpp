@@ -13,6 +13,7 @@ using namespace page;
 namespace
 {
 constexpr int32_t kHoldMs = 1500;
+constexpr int kAllMarks = 1000; // a menu line: every marker
 constexpr lv_opa_t kBarOpa = LV_OPA_50; // streets show through, the words still read
 } // namespace
 
@@ -121,13 +122,14 @@ void TeamPage::draw()
     case MARK:
         for (int i = 0; i < MK_N; i++)
             add(teamMarkWord(i), "", VIOLET, i);
+        add("All markers", std::to_string(c->markCount()), CYAN, kAllMarks);
         break;
     case LIST:
         for (int i = 0; i < c->runnerCount(); i++) {
             const auto &u = c->runner(i);
             const std::string wh = u.hasPos ? teamWhere(app, u.lat, u.lon) : "no position", role = hx::Chasqui::roleName(u.role);
             add(u.name + (role.empty() ? "" : " (" + role + ")"),
-                std::string(c->stName(u.st)) + "  " + (wh.empty() ? "" : wh + "  ") + teamAge(u.seenMs) + (c->answered(u) ? "  " LV_SYMBOL_OK : ""), ink(teamColor(u.st)), i);
+                std::string(c->stName(u.st)) + "  " + (wh.empty() ? "" : wh + "  ") + teamAge(u.seenMs) + (c->oldPos(u) ? "  (place: " + teamAge(u.posMs) + ")" : "") + (c->answered(u) ? "  " LV_SYMBOL_OK : ""), ink(teamColor(u.st)), i);
         }
         break;
     case WHO:
@@ -148,6 +150,8 @@ void TeamPage::draw()
             add(std::string(teamMarkWord(k.kind)) + (k.label[0] ? ": " + std::string(k.label) : ""),
                 teamWhere(app, k.lat, k.lon) + "  " + (k.mine ? "you" : k.owner), k.kind == MK_HAZ ? AMBER : VIOLET, i);
         }
+        if (c->markCount())
+            add("Clear all markers", "", RED, kAllMarks);
         break;
     case LOG:
         for (int i = 0; i < c->logCount(); i++) {
@@ -165,6 +169,7 @@ void TeamPage::draw()
             add("Quick reports", std::to_string(c->quickCount()), CYAN, 4);
         }
         add("Team log", "", TEXT, 5);
+        add("Markers", std::to_string(c->markCount()), VIOLET, 6);
         break;
     }
     case NAMES:
@@ -234,7 +239,7 @@ void TeamPage::bottom()
         else if (u->help)
             r += "  Enter: go";
         else
-            r += "  " + teamAge(u->seenMs);
+            r += c->oldPos(*u) ? "  " + teamAge(u->posMs) + " ago" : "  " + teamAge(u->seenMs);
         put(line1R, r, u->help ? TEXT : MUTED);
     } else {
         put(line1, std::string("You  ") + c->stName(c->myStatus()), ink(teamColor(c->myStatus())));
@@ -365,6 +370,14 @@ bool TeamPage::key(uint32_t k)
             if (n)
                 at = (at + (k == K_LEFT ? n - 1 : 1)) % n;
             draw();
+        } else if (k == K_ENTER && mode == MARKS && at < n && items[(size_t)at].id == kAllMarks) {
+            if (armedWas != "all")
+                armed = "all", say(true, "Enter again: clear them all. Yours go for the whole team, the others only here", "");
+            else {
+                const int mine = c->clearMarks();
+                say(true, mine ? ("Cleared. Yours are coming off the team's maps: " + std::to_string(mine)).c_str() : "All markers hidden on this Zero", "");
+            }
+            draw();
         } else if (k == K_ENTER) {
             if (at < n)
                 pick(items[(size_t)at].id);
@@ -493,6 +506,8 @@ void TeamPage::pick(int id)
         say(ok, std::string(LV_SYMBOL_OK " Sent: ") + c->quickAt(id).text, err);
         break;
     case MARK:
+        if (id == kAllMarks)
+            return go(MARKS);
         kind = id;
         input.clear();
         title = std::string(teamMarkWord(id)) + ": a label, if you like";
@@ -539,7 +554,7 @@ void TeamPage::pick(int id)
             edited = false;
             return go(QUICKS);
         } else
-            return go(LOG);
+            return go(id == 6 ? MARKS : LOG);
         break;
     case NAMES:
         if (id < CHQ_LABELS) {
@@ -595,9 +610,9 @@ void TeamPage::tick(uint32_t ms)
         char err[96] = "";
         helpNext = ms + 500;
         const bool late = (int32_t)(ms - helpUntil) >= 0; // too old to send: a call for help is about now
-        if (!late && c->help("", err, sizeof(err))) {
+        if (!late && (c->help("", err, sizeof(err)) || c->calling())) { // too busy: the engine keeps trying until it goes
             helpUntil = 0;
-            say(true, LV_SYMBOL_WARNING " NEED HELP sent. Set OK when you're safe.", err);
+            say(true, c->callSent() ? LV_SYMBOL_WARNING " NEED HELP sent. Set OK when you're safe." : LV_SYMBOL_WARNING " NEED HELP goes as soon as the radio can", err);
             draw();
         } else if (late) {
             helpUntil = 0;

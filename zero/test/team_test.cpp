@@ -121,6 +121,19 @@ int main()
         r.pos = true;
         r.sent.clear();
     }
+    { // Clear all markers: from the marker menu, on the second Enter only
+        a.stayAwake(), page.open(), turn(5000);
+        CHECK(c.mark(MK_WATER, 38.7, -121.2, "Spring", err, sizeof(err)));
+        in("Kai", "^M abc HAZ 38.71,-121.21 Tree");
+        turn(5000);
+        page.key('m'), page.key(hx::K_LEFT), page.key(hx::K_ENTER); // the last line: all markers
+        page.key(hx::K_LEFT), page.key(hx::K_ENTER);                 // the last line: clear them
+        CHECK(c.markCount() == 2);
+        page.key(hx::K_ENTER);
+        for (int i = 0; i < 10; i++) turn(1000);
+        CHECK(!c.markCount() && count(r, "^M") == 2);
+        page.close(), r.sent.clear();
+    }
     in("Kai", "^P 38.70120,-121.18050 MOVE");
     in("Tomas", "^H 38.67810,-121.20530 #ff0000 ankle#");
     turn(1100);
@@ -150,7 +163,7 @@ int main()
     CHECK(count(r, "^H") == 1);
     turn(4000);
     CHECK(c.setStatus(ST_OK, err, sizeof(err)));
-    // held while the team's message limit is reached, and the page left at once: it goes all the same
+    // held while the team's message limit is reached: a call for help doesn't wait for it
     turn(61000);
     for (int i = 0; i < 30 && c.setStatus(i % 2 ? ST_OK : ST_MOVE, err, sizeof(err)); i++) turn(3100);
     a.stayAwake(), page.open();
@@ -158,9 +171,9 @@ int main()
     page.helpDown(now);
     for (int i = 0; i < 17; i++) turn(100);
     page.helpUp(), page.close();
-    CHECK(!page.isOpen() && count(r, "^H") == before);
+    CHECK(!page.isOpen() && count(r, "^H") == before + 1);
     for (int i = 0; i < 660; i++) turn(100);
-    CHECK(count(r, "^H") > before && c.myStatus() == ST_HELP); // (the engine says it again while nobody answers)
+    CHECK(count(r, "^H") > before + 1 && c.myStatus() == ST_HELP); // (the engine says it again while nobody answers)
     CHECK(c.setStatus(ST_OK, err, sizeof(err)));
     // the map: what is under a point goes back to the same point
     {
