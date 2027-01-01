@@ -55,6 +55,7 @@ class UITask : public AbstractUITask, public hx::Model
     bool appConnected() const override { return _interfaceManager && hasConnection(); }   // set in begin()
     bool gpsFix(int32_t &lat, int32_t &lon) const override;
     int gpsSatellites(bool &on, bool &fix) const override;
+    bool gpsFound(char *out, size_t n) const override;
     bool gpsCanSleep() const override;
 #ifdef HOPTICS_CITY
     const char *cityName() const override { return citySteady.shown(); }
@@ -199,6 +200,7 @@ class UITask : public AbstractUITask, public hx::Model
     void wifiTick(void);
     bool wifiWasUp = false;
     uint32_t wifiDownSince = 0;
+    uint32_t wifiRetryMs = 60000; // the slow retry: 1 min, longer while the network isn't in range (up to 5)
     // GPS: some boards come with either of two GPS chips that talk at different speeds (T-Deck Plus: u-blox at 38400 or
     // Quectel L76K at 9600). When everything the GPS sends fails its checksum, the next speed is tried and the one that
     // works is kept ("gps_baud")
@@ -244,6 +246,7 @@ class UITask : public AbstractUITask, public hx::Model
     // the microSD card (hoptics/hal/hx_sd): a backup of the settings, channels and contacts for the web page (also
     // saved to /hoptics/backup on the card), and a backup brought back. Both answer as JSON
     void webBackup(std::string &out, bool keys);
+    std::string webGps(bool on);
     void webRestore(const char *data, size_t len, uint8_t parts, std::string &out);
     void cardName(char *out, size_t n, const char *folder, const char *ext) const; // a dated file name on the card
 public:

@@ -364,7 +364,7 @@ void App::chqRefreshHome(void)
     const bool in = chq->on();
     lv_obj_remove_flag(chqHome, LV_OBJ_FLAG_HIDDEN); // shown either way: out of a team it is the way in
     if (!in) {
-        setText(chqHomeTxt, "Not in a team.\nOpen to join one, or start one.");
+        setText(chqHomeTxt, chq->postCapable() ? "Not in a team.\nOpen to join one, or start one." : "Not in a team.\nOpen to join one.");
         setColor(chqHomeTxt, C_MUTED);
         lv_obj_set_style_border_width(chqHome, T_BORDERS ? 1 : 0, 0);
         lv_obj_set_style_border_color(chqHome, T_GLASS ? edgeColor() : C_LINE, 0);
@@ -568,6 +568,8 @@ void App::buildChq(void)
     if (chqLevel >= 2) {
         chqBoxKind = dropdown(bc, "Rally point\nHazard\nWater\nMedical\nCheckpoint\nNote");
         lv_obj_set_width(chqBoxKind, LV_PCT(100));
+        chqBoxWhere = dropdown(bc, "At my position\nAt the cross on the map");
+        lv_obj_set_width(chqBoxWhere, LV_PCT(100));
         chqBoxLabel = lv_textarea_create(bc);
         lv_textarea_set_one_line(chqBoxLabel, true);
         lv_textarea_set_max_length(chqBoxLabel, 24);
@@ -604,6 +606,8 @@ void App::openChq(void)
         closeChat();
     if (rm)
         closeRemote();
+    if (rc)
+        closeReach();
     chqOpen = true;
     chqDrawnVer = chq->version() - 1; // drawn afresh
     chqRender();
@@ -729,7 +733,13 @@ void App::chqRender(void)
             chqWhere(m, u.lat, u.lon, where, sizeof(where));
         else
             snprintf(where, sizeof(where), "no position");
-        label(top, F12, u.hasPos ? C_BLUE : C_DIM, where[0] ? where : "position known");
+        if (chq->oldPos(u)) { // where they were: how long ago, next to the place
+            char pa[16], w[56];
+            chqAge(u.posMs, pa, sizeof(pa));
+            snprintf(w, sizeof(w), "%s, %s ago", where[0] ? where : "position", pa);
+            label(top, F12, C_DIM, w);
+        } else
+            label(top, F12, u.hasPos ? C_BLUE : C_DIM, where[0] ? where : "position known");
         char age[16], hops[24] = "";
         chqAge(u.seenMs, age, sizeof(age));
         if (u.hops >= 0)
@@ -839,10 +849,20 @@ void App::chqAskBox(int kind)
     case CA_MARK: {
         if (chqLevel < 2)
             return;
-        if (!chqFix(m) && !mapFitted)
+        const bool fix = chqFix(m);
+        if (!fix && !mapFitted)
             return toast("No GPS fix: open the Map and centre it where the marker goes");
         title = LV_SYMBOL_PLUS " DROP A MARKER";
-        snprintf(b, sizeof(b), "%s", chqFix(m) ? "At your position." : "No GPS fix: at the centre of the map.");
+        if (!mapFitted)
+            snprintf(b, sizeof(b), "To put it elsewhere, open the Map first and move it there.");
+        else if (!fix)
+            snprintf(b, sizeof(b), "No GPS fix: it goes at the cross on the map.");
+        else { // where the cross is, so nobody has to guess
+            char where[32];
+            chqWhere(m, worldToLat(mapCY, mapZ), mapCX / (256.0 * (double)(1u << mapZ)) * 360.0 - 180.0, where, sizeof(where));
+            snprintf(b, sizeof(b), "The cross on the map is %s of you.", where);
+        }
+        lv_dropdown_set_selected(chqBoxWhere, fix ? 0 : 1);
         yes = LV_SYMBOL_OK " Drop", yc = C_VIOLET;
         lv_textarea_set_text(chqBoxLabel, "");
         lv_dropdown_set_selected(chqBoxKind, MK_NOTE);
@@ -858,6 +878,7 @@ void App::chqAskBox(int kind)
     if (chqBoxKind) {
         lv_obj_set_flag(chqBoxKind, LV_OBJ_FLAG_HIDDEN, kind != CA_MARK);
         lv_obj_set_flag(chqBoxLabel, LV_OBJ_FLAG_HIDDEN, kind != CA_MARK);
+        lv_obj_set_flag(chqBoxWhere, LV_OBJ_FLAG_HIDDEN, kind != CA_MARK);
     }
     // the button's colours follow what it does
     lv_obj_set_style_bg_color(chqBoxYes, yc, 0);
@@ -897,13 +918,13 @@ void App::chqAnswer(bool yes)
             break;
         case CA_MARK: {
             double la, lo;
-            if (!chqHost->myPos(la, lo)) { // no fix: the centre of the map (Web Mercator back to degrees)
+            if (lv_dropdown_get_selected(chqBoxWhere) == 1) { // the cross: the centre of the map
                 if (!mapFitted)
-                    return toast("No GPS fix: open the Map and centre it where the marker goes"), refocus();
-                const double n = 256.0 * (double)(1u << mapZ);
-                lo = mapCX / n * 360.0 - 180.0;
-                la = atan(sinh(M_PI * (1 - 2 * mapCY / n))) * 180.0 / M_PI;
-            }
+                    return toast("Open the Map first and move it to where the marker goes"), refocus();
+                la = worldToLat(mapCY, mapZ);
+                lo = mapCX / (256.0 * (double)(1u << mapZ)) * 360.0 - 180.0;
+            } else if (!chqHost->myPos(la, lo)) // never somewhere else than what was picked
+                return toast("No GPS fix: pick the cross on the map instead"), refocus();
             const uint32_t k = lv_dropdown_get_selected(chqBoxKind);
             chqSay(chq->mark((int)(k < MK_N ? k : MK_NOTE), la, lo, lv_textarea_get_text(chqBoxLabel), err, sizeof(err)),
                    LV_SYMBOL_OK " Marker sent to the team", err);
@@ -1047,13 +1068,32 @@ void App::chqMapDraw(lv_layer_t *layer, int32_t ox, int32_t oy)
         if (!u.hasPos || !mapXY((int32_t)lround(u.lat * 1e6), (int32_t)lround(u.lon * 1e6), x, y))
             continue;
         const lv_color_t c = chqColor(u.st);
+        const bool old = chq->oldPos(u); // hollow, with its age: where they were, not where they are
         if (u.help)
             ring(layer, ox + x, oy + y, 9, 2, C_RED, LV_OPA_80);
         dot(layer, ox + x, oy + y, 6, mapBg(), LV_OPA_COVER);
         dot(layer, ox + x, oy + y, 5, c, LV_OPA_COVER);
-        char nm[18];
-        snprintf(nm, sizeof(nm), "%s", u.name);
-        text(layer, nm, ox + x + 8, oy + y - 6, F10, u.help ? C_RED : C_TEXT, LV_OPA_COVER);
+        if (old)
+            dot(layer, ox + x, oy + y, 3, mapBg(), LV_OPA_COVER);
+        char nm[36], pa[16];
+        snprintf(nm, sizeof(nm), "%.17s", u.name);
+        if (old) {
+            chqAge(u.posMs, pa, sizeof(pa));
+            const size_t k = strlen(nm);
+            snprintf(nm + k, sizeof(nm) - k, " %s", pa);
+        }
+        text(layer, nm, ox + x + 8, oy + y - 6, F10, u.help ? C_RED : old ? C_MUTED : C_TEXT, LV_OPA_COVER);
+    }
+    // the cross: where "Drop a marker" can put one
+    const int32_t cx = ox + lv_obj_get_width(mapObj) / 2, cy = oy + lv_obj_get_height(mapObj) / 2;
+    for (int i = 0; i < 4; i++) { // a dark edge, then the cross itself
+        const int32_t e = i < 2 ? 1 : 0, l = 7 + e;
+        const lv_area_t a = i % 2 ? lv_area_t{cx - e, cy - l, cx + e, cy + l} : lv_area_t{cx - l, cy - e, cx + l, cy + e};
+        lv_draw_rect_dsc_t d;
+        lv_draw_rect_dsc_init(&d);
+        d.bg_color = e ? mapBg() : C_VIOLET;
+        d.bg_opa = LV_OPA_COVER;
+        lv_draw_rect(layer, &d, &a);
     }
 }
 
@@ -1127,14 +1167,16 @@ void App::webChq(std::string &o)
         jsStr(o, k.id);
         o += ",\"l\":";
         jsStr(o, k.label);
-        jsf(o, ",\"k\":%u,\"mine\":%s,\"pos\":[%.5f,%.5f]}", k.kind < MK_N ? k.kind : MK_NOTE, k.mine ? "true" : "false", k.lat, k.lon);
+        jsf(o, ",\"k\":%u,\"age\":%lu,\"old\":%s,\"mine\":%s,\"pos\":[%.5f,%.5f]}", k.kind < MK_N ? k.kind : MK_NOTE, age(k.ms),
+            k.old ? "true" : "false", k.mine ? "true" : "false",
+            k.lat, k.lon);
     }
     o += "]}";
 }
 
 // one of the Team tab's actions, with the screen's own checks. op: hxparse::ChqOp (1 status, 2 help, 3 pos, 4 quick,
 // 5 answer, 6 mark, 7 unmark, 8 beacon, 9 auto, 10 repeat)
-std::string App::webChqDo(uint8_t op, int num, const char *text)
+std::string App::webChqDo(uint8_t op, int num, const char *text, double la, double lo)
 {
     if (!chqLevel || !chq || !chq->on())
         return "{\"error\":\"This radio isn't on a team: join one on its screen (More > Messages > CHASQUI TEAM)\"}";
@@ -1148,9 +1190,8 @@ std::string App::webChqDo(uint8_t op, int num, const char *text)
     case 4: ok = chq->quick(num, err, sizeof(err)), done = "Report sent"; break;
     case 5: ok = chq->answerRoll(err, sizeof(err)), done = "Answered the roll call"; break;
     case 6: {
-        double la, lo;
-        if (!chqHost || !chqHost->myPos(la, lo)) {
-            snprintf(err, sizeof(err), "No GPS fix: drop markers from the radio's map");
+        if (std::isnan(la) && (!chqHost || !chqHost->myPos(la, lo))) { // no place picked on the page's map: here
+            snprintf(err, sizeof(err), "No GPS fix: place it on the map instead");
             break;
         }
         ok = chq->mark(num < MK_N ? num : MK_NOTE, la, lo, text, err, sizeof(err)), done = "Marker sent to the team";

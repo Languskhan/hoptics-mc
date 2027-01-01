@@ -338,6 +338,13 @@ const Feed = {
   },
 };
 
+// a map's full-screen button; null where the browser has no full screen for a page (iPhone)
+function fullBtn(host) {
+  if (!document.fullscreenEnabled) return null;
+  const b = el("button", "btn", "⛶"); b.type = "button"; b.title = "Full screen"; b.setAttribute("aria-label", "Full screen");
+  b.onclick = () => (document.fullscreenElement === host ? document.exitFullscreen() : host.requestFullscreen()).catch(() => {});
+  return b;
+}
 // ------------------------------------------------------------------ the map (OpenStreetMap tiles, canvas on top)
 class SlippyMap {
   constructor(host, o) {
@@ -509,6 +516,31 @@ const UI = {
     if (b) { b.textContent = total; b.classList.toggle("hidden", !total); }
   },
 };
+
+// ---- team pins begin (harness/web/teammap_test.js)
+const CHQ_COL = ["--green", "--cyan", "--amber", "--red", "--muted", "--blue", "--blue", "--blue"], CHQ_MK = ["Rally point", "Hazard", "Water", "Medical", "Checkpoint", "Note"];
+// a stranger's text for the map: one line, no control characters or ones that turn the text around, cut to length
+const pinText = (s, n) => (typeof s === "string" ? [...s.replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]/g, " ")].slice(0, n).join("").trim() : "");
+// the teammates and markers in an answer from /api/chq that have a real position, the ones who need help last (on top)
+function teamPins(d, now) {
+  if (!d || d.on !== true) return [];
+  const at = (p) => (Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1]) && Math.abs(p[0]) <= 90 && Math.abs(p[1]) <= 180 && (p[0] || p[1]) ? { lat: p[0], lon: p[1] } : null);
+  const when = (x) => (Number.isFinite(x) && x >= 0 ? now - x : 0), out = [];
+  for (const m of (Array.isArray(d.marks) ? d.marks : []).slice(0, 64)) {
+    const p = m && at(m.pos); if (!p) continue;
+    const kind = CHQ_MK[Number.isInteger(m.k) ? m.k : 5] || "Note", label = pinText(m.l, 24), by = m.mine === true ? "you" : pinText(m.o, 32);
+    out.push({ pin: "m|" + m.o + "|" + m.id, mark: true, ...p, name: label ? kind + ": " + label : kind, sub: kind, col: "--violet", by, old: m.old === true, seen: when(m.age) });
+  }
+  const run = [];
+  for (const u of (Array.isArray(d.runners) ? d.runners : []).slice(0, 64)) {
+    const p = u && at(u.pos); if (!p) continue;
+    const st = Number.isInteger(u.st) && u.st >= 0 && u.st < CHQ_COL.length ? u.st : -1, help = u.help === true;
+    run.push({ pin: "r|" + u.n, ...p, name: pinText(u.n, 32) || "?", sub: help ? "NEEDS HELP" : (Array.isArray(d.st) && pinText(d.st[st], 16)) || "Teammate", col: CHQ_COL[st] || "--muted", help,
+      note: pinText(u.note, 48), hops: Number.isInteger(u.hops) && u.hops >= 0 ? u.hops : -1, seen: when(u.age), posAt: when(u.page) });
+  }
+  return out.concat(run.sort((a, b) => a.help - b.help));
+}
+// ---- team pins end
 
 // ------------------------------------------------------------------ views
 const V = {};
@@ -732,7 +764,7 @@ V.live = {
 };
 
 V.map = {
-  show: { rep: true, comp: true, room: true, beams: true, labels: true }, sel: null, fitted: false,
+  show: { rep: true, comp: true, room: true, team: true, beams: true, labels: true }, sel: null, fitted: false, pins: [],
   build() {
     const v = $("v-map"), host = el("div");
     v.append(host);
@@ -742,18 +774,41 @@ V.map = {
     fit.append(svgIcon("M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5")); mine.append(svgIcon("M12 2v3m0 14v3M2 12h3m14 0h3M12 8a4 4 0 1 1 0 8 4 4 0 0 1 0-8z"));
     zin.onclick = () => { const [w, h] = this.m.size(); this.m.zoomAt(1, w / 2, h / 2); }; zout.onclick = () => { const [w, h] = this.m.size(); this.m.zoomAt(-1, w / 2, h / 2); };
     fit.onclick = () => this.fit(); mine.onclick = () => { const p = myPos(); if (p) this.m.view(p.lat, p.lon, Math.max(this.m.z, 12)); else toast("This node has no position yet"); };
-    ctl.append(zin, zout, fit, mine);
+    ctl.append(zin, zout, fit, mine); const full = fullBtn(host); if (full) ctl.append(full);
+    this.putBtn = el("button", "btn hidden"); this.putBtn.append(svgIcon("M12 3l9 9-9 9-9-9z")); this.putBtn.title = "Place a team marker"; this.putBtn.onclick = () => this.put ? this.endPut() : this.startPut(5, ""); ctl.append(this.putBtn); // only while on a team
     const lay = el("details", "layers"), sum = el("summary", "", "Layers");
     lay.open = innerWidth > 720; lay.append(sum);
-    for (const [k, n, c] of [["rep", "Repeaters", "--green"], ["comp", "Companions", "--blue"], ["room", "Rooms and sensors", "--violet"], ["beams", "Live beams", "--cyan"], ["labels", "Names", "--muted"]]) {
+    for (const [k, n, c] of [["rep", "Repeaters", "--green"], ["comp", "Companions", "--blue"], ["room", "Rooms and sensors", "--violet"], ["team", "Team", "--amber"], ["beams", "Live beams", "--cyan"], ["labels", "Names", "--muted"]]) {
       const l = el("label"), cb = el("input"); cb.type = "checkbox"; cb.checked = this.show[k];
-      cb.onchange = () => { this.show[k] = cb.checked; this.m.render(); };
+      cb.onchange = () => { this.show[k] = cb.checked; if (k === "team") { if (cb.checked) V.team.load(); this.setTeam(V.team.d); } this.m.render(); };
       const i = el("i"); i.style.background = css(c); l.append(cb, i, n); lay.append(l);
+      if (k === "team") { this.teamRow = l; l.classList.add("hidden"); } // only while this radio is on a team
     }
     this.stats = el("div", "mapstats");
     this.cardEl = el("div", "mapcard hidden");
     host.append(ctl, lay, this.stats, this.cardEl);
+    V.team.watch();
   },
+  // the Chasqui team's answer: nothing is drawn off a team or with the layer off. An open teammate or marker follows it
+  setTeam(d) {
+    const off = !(d && d.on === true);
+    this.teamRow.classList.toggle("hidden", off); this.putBtn.classList.toggle("hidden", off); if (off && this.put) this.endPut();
+    this.pins = this.show.team ? teamPins(d, nowS()) : [];
+    if (this.sel && this.sel.pin) { this.sel = this.pins.find((p) => p.pin === this.sel.pin) || null; if (this.sel) this.fillPin(); else this.cardEl.classList.add("hidden"); }
+    if (UI.view === "map") this.m.render();
+  },
+  // a new team marker: click the map for its place (again to move it), then Send
+  startPut(kind, label) {
+    const c = this.cardEl, k = el("select"), l = el("input"), row = el("div"), send = el("button", "btn sm primary", "Send to the team"), no = el("button", "btn sm", "Cancel");
+    CHQ_MK.forEach((t, i) => { const o = el("option", "", t); o.value = String(i); k.append(o); }); k.value = String(kind);
+    l.maxLength = 24; l.placeholder = "Label (optional)"; l.autocomplete = "off"; l.value = label; k.style.width = l.style.width = "100%"; l.style.margin = "6px 0 8px"; row.style.cssText = "display:flex;gap:6px";
+    const p = this.put = { lat: null, lon: null, at: el("div", "muted") };
+    send.onclick = async () => { if (p.lat !== null && await V.team.act("mark", { n: Number(k.value), s: l.value, la: p.lat, lo: p.lon }) && this.put === p) this.endPut(); };
+    no.onclick = () => this.endPut();
+    row.append(send, no); c.replaceChildren(el("h4", "", "New marker"), p.at, k, l, row); c.classList.add("hidden");
+    this.sel = null; this.putBtn.style.color = css("--amber"); this.m.render(); toast("Click the map where the marker goes");
+  },
+  endPut() { this.put = this.sel = null; this.putBtn.style.color = ""; this.cardEl.classList.add("hidden"); this.m.render(); },
   nodesShown() {
     return [...S.nodes.values()].filter((n) => n.lat !== undefined && n.lat !== null && (n.lat || n.lon) &&
       (n.type === 2 ? this.show.rep : n.type === 1 || !n.type ? this.show.comp : this.show.room));
@@ -826,15 +881,47 @@ V.map = {
       g.globalAlpha = 1; g.shadowColor = g.fillStyle; g.shadowBlur = 14; g.beginPath(); g.arc(x, y, 7, 0, 7); g.fill(); g.shadowBlur = 0;
       g.strokeStyle = "#fff"; g.lineWidth = 2; g.stroke();
     }
+    // the Chasqui team, on top: markers as diamonds, teammates in their status colour, a red ring round who needs help
+    for (const p of this.pins) {
+      const [x, y] = m.xy(p.lat, p.lon); if (x < -20 || y < -20 || x > w + 20 || y > h + 20) continue;
+      const red = css("--red");
+      g.globalAlpha = !p.mark && now - p.posAt > 900 && !p.help ? 0.55 : 1; // an old position
+      g.fillStyle = css(p.col); g.strokeStyle = css("--bg"); g.lineWidth = 2; g.beginPath();
+      if (p.mark) { g.moveTo(x, y - 8); g.lineTo(x + 8, y); g.lineTo(x, y + 8); g.lineTo(x - 8, y); g.closePath(); } else g.arc(x, y, 7, 0, 7);
+      g.fill(); g.stroke();
+      if (p.help) { g.strokeStyle = red; g.lineWidth = 3; g.beginPath(); g.arc(x, y, 12, 0, 7); g.stroke(); }
+      if (this.sel === p) { g.strokeStyle = css("--text"); g.lineWidth = 2; g.beginPath(); g.arc(x, y, p.help ? 16 : 12, 0, 7); g.stroke(); }
+      if (!p.help && !label) continue;
+      const t2 = p.help ? p.name + " NEEDS HELP" : p.name, tw = g.measureText(t2).width, bx = x + (p.help ? 15 : 11);
+      g.fillStyle = p.help ? red : css("--bar"); g.beginPath(); g.roundRect ? g.roundRect(bx, y - 9, tw + 10, 18, 6) : g.rect(bx, y - 9, tw + 10, 18); g.fill();
+      g.fillStyle = p.help ? css("--bg") : css("--text"); g.fillText(t2, bx + 5, y + 0.5);
+    }
+    g.globalAlpha = 1;
+    if (this.put && this.put.lat !== null) { // the new marker, not sent yet
+      const [x, y] = m.xy(this.put.lat, this.put.lon);
+      g.fillStyle = css("--amber"); g.strokeStyle = css("--text"); g.lineWidth = 2; g.beginPath(); g.moveTo(x, y - 9); g.lineTo(x + 9, y); g.lineTo(x, y + 9); g.lineTo(x - 9, y); g.closePath(); g.fill(); g.stroke();
+    }
     if (this.sel) this.place();
     if (UI.view === "map" && (S.beams.length || mp) && !m.anim) m.anim = requestAnimationFrame(() => { m.anim = 0; m.overlay(); });
   },
   click(x, y) {
+    if (this.put) {
+      const at = this.m.ll(x, y), p = this.put;
+      p.lat = Number(at.lat.toFixed(5)); p.lon = Number(((((at.lon + 180) % 360 + 360) % 360) - 180).toFixed(5)); // (the map goes on past the date line)
+      p.at.textContent = p.lat.toFixed(5) + ", " + p.lon.toFixed(5);
+      this.sel = p; this.cardEl.classList.remove("hidden"); this.m.render(); return;
+    }
     let best = null, bd = 400;
     for (const n of this.nodesShown()) { const [nx, ny] = this.m.xy(n.lat, n.lon), d = (nx - x) ** 2 + (ny - y) ** 2; if (d < bd) { bd = d; best = n; } }
+    for (const p of this.pins) { const [nx, ny] = this.m.xy(p.lat, p.lon), d = (nx - x) ** 2 + (ny - y) ** 2; if (d <= bd) { bd = d; best = p; } } // drawn on top, so they win
     this.sel = best;
     if (!best) { this.cardEl.classList.add("hidden"); this.m.render(); return; }
     const c = this.cardEl; c.replaceChildren(); c.classList.remove("hidden");
+    if (best.pin) {
+      const x = el("button", "btn sm", "Close"); x.onclick = () => { this.sel = null; c.classList.add("hidden"); this.m.render(); };
+      this.pinEl = { h: el("h4"), s: el("div", "muted"), kv: el("div", "kv") };
+      c.append(this.pinEl.h, this.pinEl.s, this.pinEl.kv, x); this.fillPin(); this.m.render(); return;
+    }
     const hd = el("div", "who"); hd.append(avatar(best.key, best.name)); const tt = el("div"); tt.append(el("h4", "", best.name || best.key.toUpperCase()), el("div", "muted", (NT[best.type] || "Node") + (best.unverified ? " · unverified (internet only)" : ""))); hd.append(tt);
     const kv = el("div", "kv"), add = (k, v) => kv.append(el("span", "", k), el("span", "", v));
     add("Heard", best.last ? ago(best.last) + " ago" : "-"); if (best.hops !== undefined && best.hops !== null) add("Route", best.hops < 0 ? "flood" : best.hops === 0 ? "direct" : best.hops + " hops");
@@ -844,6 +931,16 @@ V.map = {
     const los = el("button", "btn sm primary", "Line of sight"); los.onclick = () => { V.los.preset = { b: best.key }; UI.go("los"); };
     const close = el("button", "btn sm", "Close"); close.onclick = () => { this.sel = null; c.classList.add("hidden"); this.m.render(); };
     bt.append(los, close); c.append(hd, kv, bt); this.place();
+  },
+  fillPin() { // a teammate's or a marker's card: all text, never HTML
+    const p = this.sel, e = this.pinEl, me = myPos(), age = (t) => { const a = ago(t); return t && a !== "now" ? a + " ago" : a; };
+    e.h.textContent = p.name; e.s.textContent = p.mark ? "Team marker" : p.sub; e.s.style.color = p.help ? css("--red") : "";
+    e.kv.replaceChildren();
+    const add = (k, v) => e.kv.append(el("span", "", k), el("span", "", v));
+    if (p.mark) { add("Kind", p.sub); add("Placed by", p.by || "?"); add("Age", p.old ? "from before the restart" : age(p.seen)); }
+    else { add("Heard", age(p.seen)); add("Position", age(p.posAt)); add("Hops", p.hops < 0 ? "-" : p.hops === 0 ? "direct" : String(p.hops)); if (p.note) add("Note", p.note); }
+    if (me) { add("Distance", km(distKm(me, p))); add("Bearing", Math.round(bearing(me, p)) + "° " + compass(bearing(me, p))); }
+    this.place();
   },
   place() {
     const [x, y] = this.m.xy(this.sel.lat, this.sel.lon), [w, h] = this.m.size(), c = this.cardEl;
@@ -1025,6 +1122,12 @@ V.los = {
     mc.append(mh);
     this.m = new SlippyMap(mh, { z: 10, onDraw: (g, m) => this.drawMap(g, m), onClick: (x, y) => this.mapClick(x, y) });
     mh.style.minHeight = "0";
+    const ctl = el("div", "mapctl"), both = () => [this.pt(this.a), this.pt(this.b)].filter(Boolean), full = fullBtn(mh);
+    for (const [t, n, f] of [["+", "Zoom in", () => { const [w, h] = this.m.size(); this.m.zoomAt(1, w / 2, h / 2); }], ["−", "Zoom out", () => { const [w, h] = this.m.size(); this.m.zoomAt(-1, w / 2, h / 2); }], ["Fit", "Fit both points", () => this.m.fit(both(), 15)]]) {
+      const b = el("button", "btn", t); b.type = "button"; b.title = n; b.setAttribute("aria-label", n); if (t === "Fit") b.style.fontSize = "13px"; b.onclick = f; ctl.append(b);
+    }
+    if (full) ctl.append(full);
+    mh.append(ctl);
     const pc = card("Terrain profile", "", el("span", "dim", "earth curvature included (k = 4/3)"));
     this.prof = el("div", "chart"); this.pcv = el("canvas"); this.ptip = el("div", "tip"); this.ptip.style.opacity = 0; this.prof.append(this.pcv, this.ptip); pc.append(this.prof);
     const lg = el("div", "legend");
@@ -1572,6 +1675,15 @@ V.device = {
   build() {
     const v = $("v-device"), grid = el("div", "grid");
     const id = card("This node", "c4"); this.id = id.appendChild(el("div", "kvlist"));
+    // a bare Heltec's GNSS connector: the attached module's switch (off until it is turned on here)
+    this.gps = id.appendChild(el("div")); this.gps.style.marginTop = "10px"; this.gps.hidden = true;
+    this.gpsBtn = el("button", "btn sm"); this.gpsMsg = el("p", "dim"); this.gpsMsg.style.margin = "6px 0 0"; this.gps.append(this.gpsBtn, this.gpsMsg);
+    this.gpsBtn.onclick = async () => {
+      if (DEMO) { toast("Not in the demo"); return; }
+      const on = !(me().gps || {}).on;
+      this.gpsBtn.disabled = true; const a = await API.settings({ gps: on }); this.gpsBtn.disabled = false;
+      toast(a.ok ? "GPS module turned " + (on ? "on" : "off") : a.error); Poll.tick();
+    };
     const radio = card("Radio", "c4"); this.radio = radio.appendChild(el("div", "kvlist"));
     const sys = card("System", "c4"); this.sys = sys.appendChild(el("div"));
     const bat = card("Battery, 24 h", "c6"); this.bat = new Chart(bat.appendChild(el("div")), { height: 190, type: "area", unit: " V", yFmt: (v) => v.toFixed(2) });
@@ -1784,6 +1896,11 @@ V.device = {
       ["Position", myPos() ? myPos().lat.toFixed(4) + ", " + myPos().lon.toFixed(4) + (n.posSrc ? " (" + n.posSrc + ")" : "") : "not set"],
       ["Place", typeof n.cityInfo === "string" ? n.cityInfo : ""],
       ["GPS", n.gps ? (n.gps.on ? (n.gps.fix ? "fix, " : "searching, ") + n.gps.sats + " satellites" : "off") : "none"], ["Wi-Fi", n.rssi ? n.rssi + " dBm" : ""]]);
+    this.gps.hidden = !n.gps || n.gps.module === undefined;
+    if (!this.gps.hidden) {
+      this.gpsBtn.style.display = n.gps.module ? "" : "none"; this.gpsBtn.textContent = n.gps.on ? "Turn the GPS module off" : "Turn the GPS module on";
+      this.gpsMsg.textContent = n.gps.module ? "It uses noticeably more battery while it is on." : "No GPS module was found when the node started. Attach it to the GNSS connector with the power off, then start the node.";
+    }
     kv(this.radio, [["Frequency", r.freq ? r.freq.toFixed(3) + " MHz" : ""], ["Bandwidth", r.bw ? r.bw + " kHz" : ""], ["Spreading factor", r.sf ? "SF" + r.sf : ""], ["Coding rate", r.cr ? "4/" + r.cr : ""], ["Transmit power", r.tx ? r.tx + " dBm" : ""],
       ["Heard", (st.rx || 0) + " (" + (st.flood || 0) + " flood, " + (st.direct || 0) + " direct)"], ["Sent", String(st.tx || 0)], ["Duplicates dropped", String(st.dups || 0)], ["Last signal", st.lastRssi ? st.lastRssi + " dBm / " + st.lastSnr + " dB" : "-"]]);
     this.sys.replaceChildren();
@@ -1987,9 +2104,8 @@ V.reach = {
   render() {},
 };
 // ------------------------------------------------------------------ Team: Chasqui, as on the radio's team page
-const CHQ_COL = ["--green", "--cyan", "--amber", "--red", "--muted", "--blue", "--blue", "--blue"], CHQ_MK = ["Rally point", "Hazard", "Water", "Medical", "Checkpoint", "Note"];
 V.team = {
-  d: null, timer: 0, busy: false,
+  d: null, timer: 0, busy: false, skip: 0,
   build() {
     const v = $("v-team"), grid = el("div", "grid");
     this.off = card("Chasqui", "c12"); this.offTxt = this.off.appendChild(el("p", "muted"));
@@ -2018,18 +2134,28 @@ V.team = {
     this.mKind = el("select"); CHQ_MK.forEach((t, i) => { const o = el("option", "", t); o.value = String(i); this.mKind.append(o); });
     this.mLabel = el("input"); this.mLabel.maxLength = 24; this.mLabel.placeholder = "Label (optional)"; this.mLabel.autocomplete = "off";
     const mb = el("button", "btn", "Drop at my position"); mb.onclick = () => this.act("mark", { n: Number(this.mKind.value), s: this.mLabel.value });
-    mr.append(this.mKind, this.mLabel, mb);
+    const mm = el("button", "btn", "Place on the map"); mm.onclick = () => { UI.go("map"); V.map.startPut(Number(this.mKind.value), this.mLabel.value); };
+    mr.append(this.mKind, this.mLabel, mb, mm);
     grid.append(this.off, this.you, this.rollC, this.qc, this.set, this.mates, this.marks); v.append(grid);
-    this.timer = setInterval(() => { if (UI.view === "team") this.load(); }, 3000);
+    this.watch();
+  },
+  // the poll the Chasqui tab and the map share: it asks only while one of them is open. The map asks a radio that isn't
+  // on a team only now and then, and one that can't be on a team just once
+  watch() {
     this.load();
+    if (!this.timer) this.timer = setInterval(() => {
+      if (document.hidden) return;
+      if (UI.view === "team") this.load();
+      else if (UI.view === "map" && V.map.show.team && ((this.d && this.d.on) || (!(this.d && !this.d.level) && ++this.skip % 10 === 0))) this.load();
+    }, 3000);
   },
   async act(op, extra) {
     if (this.busy) return; this.busy = true;
     const r = await API.chqDo(op, extra).catch(() => ({ ok: false, error: "No answer from the node" }));
-    this.busy = false; toast(r.ok ? r.msg : r.error); this.load();
+    this.busy = false; toast(r.ok ? r.msg : r.error); this.load(); return r.ok;
   },
-  async load() { const d = await API.chq().catch(() => null); if (d && typeof d === "object") { this.d = d; this.draw(); } },
-  render() { if (this.d) this.draw(); },
+  async load() { const d = await API.chq().catch(() => null); if (d && typeof d === "object") { this.d = d; this.render(); if (UI.built.has("map")) V.map.setTeam(d); } },
+  render() { if (this.d && UI.view === "team") this.draw(); },
   draw() {
     const d = this.d, on = !!d.on, me = Array.isArray(d.pos) ? { lat: d.pos[0], lon: d.pos[1] } : null;
     this.off.hidden = on; for (const c of [this.you, this.rollC, this.qc, this.set, this.mates, this.marks]) c.hidden = !on;
@@ -2057,7 +2183,7 @@ V.team = {
     for (const u of R) {
       const r = el("div", "chqrow" + (u.help ? " help" : "")), dot = el("i"); dot.style.background = css(CHQ_COL[u.st] || "--muted");
       r.append(dot, el("b", "", u.n || "?"), el("span", "", st(u.st) + (u.ans ? " ✓" : "")), el("span", "muted", ago(nowS() - (u.age || 0)) + (u.hops >= 0 ? " · " + u.hops + " hop" + (u.hops === 1 ? "" : "s") : "")),
-        el("span", "muted", where(u.pos)), el("span", "muted", u.note || ""));
+        el("span", "muted", where(u.pos) + (u.pos && u.page >= 900 ? ", " + ago(nowS() - u.page) : "")), el("span", "muted", u.note || ""));
       this.list.append(r);
     }
     this.mlist.replaceChildren();

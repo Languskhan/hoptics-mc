@@ -45,7 +45,7 @@ struct Line {
     }
 };
 
-enum Cmd : uint8_t { NONE, HELP, STATUS, SSID, PASS, WEB_ON, WEB_OFF, NEWPIN, TZ, FEED_ON, FEED_OFF, FEED_SERVER, FEED_REGION, UNKNOWN };
+enum Cmd : uint8_t { NONE, HELP, STATUS, SSID, PASS, WEB_ON, WEB_OFF, NEWPIN, TZ, FEED_ON, FEED_OFF, FEED_SERVER, FEED_REGION, GPS, UNKNOWN };
 
 // which command a line is, and where its text starts (SSID, PASS: everything after the one space, spaces included).
 // NONE: not ours (no "hx" in front), to be ignored without an answer. UNKNOWN: ours, but no such command
@@ -64,7 +64,7 @@ inline Cmd parse(const char *line, const char *&arg)
     } all[] = {{"help", HELP, false},     {"status", STATUS, false},   {"ssid", SSID, true},      {"pass", PASS, true},
                {"web on", WEB_ON, false}, {"web off", WEB_OFF, false}, {"newpin", NEWPIN, false}, {"tz", TZ, true},
                {"feed on", FEED_ON, false}, {"feed off", FEED_OFF, false}, {"feed server", FEED_SERVER, true},
-               {"feed region", FEED_REGION, true},
+               {"feed region", FEED_REGION, true}, {"gps", GPS, false},
                {"", HELP, false}};
     for (const auto &c : all) {
         const size_t n = strlen(c.word);

@@ -43,7 +43,9 @@ build by channel (Stable, Beta, Testing) and checks each file before it installs
   one advert and a plain answer, see who hears you and which links are one-way, and trace a route step by step. On the
   web page's Reach tab (every board), and on the screen under More → Reach (T-Deck Plus, ThinkNode M9, Heltec V4 kits).
   It uses the server you set for the live feed, which steps aside while a lookup runs; with none set it shows only what
-  this radio heard. Nothing is sent or asked until you open it.
+  this radio heard. Nothing is sent or asked until you open it. On the web page, **Map** puts streets under a packet's
+  route or under who hears you, and ⛶ fills the screen. Map is off at first: once on, your browser fetches the streets from
+  OpenStreetMap, which then sees the area you look at.
 - **Web page** (optional, off by default): over Wi-Fi the radio serves a dashboard to phones and computers on the
   same network, signed in with a 6-digit PIN shown on the radio. Live traffic, a street map with live routes,
   channel messages, charts (traffic, signal, packet types, hops, busiest repeaters, noise, battery, memory), a
@@ -149,6 +151,11 @@ kits. Use it with the MeshCore apps over Bluetooth as usual; the web page is ext
   feed on; until the list is read, nothing is shown. Channel messages the radio didn't hear then come into its chats and the page's Messages (not the
   MeshCore app), marked as via internet, and a channel message you send says how many observers heard it. Receive only; it uses more memory and
   power, so it is off until you turn it on.
+- **A GPS module on the GNSS connector** (the SH1.25-8Pin one; Heltec's L76K board is the one this is made for, and others
+  that send standard NMEA text should work): attach it with the power off, start the node, then use "Turn the GPS module on" on the
+  page's Device tab. It is looked for at start only, its speed is found by itself, and it stays off until you turn it on.
+  `hx gps` over USB says whether it was found, is on and has a fix (not where it is). While on,
+  a receiver such as the L76K draws about 29 mA.
 - **A firmware update sent from the web page** waits two minutes for the button: the LED blinks fast (and the screen
   asks); click twice to install, hold to turn it down. Two clicks do nothing else on these boards, so an update can't be
   installed by a press meant for something else. A kit's firmware is refused on a bare board, and the other way round.

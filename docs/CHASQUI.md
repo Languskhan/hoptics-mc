@@ -87,7 +87,7 @@ can change them. Names of 8 letters or fewer per word fit best on the buttons. N
    under More > Messages > CHASQUI TEAM > **Repeat NEED HELP**).
 5. When you're safe, tap **OK**. That clears it for everyone.
 
-From Hoptics Zero 0.16.16: the call never waits for the gap between messages, and if the radio is too busy to take it, it keeps trying
+From 0.3.18 (Hoptics Zero 0.16.16): the call never waits for the gap between messages, and if the radio is too busy to take it, it keeps trying
 until it goes. A radio that restarts during your call carries on with it. **OK** goes twice more by itself, so a lost one
 doesn't leave you red on someone's screen.
 
@@ -120,11 +120,13 @@ at most once a minute, and every 15 minutes when you stay put), or every 5, 10 o
 
 - The team page's **MARKERS** list shows each marker's kind, label, distance and direction, and who placed it.
 - **Drop a marker**: pick the kind (rally point, hazard, water, medical, checkpoint, note), add a label if you
-  like, and tap **Drop**. It goes at your position, or at the centre of the map without a GPS fix.
+  like, and tap **Drop**. It goes at your position, or at the cross on the map: move the Map first so the cross is where
+  you want it, then pick **At the cross on the map**.
 - Remove one of **your own** markers with its **X**. You can have 16 at once.
 - When the list is full (32), the oldest marker of whoever placed the most goes, never one of yours.
 - On the **Map** tab, teammates show as dots in their status colour (green OK, cyan moving, amber rally, red help,
-  grey out) and markers as violet tags.
+  grey out) and markers as violet tags. A hollow dot with an age is an old position (15 minutes or more): where they
+  were, not where they are.
 
 ## What goes on air, and when
 
@@ -192,7 +194,7 @@ v2 shows it to them as "Rosa is on the way".
 
 Signed in to the radio's web page (More > Connect > Web page), the **Team** tab shows the same team page: your
 status buttons, Share position, NEED HELP (it asks first) and who answered it, the roll call with **Answer**, the
-quick reports, your teammates with their distance and direction, the markers (drop one at your position, remove your
+quick reports, your teammates with their distance and direction, the markers (drop one at your position or pick its place on the map, remove your
 own), and the beacon, Auto-answer and Repeat NEED HELP settings. Joining, leaving and the team code stay on the
 radio's screen: the code never goes to the page.
 
@@ -204,6 +206,8 @@ The observer and repeater dashboard (`http://<node>/hoptics`, dashboard 0.6.8 an
 the node a command post. These boards have no team screen, so the team is made or joined on the page: **Create**
 gives a code for the radios, or **Join** takes a code from a radio or the console. Then:
 
+- runners and markers on the **Live map** tab too, from dashboard 0.7.6: tap one for its status, age and hops, or untick
+  **Team** to hide them
 - runners on a map and in a table: status (with the team's names for it), last heard, position, signal and roll call
 - calls for help at the top, with **Answer** (`^K ACK`), who is on the way, and the nearest teammate and medic
   (roles: Runner, Lead, Medic, Sweep, Driver, kept in the browser)
@@ -218,6 +222,20 @@ gets it only with each line it sends (one at a time, 6 s apart). The page follow
 catches up from the node's last 1024 packets when it opens again; it is admin only, and viewers never see it. A
 **mesh link** that carries channel messages carries the team's lines too (still encrypted), so only link to a mesh
 you'd share the team's airtime with.
+
+## On the radio's web page
+
+From Hoptics-MC 0.3.15 the web page's **Map** has a **Team** layer while the radio is on a team: teammates in their
+status colour, a red ring round anyone who needs help, and the team's markers. Tap one for its status, age and hops.
+From 0.3.17 its diamond button places a marker: tap the map, pick the kind and a label, then send it.
+
+A radio keeps the markers it placed across a restart (from 0.3.17), so it can still remove them from everyone's map.
+Teammates' markers aren't kept: only a command post on the Cardputer Zero keeps those.
+
+## Planned
+
+- M9 as a Chasqui command post (create a team, roll call, ask again, ACK help, roles, markers, ^L/^U settings): planned.
+  Needs chasquiPost() true on the M9 and the chasqui_post save file.
 
 ## Radios on older firmware
 

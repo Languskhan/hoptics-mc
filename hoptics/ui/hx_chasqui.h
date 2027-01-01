@@ -42,7 +42,7 @@ class ChasquiHost
     virtual void random(uint8_t *out, size_t n) = 0;               // the hardware RNG
     // ---- a command post (Hoptics Zero). A device that can't be one leaves these as they are and pays nothing for it
     virtual bool postCapable() { return false; }
-    virtual bool savePost(const std::string &data) { (void)data; return false; } // its own file: roles, markers, who was greeted
+    virtual bool savePost(const std::string &data) { (void)data; return false; } // its own file: roles, markers, who was greeted; a runner's, only the markers it placed
     virtual bool loadPost(std::string &data) { (void)data; return false; }
     virtual void dayLog(const char *who, const char *text) { (void)who, (void)text; } // the ops log's day file
 };

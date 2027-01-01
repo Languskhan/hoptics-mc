@@ -135,7 +135,7 @@ class App : public Ui
     void webSite(std::string &out);  // the site check's latest report, for the web page
     std::string webSiteRun(void);    // the web page asks for a site check
     void webChq(std::string &out);   // Chasqui for the web page's Team tab (never the team code)
-    std::string webChqDo(uint8_t op, int num, const char *text); // one of its actions (hxparse::ChqOp)
+    std::string webChqDo(uint8_t op, int num, const char *text, double la, double lo); // one of its actions (hxparse::ChqOp)
     std::string webSend(uint8_t channel, const char *text); // a channel message from the web page: JSON answer
     std::string webJoin(const char *name);                  // join a #channel from the web page: JSON answer
     // the node's name, radio and path hash size from the web page (nullptr / -1: unchanged), all or nothing
@@ -325,7 +325,7 @@ class App : public Ui
     lv_obj_t *chqOut = nullptr, *chqIn = nullptr, *chqName = nullptr, *chqCode = nullptr, *chqTeamLbl = nullptr, *chqCodeLbl = nullptr,
              *chqBeacon = nullptr, *chqPostSw = nullptr; // chqPostSw: only on a node that can be a command post
     lv_obj_t *chqBox = nullptr, *chqBoxTitle = nullptr, *chqBoxText = nullptr, *chqBoxYes = nullptr, *chqBoxNo = nullptr,
-             *chqBoxKind = nullptr, *chqBoxLabel = nullptr;
+             *chqBoxKind = nullptr, *chqBoxLabel = nullptr, *chqBoxWhere = nullptr;
     // v2: quick reports, who answered your call for help, the two choices kept with the team
     lv_obj_t *chqQuickCard = nullptr, *chqQuickBtn[CHQ_QUICKS] = {}, *chqAckCard = nullptr, *chqAckTxt = nullptr, *chqAutoSw = nullptr,
              *chqRepSw = nullptr;
@@ -373,6 +373,8 @@ class App : public Ui
     int rcSentAt = 0;
     bool rcDirty = false;
     Reach *rc = nullptr;
+    ConvKey rcChat;          // the conversation Reach was opened from ("Where it went"): Back returns to it
+    bool rcFromChat = false;
     lv_obj_t *rcOv = nullptr, *rcTitle = nullptr, *rcTabs = nullptr, *rcBody = nullptr;
     void buildReach(void);
     void openReach(const RcSent *s = nullptr);
@@ -574,6 +576,7 @@ class App : public Ui
     void mapTap(lv_point_t pt);
     void refreshMapStrip(void);
     bool mapXY(int32_t lat, int32_t lon, int32_t &x, int32_t &y) const;
+    bool flightPlace(struct MapFlight &f) const; // a packet line's stops on the screen, kept per view
     void goBack(void);
     void wake(void);
     // wallpaper (a boot picture, dimmed toward the theme's background, in PSRAM) and the lock screen

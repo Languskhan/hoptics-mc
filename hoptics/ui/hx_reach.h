@@ -15,7 +15,7 @@ namespace hxr
 constexpr int MAX_HOPS = 40, MAX_REPORTS = 32, MAX_PATH = 16, MAX_LINKS = 24, MAX_AT = 3;
 
 struct Place {
-    char name[24] = "";
+    char name[32] = ""; // a MeshCore name is up to 31 bytes
     float lat = 0, lon = 0;
     bool placed = false;
 };

@@ -43,6 +43,9 @@ jobs:
           node harness/web/manage_test.js
           node harness/web/scene_test.js
           node m7/harness/chq_page_test.js
+          node m7/harness/team_map_test.js
+          node m7/harness/team_send_test.js
+          node harness/web/teammap_test.js
           node harness/web/region_test.js
           node harness/web/upload_test.js
           for f in hoptics/web/*.js; do node --check "$f"; done
