@@ -136,6 +136,7 @@ struct Settings {
     int8_t tx = 0;
     int8_t hash = -1; // -1: not given
     int8_t feed = -1; // -1: not given, 0 off, 1 on
+    int8_t gps = -1;  // the same, for the attached GPS module; only ever on its own
 };
 bool settingsBody(const char *p, const char *end, Settings &out);
 // POST /api/reach: {"k":"<lookup>","a":"<its hash, key, codes or name>","d":<days 0-7>} (d may be left out). Only the
@@ -150,5 +151,6 @@ bool advertBody(const char *p, const char *end, bool &flood);
 // status, help, pos, quick, answer, mark, unmark, beacon, auto, repeat (CHQ_*); n a whole number 0-15; s text of up
 // to n bytes. False: not that shape, an unknown op, n out of range or not whole, s too long, a key given twice
 enum ChqOp : uint8_t { CHQ_NONE, CHQ_STATUS, CHQ_HELP, CHQ_POS, CHQ_QUICK, CHQ_ANSWER, CHQ_MARK, CHQ_UNMARK, CHQ_BEACON, CHQ_AUTO, CHQ_REPEAT };
-bool chqBody(const char *p, const char *end, uint8_t &op, int &num, char *text, size_t n);
+// la, lo: where a "mark" goes, both or neither (NAN: at this radio's own position), never with another action
+bool chqBody(const char *p, const char *end, uint8_t &op, int &num, char *text, size_t n, double &la, double &lo);
 } // namespace hxparse

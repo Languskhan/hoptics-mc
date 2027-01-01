@@ -1,6 +1,7 @@
 // libFuzzer: the web server's text helpers (hoptics/net/hx_parse) on random input, under ASan/UBSan. Everything here
 // reads what a browser or a backup file sends. Run: bash harness/fuzz/run.sh [seconds]
 #include "hx_parse.h"
+#include <cmath>
 #include "hx_reachpath.h"
 #include "hx_text.h"
 #include "hx_litecmd.h"
@@ -59,8 +60,9 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
                 __builtin_trap();
         }
         { // the Team tab's actions: what it takes is always in range and terminated
-            uint8_t op; int num; char ct[64];
-            if (hxparse::chqBody(p, end, op, num, ct, sizeof(ct)) && (op == hxparse::CHQ_NONE || op > hxparse::CHQ_REPEAT || num < 0 || num > 15 ||
+            uint8_t op; int num; char ct[64]; double la, lo;
+            if (hxparse::chqBody(p, end, op, num, ct, sizeof(ct), la, lo) && (std::isnan(la) != std::isnan(lo) || la < -90 || la > 90 || lo < -180 || lo > 180 || (!std::isnan(la) && op != hxparse::CHQ_MARK) ||
+                 op == hxparse::CHQ_NONE || op > hxparse::CHQ_REPEAT || num < 0 || num > 15 ||
                                                                        strnlen(ct, sizeof(ct)) >= sizeof(ct)))
                 __builtin_trap();
         }
@@ -78,7 +80,9 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
             for (const char *c = st.region; *c; c++) // into JSON as it is
                 if (!((*c >= 'A' && *c <= 'Z') || (*c >= '0' && *c <= '9') || *c == ','))
                     __builtin_trap();
-            if (st.hash > 2 || (!st.hasName && !st.hasRadio && !st.hasServer && !st.hasRegion && st.hash < 0 && st.feed < 0))
+            if (st.hash > 2 || (!st.hasName && !st.hasRadio && !st.hasServer && !st.hasRegion && st.hash < 0 && st.feed < 0 && st.gps < 0))
+                __builtin_trap();
+            if (st.gps > 1 || (st.gps >= 0 && (st.hasName || st.hasRadio || st.hasServer || st.hasRegion || st.hash >= 0 || st.feed >= 0)))
                 __builtin_trap();
         }
         hxparse::sendBody(p, end, ch, room, key, small, sizeof(small), tooLong);

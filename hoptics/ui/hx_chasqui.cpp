@@ -780,6 +780,8 @@ bool Chasqui::mark(int kind, double la, double lo, const char *label, char *err,
     char me[32];
     chq_clean(h.myName(), me, sizeof(me));
     markPut(me, id, kind, m.lat, m.lon, m.note, true);
+    if (!p) // (a command post saves on its tick)
+        savePost();
     logAdd(LG_MARK, "You", "Marker %s%s%s", CHQ_MK[kind], m.note[0] ? " " : "", m.note);
     return true;
 }
@@ -801,6 +803,8 @@ bool Chasqui::unmark(const char *id, char *err, size_t n)
     char owner[32];
     copy(owner, mk[k].owner, sizeof(owner));
     markDel(owner, id);
+    if (!p)
+        savePost();
     logAdd(LG_MARK, "You", "Removed a marker");
     return true;
 }
@@ -1195,27 +1199,30 @@ void Chasqui::postTick(uint32_t now)
         p->autoSent = p->lastAuto = true, p->autoAt = now;
 }
 
+// A runner's file has the same form, with only the markers it placed itself: without it, a restart left them on every
+// other map with nobody able to remove them.
 // "p1 <fingerprint> <on><own> <roll call>" and then a line each: R role name, G name (greeted), M a marker. Only for
 // the team it was written for; anything malformed is left out
 void Chasqui::savePost(void)
 {
-    if (!p)
-        return;
-    p->dirty = false, p->saveAt = h.ms();
+    if (p)
+        p->dirty = false, p->saveAt = h.ms();
     if (!on()) {
         h.savePost("");
         return;
     }
     static char b[160]; // as in save(): called from the same deep UI-event stack
-    snprintf(b, sizeof(b), "p1\t%02x%02x%02x%02x\t%d%d\t%u\n", print_[0], print_[1], print_[2], print_[3], p->on, p->own, p->seq);
+    snprintf(b, sizeof(b), "p1\t%02x%02x%02x%02x\t%d%d\t%u\n", print_[0], print_[1], print_[2], print_[3], p && p->on, p && p->own, p ? (unsigned)p->seq : 0u);
     std::string o = b;
-    for (int i = 0; i < p->nroles; i++) {
+    for (int i = 0; p && i < p->nroles; i++) {
         snprintf(b, sizeof(b), "R\t%u\t%s\n", p->roles[i].role, p->roles[i].name);
         o += b;
     }
-    for (int i = 0; i < p->ngreet; i++)
+    for (int i = 0; p && i < p->ngreet; i++)
         o += std::string("G\t") + p->greet[i] + "\n";
     for (int i = 0; i < nm; i++) {
+        if (!p && !mk[i].mine)
+            continue;
         snprintf(b, sizeof(b), "M\t%u\t%d\t%s\t%.5f,%.5f\t%s\t%s\n", mk[i].kind, mk[i].mine, mk[i].id, mk[i].lat, mk[i].lon,
                  mk[i].owner, mk[i].label);
         o += b;
@@ -1226,7 +1233,7 @@ void Chasqui::savePost(void)
 void Chasqui::loadPost(void)
 {
     std::string d;
-    if (!p || !h.loadPost(d) || d.size() > 16384)
+    if (!h.loadPost(d) || d.size() > 16384)
         return;
     char fp[12];
     snprintf(fp, sizeof(fp), "%02x%02x%02x%02x", print_[0], print_[1], print_[2], print_[3]);
@@ -1255,16 +1262,18 @@ void Chasqui::loadPost(void)
             if (k != 4 || f[0] != "p1" || f[1] != fp || f[2].size() != 2 || f[3].empty() || f[3].size() > 3 ||
                 f[3].find_first_not_of("0123456789") != std::string::npos)
                 return;
+            head = true;
+            if (!p)
+                continue;
             p->on = f[2][0] == '1', p->own = f[2][1] == '1';
             p->seq = (uint16_t)atoi(f[3].c_str());
-            head = true;
-        } else if (f[0] == "R" && k == 3) {
+        } else if (p && f[0] == "R" && k == 3) {
             const int role = digit(f[1], RL_N - 1);
             if (role > 0 && !f[2].empty() && p->nroles < kRunners) {
                 chq_clean(f[2].c_str(), p->roles[p->nroles].name, sizeof(p->roles[0].name));
                 p->roles[p->nroles++].role = (uint8_t)role;
             }
-        } else if (f[0] == "G" && k == 2) {
+        } else if (p && f[0] == "G" && k == 2) {
             if (!f[1].empty() && p->ngreet < kRunners)
                 chq_clean(f[1].c_str(), p->greet[p->ngreet++], sizeof(p->greet[0]));
         } else if (f[0] == "M" && k == 7) {
@@ -1273,11 +1282,12 @@ void Chasqui::loadPost(void)
             char owner[32], lab[25];
             chq_clean(f[5].c_str(), owner, sizeof(owner));
             chq_clean(f[6].c_str(), lab, sizeof(lab));
-            if (kind >= 0 && mine >= 0 && chq_id_ok(f[3].c_str()) && chq_parse_ll(f[4].c_str(), &la, &lo) && owner[0] && nm < kMarks)
+            if (kind >= 0 && mine >= (p ? 0 : 1) && chq_id_ok(f[3].c_str()) && chq_parse_ll(f[4].c_str(), &la, &lo) && owner[0] && nm < kMarks)
                 markPut(owner, f[3].c_str(), kind, la, lo, lab, mine == 1);
         }
     }
-    p->dirty = false;
+    if (p)
+        p->dirty = false;
 }
 
 void Chasqui::distBearing(double la1, double lo1, double la2, double lo2, double &km, int &deg)

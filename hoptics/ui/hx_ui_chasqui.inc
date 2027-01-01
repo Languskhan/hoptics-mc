@@ -1161,7 +1161,7 @@ void App::webChq(std::string &o)
 
 // one of the Team tab's actions, with the screen's own checks. op: hxparse::ChqOp (1 status, 2 help, 3 pos, 4 quick,
 // 5 answer, 6 mark, 7 unmark, 8 beacon, 9 auto, 10 repeat)
-std::string App::webChqDo(uint8_t op, int num, const char *text)
+std::string App::webChqDo(uint8_t op, int num, const char *text, double la, double lo)
 {
     if (!chqLevel || !chq || !chq->on())
         return "{\"error\":\"This radio isn't on a team: join one on its screen (More > Messages > CHASQUI TEAM)\"}";
@@ -1175,9 +1175,8 @@ std::string App::webChqDo(uint8_t op, int num, const char *text)
     case 4: ok = chq->quick(num, err, sizeof(err)), done = "Report sent"; break;
     case 5: ok = chq->answerRoll(err, sizeof(err)), done = "Answered the roll call"; break;
     case 6: {
-        double la, lo;
-        if (!chqHost || !chqHost->myPos(la, lo)) {
-            snprintf(err, sizeof(err), "No GPS fix: drop markers from the radio's map");
+        if (std::isnan(la) && (!chqHost || !chqHost->myPos(la, lo))) { // no place picked on the page's map: here
+            snprintf(err, sizeof(err), "No GPS fix: place it on the map instead");
             break;
         }
         ok = chq->mark(num < MK_N ? num : MK_NOTE, la, lo, text, err, sizeof(err)), done = "Marker sent to the team";

@@ -170,6 +170,13 @@ class Model
     virtual bool appConnected() const = 0; // a phone or computer app is connected
     virtual bool gpsFix(int32_t &lat, int32_t &lon) const = 0;
     virtual int gpsSatellites(bool &on, bool &fix) const { (void)on, (void)fix; return -1; } // -1: no GPS on this board
+    // was a GPS found at start; out gets the reader's own counters (bytes, good and bad sentences...), never a position
+    virtual bool gpsFound(char *out, size_t n) const
+    {
+        if (n)
+            out[0] = 0;
+        return false;
+    }
     virtual bool radioUp() const { return true; } // false: a radio on a cable or the network isn't connected now
     virtual bool gpsCanSleep() const { return false; } // the GPS's power can be cut between fixes (ui pref "gps_sleep")
     // the city locator (boards with a GPS and a card): the place the GPS fix is inside, steadied ("" outside every

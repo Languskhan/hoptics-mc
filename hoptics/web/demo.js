@@ -151,7 +151,7 @@
           runners: [{ n: "Mara", st: 1, help: false, age: 40, hops: 1, ans: true, note: "", pos: [mePos.lat + 0.012, mePos.lon + 0.009] },
             { n: "Tomas", st: 0, help: false, age: 120, hops: 2, ans: false, note: "Need water", pos: [mePos.lat - 0.008, mePos.lon - 0.015] },
             { n: "Ridge Base", st: 0, help: false, age: 15, hops: 1, ans: false, note: "command post up", pos: [mePos.lat - 0.002, mePos.lon + 0.004] }],
-          marks: [{ o: "Ridge Base", id: "a1z", l: "Spring by the oak", k: 2, mine: false, pos: [mePos.lat - 0.004, mePos.lon + 0.002] }] }));
+          marks: [{ o: "Ridge Base", id: "a1z", l: "Spring by the oak", k: 2, mine: false, pos: [mePos.lat - 0.004, mePos.lon + 0.002] }].concat(T.marks || []) }));
       },
       async chqDo(op, x) {
         const T = this.team; if (!T) return { ok: false, error: "Not ready" };
@@ -161,6 +161,8 @@
         if (op === "beacon") { T.beacon = [0, 1, 5, 10, 15][x.n] || 0; return { ok: true, msg: T.beacon ? "Beacon on" : "Beacon off" }; }
         if (op === "auto") { T.auto = !!x.n; return { ok: true, msg: "Saved" }; }
         if (op === "repeat") { T.repeat = !!x.n; return { ok: true, msg: "Saved" }; }
+        if (op === "mark") { (T.marks = T.marks || []).push({ o: "you", id: "d" + String(T.marks.length).padStart(2, "0"), l: x.s, k: x.n, mine: true, pos: x.la === undefined ? [mePos.lat, mePos.lon] : [x.la, x.lo] }); return { ok: true, msg: "Marker sent to the team" }; }
+        if (op === "unmark") { T.marks = (T.marks || []).filter((m) => m.id !== x.s); return { ok: true, msg: "Marker removed" }; }
         return { ok: true, msg: "Sent (demo)" };
       },
       async remoteState() { return { on: false }; },

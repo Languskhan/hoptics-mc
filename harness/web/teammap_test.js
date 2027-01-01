@@ -46,11 +46,12 @@ class El {
 }
 const host = new El("section"), drawn = [], rings = [];
 const g = new Proxy({ measureText: (t) => ({ width: t.length * 6 }), fillText: (t, x) => { ok(Number.isFinite(x), "drawn at a real place"); drawn.push(t); }, arc(x, y, r) { this.r = r; }, stroke() { rings.push([this.strokeStyle, this.r]); }, r: 0 }, { get: (o, k) => (k in o ? o[k] : () => {}), set: (o, k, v) => { o[k] = v; return true; } });
+const sentDo = []; let doOk = true;
 let chq = null, asked = 0, tick = null, built = null;
 const UI = { view: "map", built: new Set(["map"]) }, S = { snap: {}, beams: [], nodes: new Map() }, doc = { hidden: false };
 class SlippyMap { constructor(h, o) { this.o = o; this.z = 12; built = this; } size() { return [800, 600]; } xy(la, lo) { return [400 + (lo - P[1]) * 1e4, 300 - (la - P[0]) * 1e4]; } render() { drawn.length = rings.length = 0; this.o.onDraw(g, this, 800, 600); } view() {} fit() {} overlay() {} }
 const V = new Function("$", "el", "css", "svgIcon", "SlippyMap", "UI", "S", "API", "document", "innerWidth", "nowS", "myPos", "ago", "clamp", "km", "distKm", "bearing", "compass", "performance", "avatar", "NT", "NT_COLOR", "ptColor", "beamPoints", "toast", "setInterval", "requestAnimationFrame", "card", "seg", "fullBtn",
-  "const V = {};" + pure + mapSrc + teamSrc + "return V;")(() => host, (t, c, x) => new El(t, c, x), (v) => v, () => new El("svg"), SlippyMap, UI, S, { chq: async () => { asked++; return chq; } }, doc, 1000, () => 1000, () => null, (t) => 1000 - t + "s", (v, a, b) => Math.max(a, Math.min(b, v)),
+  "const V = {};" + pure + mapSrc + teamSrc + "return V;")(() => host, (t, c, x) => new El(t, c, x), (v) => v, () => new El("svg"), SlippyMap, UI, S, { chq: async () => { asked++; return chq; }, chqDo: async (op, x) => { sentDo.push([op, x]); return doOk ? { ok: true, msg: "Sent" } : { ok: false, error: "Too soon" }; } }, doc, 1000, () => 1000, () => null, (t) => 1000 - t + "s", (v, a, b) => Math.max(a, Math.min(b, v)),
   String, () => 0, () => 0, () => "N", { now: () => 0 }, () => new El("i"), {}, {}, () => "", () => [], () => {}, (f, ms) => { ok(ms === 3000, "the Chasqui poll's own pace"); ok(!tick, "one timer only"); tick = f; return 1; }, () => 0, () => new El("div"), () => new El("div"), () => new El("button"));
 const settle = () => new Promise((r) => setImmediate(r));
 (async () => {
@@ -74,7 +75,22 @@ const settle = () => new Promise((r) => setImmediate(r));
   V.map.click(400, 400); ok(V.map.cardEl.textContent.includes("Hazard") && V.map.cardEl.textContent.includes("Placed by|" + evil), "a marker's card");
   V.map.show.team = false; V.map.setTeam(chq); ok(!drawn.length && !V.map.sel, "layer off: nothing drawn");
   asked = 0; tick(); await settle(); ok(asked === 0, "layer off: not asked"); V.map.show.team = true;
-  chq = { on: false, level: 0 }; await V.team.load(); ok(!drawn.length && V.map.teamRow.classList.contains("hidden"), "left the team: gone from the map");
+  // ---- a new marker where the map is clicked
+  const put = V.map.putBtn, card = V.map.cardEl, shut = () => card.classList.contains("hidden");
+  V.map.setTeam(chq); ok(!put.classList.contains("hidden"), "on a team: markers can be placed");
+  put.onclick(); ok(V.map.put && shut(), "waits for a click on the map");
+  const [, at, kind, label, row] = card.kids, [send, no] = row.kids;
+  await send.onclick(); ok(!sentDo.length, "nothing is sent before a place is picked");
+  built.ll = () => ({ lat: 38.612345678, lon: -121.312345678 }); V.map.click(400, 300);
+  ok(!shut() && at.textContent === "38.61235, -121.31235" && V.map.sel === V.map.put, "the place that was clicked, not the teammate there: " + at.textContent);
+  built.ll = () => ({ lat: -12.5, lon: 190.25 }); V.map.click(10, 10); ok(at.textContent === "-12.50000, -169.75000", "a second click moves it; past the date line it wraps: " + at.textContent);
+  kind.value = "2"; label.value = evil; doOk = false; await send.onclick();
+  ok(sentDo.length === 1 && V.map.put && !shut() && label.value === evil, "refused by the radio: the card stays, with what was typed");
+  doOk = true; await V.team.load(); ok(V.map.put && !shut(), "the poll doesn't close it");
+  await send.onclick(); ok(JSON.stringify(sentDo[1]) === JSON.stringify(["mark", { n: 2, s: evil, la: -12.5, lo: -169.75 }]) && !V.map.put && shut(), "sent, and the card closes: " + JSON.stringify(sentDo[1]));
+  V.map.startPut(3, "Camp"); ok(card.kids[2].value === "3" && card.kids[3].value === "Camp", "from the Team tab: its kind and label"); card.kids[4].kids[1].onclick(); ok(!V.map.put && shut() && sentDo.length === 2, "Cancel sends nothing");
+  V.map.startPut(5, "");
+  chq = { on: false, level: 0 }; await V.team.load(); ok(!V.map.put && put.classList.contains("hidden"), "off the team: no placing"); ok(!drawn.length && V.map.teamRow.classList.contains("hidden"), "left the team: gone from the map");
   asked = 0; for (let i = 0; i < 40; i++) tick(); await settle(); ok(asked === 0, "a board that can't be on a team isn't asked again");
   ok(!/innerHTML|outerHTML|insertAdjacentHTML|document\.write/.test(pure + mapSrc + teamSrc), "no HTML is built from anything here");
   console.log("teammap_test: " + n + " checks passed");
