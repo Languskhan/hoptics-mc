@@ -1,5 +1,6 @@
 // hoptics/hal/hx_nmea.h: what real receivers send gets through whole, and nothing malformed does.
 #include "hx_nmea.h"
+#include "hx_gpsspeed.h"
 #include <stdio.h>
 #include <string>
 
@@ -105,6 +106,27 @@ int main()
         check(good, "the next line is read");
         check(g.feed('\r') == hxnmea::Gate::More && g.feed('\n') == hxnmea::Gate::More, "empty lines are nothing");
     }
+    { // the speed: a ThinkNode M9 (115200) sends a bad stretch while it starts, then reads fine
+        HxGpsSpeed g(115200);
+        check(!g.judge(0, 500) && !g.judge(6, 246) && !g.judge(0, 500) && g.cur == 115200, "one bad stretch changes nothing");
+        check(!g.judge(0, 20) && !g.judge(0, 0) && g.cur == 115200, "a quiet GPS changes nothing");
+    }
+    for (uint32_t board : {9600u, 38400u, 115200u}) // whatever the GPS talks at is found, from any speed, and kept
+        for (uint32_t gps : {9600u, 38400u, 115200u, 57600u, 19200u}) {
+            HxGpsSpeed g(board);
+            int n = 0;
+            for (; n < 20 && !(g.cur == gps && !g.searching && n); n++)
+                g.judge(g.cur == gps ? 6 : 0, g.cur < gps ? 21 : 600); // too low a speed: only a few bytes
+            if (board >= gps)
+                check(g.cur == gps && n < 10, "the GPS's speed is found");
+            g = HxGpsSpeed(board);
+            g.judge(0, 600), g.judge(0, 600); // a false alarm
+            check(g.searching && g.cur != board, "two bad stretches start a search");
+            for (n = 0; n < 20 && g.searching; n++)
+                g.judge(g.cur == gps ? 6 : 0, g.cur < gps ? 21 : 600);
+            check(g.cur == gps && n < 8, "a search ends at the GPS's speed");
+            check(!g.judge(0, 600) && !g.judge(6, 246) && g.cur == gps, "and stays there");
+        }
     printf("nmea_test: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 }

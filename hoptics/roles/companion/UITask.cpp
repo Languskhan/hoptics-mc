@@ -170,7 +170,7 @@ void UITask::begin(DisplayDriver *display, SensorManager *s, NodePrefs *p, Multi
         newWebPin();
     hxweb::setPin(webPin);
     if (nvsOpen && nvs.getInt("gps_baud", 0) > 0 && sensors && sensors->getLocationProvider()) {
-        gpsBaud = (uint32_t)nvs.getInt("gps_baud", 0); // the speed found to work last time
+        gpsBaud = gpsSpeed.cur = (uint32_t)nvs.getInt("gps_baud", 0); // the speed found to work last time
         Serial1.updateBaudRate(gpsBaud);
         gpsFresh = true;
     }
@@ -1359,10 +1359,8 @@ bool UITask::setSetting(const char *k, int32_t v)
         if (!sensors || !sensors->isGPSDetected() || !sensors->setSettingValue("gps", v ? "1" : "0"))
             return false;
         prefs->gps_enabled = v ? 1 : 0;
-        if (v && gpsBaud) { // turning it on opened the port at the build's speed: back to the one that was found
-            Serial1.updateBaudRate(gpsBaud);
-            gpsFresh = true;
-        }
+        if (v)
+            gpsOpened();
     } else if (!strcmp(k, "gps_int")) {
         char b[12];
         snprintf(b, sizeof(b), "%ld", (long)std::max<int32_t>(1, v));
@@ -1850,6 +1848,14 @@ bool UITask::gpsCanSleep() const
 #endif
 }
 
+// turning the GPS on opened its port at the build's speed: back to the one that was found
+void UITask::gpsOpened(void)
+{
+    if (gpsBaud)
+        Serial1.updateBaudRate(gpsBaud);
+    gpsFresh = true;
+}
+
 // "gps_sleep" minutes (0: always on): the GPS wakes, gets a fix (or gives up after 3 minutes), keeps it 30 s, then
 // sleeps that long. The last position and the clock stay as they were. Only while the GPS setting is on.
 void UITask::gpsSchedule(LocationProvider *lp, uint32_t ms)
@@ -1861,7 +1867,7 @@ void UITask::gpsSchedule(LocationProvider *lp, uint32_t ms)
             gpsAsleep = false;
             if (prefs->gps_enabled) {
                 sensors->setSettingValue("gps", "1");
-                gpsFresh = true;
+                gpsOpened();
             }
         }
         return;
@@ -1871,7 +1877,7 @@ void UITask::gpsSchedule(LocationProvider *lp, uint32_t ms)
             gpsAsleep = false;
             gpsSince = ms, gpsFixAt = 0;
             sensors->setSettingValue("gps", "1");
-            gpsFresh = true;
+            gpsOpened();
             hxlog::line("gps waking");
         }
         return;
@@ -1913,26 +1919,17 @@ void UITask::gpsTick(void)
         gpsFresh = false;
         return;
     }
-    if (dOk >= 3) { // it understands the GPS: keep this speed
-        if (gpsBaud && nvsOpen && nvs.getInt("gps_baud", 0) != (int)gpsBaud) {
-            nvs.putInt("gps_baud", (int)gpsBaud);
-            hxlog::line("gps understood at %u baud, kept", (unsigned)gpsBaud);
-        }
-        return;
+    const uint32_t next = gpsSpeed.judge(dOk, dBytes);
+    if (next) {
+        if (gpsSpeed.tries <= 5) // (once round the list is enough for the log)
+            hxlog::line("gps garbled, trying %u baud", (unsigned)next);
+        gpsBaud = next;
+        Serial1.updateBaudRate(next);
+        gpsFresh = true;
+    } else if (dOk >= 3 && gpsBaud && nvsOpen && nvs.getInt("gps_baud", 0) != (int)gpsBaud) { // understood: keep this speed
+        nvs.putInt("gps_baud", (int)gpsBaud);
+        hxlog::line("gps understood at %u baud, kept", (unsigned)gpsBaud);
     }
-    if (dOk > 0)
-        return; // a sentence or two can come through by chance: undecided
-    if (dBytes < 300)
-        return; // quiet, or too little to judge (a GPS sends several sentences a second, fix or not)
-    static const uint32_t speeds[] = {9600, 38400, 115200, 57600, 19200}; // an L76K's default depends on its own firmware
-    const uint8_t count = sizeof(speeds) / sizeof(speeds[0]);
-    uint32_t next = speeds[gpsBaudTry++ % count];
-    if (next == gpsBaud)
-        next = speeds[gpsBaudTry++ % count];
-    hxlog::line("gps garbled, trying %u baud", (unsigned)next);
-    gpsBaud = next;
-    Serial1.updateBaudRate(next);
-    gpsFresh = true;
 }
 
 // ------------------------------------------------------------------ live feed
