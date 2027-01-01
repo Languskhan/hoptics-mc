@@ -768,6 +768,8 @@ int UITask::batteryPercent() const
     uint16_t mv = getBattMilliVolts();
     if (mv < 2500)
         return -1;
+    if (mv > hxbatt::USB_MV)
+        return 101;
     // single-cell Li-ion, rough curve: 3.30 V empty, 4.15 V full
     int pct = (int)((mv - 3300) * 100L / (4150 - 3300));
     return pct < 0 ? 0 : (pct > 100 ? 100 : pct);

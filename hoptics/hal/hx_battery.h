@@ -20,10 +20,12 @@ enum class Act : uint8_t { None, Warn, Shutdown };
 constexpr uint16_t NO_CELL_MV = 2600;
 // above a full cell: being charged, or fed from USB
 constexpr uint16_t CHARGING_MV = 4350;
+// more than a cell reads on any board: the T-Deck's pin has the USB supply on it (4.7 V and up) while it is plugged in
+constexpr uint16_t USB_MV = 4500;
 // what a cell reads at the end of a charge, and how far a board's own reading may be from it before it can't be the
 // board's measuring that is off: that cell isn't full, or isn't there
 constexpr uint16_t FULL_MV = 4180;
-constexpr float MAX_OFF = .12f;
+constexpr float MAX_OFF = .12f, MAX_HIGH = .08f; // (reading high: less, as 4.7 V is the T-Deck's USB supply)
 
 // The battery is full and the board reads mv with the multiplier mult: the multiplier that makes it read full. 0: too far
 // from the board's own one (normal) to be believed
@@ -32,7 +34,7 @@ inline float calibrated(float normal, float mult, uint16_t mv)
     if (!(normal > 0) || !(mult > 0) || mv <= NO_CELL_MV)
         return 0;
     const float m = mult * FULL_MV / mv, k = m / normal;
-    return k >= 1 - MAX_OFF && k <= 1 + MAX_OFF ? m : 0;
+    return k >= 1 - MAX_HIGH && k <= 1 + MAX_OFF ? m : 0;
 }
 
 struct Watch {
