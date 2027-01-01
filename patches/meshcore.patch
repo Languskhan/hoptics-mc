@@ -527,6 +527,47 @@ index 9690bc6..359d8d1 100644
    -D LORA_TX_POWER=10 ;If it is configured as 10 here, the final output will be 22 dbm.
    -D MAX_LORA_TX_POWER=22 ; Max SX1262 output
    -D SX126X_REGISTER_PATCH=1       ; Patch register 0x8B5 for improved RX
+diff --git a/variants/lilygo_tdeck/TDeckBoard.h b/variants/lilygo_tdeck/TDeckBoard.h
+index e284436..a85a5bb 100644
+--- a/variants/lilygo_tdeck/TDeckBoard.h
++++ b/variants/lilygo_tdeck/TDeckBoard.h
+@@ -6,9 +6,10 @@
+ 
+ #define PIN_VBAT_READ 4
+ #define BATTERY_SAMPLES 8
+-#define ADC_MULTIPLIER (2.0f * 3.3f * 1000)
++#define ADC_MULTIPLIER 2.11f  // Hoptics: two equal resistors, and this board reads about 5% low (Meshtastic uses the same)
+ 
+ class TDeckBoard : public ESP32Board {
++  float adc_mult = ADC_MULTIPLIER;
+ public:
+   void begin();
+ 
+@@ -28,16 +29,21 @@ public:
+ 
+       uint32_t raw = 0;
+       for (int i = 0; i < BATTERY_SAMPLES; i++) {
+-        raw += analogRead(PIN_VBAT_READ);
++        raw += analogReadMilliVolts(PIN_VBAT_READ);
+       }
+ 
+-      raw = raw / BATTERY_SAMPLES;
+-      return (ADC_MULTIPLIER * raw) / 4096;
++      return adc_mult * raw / BATTERY_SAMPLES;
+     #else
+       return 0;
+     #endif
+   }
+ 
++  bool setAdcMultiplier(float multiplier) override {
++    adc_mult = multiplier == 0.0f ? ADC_MULTIPLIER : multiplier;
++    return true;
++  }
++  float getAdcMultiplier() const override { return adc_mult; }
++
+   const char* getManufacturerName() const{
+     return "LilyGo T-Deck";
+   }
 diff --git a/variants/lilygo_tdeck/target.cpp b/variants/lilygo_tdeck/target.cpp
 index 74026a2..aad05c9 100644
 --- a/variants/lilygo_tdeck/target.cpp
@@ -605,6 +646,28 @@ index bf55863..f23f919 100644
  
    // power on screen
    pinMode(VEXT_ENABLE, OUTPUT);
+diff --git a/variants/thinknode_m9/ThinkNodeM9Board.h b/variants/thinknode_m9/ThinkNodeM9Board.h
+index d5f68e0..4a49596 100644
+--- a/variants/thinknode_m9/ThinkNodeM9Board.h
++++ b/variants/thinknode_m9/ThinkNodeM9Board.h
+@@ -4,10 +4,17 @@
+ #include <helpers/ESP32Board.h>
+ 
+ class ThinkNodeM9Board : public ESP32Board {
++  float adc_mult = 2.0f;  // Hoptics: what ESP32Board reads with
+ 
+ public:
+   void begin();
+   void powerOff() override;
++  uint16_t getBattMilliVolts() override { return ESP32Board::getBattMilliVolts() * adc_mult / 2; }
++  bool setAdcMultiplier(float multiplier) override {
++    adc_mult = multiplier == 0.0f ? 2.0f : multiplier;
++    return true;
++  }
++  float getAdcMultiplier() const override { return adc_mult; }
+   const char* getManufacturerName() const override;
+   uint32_t getIRQGpio() override;
+ };
 diff --git a/variants/thinknode_m9/target.cpp b/variants/thinknode_m9/target.cpp
 index aa1cc5b..6e87e0d 100644
 --- a/variants/thinknode_m9/target.cpp

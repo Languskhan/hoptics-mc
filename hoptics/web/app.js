@@ -1684,6 +1684,16 @@ V.device = {
       this.gpsBtn.disabled = true; const a = await API.settings({ gps: on }); this.gpsBtn.disabled = false;
       toast(a.ok ? "GPS module turned " + (on ? "on" : "off") : a.error); Poll.tick();
     };
+    // a battery that reads wrong: calibrated on a full cell
+    this.batt = id.appendChild(el("div")); this.batt.style.marginTop = "10px"; this.batt.hidden = true;
+    const calibrate = (full) => async (e) => {
+      if (DEMO) { toast("Not in the demo"); return; }
+      const b = e.currentTarget; b.disabled = true; const a = await API.settings({ battFull: full }); b.disabled = false;
+      toast(a.ok ? (full ? "Battery reading set to full" : "Back to the board's own reading") : a.error); Poll.tick();
+    };
+    const fullBtn = el("button", "btn sm", "The battery is full now"); fullBtn.onclick = calibrate(true);
+    this.battUndo = el("button", "btn sm", "Undo"); this.battUndo.style.marginLeft = "8px"; this.battUndo.onclick = calibrate(false);
+    this.battMsg = el("p", "dim"); this.battMsg.style.margin = "6px 0 0"; this.batt.append(fullBtn, this.battUndo, this.battMsg);
     const radio = card("Radio", "c4"); this.radio = radio.appendChild(el("div", "kvlist"));
     const sys = card("System", "c4"); this.sys = sys.appendChild(el("div"));
     const bat = card("Battery, 24 h", "c6"); this.bat = new Chart(bat.appendChild(el("div")), { height: 190, type: "area", unit: " V", yFmt: (v) => v.toFixed(2) });
@@ -1896,6 +1906,9 @@ V.device = {
       ["Position", myPos() ? myPos().lat.toFixed(4) + ", " + myPos().lon.toFixed(4) + (n.posSrc ? " (" + n.posSrc + ")" : "") : "not set"],
       ["Place", typeof n.cityInfo === "string" ? n.cityInfo : ""],
       ["GPS", n.gps ? (n.gps.on ? (n.gps.fix ? "fix, " : "searching, ") + n.gps.sats + " satellites" : "off") : "none"], ["Wi-Fi", n.rssi ? n.rssi + " dBm" : ""]]);
+    const cal = (n.batt || {}).cal;
+    this.batt.hidden = typeof cal !== "number"; this.battUndo.hidden = !cal;
+    this.battMsg.textContent = "Stuck below 100% on a full battery? Charge until the charge light says it is done, then press this." + (cal ? " Calibrated by " + (cal / 10).toFixed(1) + "%." : "");
     this.gps.hidden = !n.gps || n.gps.module === undefined;
     if (!this.gps.hidden) {
       this.gpsBtn.style.display = n.gps.module ? "" : "none"; this.gpsBtn.textContent = n.gps.on ? "Turn the GPS module off" : "Turn the GPS module on";

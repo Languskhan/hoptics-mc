@@ -21,9 +21,7 @@
 #include <Preferences.h>
 #include <SPIFFS.h>
 #include <WiFi.h>
-#ifdef AUTO_SHUTDOWN_MILLIVOLTS
 #include "hx_battery.h"
-#endif
 #ifdef HOPTICS_LITE
 #include "hx_lite.h"
 #endif
@@ -360,6 +358,10 @@ void UITask::loop()
             body += '}';
         } else if (wq.kind == hxweb::Query::NODE_SET && wq.gps >= 0) {
             body = webGps(wq.gps == 1);
+        } else if (wq.kind == hxweb::Query::NODE_SET && wq.battFull >= 0) {
+            body = setSetting("batt_cal", wq.battFull) ? "{\"ok\":true}"
+                   : wq.battFull ? "{\"error\":\"That reading is too far from full. Charge the battery all the way first\"}"
+                                 : "{\"error\":\"The node couldn't change it\"}";
         } else if (wq.kind == hxweb::Query::NODE_SET) {
             hx::Radio r;
             r.freq = wq.freq, r.bw = wq.bw, r.sf = wq.sf, r.cr = wq.cr, r.txPower = wq.tx;
@@ -1273,10 +1275,31 @@ uint8_t addBit(const char *k)
 }
 } // namespace
 
+// the board's own battery multiplier, 0 if it has none to change
+static float battMultNormal(void)
+{
+    static const float normal = [] {
+        const float now = board.getAdcMultiplier();
+        if (now <= 0 || !board.setAdcMultiplier(0))
+            return 0.f;
+        const float own = board.getAdcMultiplier();
+        board.setAdcMultiplier(now);
+        return own;
+    }();
+    return normal;
+}
+
 bool UITask::getSetting(const char *k, int32_t &v) const
 {
     if (!prefs)
         return false;
+    if (!strcmp(k, "batt_cal")) { // how far the calibration moves the reading, in tenths of a percent
+        const float normal = battMultNormal();
+        if (normal <= 0)
+            return false;
+        v = (int32_t)lroundf((board.getAdcMultiplier() / normal - 1) * 1000);
+        return true;
+    }
     if (!strcmp(k, "hash_mode"))
         v = prefs->path_hash_mode;
     else if (!strcmp(k, "multi_acks"))
@@ -1386,6 +1409,20 @@ bool UITask::setSetting(const char *k, int32_t v)
         if (v < 0 || v > 255 * 4)
             return false;
         prefs->agc_reset_interval = (uint8_t)(v / 4); // 0 = off; MeshCore resets the AGC every this many seconds
+    } else if (!strcmp(k, "batt_cal")) { // 1: the battery is full now, 0: back to the board's own multiplier
+        float mult = 0;
+        if (v) {
+            uint32_t mv = 0;
+            for (int i = 0; i < 4; i++)
+                mv += getBattMilliVolts();
+            mult = hxbatt::calibrated(battMultNormal(), board.getAdcMultiplier(), (uint16_t)(mv / 4));
+            if (mult == 0)
+                return false;
+        }
+        if (!board.setAdcMultiplier(mult))
+            return false;
+        prefs->adc_multiplier = mult; // MeshCore puts it back at every start
+        hxlog::line("battery reading %s: x%.3f, now %u mV", v ? "calibrated" : "back to the board's own", board.getAdcMultiplier(), (unsigned)getBattMilliVolts());
     } else if (!strcmp(k, "reboot")) {
         hxlog::line("restarting (asked from the screen)");
         writeSaves(); // what the screens were still writing

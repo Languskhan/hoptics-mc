@@ -20,6 +20,20 @@ enum class Act : uint8_t { None, Warn, Shutdown };
 constexpr uint16_t NO_CELL_MV = 2600;
 // above a full cell: being charged, or fed from USB
 constexpr uint16_t CHARGING_MV = 4350;
+// what a cell reads at the end of a charge, and how far a board's own reading may be from it before it can't be the
+// board's measuring that is off: that cell isn't full, or isn't there
+constexpr uint16_t FULL_MV = 4180;
+constexpr float MAX_OFF = .12f;
+
+// The battery is full and the board reads mv with the multiplier mult: the multiplier that makes it read full. 0: too far
+// from the board's own one (normal) to be believed
+inline float calibrated(float normal, float mult, uint16_t mv)
+{
+    if (!(normal > 0) || !(mult > 0) || mv <= NO_CELL_MV)
+        return 0;
+    const float m = mult * FULL_MV / mv, k = m / normal;
+    return k >= 1 - MAX_OFF && k <= 1 + MAX_OFF ? m : 0;
+}
 
 struct Watch {
     uint16_t emptyMv;    // power down below this
