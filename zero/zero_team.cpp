@@ -556,9 +556,9 @@ void TeamPage::tick(uint32_t ms)
         char err[96] = "";
         helpNext = ms + 500;
         const bool late = (int32_t)(ms - helpUntil) >= 0; // too old to send: a call for help is about now
-        if (!late && c->help("", err, sizeof(err))) {
+        if (!late && (c->help("", err, sizeof(err)) || c->calling())) { // too busy: the engine keeps trying until it goes
             helpUntil = 0;
-            say(true, LV_SYMBOL_WARNING " NEED HELP sent. Set OK when you're safe.", err);
+            say(true, c->callSent() ? LV_SYMBOL_WARNING " NEED HELP sent. Set OK when you're safe." : LV_SYMBOL_WARNING " NEED HELP goes as soon as the radio can", err);
             draw();
         } else if (late) {
             helpUntil = 0;

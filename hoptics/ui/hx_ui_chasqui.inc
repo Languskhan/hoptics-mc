@@ -733,7 +733,13 @@ void App::chqRender(void)
             chqWhere(m, u.lat, u.lon, where, sizeof(where));
         else
             snprintf(where, sizeof(where), "no position");
-        label(top, F12, u.hasPos ? C_BLUE : C_DIM, where[0] ? where : "position known");
+        if (chq->oldPos(u)) { // where they were: how long ago, next to the place
+            char pa[16], w[56];
+            chqAge(u.posMs, pa, sizeof(pa));
+            snprintf(w, sizeof(w), "%s, %s ago", where[0] ? where : "position", pa);
+            label(top, F12, C_DIM, w);
+        } else
+            label(top, F12, u.hasPos ? C_BLUE : C_DIM, where[0] ? where : "position known");
         char age[16], hops[24] = "";
         chqAge(u.seenMs, age, sizeof(age));
         if (u.hops >= 0)
@@ -1062,13 +1068,21 @@ void App::chqMapDraw(lv_layer_t *layer, int32_t ox, int32_t oy)
         if (!u.hasPos || !mapXY((int32_t)lround(u.lat * 1e6), (int32_t)lround(u.lon * 1e6), x, y))
             continue;
         const lv_color_t c = chqColor(u.st);
+        const bool old = chq->oldPos(u); // hollow, with its age: where they were, not where they are
         if (u.help)
             ring(layer, ox + x, oy + y, 9, 2, C_RED, LV_OPA_80);
         dot(layer, ox + x, oy + y, 6, mapBg(), LV_OPA_COVER);
         dot(layer, ox + x, oy + y, 5, c, LV_OPA_COVER);
-        char nm[18];
-        snprintf(nm, sizeof(nm), "%s", u.name);
-        text(layer, nm, ox + x + 8, oy + y - 6, F10, u.help ? C_RED : C_TEXT, LV_OPA_COVER);
+        if (old)
+            dot(layer, ox + x, oy + y, 3, mapBg(), LV_OPA_COVER);
+        char nm[36], pa[16];
+        snprintf(nm, sizeof(nm), "%.17s", u.name);
+        if (old) {
+            chqAge(u.posMs, pa, sizeof(pa));
+            const size_t k = strlen(nm);
+            snprintf(nm + k, sizeof(nm) - k, " %s", pa);
+        }
+        text(layer, nm, ox + x + 8, oy + y - 6, F10, u.help ? C_RED : old ? C_MUTED : C_TEXT, LV_OPA_COVER);
     }
     // the cross: where "Drop a marker" can put one
     const int32_t cx = ox + lv_obj_get_width(mapObj) / 2, cy = oy + lv_obj_get_height(mapObj) / 2;
@@ -1153,7 +1167,8 @@ void App::webChq(std::string &o)
         jsStr(o, k.id);
         o += ",\"l\":";
         jsStr(o, k.label);
-        jsf(o, ",\"k\":%u,\"age\":%lu,\"mine\":%s,\"pos\":[%.5f,%.5f]}", k.kind < MK_N ? k.kind : MK_NOTE, age(k.ms), k.mine ? "true" : "false",
+        jsf(o, ",\"k\":%u,\"age\":%lu,\"old\":%s,\"mine\":%s,\"pos\":[%.5f,%.5f]}", k.kind < MK_N ? k.kind : MK_NOTE, age(k.ms),
+            k.old ? "true" : "false", k.mine ? "true" : "false",
             k.lat, k.lon);
     }
     o += "]}";

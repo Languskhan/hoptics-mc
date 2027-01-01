@@ -1792,7 +1792,7 @@ function chqCodeParse(s){const v=[];for(let c of String(s)){if(c==="-"||c===" ")
 // last 1024 packets when it opens again. Everything from the air is escaped before it reaches the page.
 const TM_KEY="hx.chq",TM_ROLES=["Runner","Lead","Medic","Sweep","Driver"],TM_STC=["#46e08a","#5b9dff","#a78bfa","#ff6b6b","#9aa7b4","#3fd6e0","#f4b740","#f778ba"];
 let TM=null;   // the team, saved in this browser (see tmLoad)
-const tmRun={q:[],last:0,tab:Math.random().toString(36).slice(2),err:""};   // lines waiting to go out, 6 s apart
+const tmRun={q:[],ack:{},last:0,tab:Math.random().toString(36).slice(2),err:""};   // lines waiting to go out, 6 s apart
 function tmLoad(){let t=null;try{t=JSON.parse(localStorage.getItem(TM_KEY)||"null")}catch(e){}
   if(!t||typeof t!=="object"||typeof t.name!=="string"||!/^[0-9a-f]{32}$/.test(t.key||""))return null;
   const arr=(x,n)=>Array.isArray(x)?x.slice(-n):[];
@@ -1811,10 +1811,12 @@ const tmQuicks=()=>TM&&TM.q?TM.q:CHQ.QDEF;
 const tmLblNamed=()=>!!TM&&TM.lbl.some(x=>x);
 function tmLog(who,cls,text,t){if(!TM)return;TM.log.push([t||tmNow(),String(who).slice(0,32),cls,String(text).slice(0,200)]);if(TM.log.length>200)TM.log.splice(0,TM.log.length-200)}
 function tmRunner(name,make){if(!name||name.length>32)return null;let r=Object.prototype.hasOwnProperty.call(TM.run,name)?TM.run[name]:null;
-  if(!r&&make){const names=Object.keys(TM.run);if(names.length>=64){names.sort((a,b)=>TM.run[a].seen-TM.run[b].seen);delete TM.run[names[0]]}
+  if(!r&&make){const names=Object.keys(TM.run);if(names.length>=64){names.sort((a,b)=>TM.run[a].help-TM.run[b].help||TM.run[a].seen-TM.run[b].seen);delete TM.run[names[0]]}
     r=TM.run[name]={st:0,help:false,acked:false,by:"",note:"",lat:null,lon:null,tpos:0,seen:0,hops:0,snr:null,ans:0,post:false}}
   return r}
-function tmMarkPut(owner,id,kind,lat,lon,label,mine){TM.marks=TM.marks.filter(m=>!(m.owner===owner&&m.id===id));TM.marks.push({owner,id,kind,lat,lon,label,t:tmNow(),mine:!!mine});if(TM.marks.length>64)TM.marks.shift()}
+function tmMarkPut(owner,id,kind,lat,lon,label,mine){TM.marks=TM.marks.filter(m=>!(m.owner===owner&&m.id===id));TM.marks.push({owner,id,kind,lat,lon,label,t:tmNow(),mine:!!mine});
+  if(TM.marks.length>64){const c={};let w=null;for(const m of TM.marks)if(!m.mine)c["_"+m.owner]=(c["_"+m.owner]||0)+1;   // full: the oldest of whoever has the most goes, never this page's own
+    for(const m of TM.marks)if(!m.mine&&(!w||c["_"+m.owner]>c["_"+w.owner]))w=m;TM.marks=TM.marks.filter(m=>m!==w)}}
 // a message on the team channel (from pollChat). live: it arrived while the page was open, not from the catch-up
 function tmFeed(m,g,live){
   if(!TM||S.viewer||m.ch!==tmChan())return;
@@ -1829,9 +1831,8 @@ function tmFeed(m,g,live){
   switch(p.type){
   case T.POS:r.st=p.st;r.help=p.st===3;tmLog(who,"pos",`Position ${ll}, ${stn(p.st)}`,t);break;
   case T.STAT:r.st=p.st;r.help=p.st===3;r.note=p.note;tmLog(who,"stat",`Status ${stn(p.st)}${p.note?": "+p.note:""}`,t);break;
-  case T.HELP:if(!wasHelp){r.acked=false;r.by=""}r.st=3;r.help=true;r.note=p.note;
-    tmLog(who,"help",`NEEDS HELP${ll?" at "+ll:" (no position)"}${p.note?": "+p.note:""}`,t);
-    if(live&&!wasHelp){latch("team");tick("HELP",who+" needs help"+(p.note?": "+p.note:""),"#ff5b5b");tmBeep()}break;
+  case T.HELP:if(!wasHelp){r.acked=false;r.by=""}r.st=3;r.help=true;if(!wasHelp||p.note)r.note=p.note;   // a repeat without the words: what happened stays
+    tmLog(who,"help",`NEEDS HELP${ll?" at "+ll:" (no position)"}${p.note?": "+p.note:""}`,t);break;
   case T.ROLL:r.post=true;if(p.seq!==TM.roll.seq)TM.roll={seq:p.seq,t};tmLog(who,"roll",p.names?`Roll call #${p.seq} again (${p.names})`:`Roll call #${p.seq}`,t);break;
   case T.ANS:r.st=p.st;r.help=p.st===3;r.ans=p.seq;tmLog(who,"ans",`Answered roll call #${p.seq}: ${stn(p.st)}`,t);break;
   case T.MARK:tmMarkPut(who,p.id,p.kind,p.lat,p.lon,p.note,false);tmLog(who,"mark",`Marker ${CHQ.MK[p.kind]} ${ll}${p.note?" "+p.note:""}`,t);break;
@@ -1850,6 +1851,8 @@ function tmFeed(m,g,live){
     p.quick.forEach((x,i)=>{qp.q[p.qfirst-1+i]=x});let full=true;for(let i=0;i<qp.total;i++)if(!qp.q[i])full=false;
     if(full){const nq=qp.q.slice(0,qp.total);TM.qp=null;if(JSON.stringify(nq)!==JSON.stringify(TM.q)){TM.q=nq;tmLog(who,"team","Quick reports from the command post",t)}}break}}
   if(!r.help){r.acked=false;r.by=""}
+  // whichever line brings it: the call itself can be lost, and a position or an answer that says HELP be the first heard
+  else if(live&&!wasHelp){latch("team");tick("HELP",who+" needs help"+(p.type===T.HELP&&p.note?": "+p.note:""),"#ff5b5b");tmBeep()}
   if(!r.post&&(p.type<=T.REPORT||p.type===T.QUICK)){if(live)tmGreet(who);else if(!TM.greet.includes(who)){TM.greet.push(who);if(TM.greet.length>64)TM.greet.shift()}}
   tmSave()}
 // a runner heard for the first time: "the command post hears you", and the team's settings they may have missed
@@ -1859,14 +1862,17 @@ function tmLeader(){try{const now=Date.now(),l=JSON.parse(localStorage.getItem("
 function tmGreet(who){if(TM.greet.includes(who))return;TM.greet.push(who);if(TM.greet.length>64)TM.greet.shift();if(!tmLeader())return;
   tmSend(chqMakeKnow(2,who),true);if(TM.own&&(tmLblNamed()||TM.q)&&tmNow()-TM.lastCfg>=600)tmSendCfg()}
 function tmSendCfg(){if(tmLblNamed())tmSend(chqMakeLabels(TM.lbl),true);if(TM.q)chqMakeQlist(TM.q).forEach(l=>tmSend(l,true));TM.lastCfg=tmNow()}
-function tmSend(line,auto){if(!TM||S.viewer||chqBytes(line)>140)return false;if(tmRun.q.length>=12)tmRun.q.shift();tmRun.q.push({line,auto,key:TM.key});tmPump();return true}
+// o.first: ahead of what waits (answering a call for help). o.done / o.lost: once the node has taken the line, or given up on it
+function tmSend(line,auto,o){if(!TM||S.viewer||chqBytes(line)>140)return false;const q=tmRun.q,at=tmBusy?1:0;
+  if(q.length>=12){let i=q.findIndex((x,k)=>k>=at&&x.auto);if(i<0||auto){if(!auto)tmRun.err="Too many lines waiting: try again in a minute.";return false}q.splice(i,1)}   // full: a line you tapped is never dropped
+  const it=Object.assign({line,auto,key:TM.key},o);if(it.first)q.splice(at,0,it);else q.push(it);tmPump();return true}
 let tmBusy=false;
 async function tmPump(){if(tmBusy||!tmRun.q.length||!TM)return;const wait=6000-(Date.now()-tmRun.last);if(wait>0){setTimeout(tmPump,wait+50);return}
-  const it=tmRun.q[0];if(it.key!==TM.key){tmRun.q.shift();tmPump();return}
+  const it=tmRun.q[0],end=f=>{const i=tmRun.q.indexOf(it);if(i>=0)tmRun.q.splice(i,1);if(f&&TM&&TM.key===it.key)f()};if(it.key!==TM.key){tmRun.q.shift();tmPump();return}
   tmBusy=true;try{const e=await hxPost("/api/hx/chat",{key:it.key,text:it.line});tmRun.last=Date.now();
-    if(!e){tmRun.q.shift();tmRun.err="";if(!it.auto)tmLog("You","me",chqDescribe(it.line))}
-    else if(e==="sign in again"){tmRun.err="Sign in again to send.";tmRun.q.length=0}
-    else{tmRun.err="The node said: "+e+". Trying again.";it.tries=(it.tries||0)+1;if(it.tries>=5){tmRun.q.shift();tmRun.err="Not sent: "+e}}}
+    if(!e){end(it.done);tmRun.err="";if(!it.auto)tmLog("You","me",chqDescribe(it.line))}
+    else if(e==="sign in again"){tmRun.err="Sign in again to send.";const all=tmRun.q.splice(0);all.forEach(x=>{if(x.lost&&TM&&TM.key===x.key)x.lost()})}
+    else{tmRun.err="The node said: "+e+". Trying again.";it.tries=(it.tries||0)+1;if(it.tries>=5){end(it.lost);tmRun.err="Not sent: "+e}}}
   catch(e){tmRun.err="The node didn't answer. Trying again.";tmRun.last=Date.now()}
   finally{tmBusy=false;tmSave();if(tab==="team")safe(renderTeam);if(tmRun.q.length)setTimeout(tmPump,6050)}}
 function chqDescribe(l){const p=chqParse(l);if(!p)return l;const T=CHQ.T,ll=p.has_pos?chqLLs(p.lat,p.lon):"";
@@ -1930,7 +1936,7 @@ function renderTeam(){
   // calls for help
   const help=runners.filter(([,r])=>r.help);let hh="";
   for(const[n,r]of help){const near=tmNearest(n,false),med=tmNearest(n,true);
-    hh+=`<div class="msg bad"><div class="row" style="margin:0"><b style="display:inline">${esc(n)} needs help</b><span class="sp"></span>${r.acked?'<span class="pill">You answered</span>':`<button class="b p" data-ans="${esc(n)}">Answer</button>`}</div>
+    hh+=`<div class="msg bad"><div class="row" style="margin:0"><b style="display:inline">${esc(n)} needs help</b><span class="sp"></span>${r.acked?'<span class="pill">You answered</span>':tmRun.ack[n]?'<span class="pill">Sending...</span>':`<button class="b p" data-ans="${esc(n)}">Answer</button>`}</div>
       <div class="why">${r.note?esc(r.note)+" · ":""}${r.lat!=null?`at ${esc(chqLLs(r.lat,r.lon))}, ${ago(now-r.tpos)} ago`:"no position sent"}${r.by?` · <b style="display:inline">${esc(r.by)}</b> is on the way`:""}
       ${near?` · nearest teammate ${esc(near.n)}, ${tmDist(near.k)}`:""}${med?` · nearest medic ${esc(med.n)}, ${tmDist(med.k)}`:""}</div></div>`}
   const hb=$("tmhelp");if(hb.dataset.sig!==hh){hb.dataset.sig=hh;hb.innerHTML=hh}
@@ -1970,22 +1976,23 @@ function tmShowCode(){if(!TM)return;const c=chqCodeMake(unhex(TM.key));
   ask(`<h3 style="margin-top:0">Team code for ${esc(TM.name)}</h3><p class="dim">On each radio: Chasqui, Join a team, then this code. Anyone with it can read and send on the team, so share it only with the team.</p><p class="mono" style="font-size:20px;letter-spacing:1px;user-select:all">${esc(c)}</p>`,[["Done","p"]])}
 $("tmcode").onclick=tmShowCode;
 $("tmleave").onclick=async()=>{if(await ask(`<h3 style="margin-top:0">Leave ${esc(TM.name)}?</h3><p class="dim">This browser forgets the team code, the runners and the log. The radios keep working as a team.</p>`,[["Cancel"],["Leave","p"]])!==1)return;
-  try{localStorage.removeItem(TM_KEY)}catch(e){}TM=null;tmRun.q.length=0;if(tmMap){tmMap.remove();tmMap=null}renderTeam()};
+  try{localStorage.removeItem(TM_KEY)}catch(e){}TM=null;tmRun.q.length=0;tmRun.ack={};if(tmMap){tmMap.remove();tmMap=null}renderTeam()};
 $("tmroll").onclick=()=>{if(!TM)return;if(TM.roll.mine&&Date.now()-TM.roll.mine<60000){$("tmq").textContent="A roll call went out less than a minute ago.";return}
   const seq=TM.roll.seq%999+1;TM.roll={seq,t:tmNow(),mine:Date.now()};tmSend(chqMakeRoll(seq));if(TM.own&&tmLblNamed())tmSend(chqMakeLabels(TM.lbl),true);tmSave();renderTeam()};
 $("tmagain").onclick=()=>{if(!TM||!TM.roll.seq)return;if(tmRun.again&&Date.now()-tmRun.again<30000){$("tmq").textContent="Asked again less than 30 s ago.";return}
   const names=Object.entries(TM.run).filter(([,r])=>!r.post&&r.ans!==TM.roll.seq).map(x=>x[0]),r=chqMakeReroll(TM.roll.seq,names);
   if(!r.done){$("tmq").textContent="Everyone has answered (or their names can't go in a re-ping).";return}tmRun.again=Date.now();tmSend(r.line);renderTeam()};
-$("tmhelp").onclick=e=>{const b=e.target.closest("[data-ans]");if(!b||!TM)return;const r=TM.run[b.dataset.ans];if(!r)return;r.acked=true;tmSend(chqMakeKnow(0,b.dataset.ans));tmSave();renderTeam()};
+$("tmhelp").onclick=e=>{const b=e.target.closest("[data-ans]");if(!b||!TM)return;const r=TM.run[b.dataset.ans];if(!r)return;const n=b.dataset.ans;if(tmRun.ack[n])return;
+  if(tmSend(chqMakeKnow(0,n),false,{first:true,done:()=>{delete tmRun.ack[n];const v=TM.run[n];if(v&&v.help)v.acked=true},lost:()=>{delete tmRun.ack[n]}}))tmRun.ack[n]=1;tmSave();renderTeam()};
 $("tmrun").onchange=e=>{const s=e.target.closest("[data-role]");if(!s||!TM)return;const v=+s.value;if(v)TM.roles[s.dataset.role]=v;else delete TM.roles[s.dataset.role];tmSave();s.blur();renderTeam()};
 $("tmpos").onclick=()=>{if(!TM||!S.self||!(S.self.lat||S.self.lon)){$("tmq").textContent="This node has no position set (System tab, or the node's settings page).";return}
   if(tmRun.pos&&Date.now()-tmRun.pos<60000){$("tmq").textContent="Shared a moment ago.";return}tmRun.pos=Date.now();tmSend(chqMakePos(S.self.lat,S.self.lon,0))};
 $("tmmark").onclick=()=>{if(!TM)return;const ll=chqLL(($("tmmlat").value.trim()+","+$("tmmlon").value.trim()).replace(/\s/g,""));
   if(!ll){$("tmq").textContent="Type the place as two numbers with up to 5 decimals, or click the map.";return}
-  const used=new Set(TM.marks.filter(m=>m.mine).map(m=>m.id));if(used.size>=16){$("tmq").textContent="Remove one of your markers first (16 at most).";return}
+  const used=new Set(TM.marks.filter(m=>m.mine).map(m=>m.id).concat(tmRun.q.filter(x=>x.mk).map(x=>x.mk)));if(used.size>=16){$("tmq").textContent="Remove one of your markers first (16 at most).";return}
   const A="0123456789abcdefghijklmnopqrstuvwxyz";let id;do{const r=crypto.getRandomValues(new Uint8Array(2));id="c"+A[r[0]%36]+A[r[1]%36]}while(used.has(id));
-  const kind=+$("tmmkind").value,label=chqClean($("tmmlabel").value.trim(),25);tmMarkPut(S.self?S.self.name:"You",id,kind,ll[0],ll[1],label,true);tmSend(chqMakeMark(id,kind,ll[0],ll[1],label));$("tmmlabel").value="";tmSave();renderTeam()};
-$("tmmine").onclick=e=>{const a=e.target.closest("[data-unmark]");if(!a||!TM)return;e.preventDefault();const id=a.dataset.unmark;TM.marks=TM.marks.filter(m=>!(m.mine&&m.id===id));tmSend(chqMakeUnmark(id));tmSave();renderTeam()};
+  const kind=+$("tmmkind").value,label=chqClean($("tmmlabel").value.trim(),25);me=S.self?S.self.name:"You";if(tmSend(chqMakeMark(id,kind,ll[0],ll[1],label),false,{mk:id,done:()=>tmMarkPut(me,id,kind,ll[0],ll[1],label,true)}))$("tmmlabel").value="";tmSave();renderTeam()};
+$("tmmine").onclick=e=>{const a=e.target.closest("[data-unmark]");if(!a||!TM)return;e.preventDefault();const id=a.dataset.unmark;const l=chqMakeUnmark(id);if(!tmRun.q.some(x=>x.line===l))tmSend(l,false,{done:()=>{TM.marks=TM.marks.filter(m=>!(m.mine&&m.id===id))}});tmSave();renderTeam()};
 $("tmsetup").onclick=async()=>{if(!TM||!TM.own)return;const q=tmQuicks();
   const slots=CHQ.LST.map((st,i)=>`<label style="display:flex;gap:8px;align-items:center;margin:4px 0"><span class="mono" style="width:56px">${CHQ.ST[st]}</span><input data-lbl="${i}" maxlength="10" value="${esc(TM.lbl[i])}" placeholder="${i>=4?"(hidden)":CHQ.ST[st]}" style="flex:1"></label>`).join("");
   const qs=Array.from({length:8},(_,i)=>`<div style="display:flex;gap:6px;margin:4px 0"><input data-qk="${i}" maxlength="8" value="${esc(q[i]?q[i][0]:"")}" placeholder="KEY" style="width:90px"><input data-qt="${i}" maxlength="18" value="${esc(q[i]?q[i][1]:"")}" placeholder="Words on the button" style="flex:1"></div>`).join("");

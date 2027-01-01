@@ -130,7 +130,7 @@ int main()
     CHECK(count(r, "^H") == 1);
     turn(4000);
     CHECK(c.setStatus(ST_OK, err, sizeof(err)));
-    // held while the team's message limit is reached, and the page left at once: it goes all the same
+    // held while the team's message limit is reached: a call for help doesn't wait for it
     turn(61000);
     for (int i = 0; i < 30 && c.setStatus(i % 2 ? ST_OK : ST_MOVE, err, sizeof(err)); i++) turn(3100);
     a.stayAwake(), page.open();
@@ -138,9 +138,9 @@ int main()
     page.helpDown(now);
     for (int i = 0; i < 17; i++) turn(100);
     page.helpUp(), page.close();
-    CHECK(!page.isOpen() && count(r, "^H") == before);
+    CHECK(!page.isOpen() && count(r, "^H") == before + 1);
     for (int i = 0; i < 660; i++) turn(100);
-    CHECK(count(r, "^H") > before && c.myStatus() == ST_HELP); // (the engine says it again while nobody answers)
+    CHECK(count(r, "^H") > before + 1 && c.myStatus() == ST_HELP); // (the engine says it again while nobody answers)
     CHECK(c.setStatus(ST_OK, err, sizeof(err)));
     // the map: what is under a point goes back to the same point
     {
