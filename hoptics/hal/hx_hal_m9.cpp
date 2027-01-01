@@ -31,7 +31,7 @@ class Panel : public lgfx::LGFX_Device
         b.spi_mode = 0;
         b.freq_write = 40000000;
         b.freq_read = 6000000; // the ST7789's reads top out near 6.6 MHz (screenCheck reads its status)
-        b.spi_3wire = false;
+        b.spi_3wire = true; // read the panel on its data line: on MISO it always answered 0xFF; writes are the same
         b.use_lock = false;
         b.dma_channel = 0;
         b.pin_sclk = 40;
@@ -60,51 +60,59 @@ Panel tft;
 uint8_t kbAddr = 0;
 bool panelUp = false;
 
+// Some M9s show every colour inverted (a light background with orange accents): the ST7789 has lost its INVON, which
+// this panel needs (p.invert above). It happens while running since 0.3.9, and on the start-up picture too, so the
+// panel can also miss commands right after its power comes on. Nothing tells us when, so the setting is sent again
+// after every redraw and every 2 s, which is harmless, and the log says what the panel reports.
+// LovyanGFX sends INVON for (setting ^ p.invert): with p.invert = true, false is the panel's normal state (INVON).
+void keepInversion(lv_event_t *) { tft.invertDisplay(false); }
+
+// The panel's own account of itself: RDDPM 0x0A (power mode) must read "booster and display on" for the answer to be
+// trusted, so a panel that can't be read back never floods the log; RDDIM 0x0D bit 5 = inversion on.
+void screenReport(void)
+{
+    static int reported = 0;
+    static bool said = false;
+    const uint8_t pm = (uint8_t)tft.getPanel()->readCommand(0x0A, 0, 1), im = (uint8_t)tft.getPanel()->readCommand(0x0D, 0, 1);
+    const bool trusted = (pm & 0x84) == 0x84;
+    if (!said) {
+        said = true;
+        hxlog::line("screen check: RDDPM 0x%02X RDDIM 0x%02X (%s)", pm, im, trusted ? "readable" : "can't read back, resending only");
+    }
+    if (trusted && !(im & 0x20) && reported++ < 20) // a few is evidence; hundreds would bury everything else in the log
+        hxlog::line("screen: colour inversion was OFF (RDDPM 0x%02X RDDIM 0x%02X), up %lus: set again", pm, im,
+                    (unsigned long)(millis() / 1000));
+}
+
 bool panelInit(void)
 {
     if (panelUp)
         return true;
     pinMode(PIN_BL, OUTPUT);
     digitalWrite(PIN_BL, HIGH); // off until something is drawn
+    delay(50);                  // the panel's supply was switched on a moment ago (ThinkNodeM9Board::begin)
     if (!tft.init()) {
         hxlog::line("display did not start");
         return false;
     }
+    screenReport();           // before the second pass, so the log shows whether the first one took
+    tft.init_without_reset(); // every setting once more (colours, gamma, voltages), for any the panel missed
     tft.setRotation(3); // landscape, keyboard below (1 is upside down on the M9)
+    lv_display_add_event_cb(lvglAttach(tft), keepInversion, LV_EVENT_REFR_READY, nullptr);
     panelUp = true;
     hxlog::line("display up");
     return true;
 }
-// Since 0.3.9 some M9s turn to a light background with orange accents until a restart: that is every colour
-// inverted, so the ST7789 has lost its INVON (this panel needs inversion on; p.invert above). A reset or power dip
-// would leave it asleep and dark instead, so it looks like a stray INVOFF (0x20) reaching it over the bus it shares
-// with the LR1110 and the card. Every 2 s, from the main loop (the one task that draws), read the panel's display
-// image mode (RDDIM 0x0D, bit 5 = inversion on): if it went off, say so in the log and set it again. The power-mode
-// register (RDDPM 0x0A) must read as "booster and display on" for the answer to be trusted, so a panel that can't
-// be read back (no MISO) never floods the log, and inversion is sent again regardless, which is harmless.
+
+// from the main loop, the one task that draws
 void screenCheck(void)
 {
     static uint32_t last = 0;
-    static int reported = 0;
-    static bool said = false;
     if (!panelUp || millis() - last < 2000)
         return;
     last = millis();
-    // LovyanGFX 1.2.7 reads through the panel (it takes the bus and the chip-select itself): one byte each
-    const uint8_t pm = (uint8_t)tft.getPanel()->readCommand(0x0A, 0, 1), im = (uint8_t)tft.getPanel()->readCommand(0x0D, 0, 1);
-    const bool trusted = (pm & 0x84) == 0x84; // booster on, display on
-    if (!said) {
-        said = true;
-        hxlog::line("screen check: RDDPM 0x%02X RDDIM 0x%02X (%s)", pm, im, trusted ? "readable" : "can't read back, resending only");
-    }
-    if (trusted && !(im & 0x20)) {
-        if (reported++ < 20) // a few is evidence; hundreds would bury everything else in the log
-            hxlog::line("screen: colour inversion was OFF (RDDPM 0x%02X RDDIM 0x%02X), up %lus: set again", pm, im,
-                        (unsigned long)(millis() / 1000));
-    }
-    // LovyanGFX sends INVON for (setting ^ p.invert): with p.invert = true, false is the panel's normal, inverted
-    // state (INVON). true would send INVOFF, the very fault this puts right.
-    tft.invertDisplay(false);
+    screenReport();
+    keepInversion(nullptr);
 }
 volatile bool kbEvent = false;
 void IRAM_ATTR kbIsr() { kbEvent = true; }
@@ -183,7 +191,6 @@ bool begin(void)
 {
     if (!panelInit())
         return false;
-    lvglAttach(tft);
 
     // the board's begin() already freed GPIO 20 from the USB pad and started this bus to read the board revision
     // (ThinkNodeM9Board.cpp); this is a no-op then, and a fallback otherwise. 100 kHz, as Meshtastic runs the keypad.
