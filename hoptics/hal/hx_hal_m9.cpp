@@ -67,19 +67,20 @@ bool panelUp = false;
 // LovyanGFX sends INVON for (setting ^ p.invert): with p.invert = true, false is the panel's normal state (INVON).
 void keepInversion(lv_event_t *) { tft.invertDisplay(false); }
 
-// The panel's own account of itself: RDDPM 0x0A (power mode) must read "booster and display on" for the answer to be
-// trusted, so a panel that can't be read back never floods the log; RDDIM 0x0D bit 5 = inversion on.
+// The panel's own account of itself. Its answers arrive one bit early: RDDPM 0x0A (power mode) is 0x9C when awake and
+// on and reads as 0x38, and RDDIM 0x0D bit 5 (inversion on) reads as 0x40. The power mode must read "awake, normal
+// mode, display on" for the answer to be trusted, so a panel that can't be read back never floods the log.
 void screenReport(void)
 {
     static int reported = 0;
     static bool said = false;
     const uint8_t pm = (uint8_t)tft.getPanel()->readCommand(0x0A, 0, 1), im = (uint8_t)tft.getPanel()->readCommand(0x0D, 0, 1);
-    const bool trusted = (pm & 0x84) == 0x84;
+    const bool trusted = pm == 0x38;
     if (!said) {
         said = true;
         hxlog::line("screen check: RDDPM 0x%02X RDDIM 0x%02X (%s)", pm, im, trusted ? "readable" : "can't read back, resending only");
     }
-    if (trusted && !(im & 0x20) && reported++ < 20) // a few is evidence; hundreds would bury everything else in the log
+    if (trusted && !(im & 0x40) && reported++ < 20) // a few is evidence; hundreds would bury everything else in the log
         hxlog::line("screen: colour inversion was OFF (RDDPM 0x%02X RDDIM 0x%02X), up %lus: set again", pm, im,
                     (unsigned long)(millis() / 1000));
 }
