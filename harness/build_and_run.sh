@@ -23,14 +23,14 @@ for O in land port; do
   [ -f $B/boot_$O/hx_boot_bg.h ] || python3 ../tools/png_to_lvgl.py $B/boot_$O/hx_boot_bg.h ../assets/boot_bg_ridgelines$A.png \
     ../assets/boot_bg_constellation$A.png ../assets/boot_bg_aurora$A.png > /dev/null
 done
-# PNGdec (Apache-2.0) for the street map's tile engine, and a set of made-up test tiles around Sacramento
+# PNGdec (Apache-2.0) for the street map's tile engine, and a set of made-up test tiles around Sacramento (street and topo)
 P=$B/PNGdec
 [ -d "$P/src" ] || git clone -q --depth 1 -b 1.1.7 https://github.com/bitbank2/PNGdec.git "$P"
 if [ ! -f $B/libpngdec.a ]; then
   for f in "$P"/src/*.c "$P"/src/*.cpp; do g++ -x $( [ "${f##*.}" = c ] && echo c || echo c++ ) -c -O1 -w -D__LINUX__ -I"$P/src" "$f" -o $B/png_$(basename "$f").o; done
   ar rcs $B/libpngdec.a $B/png_*.o
 fi
-[ -d $B/tiles/10 ] || python3 make_test_tiles.py $B/tiles
+[ -d $B/tiles/topo ] || python3 make_test_tiles.py $B/tiles
 INC="$INC -I$P/src -I../hoptics/ui/map"
 DEFS="$DEFS -D__LINUX__" # PNGdec on a PC
 CXX="g++ -std=c++17 -O1 -Wall -Wno-unused-function -Wno-deprecated-declarations $DEFS $INC"

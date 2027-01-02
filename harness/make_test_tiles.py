@@ -49,4 +49,17 @@ for z in range(8, 14):
             d.line(pts, fill=(170, 211, 223), width=max(3, 2 ** (z - 8)))
             os.makedirs(f"{out}/{z}/{tx}", exist_ok=True)
             im.save(f"{out}/{z}/{tx}/{ty}.png")
+            # the topo map's: white ground with grey hill shading, a wood, brown contours and a black trail
+            im = Image.new("RGB", (256, 256), (255, 255, 255))
+            d = ImageDraw.Draw(im)
+            for k in range(0, 256, 4):
+                s = 255 - int(70 * (0.5 + 0.5 * math.sin((wx + k) * math.pi / 128)))
+                d.rectangle([k, 0, k + 3, 255], fill=(s, s, s))
+            d.ellipse([px * 256 - wx - pr, py * 256 - wy - pr, px * 256 - wx + pr, py * 256 - wy + pr], fill=(200, 230, 150))
+            for k in range(0, 256, 32):
+                d.line([(x, k + 16 + 12 * math.sin((wx + x) * math.pi / 64)) for x in range(0, 257, 4)], fill=(190, 130, 80), width=1)
+            d.line([(128, 0), (128, 255)], fill=(0, 0, 0), width=2)
+            d.line(pts, fill=(60, 120, 250), width=max(2, 2 ** (z - 9)))
+            os.makedirs(f"{out}/topo/{z}/{tx}", exist_ok=True)
+            im.save(f"{out}/topo/{z}/{tx}/{ty}.png")
 print("tiles written to", out)

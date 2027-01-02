@@ -8,6 +8,7 @@
 #include "map/hx_tiles.h"
 #include <thread>
 #include <cmath>
+#include <sys/stat.h>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -1695,6 +1696,8 @@ int main(int argc, char **argv)
     { // More > Location > Distance rings: off takes them away, on brings them back (the map's own pulse moves a little)
         auto view = [&](int on) {
             model.setUiPref("maprings", on);
+            lv_obj_invalidate(lv_screen_active()); // as opening the map does: it is asked for while it is drawn
+            pump(50);
             for (int i = 0; i < 400 && (i < 20 || !hoptics::TileMap::get().idle() || hoptics::TileMap::get().status().pending); i++) {
                 pump(10);
                 std::this_thread::sleep_for(std::chrono::milliseconds(5)); // the tiles load in real time
@@ -1708,11 +1711,42 @@ int main(int argc, char **argv)
                 n += a[i] != b[i];
             return n;
         };
+        auto topo = [&](int kind) {
+            model.setUiPref("maptopo", kind);
+            auto p = view(1);
+            shot(kind ? "18_map_topo" : "18_map");
+            return p;
+        };
+        auto setKept = [](int set) { // tiles kept in a set of their own: topo ones are 32 zooms up
+            struct stat st;
+            return stat((std::string("build/tc_") + (WD > HT ? "land" : "port") + "/hmap/" + std::to_string(set)).c_str(), &st) == 0;
+        };
         const auto on = view(1), off = view(0), again = view(1);
         const int gone = differ(on, off), back = differ(on, again);
         printf("distance rings: %d pixels change when off, %d once back on\n", gone, back);
         if (gone < 500 || back > gone / 2) {
             printf("FAIL distance rings: the switch didn't change the map, or didn't bring it back\n");
+            return 1;
+        }
+        // More > Location > Map type: Topo shows its own tiles and keeps them apart, and Street comes back as it was
+        auto &tm = hoptics::TileMap::get();
+        const int z = hx::HarnessAccess::mapZ(app);
+        const bool early = setKept(z + 32); // nothing may be asked of the topo server before it is picked
+        const auto t1 = topo(1);
+        const hoptics::MapStatus ts = tm.status();
+        const bool kept = setKept(z + 32) && setKept(z);
+        const auto street = topo(0);
+        const uint32_t d0 = tm.decodes();
+        hoptics::TileMap::hostSetOnline(false); // saved and decoded already: no Wi-Fi needed
+        const auto t2 = topo(1);
+        const uint32_t again2 = tm.decodes() - d0;
+        hoptics::TileMap::hostSetOnline(true);
+        topo(0);
+        printf("topo map: %u of %u tiles, %d pixels from the street map, %u decodes the second time\n", (unsigned)ts.shown, (unsigned)ts.need,
+               differ(street, t1), (unsigned)again2);
+        if (early || !kept || ts.shown != ts.need || ts.need == 0 || differ(street, t1) < WD * HT / 4 || differ(street, on) > 500 ||
+            differ(t1, t2) > 500 || again2) {
+            printf("FAIL topo map: early %d kept %d street back %d again %d\n", early, kept, differ(street, on), differ(t1, t2));
             return 1;
         }
     }
