@@ -501,11 +501,12 @@ const UI = {
   chips() {
     const n = me(), c = $("chips"); if (!c) return;
     c.replaceChildren();
-    const chip = (cls, text, opt) => { const e = el("span", "chip " + cls + (opt ? " opt" : "")); e.append(el("i"), text); c.append(e); };
-    if (n.batt) chip(n.batt.pct >= 101 ? "ok" : n.batt.pct > 30 ? "ok" : n.batt.pct > 15 ? "warn" : "bad", n.batt.pct >= 101 ? "USB power" : (n.batt.pct >= 0 ? n.batt.pct + "% " : "") + (n.batt.mv / 1000).toFixed(2) + " V");
+    const chip = (cls, text, opt) => { const e = el("span", "chip " + cls + (opt ? " opt" : "")); e.append(el("i"), ...[].concat(text)); c.append(e); };
+    const more = (t) => el("span", "hide-s", t); // left out on a phone, where the top bar has no room for it
+    if (n.batt) chip(n.batt.pct >= 101 ? "ok" : n.batt.pct > 30 ? "ok" : n.batt.pct > 15 ? "warn" : "bad", n.batt.pct >= 101 ? ["USB", more("power")] : n.batt.pct >= 0 ? [n.batt.pct + "%", more((n.batt.mv / 1000).toFixed(2) + " V")] : (n.batt.mv / 1000).toFixed(2) + " V");
     if (S.feedState !== "refused") // a server that turns browsers away is a lasting fact (Settings says so), not an alarm
       chip(S.feedState === "live" ? "ok" : S.feedState === "off" ? "" : S.feedState === "connecting" ? "warn" : "bad", S.feedState === "live" ? "Internet live" : S.feedState === "off" ? "Internet off" : S.feedState === "connecting" ? "Connecting" : "Internet down", true);
-    if (Poll.fails > 3) chip("bad", "Node not answering, retrying");
+    if (Poll.fails > 3) chip("bad", [more("Node not answering,"), "retrying"]);
     if (n.rssi) chip(n.rssi > -67 ? "ok" : n.rssi > -78 ? "warn" : "bad", "Wi-Fi " + n.rssi + " dBm", true);
     $("hdrName").textContent = n.name || "Hoptics-MC";
     const r = S.snap.radio || {};
