@@ -184,6 +184,15 @@ void tilePath(char *out, size_t n, uint8_t z, uint32_t x, uint32_t y)
 #endif
 }
 
+// a tile's address, from MapView::set()
+void tileUrl(char *out, size_t n, uint8_t z, uint32_t x, uint32_t y)
+{
+    if (z & 32)
+        snprintf(out, n, HOPTICS_TOPO_URL, (unsigned)(z & 31), (unsigned)x, (unsigned)y);
+    else
+        snprintf(out, n, HOPTICS_MAP_URL, (unsigned)z, (unsigned)x, (unsigned)y);
+}
+
 // ------------------------------------------------------------------ colours
 // The tiles are made for a white page. Dark themes flip lightness but keep hue, so land goes dark,
 // roads and labels go light, water stays blue and parks green; the night themes go monochrome.
@@ -199,10 +208,24 @@ inline int darkLum(int y)
     return y >= 239 ? 22 + (y - 239) * 52 / 16 : 22 + (239 - y) * 190 / 239;
 }
 
-void recolor(uint16_t *px, int n, MapStyle st)
+// OpenTopoMap's page is white with grey hill shading. From zoom 11 it is turned over like the street map, but the lightest
+// fifth keeps its order, so slopes still read as slopes, and contours, trails and labels come up light. Further out the
+// land is tinted by height (high ground dark brown), which would glow turned over: that is only dimmed
+constexpr int kTopoTinted = 10; // the closest zoom with height tints
+inline int topoLum(int y, int z)
 {
+    if (z <= kTopoTinted)
+        return y * 38 / 100;
+    const int d = 200 - y;
+    return d <= 0 ? 20 - d * 18 / 55 : 20 + d * (130 + d * 72 / 200) / 200;
+}
+
+void recolor(uint16_t *px, int n, const MapView &v)
+{
+    const MapStyle st = v.style;
     if (st == MapStyle::Light)
         return;
+    const int keep = !v.topo ? 7 : v.z <= kTopoTinted ? 4 : 6; // tenths of the colour kept in the dark style
     for (int i = 0; i < n; i++) {
         uint16_t c = px[i];
         int r = (c >> 8) & 0xF8, g = (c >> 3) & 0xFC, b = (c << 3) & 0xF8;
@@ -210,13 +233,13 @@ void recolor(uint16_t *px, int n, MapStyle st)
         g |= g >> 6;
         b |= b >> 5;
         int y = (77 * r + 150 * g + 29 * b) >> 8;
-        int l = darkLum(y);
+        int l = v.topo ? topoLum(y, v.z) : darkLum(y);
         int R, G, B;
         switch (st) {
-        case MapStyle::Dark: // keep 70% of the colour around the new lightness, slight blue cast like the theme
-            R = clamp255(l + (r - y) * 7 / 10 - 2);
-            G = clamp255(l + (g - y) * 7 / 10 + 1);
-            B = clamp255(l + (b - y) * 7 / 10 + 7);
+        case MapStyle::Dark: // keep some of the colour around the new lightness, slight blue cast like the theme
+            R = clamp255(l + (r - y) * keep / 10 - 2);
+            G = clamp255(l + (g - y) * keep / 10 + 1);
+            B = clamp255(l + (b - y) * keep / 10 + 7);
             break;
         case MapStyle::Red: // red on black only
             R = clamp255(l * 21 / 20);
@@ -437,6 +460,19 @@ HTTPClient *http = nullptr;
 } // namespace
 #endif
 
+// 403/429/5xx: the server wants us to slow down; no answer at all: try again sooner
+void TileMap::Backoff::wait(bool answered)
+{
+    ms = ms ? std::min<uint32_t>(ms * 2, 30 * 60 * 1000) : (answered ? 60000 : 20000);
+    until = nowMs() + ms;
+    why = answered ? MapStatus::BUSY : MapStatus::NO_LINK;
+}
+
+bool TileMap::Backoff::waiting(void) const
+{
+    return ms && (int32_t)(nowMs() - until) < 0;
+}
+
 // ------------------------------------------------------------------ worker
 void TileMap::startWorker(void)
 {
@@ -502,7 +538,7 @@ void TileMap::workerLoop(void)
         // same view: fetch what is still missing once Wi-Fi is back or a back-off has expired
         bool missing = std::any_of(tiles.begin(), tiles.end(), [](const Tile &t) { return t.inWorld && !t.shown && !t.gone; });
         bool stale = std::any_of(tiles.begin(), tiles.end(), [](const Tile &t) { return t.stale; });
-        if ((missing || stale) && online() && (int32_t)(nowMs() - backoffUntil) >= 0 && nowMs() - lastTry >= 2000) {
+        if ((missing || stale) && online() && !backoff[cur.topo].waiting() && nowMs() - lastTry >= 2000) {
             working = true;
             lastTry = nowMs();
             downloadMissing(g);
@@ -621,7 +657,7 @@ void TileMap::renderView(uint32_t g)
         if (gen.load() != g)
             return;
         if (t.inWorld) {
-            if (Decoded *d = findDecoded(decodedKey(cur.z, t.x, t.y, cur.style))) { // drawn before: just copy it
+            if (Decoded *d = findDecoded(decodedKey(cur.set(), t.x, t.y, cur.style))) { // drawn before: just copy it
                 if (blitDecoded(*d, t, cur, g)) {
                     t.shown = true;
                     dirty = true;
@@ -630,7 +666,7 @@ void TileMap::renderView(uint32_t g)
                 return; // a newer view
             }
             png.reset();
-            if (packTile(cur.z, t.x, t.y, png)) {
+            if (!cur.topo && packTile(cur.z, t.x, t.y, png)) {
                 if (drawPng(png.data, png.len, t, cur, g)) {
                     t.shown = true;
                     dirty = true;
@@ -641,7 +677,7 @@ void TileMap::renderView(uint32_t g)
                 png.reset(); // not a usable PNG: a saved or downloaded tile instead
             }
             uint32_t fetched = 0, maxAge = 0;
-            if (readSaved(cur.z, t.x, t.y, png, fetched, maxAge, t.etag)) {
+            if (readSaved(cur.set(), t.x, t.y, png, fetched, maxAge, t.etag)) {
                 if (drawPng(png.data, png.len, t, cur, g)) {
                     t.shown = true;
                     dirty = true;
@@ -652,9 +688,10 @@ void TileMap::renderView(uint32_t g)
                 if (gen.load() != g)
                     return;
                 ILOG_WARN("Hoptics map: a saved zoom %u tile was unreadable, dropped", cur.z); // no x/y: they say where you are
-                forget(cur.z, t.x, t.y);
+                forget(cur.set(), t.x, t.y);
             }
-            t.gone = std::find(notFound.begin(), notFound.end(), tileKey(cur.z, t.x, t.y)) != notFound.end();
+            t.gone = (cur.topo && cur.z > HOPTICS_TOPO_MAX_ZOOM) ||
+                     std::find(notFound.begin(), notFound.end(), tileKey(cur.set(), t.x, t.y)) != notFound.end();
         }
         fillTile(t, cur, g);
         dirty = true;
@@ -674,20 +711,22 @@ void TileMap::downloadMissing(uint32_t g)
             setProblem(MapStatus::OFFLINE);
             return;
         }
-        if ((int32_t)(nowMs() - backoffUntil) < 0)
+        if (backoff[cur.topo].waiting()) {
+            setProblem(backoff[cur.topo].why); // the other map may have cleared it meanwhile
             return;
+        }
         char etag[48];
         uint32_t maxAge = 0;
         png.reset();
         uint32_t t0 = nowMs();
-        int code = fetch(cur.z, t.x, t.y, nullptr, png, etag, maxAge);
+        int code = fetch(cur.set(), t.x, t.y, nullptr, png, etag, maxAge);
         if (code == 200) {
             ILOG_INFO("Hoptics map: zoom %u tile downloaded (%u B, %u ms)", cur.z, (unsigned)png.len, (unsigned)(nowMs() - t0));
-            backoffMs = 0;
+            backoff[cur.topo] = {};
             setProblem(MapStatus::NONE);
             bool ok = drawPng(png.data, png.len, t, cur, g);
             if (ok || gen.load() != g)
-                save(cur.z, t.x, t.y, png.data, png.len, maxAge, etag); // a newer view interrupted the drawing, keep it anyway
+                save(cur.set(), t.x, t.y, png.data, png.len, maxAge, etag); // a newer view interrupted the drawing, keep it anyway
             if (ok) {
                 t.shown = true;
                 dirty = true;
@@ -700,14 +739,12 @@ void TileMap::downloadMissing(uint32_t g)
             ILOG_WARN("Hoptics map: a zoom %u tile answered %d", cur.z, code);
             if (notFound.size() >= 64)
                 notFound.erase(notFound.begin());
-            notFound.push_back(tileKey(cur.z, t.x, t.y));
+            notFound.push_back(tileKey(cur.set(), t.x, t.y));
             t.gone = true;
         } else {
-            // 403/429/5xx: the server wants us to slow down; < 0: no connection or TLS failure
-            backoffMs = backoffMs ? std::min<uint32_t>(backoffMs * 2, 30 * 60 * 1000) : (code > 0 ? 60000 : 20000);
-            backoffUntil = nowMs() + backoffMs;
-            setProblem(code > 0 ? MapStatus::BUSY : MapStatus::NO_LINK);
-            ILOG_WARN("Hoptics map: tile server %d, waiting %u s", code, (unsigned)(backoffMs / 1000));
+            backoff[cur.topo].wait(code > 0);
+            setProblem(backoff[cur.topo].why);
+            ILOG_WARN("Hoptics map: tile server %d, waiting %u s", code, (unsigned)(backoff[cur.topo].ms / 1000));
             return;
         }
     }
@@ -719,28 +756,27 @@ void TileMap::revalidate(uint32_t g)
     for (Tile &t : tiles) {
         if (!t.stale)
             continue;
-        if (gen.load() != g || !online() || (int32_t)(nowMs() - backoffUntil) < 0)
+        if (gen.load() != g || !online() || backoff[cur.topo].waiting())
             return;
         char etag[48];
         uint32_t maxAge = 0;
         png.reset();
-        int code = fetch(cur.z, t.x, t.y, t.etag[0] ? t.etag : nullptr, png, etag, maxAge);
+        int code = fetch(cur.set(), t.x, t.y, t.etag[0] ? t.etag : nullptr, png, etag, maxAge);
         if (code == 304) {
-            touchSaved(cur.z, t.x, t.y, maxAge, etag[0] ? etag : t.etag);
+            touchSaved(cur.set(), t.x, t.y, maxAge, etag[0] ? etag : t.etag);
             t.stale = false;
         } else if (code == 200) {
             ILOG_INFO("Hoptics map: a zoom %u tile changed, updated", cur.z);
             const bool ok = drawPng(png.data, png.len, t, cur, g);
             if (ok || gen.load() != g)
-                save(cur.z, t.x, t.y, png.data, png.len, maxAge, etag); // a newer view interrupted the drawing, keep the update anyway
+                save(cur.set(), t.x, t.y, png.data, png.len, maxAge, etag); // a newer view interrupted the drawing, keep the update anyway
             if (ok)
                 dirty = true;
             t.stale = false;
         } else if (code >= 400 && code < 500 && code != 403 && code != 429) {
             t.stale = false; // keep showing the saved one
         } else {
-            backoffMs = backoffMs ? std::min<uint32_t>(backoffMs * 2, 30 * 60 * 1000) : (code > 0 ? 60000 : 20000);
-            backoffUntil = nowMs() + backoffMs;
+            backoff[cur.topo].wait(code > 0);
             return;
         }
     }
@@ -760,7 +796,7 @@ bool TileMap::drawPng(const uint8_t *data, size_t len, const Tile &t, const MapV
         png = new (m) PNG();
     }
     // decode the whole tile into a kept slot when there is one, then copy it into the view
-    const uint64_t key = decodedKey(v.z, t.x, t.y, v.style);
+    const uint64_t key = decodedKey(v.set(), t.x, t.y, v.style);
     Decoded *keep = slotFor(key);
     if (keep)
         keep->key = 0; // not valid until fully decoded
@@ -797,7 +833,7 @@ int TileMap::decodeRow(png_draw_tag *d)
     }
     uint16_t *row = c->slot + (size_t)d->y * 256;
     c->self->png->getLineAsRGB565(d, row, PNG_RGB565_LITTLE_ENDIAN, 0xffffffff);
-    recolor(row, 256, c->v->style);
+    recolor(row, 256, *c->v);
     if (d->y == 255)
         c->complete = true;
     return 1;
@@ -871,7 +907,7 @@ int TileMap::drawRow(png_draw_tag *d)
     if (x0 >= x1)
         return 1;
     self->png->getLineAsRGB565(d, self->row, PNG_RGB565_LITTLE_ENDIAN, 0xffffffff);
-    recolor(self->row + x0, x1 - x0, v.style);
+    recolor(self->row + x0, x1 - x0, v);
     std::lock_guard<std::mutex> lk(self->bufLock);
     if (self->gen.load() != c->gen || !self->buf || self->bufW != v.w || self->bufH != v.h) {
         c->aborted = true;
@@ -1075,7 +1111,7 @@ void TileMap::loadIndex(void)
             bad = true;
         for (size_t i = 0; i < got && !bad; i++) {
             const IndexRec r = recs[i]; // packed: copied out before use
-            if (r.z > 31 || r.x >= (1ull << r.z) || r.y >= (1ull << r.z) || r.bytes > maxRec || saved.size() >= kMaxSaved) {
+            if (r.z > 63 || r.x >= (1ull << (r.z & 31)) || r.y >= (1ull << (r.z & 31)) || r.bytes > maxRec || saved.size() >= kMaxSaved) {
                 bad = true;
                 break;
             }
@@ -1095,7 +1131,7 @@ void TileMap::loadIndex(void)
     if (onCard()) { // /hoptics/tiles/<z>/<x>/<y>.hmt: one job per folder
         std::vector<unsigned> zs, xs;
         listCard("/hoptics/tiles", [&](const char *n, bool dir, uint32_t) {
-            if (dir && strtoul(n, nullptr, 10) <= 31)
+            if (dir && strtoul(n, nullptr, 10) <= 63)
                 zs.push_back((unsigned)strtoul(n, nullptr, 10));
         });
         for (unsigned z : zs) {
@@ -1113,7 +1149,7 @@ void TileMap::loadIndex(void)
                     unsigned y;
                     char ext[8];
                     if (!dir && sscanf(n, "%u.%7s", &y, ext) == 2 && !strcmp(ext, "hmt") && saved.size() < kMaxSaved &&
-                        x < (1ull << z) && y < (1ull << z) && size <= maxRec) { // the same checks as the list's
+                        x < (1ull << (z & 31)) && y < (1ull << (z & 31)) && size <= maxRec) { // the same checks as the list's
                         const uint32_t bytes = (size + blk - 1) / blk * blk;
                         saved.push_back({(uint8_t)z, x, y, bytes});
                         savedBytes += bytes;
@@ -1128,7 +1164,7 @@ void TileMap::loadIndex(void)
         for (File f = root.openNextFile(); f; f = root.openNextFile()) {
             const char *p = strstr(f.path(), "hmap/");
             unsigned z, x, y;
-            if (!p || sscanf(p, "hmap/%u/%u_%u.hmt", &z, &x, &y) != 3 || z > 31 || x >= (1ull << z) || y >= (1ull << z) ||
+            if (!p || sscanf(p, "hmap/%u/%u_%u.hmt", &z, &x, &y) != 3 || z > 63 || x >= (1ull << (z & 31)) || y >= (1ull << (z & 31)) ||
                 f.size() > maxRec || saved.size() >= kMaxSaved)
                 continue;
             uint32_t bytes = ((uint32_t)f.size() + blk - 1) / blk * blk;
@@ -1375,18 +1411,18 @@ void TileMap::loadIndex(void)
             continue;
         char *end = nullptr;
         const unsigned long zl = strtoul(d->d_name, &end, 10);
-        if (!end || *end || end == d->d_name || zl > 31) // a zoom folder is a number 0..31 (same checks as the card's)
+        if (!end || *end || end == d->d_name || zl > 63) // a zoom folder is a number 0..63 (same checks as the card's)
             continue;
         const unsigned z = (unsigned)zl;
         std::string dir = hostRoot + "/" + d->d_name;
         DIR *zd = opendir(dir.c_str());
         if (!zd)
             continue;
-        dirMade |= 1u << z;
+        dirMade |= 1ull << z;
         const uint64_t maxRec = ((uint64_t)kMaxTileBytes + sizeof(SavedHeader) + kBlock - 1) / kBlock * kBlock;
         while (dirent *f = readdir(zd)) {
             unsigned x, y;
-            if (sscanf(f->d_name, "%u_%u.hmt", &x, &y) != 2 || x >= (1ull << z) || y >= (1ull << z) || saved.size() >= kMaxSaved)
+            if (sscanf(f->d_name, "%u_%u.hmt", &x, &y) != 2 || x >= (1ull << (z & 31)) || y >= (1ull << (z & 31)) || saved.size() >= kMaxSaved)
                 continue;
             struct stat st;
             if (::stat((dir + "/" + f->d_name).c_str(), &st) != 0 || st.st_size < 0 || (uint64_t)st.st_size > maxRec)
@@ -1445,7 +1481,7 @@ bool TileMap::save(uint8_t z, uint32_t x, uint32_t y, const uint8_t *pngData, si
     std::string dir = hostRoot + "/" + std::to_string(z);
     mkdir(hostRoot.c_str(), 0755);
     mkdir(dir.c_str(), 0755);
-    dirMade |= 1u << z;
+    dirMade |= 1ull << z;
     SavedHeader h{};
     memcpy(h.magic, kMagic, 4);
     h.fetched = wallClock();
@@ -1513,8 +1549,8 @@ void TileMap::wipeSaved(void)
         tilePath(path, sizeof(path), s.z, s.x, s.y);
         remove(path);
     }
-    for (int z = 0; z < 32; z++)
-        if (dirMade & (1u << z))
+    for (int z = 0; z < 64; z++)
+        if (dirMade & (1ull << z))
             rmdir((hostRoot + "/" + std::to_string(z)).c_str());
     rmdir(hostRoot.c_str());
     ILOG_INFO("Hoptics map: cleared %u saved tiles", (unsigned)saved.size());
@@ -1548,7 +1584,7 @@ bool TileMap::makeRoom(uint32_t bytes)
         double worstD = -1;
         for (size_t i = 0; i < saved.size(); i++) {
             const Saved &s = saved[i];
-            const double n = (double)(1u << s.z);
+            const double n = (double)(1u << (s.z & 31));
             const double dx = (s.x + 0.5) / n - cx, dy = (s.y + 0.5) / n - cy;
             // far away first; at the same spot, the most zoomed-in tiles go first (they cover least)
             const double d = dx * dx + dy * dy + s.z * 1e-12;
@@ -1583,7 +1619,7 @@ int curlFetch(uint8_t z, uint32_t x, uint32_t y, const char *etag, Blob &out, ch
 {
     static int seq = 0;
     char url[128], ifNone[80] = "", maxSize[16];
-    snprintf(url, sizeof(url), HOPTICS_MAP_URL, (unsigned)z, (unsigned)x, (unsigned)y);
+    tileUrl(url, sizeof(url), z, x, y);
     // scratch files in the map's own folder (the service's private data), never a shared /tmp
     const std::string dir = hostRoot.substr(0, hostRoot.rfind('/'));
     if (dir.size() > 200)
@@ -1703,7 +1739,7 @@ int TileMap::fetch(uint8_t z, uint32_t x, uint32_t y, const char *etag, Blob &ou
         http->setUserAgent(kUserAgent);
     }
     char url[96];
-    snprintf(url, sizeof(url), HOPTICS_MAP_URL, (unsigned)z, (unsigned)x, (unsigned)y);
+    tileUrl(url, sizeof(url), z, x, y);
     if (!http->begin(*tls, url))
         return -100;
     http->addHeader("Accept", "image/png");
@@ -1750,7 +1786,7 @@ int TileMap::fetch(uint8_t z, uint32_t x, uint32_t y, const char *etag, Blob &ou
     if (!hostOnline.load())
         return -1;
     char path[512];
-    snprintf(path, sizeof(path), "%s/%u/%u/%u.png", hostSource.c_str(), (unsigned)z, (unsigned)x, (unsigned)y);
+    snprintf(path, sizeof(path), "%s/%s%u/%u/%u.png", hostSource.c_str(), z & 32 ? "topo/" : "", (unsigned)(z & 31), (unsigned)x, (unsigned)y);
     FILE *f = fopen(path, "rb");
     if (!f)
     {

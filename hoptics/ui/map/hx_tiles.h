@@ -30,6 +30,12 @@
 #ifndef HOPTICS_MAP_URL
 #define HOPTICS_MAP_URL "https://tile.openstreetmap.org/%u/%u/%u.png" // z, x, y
 #endif
+// the topographic map (contours, hill shading, trails), only while the user has picked it. OpenTopoMap asks for the same
+// care with its server as above, and for its own credit on the map. https://opentopomap.org/about
+#ifndef HOPTICS_TOPO_URL
+#define HOPTICS_TOPO_URL "https://tile.opentopomap.org/%u/%u/%u.png" // z, x, y
+#endif
+#define HOPTICS_TOPO_MAX_ZOOM 17 // it has nothing closer
 #ifndef HOPTICS_MAP_CACHE_KB
 #define HOPTICS_MAP_CACHE_KB 2048 // flash used for saved tiles at most
 #endif
@@ -58,9 +64,12 @@ struct MapView {
     int16_t w = 0, h = 0;
     MapStyle style = MapStyle::Dark;
     uint16_t bg = 0; // RGB565 colour where there is no tile
+    bool topo = false; // OpenTopoMap instead of OpenStreetMap
+    // the zoom as tiles are kept and fetched by: topo ones are 32 up, a set of their own next to the street map's
+    uint8_t set() const { return (uint8_t)(z | (topo ? 32 : 0)); }
     bool same(const MapView &o) const
     {
-        return z == o.z && ox == o.ox && oy == o.oy && w == o.w && h == o.h && style == o.style && bg == o.bg;
+        return z == o.z && ox == o.ox && oy == o.oy && w == o.w && h == o.h && style == o.style && bg == o.bg && topo == o.topo;
     }
 };
 
@@ -148,7 +157,7 @@ class TileMap
         char etag[48];
     };
     struct Saved {
-        uint8_t z;
+        uint8_t z; // MapView::set()
         uint32_t x, y;
         uint32_t bytes; // space on flash, rounded up to whole blocks
     };
@@ -244,8 +253,13 @@ class TileMap
     bool indexLoaded = false, indexDirty = false;
     uint32_t indexAt = 0; // when the list was last written
     uint64_t savedBytes = 0; // summed in 64 bits: a long list of big tiles could pass 4 GB
-    uint32_t dirMade = 0; // bit per zoom level whose directory exists
-    uint32_t backoffUntil = 0, backoffMs = 0;
+    uint64_t dirMade = 0; // bit per MapView::set() whose directory exists
+    struct Backoff {
+        uint32_t until = 0, ms = 0;
+        MapStatus::Problem why = MapStatus::NONE;
+        void wait(bool answered);
+        bool waiting(void) const;
+    } backoff[2]; // the street map's server, and the topo map's
     std::vector<uint64_t> notFound; // z/x/y the server answered 404 for (not asked again this boot)
 };
 
