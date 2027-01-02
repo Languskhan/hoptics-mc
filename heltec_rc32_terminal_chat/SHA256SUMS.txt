@@ -1,0 +1,2 @@
+5634d6eae8110cc49d96da700eff1e0d1a915759138d723a351d68fa16a34297  heltec_rc32_terminal_chat.factory.bin
+227b0fc8a49c1296089245e63eb96a5dfbd58798fb2058cb3142b887b8a9e47d  heltec_rc32_terminal_chat.update.bin
