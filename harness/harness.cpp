@@ -534,6 +534,8 @@ struct HarnessAccess {
     static double mapX(App &a) { return a.mapCX; }
     static double mapY(App &a) { return a.mapCY; }
     static int mapZ(App &a) { return a.mapZ; }
+    static void mapView(App &a, int z, double x, double y) { a.mapZ = z, mapTo(a, x, y); }
+    static void mapFit(App &a) { a.mapFit(); }
     static void mapTo(App &a, double x, double y) { a.mapCX = x, a.mapCY = y, a.mapScaleChanged(); }
     static int sec(App &a) { return a.moreOpen; }
     static void askApply(App &a) { a.askApply(); }
@@ -1693,6 +1695,10 @@ int main(int argc, char **argv)
     pump(50);
     shot("18_map");
     { // More > Location > Distance rings: off takes them away, on brings them back (the map's own pulse moves a little)
+        using HA = hx::HarnessAccess;
+        const int z0 = HA::mapZ(app);
+        const double x0 = HA::mapX(app), y0 = HA::mapY(app);
+        HA::mapFit(app); // around this radio, where the rings are
         auto view = [&](int on) {
             model.setUiPref("maprings", on);
             for (int i = 0; i < 400 && (i < 20 || !hoptics::TileMap::get().idle() || hoptics::TileMap::get().status().pending); i++) {
@@ -1715,6 +1721,8 @@ int main(int argc, char **argv)
             printf("FAIL distance rings: the switch didn't change the map, or didn't bring it back\n");
             return 1;
         }
+        HA::mapView(app, z0, x0, y0);
+        pump(50);
     }
     for (int r = 0; r < 6; r++) { // some history, so the links show
         fly(hx::PktType::Advert, "Auburn W6EK", {"Rocklin Hill", "Citrus Ridge Rptr"}, -104, -12);
