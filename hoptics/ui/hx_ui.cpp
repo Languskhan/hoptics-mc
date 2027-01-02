@@ -3664,7 +3664,7 @@ void App::buildMore(lv_obj_t *p)
         },
         LV_EVENT_VALUE_CHANGED, nullptr);
     if (m.tilesSupported()) {
-        toggle(cmp, LV_SYMBOL_IMAGE " Street map", &mapTilesSw);
+        toggle(cmp, LV_SYMBOL_IMAGE " Map background", &mapTilesSw);
         lv_obj_add_event_cb(
             mapTilesSw,
             [](lv_event_t *) {
@@ -3675,6 +3675,8 @@ void App::buildMore(lv_obj_t *p)
                 hoptics::TileMap::get().setEnabled(on);
             },
             LV_EVENT_VALUE_CHANGED, nullptr);
+        static const int16_t KIND[] = {0, 1};
+        addSetting(cmp, "ui:maptopo", "Map type", "Street\nTopo (hills and trails)", KIND, 2);
         mapSaved = label(cmp, F12, C_MUTED, "");
         lv_obj_t *clr = button(cmp, LV_SYMBOL_TRASH " Clear the saved map", C_AMBER, LV_PCT(100), 30);
         lv_obj_add_event_cb(
@@ -3685,9 +3687,10 @@ void App::buildMore(lv_obj_t *p)
             },
             LV_EVENT_CLICKED, nullptr);
         wrap(label(cmp, F10, C_DIM,
-                   (std::string("OpenStreetMap, downloaded over Wi-Fi only for what you look at, and kept on this radio (up to ") +
+                   (std::string("Downloaded over Wi-Fi only for what you look at, and kept on this radio (up to ") +
                     (HOPTICS_MAP_CACHE_KB >= 100000 ? std::to_string(HOPTICS_MAP_CACHE_KB / 1000) + " MB" : "1.5 MB") + ") so "
-                   "places you've seen still show without Wi-Fi. Map data (c) OpenStreetMap contributors.").c_str()));
+                   "places you've seen still show without Wi-Fi. Street: map data (c) OpenStreetMap contributors. Topo: map data (c) "
+                   "OpenStreetMap contributors, SRTM; map style (c) OpenTopoMap (CC-BY-SA).").c_str()));
     }
     if (m.wifiSupported()) {
         lv_obj_t *cw = card(moreSec[M_CONNECT], "WI-FI");
@@ -4172,7 +4175,7 @@ void App::refreshMoreHub(void)
         snprintf(a, sizeof(a), "No GPS");
     setText(moreSum[M_LOCATION][0], a);
     const bool share = readSetting("adv_loc", v) && v;
-    snprintf(b, sizeof(b), "%s%s", share ? "Shared in adverts" : "Kept to myself", mapTiles() ? " \xC2\xB7 street map" : "");
+    snprintf(b, sizeof(b), "%s%s", share ? "Shared in adverts" : "Kept to myself", !mapTiles() ? "" : mapTopo() ? " \xC2\xB7 topo map" : " \xC2\xB7 street map");
     setText(moreSum[M_LOCATION][1], b);
     // System: the version and how long it has been up
     const Stats st = m.stats();
@@ -5186,6 +5189,23 @@ void text(lv_layer_t *layer, const char *t, int32_t x, int32_t y, const lv_font_
 }
 // a darkened version of the page colour, for the map's background
 lv_color_t mapBg(void) { return lv_color_mix(lv_color_black(), C_BG, 60); }
+
+// words on the map. The topo map is busy everywhere, so there they get the page colour behind them
+void mapText(lv_layer_t *layer, bool topo, const char *t, int32_t x, int32_t y, const lv_font_t *f, lv_color_t c, lv_opa_t opa)
+{
+    if (topo) {
+        lv_point_t sz;
+        lv_text_get_size(&sz, t, f, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+        lv_draw_rect_dsc_t d;
+        lv_draw_rect_dsc_init(&d);
+        d.bg_color = C_BG;
+        d.bg_opa = LV_OPA_70;
+        d.radius = 3;
+        const lv_area_t a = {x - 2, y, x + sz.x + 2, y + lv_font_get_line_height(f)};
+        lv_draw_rect(layer, &d, &a);
+    }
+    text(layer, t, x, y, f, c, opa);
+}
 } // namespace
 
 void App::buildMap(lv_obj_t *p)
@@ -5366,6 +5386,7 @@ void App::mapScaleChanged(void)
 }
 
 bool App::mapTiles(void) const { return m.uiPref("maptiles", 1) != 0; }
+bool App::mapTopo(void) const { return m.uiPref("maptopo", 0) == 1; } // OpenTopoMap's server is only asked once it is picked
 
 // centre on this radio (or the middle of the mesh) and zoom so the nodes heard lately fit
 void App::mapFit(void)
@@ -5648,7 +5669,7 @@ void App::mapDraw(lv_event_t *e)
     if (!mapFitted)
         return;
 
-    // the street map underneath, when it's on: the tile engine fills a buffer the size of the view (hx_tiles.cpp)
+    // the street or topo map underneath, when it's on: the tile engine fills a buffer the size of the view (hx_tiles.cpp)
     if (mapTiles()) {
         hoptics::TileMap &tm = hoptics::TileMap::get();
         if (uint16_t *buf = tm.buffer((int16_t)w, (int16_t)h)) {
@@ -5676,6 +5697,7 @@ void App::mapDraw(lv_event_t *e)
                       : th == TH_8BIT || th == TH_RAINBOW || th == TH_WAIFU || th == TH_EPAPER ? hoptics::MapStyle::Light
                                                                                                  : hoptics::MapStyle::Dark;
             v.bg = lv_color_to_u16(mapBg());
+            v.topo = mapTopo();
             tm.request(v); // nothing to do when the view is unchanged
             lv_draw_image_dsc_t d;
             lv_draw_image_dsc_init(&d);
@@ -5685,6 +5707,7 @@ void App::mapDraw(lv_event_t *e)
         }
     }
 
+    const bool topo = mapTiles() && mapTopo();
     // range rings around this radio (or the middle), every "nice" distance, unless they are off (More > Location)
     const float step = niceDist(mapKmPx * std::min(w, h) / 2 / 3);
     const int32_t rpx = (int32_t)(step / mapKmPx);
@@ -5693,8 +5716,8 @@ void App::mapDraw(lv_event_t *e)
             int32_t r = rpx * i;
             if (r > w + h)
                 break;
-            ring(layer, ox + mx, oy + my, r, 1, C_LINE, LV_OPA_70);
-            text(layer, kmText(step * i).c_str(), ox + mx + (int32_t)(r * 0.707f) + 2, oy + my - (int32_t)(r * 0.707f) - 12, F10, C_DIM, LV_OPA_60);
+            ring(layer, ox + mx, oy + my, r, 1, topo ? C_MUTED : C_LINE, LV_OPA_70);
+            mapText(layer, topo, kmText(step * i).c_str(), ox + mx + (int32_t)(r * 0.707f) + 2, oy + my - (int32_t)(r * 0.707f) - 12, F10, topo ? C_MUTED : C_DIM, topo ? LV_OPA_COVER : LV_OPA_60);
         }
     line(layer, ox + mx, oy, ox + mx, oy + h, 1, C_LINE, LV_OPA_30);
     line(layer, ox, oy + my, ox + w, oy + my, 1, C_LINE, LV_OPA_30);
@@ -5849,7 +5872,7 @@ void App::mapDraw(lv_event_t *e)
         if (clash(r))
             continue;
         taken.push_back(r);
-        text(layer, nm, ox + r.x1, oy + r.y1, F10, l.hot < 20000 ? C_TEXT : C_MUTED, l.o);
+        mapText(layer, topo, nm, ox + r.x1, oy + r.y1, F10, l.hot < 20000 ? C_TEXT : C_MUTED, l.o);
     }
 
     chqMapDraw(layer, ox, oy); // a Chasqui team's runners and markers
@@ -5859,25 +5882,29 @@ void App::mapDraw(lv_event_t *e)
         dot(layer, ox + mx, oy + my, 9, C_CYAN, LV_OPA_20);
         dot(layer, ox + mx, oy + my, 5, dotColor(), LV_OPA_COVER);
         dot(layer, ox + mx, oy + my, 4, C_CYAN, LV_OPA_COVER);
-        text(layer, "you", ox + mx + 8, oy + my + 2, F10, C_CYAN, LV_OPA_COVER);
+        mapText(layer, topo, "you", ox + mx + 8, oy + my + 2, F10, C_CYAN, LV_OPA_COVER);
     }
 
     // north and the scale bar
-    text(layer, "N", ox + 8, oy + 4, F12, C_MUTED, LV_OPA_COVER);
+    mapText(layer, topo, "N", ox + 8, oy + 4, F12, C_MUTED, LV_OPA_COVER);
     line(layer, ox + 12, oy + 20, ox + 12, oy + 30, 2, C_MUTED, LV_OPA_COVER);
     const float bar = niceDist(mapKmPx * 60);
-    const int32_t bpx = (int32_t)(bar / mapKmPx), by = oy + h - lv_obj_get_height(mapStrip) - 10;
+    const int32_t bpx = (int32_t)(bar / mapKmPx), foot = oy + h - lv_obj_get_height(mapStrip) - 10;
+    const int32_t by = foot - (topo ? 26 : 0); // over the topo map's longer credit
     line(layer, ox + 8, by, ox + 8 + bpx, by, 2, C_TEXT, LV_OPA_80);
     line(layer, ox + 8, by - 3, ox + 8, by + 3, 2, C_TEXT, LV_OPA_80);
     line(layer, ox + 8 + bpx, by - 3, ox + 8 + bpx, by + 3, 2, C_TEXT, LV_OPA_80);
-    text(layer, kmText(bar).c_str(), ox + 12 + bpx, by - 7, F10, C_TEXT, LV_OPA_80);
+    mapText(layer, topo, kmText(bar).c_str(), ox + 12 + bpx, by - 7, F10, C_TEXT, LV_OPA_80);
 
     if (mapTiles()) {
-        // the credit OpenStreetMap asks for, and what the street map is waiting for
-        static const char *credit = "(c) OpenStreetMap";
-        lv_point_t cs;
-        lv_text_get_size(&cs, credit, F10, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-        text(layer, credit, ox + w - cs.x - 6, by - 7, F10, C_TEXT, LV_OPA_70);
+        // the credit the map's makers ask for, and what the map is waiting for
+        static const char *const STREET[] = {"(c) OpenStreetMap"}, *const TOPO[] = {"(c) OpenTopoMap (CC-BY-SA)", "(c) OpenStreetMap, SRTM"};
+        for (int i = 0; i < (topo ? 2 : 1); i++) { // from the bottom up
+            const char *credit = topo ? TOPO[i] : STREET[i];
+            lv_point_t cs;
+            lv_text_get_size(&cs, credit, F10, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+            mapText(layer, topo, credit, ox + w - cs.x - 6, foot - 7 - i * 13, F10, C_TEXT, topo ? LV_OPA_COVER : LV_OPA_70);
+        }
         const hoptics::MapStatus st = hoptics::TileMap::get().status();
         const char *note = nullptr;
         if (st.pending && st.problem == hoptics::MapStatus::BUSY)
@@ -5885,11 +5912,11 @@ void App::mapDraw(lv_event_t *e)
         else if (st.pending && st.problem == hoptics::MapStatus::NO_LINK)
             note = LV_SYMBOL_WARNING " Can't reach the map server";
         else if (st.pending && !st.online)
-            note = LV_SYMBOL_WIFI " Street map: needs Wi-Fi for this area";
+            note = LV_SYMBOL_WIFI " Map: needs Wi-Fi for this area";
         else if (st.pending)
-            note = LV_SYMBOL_DOWNLOAD " Loading the street map...";
+            note = LV_SYMBOL_DOWNLOAD " Loading the map...";
         if (note)
-            text(layer, note, ox + 24, oy + 6, F10, C_AMBER, LV_OPA_COVER);
+            mapText(layer, topo, note, ox + 24, oy + 6, F10, C_AMBER, LV_OPA_COVER);
     }
 }
 

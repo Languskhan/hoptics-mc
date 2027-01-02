@@ -12,6 +12,7 @@ Hoptics-MC is MIT-licensed (see `LICENSE`). The firmware it builds also contains
 | [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) (JetBrains) | SIL OFL 1.1 | The Terminal, Bunker and Amber CRT themes' letters on the screens (`hoptics/ui/fonts/hx_mono_*`, licence alongside). |
 | [PNGdec](https://github.com/bitbank2/PNGdec) 1.1.7 (Larry Bank) | Apache-2.0 | Decoding the street map's tiles and the themes' pictures. |
 | [OpenStreetMap](https://www.openstreetmap.org/copyright) map data and tiles | ODbL / CC BY-SA | The street map, downloaded on the radio while it's in view; credited on the map. |
+| [OpenTopoMap](https://opentopomap.org/about) map style and tiles (map data: OpenStreetMap contributors, SRTM) | CC BY-SA | The topographic map, downloaded on the radio only once it is picked; credited on the map. |
 | [Leaflet](https://leafletjs.com) 1.9.4 (Volodymyr Agafonkin and contributors) | BSD-2-Clause | The live map on the M7, RC32, V4 and G2 dashboards, served by the node itself (`m7/web/vendor/leaflet`, licence alongside). |
 | [RadioLib](https://github.com/jgromes/RadioLib), Arduino-ESP32, and MeshCore's own dependencies | MIT / LGPL-2.1 / Apache-2.0 | As pulled in by MeshCore. |
 
