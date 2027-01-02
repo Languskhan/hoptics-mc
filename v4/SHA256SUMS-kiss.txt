@@ -1,0 +1,2 @@
+fba59ea37256eddcfcb3fdb9e66afeec5b02a342dbf3cee3307c73fdc911be63  kiss.factory.bin
+b023f8af7da610eb6db4776b8917e0ab633378acd5ecbc30813f0ff7beb9061d  kiss.update.bin
