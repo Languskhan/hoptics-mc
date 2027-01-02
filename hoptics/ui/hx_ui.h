@@ -442,7 +442,7 @@ class App : public Ui
     lv_obj_t *battNow = nullptr, *battReset = nullptr; // the battery's reading, and undoing its calibration
     // Wi-Fi and the street map (Settings)
     lv_obj_t *wfSwitch = nullptr, *wfStatus = nullptr, *wfList = nullptr, *wfSsid = nullptr, *wfPass = nullptr;
-    lv_obj_t *mapTilesSw = nullptr, *mapSaved = nullptr;
+    lv_obj_t *mapRingsSw = nullptr, *mapTilesSw = nullptr, *mapSaved = nullptr;
     lv_obj_t *feedSw = nullptr, *feedStatus = nullptr, *feedUrl = nullptr, *feedArea = nullptr; // the live feed
     lv_obj_t *webSw = nullptr, *webStatus = nullptr, *webPin = nullptr;     // the web page
     uint32_t pktSeq = 0, lineSeq = 0;
