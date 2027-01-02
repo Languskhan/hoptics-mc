@@ -1,0 +1,2 @@
+1028d17ff98000f558b2b70671ab2f5791a6374e7f5faf9696169df887f391cb  Hoptics_G2_repeater_observer.factory.bin
+701e4273966a8059e8c1c2a8a455e28bd163f30c950b9c7a7b0237866d56332e  Hoptics_G2_repeater_observer.update.bin
