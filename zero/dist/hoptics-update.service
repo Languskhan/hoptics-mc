@@ -5,7 +5,7 @@ Wants=network-online.target
 
 [Service]
 Type=oneshot
-# root: it installs programs and services. It takes nothing from Hoptics Zero but the word "check" or "install".
+# root: it installs programs and services. It takes nothing from Hoptics Zero but the word "check", "install" or "tools".
 ExecStart=/bin/sh /usr/local/lib/hoptics-zero/hoptics-update.sh
 TimeoutStartSec=15min
 PrivateTmp=yes

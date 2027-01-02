@@ -306,7 +306,10 @@ void ZeroModel::pump(uint32_t ms)
 {
     if (links.empty() || !links[0]->up())
         return;
-    if (inFlight && (int32_t)(ms - flightAt) > (int32_t)timeoutFor(flightKind)) {
+    // the app reading the contacts waits as long as the screens do: with an app that asks only for what changed, the
+    // radio can go through hundreds of them before it has anything to send
+    const uint8_t waitAs = flightKind == K_APP && !appFrame.empty() && appFrame[0] == CMD_GET_CONTACTS ? (uint8_t)K_CONTACTS : (uint8_t)flightKind;
+    if (inFlight && (int32_t)(ms - flightAt) > (int32_t)timeoutFor(waitAs)) {
         // no answer (a phone app may own the companion, or it dropped the command): give up on this one
         if ((flightKind == K_DM || flightKind == K_CHAN) && ui)
             ui->onDelivered(flightId, false);
@@ -431,6 +434,8 @@ void ZeroModel::parseContact(Reader &r, bool saved)
 {
     Full f;
     f.saved = saved;
+    const uint8_t *const rec = r.p + r.i; // the record as it came: key 32, type, flags, path length, path 64, name 32, last advert, lat, lon
+    constexpr size_t kRec = 32 + 3 + 64 + 32 + 12;
     r.bytes(f.pub, 32);
     const uint8_t type = r.u8(), flags = r.u8(), opl = r.u8();
     r.skip(64);
@@ -452,6 +457,24 @@ void ZeroModel::parseContact(Reader &r, bool saved)
         f.c.hasPos = true;
         f.c.lat = la;
         f.c.lon = lo;
+    }
+    for (size_t i = 0; r.ok && saved && i < favs.size(); i++) {
+        if (memcmp(favs[i].pub, f.pub, 32) || (inFlight && flightKind == K_CONTACTS))
+            continue;
+        const bool on = favs[i].on, late = (int32_t)(nowMs - favs[i].until) >= 0;
+        favs.erase(favs.begin() + (long)i);
+        if (late || f.c.favourite == on)
+            break;
+        std::vector<uint8_t> u = frame({CMD_ADD_UPDATE_CONTACT});
+        u.insert(u.end(), rec, rec + kRec);
+        u[1 + 33] = (uint8_t)(on ? flags | 1 : flags & ~1);
+        put32(u, lastMod);
+        queue(K_OK, u);
+        std::vector<uint8_t> g = frame({CMD_GET_CONTACT_BY_KEY}); // and read back: what shows is what the radio kept
+        g.insert(g.end(), f.pub, f.pub + 32);
+        queue(K_CONTACT, g);
+        f.c.favourite = on;
+        break;
     }
     if (inFlight && flightKind == K_CONTACTS) {
         if (incoming.size() < 2000)
@@ -656,8 +679,12 @@ void ZeroModel::onFrame(size_t link, const uint8_t *p, size_t n)
         appSend(p, n);
         if (code == RESP_OK)
             appChanged();
-        if (appFrame[0] == CMD_GET_CONTACTS && (code == RESP_CONTACTS_START || code == RESP_CONTACT))
-            return; // more follow
+        if (code == RESP_OK || code == RESP_SENT)
+            appAnswered();
+        if (appFrame[0] == CMD_GET_CONTACTS && (code == RESP_CONTACTS_START || code == RESP_CONTACT)) {
+            flightAt = nowMs; // still coming: a long list isn't a radio that stopped answering
+            return;           // more follow
+        }
         done();
         return;
     }
@@ -1023,13 +1050,10 @@ bool ZeroModel::listenApp(int port, bool lan)
     appListen = fd;
     appLan = lan;
     appPort = port;
+    std::string known;
+    if (loadData("app-allowed", known))
+        gate.load(known);
     return true;
-}
-
-static bool privateAddr(uint32_t ip) // host order
-{
-    return (ip >> 24) == 127 || (ip >> 24) == 10 || (ip >> 20) == 0xAC1 /*172.16/12*/ || (ip >> 16) == 0xC0A8 /*192.168*/ ||
-           (ip >> 16) == 0xA9FE /*169.254*/;
 }
 
 void ZeroModel::appClose()
@@ -1093,6 +1117,21 @@ void ZeroModel::appFetch()
 }
 
 // the radio said OK to the app: whatever that changed is read back, so the screens show it too
+void ZeroModel::appAnswered()
+{
+    const std::vector<uint8_t> &f = appFrame;
+    hx::ConvKey k;
+    if (f[0] == CMD_SEND_CHANNEL_TXT_MSG && f.size() > 7 && f[2] < 40) {
+        k.channel = f[2];
+    } else if (f[0] == CMD_SEND_TXT_MSG && f.size() > 13 && f[1] == 0) { // plain text, not a command to a repeater
+        k.dm = true;
+        memcpy(k.key, f.data() + 7, 6);
+    } else
+        return;
+    if (ui)
+        ui->onAnsweredElsewhere(k);
+}
+
 void ZeroModel::appChanged()
 {
     const std::vector<uint8_t> &f = appFrame;
@@ -1133,27 +1172,57 @@ void ZeroModel::appChanged()
     }
 }
 
+// a connection waits here until it has spoken like the MeshCore app and its address is allowed; the app that is
+// connected keeps the radio until then
+void ZeroModel::appDoor()
+{
+    sockaddr_in peer{};
+    socklen_t pl = sizeof(peer);
+    const int c = accept4(appListen, (sockaddr *)&peer, &pl, SOCK_CLOEXEC | SOCK_NONBLOCK);
+    if (c >= 0) {
+        const uint32_t ip = ntohl(peer.sin_addr.s_addr);
+        if (peer.sin_family != AF_INET || !(appLan ? AppGate::isPrivate(ip) : (ip >> 24) == 127) || appWaits.size() >= 8)
+            ::close(c); // only this Zero, or the home network: never the internet
+        else
+            appWaits.push_back({c, ip, nowMs});
+    }
+    gate.tick(nowMs);
+    for (size_t i = 0; i < appWaits.size();) {
+        const AppWait w = appWaits[i];
+        uint8_t first = 0;
+        const ssize_t n = recv(w.fd, &first, 1, MSG_PEEK);
+        const bool gone = n == 0 || (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR);
+        const AppGate::Act act = gone ? AppGate::DROP : gate.look(w.ip, n == 1 ? first : -1, nowMs - w.since, nowMs);
+        if (act == AppGate::WAIT) {
+            i++;
+            continue;
+        }
+        appWaits.erase(appWaits.begin() + (long)i);
+        if (act == AppGate::DROP) {
+            ::close(w.fd);
+            continue;
+        }
+        appClose(); // one app at a time, like the radio itself: the newest wins
+        appFd = w.fd;
+        appVer = APP_VER;
+        int one = 1;
+        setsockopt(appFd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
+        if (ui)
+            ui->toast("Phone app connected");
+    }
+}
+
+void ZeroModel::appAnswer(uint32_t ip, bool yes)
+{
+    if (gate.answer(ip, yes) && yes && !saveData("app-allowed", gate.save()) && ui)
+        ui->toast("Allowed until Hoptics restarts: couldn't save it");
+}
+
 void ZeroModel::appPoll()
 {
     if (appListen < 0)
         return;
-    sockaddr_in peer{};
-    socklen_t pl = sizeof(peer);
-    int c = accept4(appListen, (sockaddr *)&peer, &pl, SOCK_CLOEXEC | SOCK_NONBLOCK);
-    if (c >= 0) {
-        const uint32_t ip = ntohl(peer.sin_addr.s_addr);
-        if (peer.sin_family != AF_INET || !(appLan ? privateAddr(ip) : (ip >> 24) == 127)) {
-            ::close(c); // only this Zero, or the home network: never the internet
-        } else {
-            appClose(); // one app at a time, like the radio itself: the newest wins
-            appFd = c;
-            appVer = APP_VER;
-            int one = 1;
-            setsockopt(c, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
-            if (ui)
-                ui->toast("Phone app connected");
-        }
-    }
+    appDoor();
     if (appFd < 0)
         return;
     uint8_t b[1024];
@@ -1171,6 +1240,11 @@ void ZeroModel::appPoll()
             if (appIn.size() < 256) // apps ask for all 40 channels in one go
                 appIn.emplace_back(f, f + len);
         });
+        if (appFramer.bad()) { // not the MeshCore app: nothing it sent is used
+            fprintf(stderr, "[zero] phone app relay: dropped a connection that doesn't speak MeshCore\n");
+            appClose();
+            return;
+        }
     }
     // the app's commands go ahead of the screens' background requests (the app feels as quick as ever), in order
     size_t at = 0;
@@ -1702,13 +1776,33 @@ bool ZeroModel::setSetting(const char *key, int32_t value)
     return true;
 }
 
+// a position chosen by hand (Settings > Location): the radio keeps it, and the GPS leaves it alone until it's let go
+bool ZeroModel::pinPosition(int32_t lat, int32_t lon)
+{
+    if (!radioUp() || q.size() > 200 || lat < -90000000 || lat > 90000000 || lon < -180000000 || lon > 180000000 || (!lat && !lon))
+        return false;
+    std::vector<uint8_t> f = frame({CMD_SET_ADVERT_LATLON});
+    put32(f, (uint32_t)lat);
+    put32(f, (uint32_t)lon);
+    queue(K_OK, f);
+    self.lat = lat, self.lon = lon;
+    setUiPref("pos_pin", 1);
+    return true;
+}
+
+void ZeroModel::unpinPosition()
+{
+    setUiPref("pos_pin", 0);
+    posSentAt = 0; // the next fix goes at once
+}
+
 // the Zero's GPS fix to the radio, which puts it in its adverts (when sharing is on) and its location answers. Sent
 // only when something can use it, at most once per the chosen interval, and only after a real move (about 10 m): each
 // one is saved to the radio's storage.
 void ZeroModel::pushPosition(uint32_t ms)
 {
-    if (!gps || !radioUp() || !other.known || !uiPref("gps_on", 1))
-        return;
+    if (!gps || !radioUp() || !other.known || !uiPref("gps_on", 1) || uiPref("pos_pin", 0))
+        return; // (chosen by hand: the GPS never replaces it)
     if (other.locPolicy == 0 && ((other.telemetry >> 2) & 3) == 0)
         return; // nothing shares the position: keep it on the Zero
     const uint32_t every = (uint32_t)std::max(10, std::min(3600, uiPref("gps_int", 60))) * 1000u;
@@ -1805,6 +1899,30 @@ bool ZeroModel::addContact(const uint8_t key[6])
     return f && !f->saved && addContactKey(f->pub, f->c.name, (uint8_t)f->c.type);
 }
 
+bool ZeroModel::canFavourite(const uint8_t key[6]) const
+{
+    const Full *f = byPrefix(key);
+    return f && f->saved; // (the radio keeps the mark: only on what is in its list. A Meshtastic node isn't)
+}
+bool ZeroModel::setFavourite(const uint8_t key[6], bool on)
+{
+    Full *f = byPrefix(key);
+    if (!f || !f->saved || !radioUp())
+        return false;
+    favs.erase(std::remove_if(favs.begin(), favs.end(), [&](const Fav &x) { return !memcmp(x.pub, f->pub, 32) || (int32_t)(nowMs - x.until) >= 0; }), favs.end());
+    if (favs.size() >= 16)
+        return false;
+    Fav v;
+    memcpy(v.pub, f->pub, 32);
+    v.on = on, v.until = nowMs + 30000;
+    favs.push_back(v);
+    std::vector<uint8_t> g = frame({CMD_GET_CONTACT_BY_KEY}); // its route may have changed since: asked for first
+    g.insert(g.end(), f->pub, f->pub + 32);
+    queue(K_CONTACT, g);
+    f->c.favourite = on, cver++;
+    return true;
+}
+
 // passwords kept for repeaters and rooms while "Keep it on this radio" is on: one file only this user can read (not encrypted), a line for each:
 // the key's first 6 bytes and the password, both in hex
 bool ZeroModel::savedPassword(const uint8_t key[6], char *out, size_t n) const
@@ -1876,7 +1994,7 @@ bool ZeroModel::appAddress(char *out, size_t n) const
         if (!i->ifa_addr || i->ifa_addr->sa_family != AF_INET || (i->ifa_flags & (IFF_UP | IFF_LOOPBACK)) != IFF_UP)
             continue;
         const uint32_t ip = ntohl(((const sockaddr_in *)i->ifa_addr)->sin_addr.s_addr);
-        if (privateAddr(ip))
+        if (AppGate::isPrivate(ip))
             snprintf(out, n, "%u.%u.%u.%u  port %d", (unsigned)(ip >> 24), (unsigned)(ip >> 16 & 255), (unsigned)(ip >> 8 & 255), (unsigned)(ip & 255), appPort);
     }
     freeifaddrs(a);

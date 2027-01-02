@@ -103,6 +103,19 @@ int main()
         for (int i = 0; i < 59; i++) h.t += 1000, c.setStatus(i % 2 ? ST_OK : ST_MOVE, E), in(c, "Kai", "^M abc CP 38.1,-121.1"), c.tick();
         CHECK(h.sent.size() == 10 && h.postSaves <= 12);
     }
+    { // the log knows which marker a line is about; a teammate's can be hidden here, with nothing sent
+        Host h; Chasqui c(h); c.begin(); c.create("Ridge", E); h.t += 6000;
+        CHECK(c.mark(MK_WATER, 38.7, -121.2, "Spring", E) && c.logAt(0).id[0] && c.markFor(c.logAt(0).owner, c.logAt(0).id) == &c.markAt(0));
+        in(c, "Kai", "^M abc CP 38.1,-121.1 gate"); in(c, "Rosa", "^M abc HAZ 38.2,-121.1");
+        CHECK(c.markCount() == 3 && !strcmp(c.logAt(1).owner, "Kai") && !strcmp(c.logAt(1).id, "abc"));
+        const size_t sent = h.sent.size();
+        CHECK(!c.hideMark(c.markAt(0).owner, c.markAt(0).id) && !c.hideMark("Kai", "zzz") && !c.hideMark(nullptr, nullptr) && c.markCount() == 3); // your own is unmark()'s
+        CHECK(c.hideMark(c.markAt(1).owner, c.markAt(1).id) && c.markCount() == 2 && !c.markFor("Kai", "abc") && c.markFor("Rosa", "abc") && h.sent.size() == sent);
+        CHECK(!c.logAt(0).id[0]); // a line about nothing on the map
+        in(c, "Kai", "^M abc CP 38.1,-121.1 gate"); CHECK(c.markFor("Kai", "abc"));
+        in(c, "Kai", "^Q WATER 38.1,-121.1"); CHECK(c.logAt(0).id[0] == 'q' && c.markFor("Kai", c.logAt(0).id));
+        in(c, "Kai", "^Q WATER -"); CHECK(!c.logAt(0).id[0]);
+    }
     { // a hostile or broken file
         Host h; Chasqui c(h); c.begin(); c.create("Ridge", E); const std::string good = h.postFile;
         for (const std::string &bad : {std::string("p1"), std::string("p1\t00000000\t11\t5\n"), std::string(20000, 'x'), std::string("\0\0\n", 3)}) { h.postFile = bad; Chasqui d(h); d.begin(); CHECK(d.on() && !d.post()); }

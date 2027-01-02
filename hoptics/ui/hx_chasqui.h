@@ -78,6 +78,7 @@ class Chasqui
         uint32_t ms;
         uint8_t kind;              // LG_*
         char who[24], text[80];
+        char owner[32], id[4];     // the marker it is about (markAt()), "" none
     };
     struct Mark {
         char owner[32], id[4], label[25];
@@ -85,6 +86,7 @@ class Chasqui
         double lat, lon;
         uint32_t ms;
         bool mine;
+        bool going;                // yours, to be taken off everyone's map (clearMarks)
         bool old;                  // from the saved file: placed before the restart, and ms is only the start
     };
     struct Roll {
@@ -122,6 +124,12 @@ class Chasqui
     void dismissRoll(void) { roll_.open = false, ver++; }
     bool mark(int kind, double lat, double lon, const char *label, char *err, size_t n);
     bool unmark(const char *id, char *err, size_t n); // your own markers only
+    // a teammate's marker, off this screen only: nothing is sent, and it is back if they send it again. False: not there
+    bool hideMark(const char *owner, const char *id);
+    bool calling(void) const { return helpOn; }                 // your call for help is open: it repeats by itself
+    bool callSent(void) const { return helpOn && helpTries; }   // ... and has gone out at least once
+    int clearMarks(void); // every marker: teammates' are hidden here at once, your own come off everyone's map one by one
+                          // (tick() sends each removal). Returns how many of your own are on their way out
     bool quick(int i, char *err, size_t n);           // quick report i (quickAt), with the position if there is a fix
     void setBeacon(uint8_t minutes);                  // 0 (off), kSmart, 5, 10 or 15
     uint8_t beacon(void) const { return beaconMin; }
@@ -175,11 +183,10 @@ class Chasqui
     const Runner &runner(int i) const { return r[order[i]]; } // HELP first, then the most recently heard
     int markCount(void) const { return nm; }
     const Mark &markAt(int i) const { return mk[i]; }
+    const Mark *markFor(const char *owner, const char *id) const; // null: gone
     const Roll &roll(void) const { return roll_; }
     static constexpr uint32_t kOldPosMs = 15 * 60000u;
     bool oldPos(const Runner &u) const { return u.hasPos && h.ms() - u.posMs >= kOldPosMs; } // where they were, not where they are
-    bool calling(void) const { return helpOn; }                 // your call for help is open: it repeats by itself
-    bool callSent(void) const { return helpOn && helpTries; }   // ... and has gone out at least once
     uint32_t helpCount(void) const { return helpN; } // NEED HELP calls received (a change = a new alarm)
     const char *lastHelp(void) const { return helpFrom; }
     uint32_t version(void) const { return ver; }     // changes with anything above
@@ -256,6 +263,7 @@ class Chasqui
     std::unique_ptr<Post> p;
     bool begin(const char *name, const uint8_t key[16], bool own, char *err, size_t n);
     void logAdd(uint8_t kind, const char *who, const char *fmt, ...) __attribute__((format(printf, 4, 5)));
+    void logMark(const char *owner, const char *id); // the line just logged is about this marker
     void push(const char *line);
     void sendCfg(void);
     void greetNew(const char *who);

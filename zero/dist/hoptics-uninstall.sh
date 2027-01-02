@@ -9,8 +9,8 @@ set -u
 LIB=/usr/local/lib/hoptics-zero
 APPS=/usr/share/APPLaunch
 
-systemctl disable --now hoptics-zero.service hoptics-radio.service hoptics-update.path hoptics-tv.path 2>/dev/null
-systemctl stop hoptics-update.service hoptics-tv.service 2>/dev/null
+systemctl disable --now hoptics-zero.service hoptics-radio.service hoptics-update.path hoptics-tv.path hoptics-logo.path 2>/dev/null
+systemctl stop hoptics-update.service hoptics-tv.service hoptics-logo.service 2>/dev/null
 OWNER=$(head -c 32 /etc/hoptics-zero/launcher-user 2>/dev/null | tr -cd 'a-z0-9_-')
 if [ -n "$OWNER" ] && [ -x "$LIB/hoptics-open.sh" ] && id "$OWNER" >/dev/null 2>&1; then
   home=$(getent passwd "$OWNER" | cut -d: -f6)
@@ -20,16 +20,19 @@ fi
 if [ -f /etc/hoptics-zero/tv-mode ] && [ -x "$LIB/hoptics-tv-mode.sh" ]; then
   sh "$LIB/hoptics-tv-mode.sh" auto || true
 fi
-rm -f /etc/systemd/system/hoptics-zero.service /etc/systemd/system/hoptics-radio.service \
+# the stock power-on picture goes back
+if [ -x "$LIB/hoptics-logo.sh" ]; then sh "$LIB/hoptics-logo.sh" restore || true; fi
+rm -f /etc/systemd/system/hoptics-zero.service /etc/systemd/system/hoptics-radio.service /etc/systemd/system/hoptics-splash.service \
   /etc/systemd/system/hoptics-update.service /etc/systemd/system/hoptics-update.path \
   /etc/systemd/system/hoptics-tv.service /etc/systemd/system/hoptics-tv.path \
-  /etc/systemd/system/lightdm.service.d/hoptics-tv.conf \
+  /etc/systemd/system/hoptics-logo.service /etc/systemd/system/hoptics-logo.path \
+  /etc/systemd/system/lightdm.service.d/hoptics-tv.conf /etc/systemd/system/fb_load.service.d/hoptics.conf \
   /etc/udev/rules.d/90-hoptics-cap.rules /etc/udev/rules.d/90-hoptics-backlight.rules \
   /etc/udev/rules.d/90-hoptics-rtlsdr.rules /etc/modprobe.d/hoptics-rtlsdr-blacklist.conf /etc/sudoers.d/hoptics-zero \
   "$APPS/applications/hoptics-zero.desktop" "$APPS/share/images/hoptics_100.png" \
-  /usr/local/bin/hoptics-zero /usr/local/bin/hoptics-radio /usr/local/bin/hoptics-tv /usr/local/bin/hoptics-open /usr/local/bin/hoptics-tv-mode \
+  /usr/local/bin/hoptics-zero /usr/local/bin/hoptics-radio /usr/local/bin/hoptics-tv /usr/local/bin/hoptics-open /usr/local/bin/hoptics-tv-mode /usr/local/bin/hoptics-logo \
   /usr/local/bin/hoptics-rtl-test /usr/local/bin/hoptics-zero-uninstall
-rmdir /etc/systemd/system/lightdm.service.d 2>/dev/null
+rmdir /etc/systemd/system/lightdm.service.d /etc/systemd/system/fb_load.service.d 2>/dev/null
 systemctl daemon-reload
 udevadm control --reload 2>/dev/null
 # the home screen was paused while Hoptics had the screen: wake it

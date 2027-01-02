@@ -19,6 +19,7 @@ class MapPane
         int r = 6;        // a dot
         bool big = false; // the TV: every name; the Zero: first letters, and the names that matter
         const char *hint = nullptr; // the zoom keys, in the corner
+        int top = 0, foot = 0;      // see-through bars lie over this much of it: its middle, names and scale keep clear
     };
     MapPane(ZeroModel &m, hoptics::TileMap &t) : model(m), tiles(t) {}
     virtual ~MapPane();
@@ -29,7 +30,7 @@ class MapPane
     void pan(int dx, int dy);                        // the view moves by this many pixels
     void zoom(int step, int atX = -1, int atY = -1); // about a point of the map (its middle)
     bool at(int x, int y, double &la, double &lo) const; // a point of the map, as a place
-    bool middle(double &la, double &lo) const { return at(w / 2, h / 2, la, lo); }
+    bool middle(double &la, double &lo) const { return at(w / 2, h / 2 + off(), la, lo); }
     void redraw();
     int zoomLevel() const { return z; }
 
@@ -69,6 +70,7 @@ class MapPane
 
   private:
     static void onEvent(lv_event_t *e);
+    int off() const { return (look.top - look.foot) / 2; } // from the pane's middle to that of what can be seen
     void draw(lv_layer_t *layer, const lv_area_t &a);
     void request(int dx, int dy);
     void furniture(lv_layer_t *l, const lv_area_t &a, bool streets) const; // the scale, and the map's makers

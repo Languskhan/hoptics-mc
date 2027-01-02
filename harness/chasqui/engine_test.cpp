@@ -414,6 +414,16 @@ int main()
             h.t += 5000; CHECK(!c.mark(MK_NOTE, 38.5, -121.5, "", err, sizeof err) && strstr(err, "16 at most"));
             hx::Chasqui r(h); r.begin(); CHECK(r.markCount() == hx::Chasqui::kMyMarks && r.markAt(0).old); // after a restart: old
         }
+        { // clear all: the team's are hidden here at once, your own come off everyone's map; one placed meanwhile stays
+            Host h; hx::Chasqui c(h); team(c, h);
+            for (int i = 0; i < 3; i++) { h.t += 5000; CHECK(c.mark(MK_WATER, 38.5, -121.5, "", err, sizeof err)); }
+            c.onMessage(c.channel(), "Kai", "^M abc HAZ 38.6,-121.6 Tree", 1, false, sh, sizeof sh);
+            const size_t n = h.sent.size(); CHECK(c.clearMarks() == 3 && c.markCount() == 3);
+            h.t += 5000; CHECK(c.mark(MK_CP, 38.5, -121.5, "New", err, sizeof err));
+            h.sendOk = false; for (int i = 0; i < 20; i++) { h.t += 1000; c.tick(); } CHECK(c.markCount() == 4); h.sendOk = true; // not told: not gone
+            for (int i = 0; i < 60; i++) { h.t += 1000; c.tick(); }
+            CHECK(c.markCount() == 1 && !strcmp(c.markAt(0).label, "New") && h.sent.size() == n + 4 && c.clearMarks() == 1);
+        }
         { // a team answering by itself spreads out over 20 s
             uint32_t lo = ~0u, hi = 0;
             for (int i = 0; i < 40; i++) {

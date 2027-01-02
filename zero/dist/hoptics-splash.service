@@ -1,0 +1,47 @@
+[Unit]
+Description=Hoptics Zero's start-up splash
+# as early as the stock boot logo (fb_load.service), and in its place. If this can't show anything, the picture from
+# power-on (hoptics-logo) stays up until Hoptics takes the screen. Turned on and off with hoptics-zero.service (its
+# Also=): with the home screen at boot, the stock logo stays. To keep the stock logo with Hoptics too: sudo systemctl mask hoptics-splash
+DefaultDependencies=no
+After=systemd-udev-trigger.service systemd-udevd.service systemd-modules-load.service fb_load.service
+Conflicts=shutdown.target
+Before=shutdown.target
+IgnoreOnIsolate=true
+# once a boot: sysinit.target would start it again, over Hoptics (hoptics-fb-load.conf keeps the stock logo off the same way)
+ConditionPathExists=!/run/hoptics-splash
+
+[Service]
+Type=simple
+User=hoptics
+Group=hoptics
+SupplementaryGroups=video
+RuntimeDirectory=hoptics-splash
+RuntimeDirectoryPreserve=yes
+ExecStartPre=+-/usr/bin/systemctl --no-block stop fb_load.service
+ExecStart=/usr/local/lib/hoptics-zero/hoptics-splash
+# hoptics-zero.service stops it as it takes the screen
+TimeoutStopSec=3
+Nice=5
+# only the screen
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectControlGroups=yes
+ProtectKernelModules=yes
+ProtectClock=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=none
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+UMask=0077
+DevicePolicy=closed
+# (by kind, not by name: /dev/fb0 isn't there yet when this starts, and a name that isn't there allows nothing)
+DeviceAllow=char-fb rw
+
+[Install]
+WantedBy=sysinit.target

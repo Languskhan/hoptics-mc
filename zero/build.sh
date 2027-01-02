@@ -40,6 +40,26 @@ for f in "$R"/hoptics/ui/fonts/*.c "$Z"/fonts/*.c; do o="$B/obj/font_$(basename 
 mkdir -p "$B/boot"
 [ -f "$B/boot/hx_boot_bg.h" ] || python3 "$R/tools/png_to_lvgl.py" "$B/boot/hx_boot_bg.h" "$R"/assets/boot_bg_ridgelines_320x240.png \
   "$R"/assets/boot_bg_constellation_320x240.png "$R"/assets/boot_bg_aurora_320x240.png > /dev/null
+# the themes' TV pictures (assets/themes/tv), kept as the PNGs they are, in hx_themes.h's order from the first with its own look
+if [ ! -f "$B/boot/hx_tvthemes.h" ] || [ "$Z/build.sh" -nt "$B/boot/hx_tvthemes.h" ] || [ -n "$(find "$R/assets/themes/tv" -newer "$B/boot/hx_tvthemes.h" -name '*.png')" ]; then
+  python3 - "$R/assets/themes/tv" > "$B/boot/hx_tvthemes.h.new" <<'PY'
+import sys
+N = "8bit containment terminal rainbow waifu fieldops bunker bluffman - amber dracula waterfall -".split()  # -: no picture
+D = [open(f"{sys.argv[1]}/{n}.png", "rb").read() if n != "-" else b"" for n in N]
+print("#pragma once\n#include <cstddef>\n#include <cstdint>")
+for i, d in enumerate(D):
+    if not d:
+        continue
+    print(f"static const uint8_t kTvArt{i}[] = {{")
+    for k in range(0, len(d), 32):
+        print(",".join(map(str, d[k:k + 32])) + ",")
+    print("};")
+print("static const uint8_t *const kTvArt[] = {" + ", ".join(f"kTvArt{i}" if d else "nullptr" for i, d in enumerate(D)) + "};")
+print("static const size_t kTvArtLen[] = {" + ", ".join(str(len(d)) for d in D) + "};")
+PY
+  mv "$B/boot/hx_tvthemes.h.new" "$B/boot/hx_tvthemes.h"
+fi
+rm -f "$B/obj/zero_themeart.o"   # now the shared hx_themeart: an older build folder still has it
 CXXF="-std=c++17 $OPT -Wall -Wno-unused-function -Wno-deprecated-declarations -fstack-protector-strong -D_FORTIFY_SOURCE=2 $DEFS $INC"
 $CXX $CXXF -c "$R/hoptics/ui/hx_ui.cpp" -o "$B/obj/hx_ui.o"
 $CXX $CXXF -c "$R/hoptics/ui/map/hx_tiles.cpp" -o "$B/obj/hx_tiles.o"
@@ -47,14 +67,16 @@ $CXX $CXXF -c "$R/hoptics/ui/hx_themeart.cpp" -o "$B/obj/hx_themeart.o"
 $CXX $CXXF -c "$R/hoptics/ui/hx_sitecheck.cpp" -o "$B/obj/hx_sitecheck.o"
 $CXX $CXXF -c "$R/hoptics/ui/hx_chasqui.cpp" -o "$B/obj/hx_chasqui.o"
 $CXX $CXXF -I"$B/boot" -c "$R/hoptics/ui/hx_bootscreen.cpp" -o "$B/obj/hx_boot.o"
-for f in hx_link hx_gps hx_mt hx_sdr zero_model zero_dash zero_dash_pages zero_dash_insights zero_dash_packets zero_dash_team zero_dash_reach zero_mappane zero_teammap zero_page zero_team zero_child zero_reach zero_reachmap zero_reachpage zero_insights zero_ins_flow zero_ins_heat zero_ins_quality zero_ins_radar zero_ins_traffic zero_ins_mix zero_wf zero_tools zero_text zero_main; do $CXX $CXXF -c "$Z/$f.cpp" -o "$B/obj/$f.o"; done
+for f in hx_link hx_gps hx_mt hx_sdr zero_model zero_dash zero_dash_pages zero_dash_insights zero_dash_packets zero_dash_team zero_dash_reach zero_dash_nodemap zero_nodemap zero_picture zero_splash_pick zero_theme zero_tvart zero_mappane zero_teammap zero_page zero_team zero_child zero_reach zero_reachmap zero_reachpage zero_insights zero_ins_flow zero_ins_heat zero_ins_quality zero_ins_radar zero_ins_traffic zero_ins_mix zero_wf zero_tools zero_text zero_main; do $CXX $CXXF -I"$B/boot" -c "$Z/$f.cpp" -o "$B/obj/$f.o"; done
 LINK="-pie -static-libstdc++ -static-libgcc"; [ "$ARCH" = arm64 ] && LINK="-static-pie"; [ "$ARCH" = asan ] && LINK="-pie"
 $CXX $OPT $OPTL $LINK -Wl,-z,relro,-z,now -o "$B/hoptics-zero" \
   "$B"/obj/hx_*.o "$B"/obj/zero_*.o "$B"/obj/font_*.o "$B/liblvgl.a" "$B/libpngdec.a" "$B/libed25519.a" -lm -pthread
+# the start-up splash: a small program of its own, so it's up long before Hoptics is
+$CXX $CXXF $OPTL $LINK -Wl,-z,relro,-z,now -o "$B/hoptics-splash" "$Z/zero_splash_main.cpp" "$Z/zero_splash.cpp" "$Z/zero_splash_pick.cpp" -lm
 echo "-> $B/hoptics-zero"
 if [ "$ARCH" = arm64 ]; then
   O="$Z/out/hoptics-zero"; rm -rf "$Z/out"; mkdir -p "$O"
-  $STRIP -o "$O/hoptics-zero" "$B/hoptics-zero"
+  $STRIP -o "$O/hoptics-zero" "$B/hoptics-zero"; $STRIP -o "$O/hoptics-splash" "$B/hoptics-splash"
   # Hoptics Radio: MeshCore driving the cap, so a stock Zero needs no other companion
   ARCH=arm64 bash "$Z/radio/build.sh"
   install -m 0755 "$Z/radio/build-arm64/hoptics-radio" "$O/hoptics-radio"
@@ -64,7 +86,7 @@ if [ "$ARCH" = arm64 ]; then
   cp "$BD/RadioLib/license.txt" "$L/RadioLib.txt"; cp "$BD/CayenneLPP/LICENSE.md" "$L/CayenneLPP.txt"
   cp "$BD/base64_arduino/LICENSE" "$L/base64_arduino.txt"; sed -n '1,22p' "$BD/arduinolibs/libraries/Crypto/Crypto.h" > "$L/Crypto.txt"
   # and of hoptics-zero itself
-  cp "$BD/lvgl/LICENCE.txt" "$L/LVGL.txt"; cp "$BD/PNGdec/LICENSE" "$L/PNGdec.txt"; cp "$R"/hoptics/ui/fonts/*.txt "$L/"
+  cp "$BD/lvgl/LICENCE.txt" "$L/LVGL.txt"; cp "$BD/PNGdec/LICENSE" "$L/PNGdec.txt"; cp "$R"/hoptics/ui/fonts/*.txt "$L/"; cp "$Z"/fonts/*.txt "$L/"  # two copies: both folders have the JetBrains Mono one
   # the waterfall's rtl_sdr and rtl_test (RTL-SDR Blog drivers, GPL-2.0, with libusb, LGPL-2.1), with their source
   ARCH=arm64 bash "$Z/sdr/build.sh"
   install -m 0755 "$Z/sdr/build-arm64/rtl_sdr" "$O/rtl_sdr"; install -m 0755 "$Z/sdr/build-arm64/rtl_test" "$O/rtl_test"
@@ -73,7 +95,7 @@ if [ "$ARCH" = arm64 ]; then
   git -C "$BD/rtl-sdr-blog" archive --format=tar.gz --prefix=rtl-sdr-blog/ -o "$L/source/rtl-sdr-blog.tar.gz" HEAD
   git -C "$BD/libusb" archive --format=tar.gz --prefix=libusb/ -o "$L/source/libusb.tar.gz" HEAD
   cp "$Z/sdr/build.sh" "$L/source/build-rtl-sdr.sh"; cp "$Z/sdr/libusb_config.h" "$L/source/libusb_config.h"
-  cp -r "$Z/dist/." "$O/"; rm -rf "$O/__pycache__"; chmod 0755 "$O/install.sh" "$O/hoptics-update.sh" "$O/hoptics-tv.sh" "$O/hoptics-open.sh" "$O/hoptics-uninstall.sh" "$O/hoptics-hold.sh" "$O/hoptics-tv-mode.sh"
+  cp -r "$Z/dist/." "$O/"; rm -rf "$O/__pycache__"; chmod 0755 "$O/install.sh" "$O/hoptics-update.sh" "$O/hoptics-tv.sh" "$O/hoptics-open.sh" "$O/hoptics-uninstall.sh" "$O/hoptics-hold.sh" "$O/hoptics-tv-mode.sh" "$O/hoptics-logo.sh"
   # the version, for the updater to compare with what it finds published (ctrl+U)
   sed -n 's/^#define HZ_VERSION "\([^"]*\)".*/\1/p' "$Z/zero_model.h" | head -1 > "$O/version"
   (cd "$Z/out" && tar czf hoptics-zero.tar.gz hoptics-zero && sha256sum hoptics-zero.tar.gz > SHA256SUMS.txt)

@@ -325,7 +325,7 @@ void HeatChart::draw(lv_layer_t *layer, const lv_area_t &a)
             const uint32_t v = row.hours[(size_t)i];
             sum += v;
             const int x1 = gx + gridW * i / 24, x2 = gx + gridW * (i + 1) / 24 - 1 - gapX;
-            box(layer, x1, y1, std::max(x1, x2), y2, lv_color_hex(kRamp[stepOf(v, max)]), radius);
+            box(layer, x1, y1, std::max(x1, x2), y2, st.ramped ? st.ramp[stepOf(v, max)] : lv_color_hex(kRamp[stepOf(v, max)]), radius);
         }
         if (totW) {
             char t[16];
@@ -351,7 +351,7 @@ void HeatChart::draw(lv_layer_t *layer, const lv_area_t &a)
             const int sy = ky1 + (lh - sh) / 2;
             for (int k = 0; k < 8; k++)
                 box(layer, sx + k * sw, sy, sx + (k + 1) * sw - 1 - (sw > 6 ? u : 0), sy + sh - 1,
-                    lv_color_hex(kRamp[k]), std::min(u, sh / 2));
+                    st.ramped ? st.ramp[k] : lv_color_hex(kRamp[k]), std::min(u, sh / 2));
             text(layer, {kx2 - topW + 1, ky1, std::min((int)a.x2, kx2 + 2), ky2}, top, f, st.muted, LV_TEXT_ALIGN_LEFT);
         }
     }

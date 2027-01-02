@@ -1,5 +1,6 @@
 // Hoptics Zero: the Reach page (zero_reachpage.h). MIT licence, see LICENSE.
 #include "zero_reachpage.h"
+#include "zero_theme.h"
 #include "zero_model.h"
 #include <algorithm>
 #include <cstdio>
@@ -10,7 +11,7 @@ namespace hz
 using namespace page;
 namespace
 {
-const lv_color_t PINK = lv_color_hex(0xF472B6);
+const lv_color_t &PINK = pal.pink;
 std::string count(int n, const char *what) { return std::to_string(n) + " " + what + (n == 1 ? "" : "s"); }
 std::string ago(uint32_t now, uint32_t then)
 {
@@ -180,7 +181,7 @@ void ReachPage::foot(const std::string &l, lv_color_t lc, const std::string &r, 
     lv_obj_set_width(line1R, rw);
     put(line1, l, lc);
     put(line1R, r, MUTED);
-    lv_label_set_text(line2, k);
+    lv_label_set_text(line2, hintText(k).c_str());
 }
 
 void ReachPage::draw()
@@ -224,7 +225,7 @@ void ReachPage::draw()
         const int i = map.selected(), n = (int)t.watchers.size();
         if (i >= 0)
             foot(i < n ? t.watchers[(size_t)i].name : t.hops[(size_t)(i - n)].name.empty() ? t.hops[(size_t)(i - n)].code : t.hops[(size_t)(i - n)].name,
-                 i < n ? PINK : hopColor(t.hops[(size_t)(i - n)].d), stopText(i), "#22D3EE Tab# next  #22D3EE P#lay  #22D3EE L#ist  #22D3EE A#ll  Esc: back");
+                 i < n ? PINK : ink(hopColor(t.hops[(size_t)(i - n)].d)), stopText(i), "#22D3EE Tab# next  #22D3EE P#lay  #22D3EE L#ist  #22D3EE A#ll  Esc: back");
         else {
             const bool ask = reach.askingFor(s->no);
             foot(summary(*s, t), t.hops.empty() && t.watchers.empty() ? AMBER : GREEN,
@@ -240,7 +241,7 @@ void ReachPage::draw()
         for (int i = 0; i < map.stops(); i++) {
             const bool w = i < n;
             const std::string nm = w ? t.watchers[(size_t)i].name : t.hops[(size_t)(i - n)].name.empty() ? "Unknown " + t.hops[(size_t)(i - n)].code : t.hops[(size_t)(i - n)].name;
-            add(nm, stopText(i), w ? PINK : hopColor(t.hops[(size_t)(i - n)].d), i);
+            add(nm, stopText(i), w ? PINK : ink(hopColor(t.hops[(size_t)(i - n)].d)), i);
         }
         menu(n ? "Observers, then repeaters" : "Repeaters", CYAN, "Nobody was heard passing it on yet.");
         foot(shown ? shown->error : "", AMBER, "", "#22D3EE Enter# on the map    maybe = codes shared");

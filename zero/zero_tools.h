@@ -41,7 +41,7 @@ class Tools
     {
     }
     bool open() const { return mode != NONE; }
-    bool busy() const { return mode == FLASHING || mode == WATER; } // the screen stays on
+    bool busy() const { return mode == FLASHING || mode == WATER || mode == QRTOOLS || mode == APP_ASK; } // the screen stays on
     // a key while a tool is open (true: it took the key). Keys: the hx::Key values and printable characters
     bool key(uint32_t k);
     void showQr();
@@ -50,6 +50,8 @@ class Tools
     void showWaterfall();
     void showUpdate();
     void showTv();
+    void showNotice(const char *text) { note("Before you start", text); } // the Store edition's launcher script has something to say
+    bool restart = false; // the Store edition: close, and the launcher script opens Hoptics again (the TV)
     bool askTv(const char *word); // "desktop" or "hoptics" for the TV switch (a TV plugged in asks for "hoptics")
     void setSdr(const Sdr *s) { sdr = s; }
     void sdrLine(const float *db, int n, float floor); // a line from the RTL-SDR (drawn while the waterfall is open)
@@ -58,7 +60,7 @@ class Tools
     void pollFds(std::vector<int> &out) const;
 
   private:
-    enum Mode { NONE, QR, SCAN, CONFIRM_ADD, FLASH_PICK, FLASH_CONFIRM, FLASHING, DONE, WATER, UPDATE, UPDATE_CONFIRM, TV };
+    enum Mode { NONE, QR, SCAN, CONFIRM_ADD, FLASH_PICK, FLASH_CONFIRM, FLASHING, DONE, WATER, UPDATE, UPDATE_CONFIRM, TV, QRTOOLS_ASK, QRTOOLS, APP_ASK };
     struct Child {
         int pid = -1, fd = -1;
         std::string out;
@@ -82,6 +84,8 @@ class Tools
     const char *tvWant = nullptr; // what OK asks the TV switch for: "desktop" or "hoptics"
     uint32_t tvAskedAt = 0, nowMs = 0; // once asked, not again for a while: the switch restarts us
     void saveSeen();
+    void askApp(); // a phone app at a new address wants the radio: the question, while nothing else is open
+    uint32_t appIp = 0, appAskedAt = 0;
 
     ZeroModel &model;
     std::string dir, fwDir;
@@ -90,12 +94,19 @@ class Tools
     lv_obj_t *box = nullptr, *glass = nullptr, *body = nullptr; // backdrop, card, its text
     int gw = 0, gh = 0;                                          // the card's size
     Child scanChild, flashChild, alertChild;
+    bool qrReady(const char *missing);  // the scan's two programs are here, or the helper is offered
+    void drawQrTools();
+    int64_t qrStampWas = 0;             // the helper's status before we asked: only a newer one is its answer
+    uint32_t qrAskedAt = 0, qrReadAt = 0;
+    int scanTries = 0; // pictures left to take in this scan
+    bool scanShot(bool first);
     int scanStage = 0; // 1: the camera is taking the picture, 2: zbarimg is reading it
     std::string pendKind, pendName, pendHex;
     int pendType = 1;
     std::vector<std::string> fwFiles, ports;
     int fwSel = 0;
-    uint32_t alertAt = 0, lastPost = 0;
+    uint32_t alertAt = 0, alertFrom = 0, lastPost = 0;
+    bool alertSaid = false;
     std::vector<uint32_t> postTimes;
     std::vector<std::string> seen;
     const Sdr *sdr = nullptr;

@@ -1,5 +1,6 @@
 // Hoptics Zero: a Chasqui team on the map (zero_teammap.h). MIT licence, see LICENSE.
 #include "zero_teammap.h"
+#include "zero_theme.h"
 #include "zero_insights.h"
 #include "zero_model.h"
 #include <algorithm>
@@ -11,10 +12,10 @@ namespace hz
 {
 namespace
 {
-const lv_color_t DARK = lv_color_hex(0x060C12), TEXT = lv_color_hex(0xFFFFFF), CYAN = lv_color_hex(0x22D3EE),
-                 GREEN = lv_color_hex(0x34D399), AMBER = lv_color_hex(0xFBBF24), RED = lv_color_hex(0xF87171),
-                 BLUE = lv_color_hex(0x60A5FA), GREY = lv_color_hex(0x94A3B8), VIOLET = lv_color_hex(0xA78BFA),
-                 ORANGE = lv_color_hex(0xFB923C), MINT = lv_color_hex(0x6EE7B7);
+const Fixed DARK{0x060C12}, TEXT{0xFFFFFF}, CYAN{0x22D3EE},
+            GREEN{0x34D399}, AMBER{0xFBBF24}, RED{0xF87171},
+            BLUE{0x60A5FA}, GREY{0x94A3B8}, VIOLET{0xA78BFA},
+            ORANGE{0xFB923C}, MINT{0x6EE7B7};
 std::string firstChar(const std::string &s)
 {
     size_t n = 1;
@@ -109,7 +110,7 @@ const TeamTrails::Trail *TeamTrails::of(const char *name) const
 }
 
 // ---- the map ----
-void TeamMap::fit()
+bool TeamMap::fit()
 {
     hx::Chasqui *c = app ? app->team() : nullptr;
     Bounds b;
@@ -121,13 +122,16 @@ void TeamMap::fit()
             b.take(c->runner(i).lat, c->runner(i).lon);
     for (int i = 0; c && i < c->markCount(); i++)
         b.take(c->markAt(i).lat, c->markAt(i).lon);
+    if (b.la1 > b.la2 && fitted())
+        return false; // nobody and nothing has a place now: the map stays where it was, not blank with its keys dead
     fitTo(b, 15);
+    return fitted();
 }
 
-std::string TeamMap::runnerAt(int x, int y) const
+TeamMap::Hit TeamMap::hit(int x, int y) const
 {
     hx::Chasqui *c = app ? app->team() : nullptr;
-    std::string best;
+    Hit best;
     int bestD = (look.r * 3) * (look.r * 3);
     for (int i = 0; fitted() && c && i < c->runnerCount(); i++) {
         const auto &u = c->runner(i);
@@ -136,7 +140,17 @@ std::string TeamMap::runnerAt(int x, int y) const
             continue;
         const int d = (px - x) * (px - x) + (py - y) * (py - y);
         if (d < bestD)
-            bestD = d, best = u.name;
+            bestD = d, best.runner = u.name;
+    }
+    for (int i = 0; fitted() && c && i < c->markCount(); i++) {
+        const auto &k = c->markAt(i);
+        int px, py;
+        if (!xy(k.lat, k.lon, px, py))
+            continue;
+        py -= 3 * look.r / 2; // the diamond stands on its place: its middle is above it
+        const int d = (px - x) * (px - x) + (py - y) * (py - y);
+        if (d < bestD)
+            bestD = d, best.runner.clear(), best.mark = &k;
     }
     return best;
 }
@@ -201,14 +215,17 @@ void TeamMap::paint(lv_layer_t *layer, const lv_area_t &a, bool streets)
         lv_draw_triangle_dsc_t d;
         lv_draw_triangle_dsc_init(&d);
         d.color = col, d.opa = LV_OPA_COVER;
+        const bool on = markOwner == k.owner && markId == k.id;
+        if (on)
+            ring(layer, a, x, y - 3 * r / 2, r * 2 + 2, look.big ? 4 : 2, TEXT, LV_OPA_COVER);
         const int m = r, X = a.x1 + x, Y = a.y1 + y; // a diamond standing on its place
         d.p[0].x = X, d.p[0].y = Y - 3 * m, d.p[1].x = X - m, d.p[1].y = Y - 3 * m / 2, d.p[2].x = X + m, d.p[2].y = Y - 3 * m / 2;
         lv_draw_triangle(layer, &d);
         d.p[0].y = Y;
         lv_draw_triangle(layer, &d);
         taken.push_back({x - m, y - 3 * m, x + m, y});
-        if (look.big || crossOn)
-            names.push_back({x, y - 3 * m / 2, m + 5, k.label[0] ? k.label : teamMarkWord(k.kind), col, false, look.small});
+        if (look.big || crossOn || on)
+            names.push_back({x, y - 3 * m / 2, m + 5, k.label[0] ? k.label : teamMarkWord(k.kind), on ? TEXT : col, on, look.small});
     }
     for (int i = c->runnerCount() - 1; i >= 0; i--) { // HELP last, so on top
         const auto &u = c->runner(i);
@@ -220,10 +237,13 @@ void TeamMap::paint(lv_layer_t *layer, const lv_area_t &a, bool streets)
             ring(layer, a, x, y, pulse ? r * 3 : r * 2, look.big ? 4 : 2, RED, pulse ? LV_OPA_50 : LV_OPA_80);
         dot(layer, a, x, y, r + thin + (on ? 1 : 0), on ? TEXT : DARK, u.post);
         dot(layer, a, x, y, r, teamColor(u.st), u.post);
+        const bool old = c->oldPos(u); // hollow, with its age: where they were, not where they are
+        if (old)
+            dot(layer, a, x, y, r / 2 + 1, DARK, u.post);
         taken.push_back({x - r, y - r, x + r, y + r});
-        const std::string nm = ins::tvText(u.name, look.name);
+        const std::string nm = ins::tvText(u.name, look.name) + (old && (look.big || on || u.help) ? " " + teamAge(u.posMs) : "");
         const bool must = on || u.help;
-        names.push_back({x, y, u.help ? r * 3 + 3 : r + 4, look.big || must ? nm : firstChar(nm), u.help ? lv_color_hex(0xFCA5A5) : TEXT, must, must || look.big ? look.name : look.small});
+        names.push_back({x, y, u.help ? r * 3 + 3 : r + 4, look.big || must ? nm : firstChar(nm), u.help ? Fixed{0xFCA5A5} : TEXT, must, must || look.big ? look.name : look.small});
     }
     if (meIn) {
         dot(layer, a, mx, my, r + thin, TEXT);

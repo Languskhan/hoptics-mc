@@ -1,6 +1,7 @@
 // Hoptics Zero: hx::Model on Linux. The radio is a MeshCore companion reached over a link (hx_link.h); the
 // screens' own data (chat history, ui prefs) lives in the data directory. MIT licence, see LICENSE.
 #pragma once
+#include "zero_appgate.h"
 #include "hx_gps.h"
 #include "hx_link.h"
 #include "hx_mt.h"
@@ -12,7 +13,7 @@
 #include <string>
 #include <vector>
 
-#define HZ_VERSION "0.16.1-beta" // the one place the version is set (build.sh reads it for the Download page)
+#define HZ_VERSION "0.16.17-beta" // the one place the version is set (build.sh reads it for the Download page)
 
 namespace hz
 {
@@ -36,6 +37,9 @@ class ZeroModel : public hx::Model
     // the phone-app relay: serve the companion protocol on this port so the MeshCore app and the screens share the
     // radio. lan: accept private-network addresses (else this Zero only). false: the port couldn't be opened
     bool listenApp(int port, bool lan);
+    // a phone app at an address that is new: 0 none, else ask on the screen and answer for that address
+    uint32_t appAsking() const { return gate.asking(); }
+    void appAnswer(uint32_t ip, bool yes);
     void setUi(hx::Ui *u) { ui = u; }
     void poll(uint32_t ms);
     void pollFds(std::vector<int> &out) const;
@@ -93,6 +97,10 @@ class ZeroModel : public hx::Model
     bool channelTeamCode(uint8_t index, char out[34]) const override;
     int chasquiLevel() const override { return 2; }   // Chasqui: markers, teammates on the map
     bool chasquiPost() const override { return true; } // and the Zero can be the team's command post
+    bool canPinPosition() const override { return true; }
+    bool pinnedPosition(int32_t &lat, int32_t &lon) const override { return uiPref("pos_pin", 0) && selfPosition(lat, lon); }
+    bool pinPosition(int32_t lat, int32_t lon) override;
+    void unpinPosition() override;
     bool fixedPosition(int32_t &lat, int32_t &lon) const override { return selfPosition(lat, lon); }
     void teamLog(const char *who, const char *text) override;
     bool channelRemovable(uint8_t index) const override { return index < 40; } // not the Meshtastic chat
@@ -121,6 +129,8 @@ class ZeroModel : public hx::Model
     bool siteTests() const override { return false; }
     bool contactSaved(const uint8_t key[6]) const override;
     bool addContact(const uint8_t key[6]) override;
+    bool canFavourite(const uint8_t key[6]) const override;
+    bool setFavourite(const uint8_t key[6], bool on) override;
     bool savedPassword(const uint8_t key[6], char *out, size_t n) const override;
     void savePassword(const uint8_t key[6], const char *password) override;
     bool addContactKey(const uint8_t pub[32], const char *name, uint8_t type); // a MeshCore contact from a QR code
@@ -187,6 +197,13 @@ class ZeroModel : public hx::Model
         uint8_t pub[32] = {};
         bool saved = true; // in the radio's own list (false: only heard)
     };
+    // a favourite waiting for the contact as the radio has it now: the change goes back with everything else unchanged
+    struct Fav {
+        uint8_t pub[32];
+        bool on;
+        uint32_t until;
+    };
+    std::vector<Fav> favs;
     struct ChannelSlot {
         char name[32] = {};
         uint8_t secret[16] = {};
@@ -308,7 +325,14 @@ class ZeroModel : public hx::Model
     int appListen = -1, appFd = -1;
     bool appLan = false;
     int appPort = 0;
-    Framer appFramer{'<'};
+    Framer appFramer{'<', true};
+    AppGate gate;
+    struct AppWait {
+        int fd;
+        uint32_t ip, since;
+    };
+    std::vector<AppWait> appWaits; // connected, not let in yet
+    void appDoor();
     std::vector<uint8_t> appOut;
     std::vector<std::vector<uint8_t>> appIn; // commands from the app, waiting for the queue
     std::vector<uint8_t> appFrame;           // the app command in flight
@@ -318,6 +342,7 @@ class ZeroModel : public hx::Model
     std::deque<std::vector<uint8_t>> appBox;
     void appKeep(const uint8_t *p, size_t n);
     void appFetch();   // the app's "next message", answered from appBox
+    void appAnswered(); // the app wrote in a chat: it has been read
     void appChanged(); // the app changed something on the radio: read it back
     void again(Kind k, std::vector<uint8_t> f, uint32_t id = 0); // queued, unless the same is waiting already
 };

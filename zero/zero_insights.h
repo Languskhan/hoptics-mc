@@ -29,6 +29,8 @@ struct Style {
     const lv_font_t *small = nullptr, *body = nullptr, *head = nullptr; // never null once handed in
     lv_color_t bg, card, line, text, muted;
     lv_color_t cyan, green, blue, violet, amber, red;
+    lv_color_t ramp[8]; // the heat map's, quiet to busy: a theme's own, once ramped
+    bool ramped = false;
     int scale = 1; // px per design unit: a 1920x1080 TV is 2 (the dashboard's px())
 };
 

@@ -1,5 +1,6 @@
 // Hoptics Zero: the waterfall picture (see zero_wf.h). MIT licence, see LICENSE.
 #include "zero_wf.h"
+#include "zero_theme.h"
 #include <algorithm>
 #include <cstring>
 
@@ -11,14 +12,20 @@ uint16_t rgb565(int r, int g, int b)
 {
     return (uint16_t)(((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3));
 }
-// signal strength to colour: the card's dark, deep blue, cyan, yellow, red, white at the top
+// signal strength to colour: the card's dark, deep blue, cyan, yellow, red, white at the top; in the Zero's own themes,
+// from the card's colour through the theme's
 const uint16_t *palette()
 {
     static uint16_t p[256];
-    static bool made = false;
-    if (!made) {
-        const int stops[][4] = {{0, 10, 15, 20}, {50, 20, 40, 120}, {110, 34, 211, 238}, {170, 250, 204, 21},
+    static int made = -2; // the theme it was made for
+    if (made != paletteTheme()) {
+        int stops[][4] = {{0, 10, 15, 20}, {50, 20, 40, 120}, {110, 34, 211, 238}, {170, 250, 204, 21},
                                 {225, 239, 68, 68}, {255, 255, 255, 255}};
+        if (paletteTheme() >= kThemePack && paletteTheme() < kThemePack + kThemePackN) {
+            const lv_color_t c[6] = {pal.card, lv_color_mix(pal.violet, pal.card, 110), pal.violet, pal.cyan, pal.red, pal.text};
+            for (int k = 0; k < 6; k++)
+                stops[k][1] = c[k].red, stops[k][2] = c[k].green, stops[k][3] = c[k].blue;
+        }
         for (int i = 0; i < 256; i++) {
             int k = 0;
             while (k < 4 && i > stops[k + 1][0])
@@ -29,7 +36,7 @@ const uint16_t *palette()
                           stops[k][2] + (stops[k + 1][2] - stops[k][2]) * t / 256,
                           stops[k][3] + (stops[k + 1][3] - stops[k][3]) * t / 256);
         }
-        made = true;
+        made = paletteTheme();
     }
     return p;
 }

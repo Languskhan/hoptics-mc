@@ -5,6 +5,7 @@
 // Everything here is outside input (names over the air, bytes from the radio, lines from a log file): every read is
 // bounds-checked, every name cleaned before it reaches the screen. MIT licence, see LICENSE.
 #include "zero_dash.h"
+#include "zero_theme.h"
 #include "zero_model.h"
 #include <algorithm>
 #include <cinttypes>
@@ -18,8 +19,7 @@ namespace hz
 namespace
 {
 // the dashboard's palette (as in the other zero_dash files)
-const lv_color_t TEXT = lv_color_hex(0xE6EDF3), MUTED = lv_color_hex(0x8695A5), CYAN = lv_color_hex(0x22D3EE),
-                 GREEN = lv_color_hex(0x34D399), VIOLET = lv_color_hex(0xA78BFA);
+const lv_color_t &TEXT = pal.text, &MUTED = pal.muted, &CYAN = pal.cyan, &GREEN = pal.green, &VIOLET = pal.violet;
 
 lv_obj_t *pkLabel(lv_obj_t *parent, const lv_font_t *f, lv_color_t c, const char *t)
 {

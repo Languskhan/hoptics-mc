@@ -18,17 +18,27 @@ namespace hz
 // ---- framing ----
 void Framer::feed(const uint8_t *p, size_t n, const std::function<void(const uint8_t *, size_t)> &cb)
 {
+    if (broken)
+        return;
     if (buf.size() + n > 8 * kMaxFrame) // a peer that never sends a whole frame can't grow us without end
         buf.clear();
     buf.insert(buf.end(), p, p + n);
     size_t i = 0;
     while (true) {
+        if (strict && i < buf.size() && buf[i] != startCh) {
+            broken = true;
+            break;
+        }
         while (i < buf.size() && buf[i] != startCh) // skip junk until a frame start
             i++;
         if (buf.size() - i < 3)
             break;
         const size_t len = (size_t)buf[i + 1] | ((size_t)buf[i + 2] << 8);
         if (len == 0 || len > kMaxFrame) { // not a real frame start: look for the next one
+            if (strict) {
+                broken = true;
+                break;
+            }
             i++;
             continue;
         }

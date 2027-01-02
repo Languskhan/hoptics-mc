@@ -19,17 +19,18 @@ install -d -m 0755 "$ETC"
 if [ -f "$OLDLIB/hoptics-update.sh" ] || [ -f "$OLDLIB/hoptics-uninstall.sh" ]; then
   say "taking over from the earlier install (settings, data and the radio's identity stay)"
   if live; then
-    systemctl stop hoptics-zero.service hoptics-radio.service hoptics-tv.path hoptics-update.path 2>/dev/null || true
+    systemctl stop hoptics-zero.service hoptics-radio.service hoptics-tv.path hoptics-update.path hoptics-logo.path 2>/dev/null || true
   fi
-  systemctl disable hoptics-zero.service hoptics-radio.service hoptics-tv.path hoptics-update.path >/dev/null 2>&1 || true
-  for u in hoptics-zero.service hoptics-radio.service hoptics-update.service hoptics-update.path hoptics-tv.service hoptics-tv.path; do
+  systemctl disable hoptics-zero.service hoptics-radio.service hoptics-tv.path hoptics-update.path hoptics-logo.path >/dev/null 2>&1 || true
+  for u in hoptics-zero.service hoptics-splash.service hoptics-radio.service hoptics-update.service hoptics-update.path hoptics-tv.service hoptics-tv.path hoptics-logo.service hoptics-logo.path; do
     rm -f "/etc/systemd/system/$u" "/etc/systemd/system/multi-user.target.wants/$u"
   done
-  rm -f /etc/systemd/system/lightdm.service.d/hoptics-tv.conf \
+  rm -f /etc/systemd/system/lightdm.service.d/hoptics-tv.conf /etc/systemd/system/fb_load.service.d/hoptics.conf \
     /etc/udev/rules.d/90-hoptics-cap.rules /etc/udev/rules.d/90-hoptics-backlight.rules \
     /etc/udev/rules.d/90-hoptics-rtlsdr.rules /etc/modprobe.d/hoptics-rtlsdr-blacklist.conf "$ETC/hoptics-zero.env.example"
   rmdir /etc/systemd/system/lightdm.service.d 2>/dev/null || true
-  for p in hoptics-zero hoptics-radio hoptics-tv hoptics-open hoptics-tv-mode hoptics-rtl-test hoptics-zero-uninstall; do
+  rmdir /etc/systemd/system/fb_load.service.d 2>/dev/null || true
+  for p in hoptics-zero hoptics-radio hoptics-tv hoptics-open hoptics-tv-mode hoptics-logo hoptics-rtl-test hoptics-zero-uninstall; do
     rm -f "/usr/local/bin/$p"
   done
   rm -rf "$OLDLIB"
@@ -114,7 +115,10 @@ if live; then
 fi
 
 # --- the services: turned on by the first install; an update keeps what you've turned off
-if live; then systemctl daemon-reload; fi
+if live; then
+  install -d -m 0755 /run/hoptics-splash # this start-up is over: the splash waits for the next one
+  systemctl daemon-reload
+fi
 if [ ! -f "$ETC/package-units" ]; then
   systemctl enable hoptics-radio.service hoptics-update.path hoptics-tv.path >/dev/null 2>&1 || say "couldn't turn the services on"
   if [ "$BOOT" = hoptics ]; then systemctl enable hoptics-zero.service >/dev/null 2>&1 || true
@@ -123,7 +127,12 @@ if [ ! -f "$ETC/package-units" ]; then
   : > "$ETC/package-units"
 else
   FIRST=""
+  # Hoptics has the screen at boot: the splash that came with 0.16.12 goes with it
+  if systemctl -q is-enabled hoptics-zero.service 2>/dev/null; then systemctl enable hoptics-zero.service >/dev/null 2>&1 || true; fi
 fi
+systemctl enable hoptics-logo.path >/dev/null 2>&1 || true # (new in 0.16.13, so on updates too)
+# Hoptics' picture (or yours) at power-on too, unless you've picked the stock one (sudo hoptics-logo stock)
+if [ "$BOOT" = hoptics ] && [ ! -e "$ETC/logo-stock" ]; then sh "$LIB/hoptics-logo.sh" hoptics || true; fi
 live || exit 0
 # an install or update never takes the TV from a desktop that's running: it keeps it until ctrl+D or the next boot
 if systemctl -q is-active lightdm.service 2>/dev/null; then
@@ -131,6 +140,7 @@ if systemctl -q is-active lightdm.service 2>/dev/null; then
   printf 'desktop\n' > /run/hoptics-tv/owner
   chmod 0644 /run/hoptics-tv/owner
 fi
+systemctl start hoptics-logo.path || true
 if [ -n "$REBOOT" ]; then
   say "installed. Reboot once (sudo reboot) so SPI and I2C come on; Hoptics starts by itself after that."
   exit 0

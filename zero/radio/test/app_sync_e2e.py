@@ -4,10 +4,11 @@ radio on the air, and a stand-in for the MeshCore app on the relay.
 
   ARCH=host bash zero/build.sh && ARCH=sim bash zero/radio/build.sh && python3 zero/radio/test/app_sync_e2e.py
 
-Checks: the app reads every channel (one at a time and all at once), messages heard while no app was connected reach
-it once, a channel joined in the app shows on the Zero, and an app that goes quiet doesn't stop the Zero's messages.
+Checks: the app reads every channel (one at a time and all at once) and a long contact list, messages heard while no app was connected reach
+it once, a channel joined in the app shows on the Zero, an app that goes quiet doesn't stop the Zero's messages, a
+web page's request never reaches the radio, and the alerts bot starts as soon as its channel is joined.
 """
-import hashlib, os, struct, subprocess, sys, tempfile, time
+import hashlib, os, signal, socket, struct, subprocess, sys, tempfile, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 Z = os.path.dirname(os.path.dirname(HERE))
@@ -50,9 +51,16 @@ def main():
     B = Radio("B", 15401, 16401, [16400], os.path.join(w, "b"))
     A.start(), B.start()
     log = open(os.path.join(w, "zero.log"), "wb")
+    # a stand-in for the alerts helper (run as python3): the same alert every time
+    os.mkdir(os.path.join(w, "bin"))
+    with open(os.path.join(w, "bin/python3"), "w") as f:
+        f.write("#!/bin/sh\nprintf 'ALERT\\tid1\\tWX Test Advisory\\n'\n")
+    os.chmod(f.name, 0o755)
+    env = dict(os.environ, PATH=os.path.join(w, "bin") + ":" + os.environ["PATH"])
     zero = subprocess.Popen([os.path.join(Z, "build-host/hoptics-zero"), "--radio", "cap=tcp:127.0.0.1:15400", "--app-port", "15402",
-                             "--fb", os.path.join(w, "fb.raw"), "--size", "320x170", "--data", os.path.join(w, "z"), "--gps", "off"],
-                            stdin=subprocess.PIPE, stderr=log, stdout=log)
+                             "--fb", os.path.join(w, "fb.raw"), "--size", "320x170", "--data", os.path.join(w, "z"), "--gps", "off",
+                             "--alerts", "--alerts-channel", "#alert", "--alerts-at", "38.58,-121.49"],
+                            env=env, stdin=subprocess.PIPE, stderr=log, stdout=log)
     try:
         b = Client(15401)
         app_start(b)
@@ -98,6 +106,29 @@ def main():
         time.sleep(1)
         check([text(f) for f in sync(a)[0]] == ["Bravo: on the new channel", "Bravo: phone asleep"], "which the app gets when it asks again")
         check(sync(a) == ([], True), "nothing comes twice")
+        # a web page posting to the relay, a radio command (a new name) in its body: dropped, and the app stays connected
+        cmd = bytes([8]) + b"Hacked"
+        web = socket.create_connection(("127.0.0.1", 15402), 5)
+        web.sendall(b"POST / HTTP/1.1\r\nHost: 127.0.0.1:15402\r\nContent-Type: text/plain\r\n\r\n<" + struct.pack("<H", len(cmd)) + cmd)
+        web.settimeout(5)
+        try:
+            shut = web.recv(64) == b""
+        except ConnectionResetError:
+            shut = True
+        except socket.timeout:
+            shut = False
+        web.close()
+        me = app_start(a)
+        check(shut and me is not None and b"Hacked" not in me, "a web page's request is dropped, and the app stays connected")
+        a.close()
+        zero.stdin.write(b"p"), zero.stdin.flush()  # #one has something unread...
+        time.sleep(1)
+        a = Client(15402)
+        a.ask(bytes([22, 3]), {13}), app_start(a)
+        check(say(a, 1, "answered on the phone") is not None, "the app answers on #one")
+        time.sleep(2)
+        zero.stdin.write(b"p"), zero.stdin.flush()  # ...and now it hasn't
+        time.sleep(1)
         a.close()
         # an older app (before protocol 3): the older frames, while the Zero goes on reading the new ones
         time.sleep(1)
@@ -114,6 +145,34 @@ def main():
         time.sleep(2)
         zero.stdin.write(b"p"), zero.stdin.flush()
         time.sleep(1)
+        said = lambda: open(log.name, "rb").read().count(b"alerts: posted to #alert: WX Test Advisory")
+        check(said() == 0, "no alert is posted before its channel is joined")
+        check(join(a, 3, "#alert") == b"\0", "the app joins #alert")
+        time.sleep(5)
+        check(said() == 1, "the alerts start as soon as it is, not minutes later, and one is posted once")
+        # a long contact list from a radio that takes its time: every one of them, and the end, reach the app
+        for i in range(240):
+            a.ask(bytes([9]) + hashlib.sha256(b"c%d" % i).digest() + bytes([1, 0, 0]) + bytes(64) + (b"Contact %d" % i).ljust(32, b"\0") + struct.pack("<I", 1), {0, 1})
+        time.sleep(1)
+        t = time.time()
+        a.send(bytes([4]))
+        fs, pauses = [], 0
+        while time.time() < t + 30 and not any(f[0] == 4 for f in fs):
+            fs += a.frames(0.02)
+            if pauses < 4:
+                A.proc.send_signal(signal.SIGSTOP)
+                time.sleep(1.5)
+                A.proc.send_signal(signal.SIGCONT)
+                pauses += 1
+        n = len({f[1:33] for f in fs if f[0] == 3})
+        check(n >= 240 and any(f[0] == 4 for f in fs) and pauses >= 3, "the app gets a long contact list whole: %d, %.1f s with %d pauses" % (n, time.time() - t, pauses))
+        t = time.time()
+        a.send(bytes([4]))
+        fs = []
+        while time.time() < t + 10 and not any(f[0] == 4 for f in fs):
+            fs += a.frames(0.05)
+        check(time.time() - t < 3, "and quickly: %.1f s" % (time.time() - t))
+        check(a.ask(bytes([5]), {9}) is not None, "and the next answer is the right one")
         a.close()
         b.close()
         check(zero.poll() is None, "Hoptics Zero is still running")

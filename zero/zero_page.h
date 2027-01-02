@@ -1,6 +1,7 @@
 // Hoptics Zero: what its own full-screen pages (the team, Reach) are built from. MIT licence, see LICENSE.
 #pragma once
 #include "lvgl.h"
+#include "zero_theme.h"
 #include <string>
 #include <vector>
 
@@ -11,9 +12,9 @@ namespace hz
 {
 namespace page
 {
-const lv_color_t BG = lv_color_hex(0x0A0F14), BAR = lv_color_hex(0x0E151C), CARD = lv_color_hex(0x131B24), LINE = lv_color_hex(0x243141),
-                 TEXT = lv_color_hex(0xE6EDF3), MUTED = lv_color_hex(0x9AA8B6), CYAN = lv_color_hex(0x22D3EE), RED = lv_color_hex(0xF87171),
-                 AMBER = lv_color_hex(0xFBBF24), GREEN = lv_color_hex(0x34D399), VIOLET = lv_color_hex(0xA78BFA), MINT = lv_color_hex(0x6EE7B7);
+static const lv_color_t &BG = pal.bg, &BAR = pal.bar, &CARD = pal.card, &LINE = pal.line, &TEXT = pal.text,
+                 &MUTED = pal.dim, &CYAN = pal.cyan, &RED = pal.red, &AMBER = pal.amber, &GREEN = pal.green,
+                 &VIOLET = pal.violet, &MINT = pal.mint;
 extern const lv_font_t *const F10, *const F12, *const F14;
 constexpr int kTop = 22, kFoot = 44;
 

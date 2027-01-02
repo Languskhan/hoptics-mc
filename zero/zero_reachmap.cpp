@@ -1,5 +1,6 @@
 // Hoptics Zero: a packet's trip on a map (zero_reachmap.h). MIT licence, see LICENSE.
 #include "zero_reachmap.h"
+#include "zero_theme.h"
 #include "zero_insights.h"
 #include <algorithm>
 #include <cmath>
@@ -8,8 +9,8 @@ namespace hz
 {
 namespace
 {
-const lv_color_t DARK = lv_color_hex(0x060C12), TEXT = lv_color_hex(0xFFFFFF), CYAN = lv_color_hex(0x22D3EE), GREEN = lv_color_hex(0x34D399),
-                 AMBER = lv_color_hex(0xFBBF24), VIOLET = lv_color_hex(0xA78BFA), PINK = lv_color_hex(0xF472B6);
+const Fixed DARK{0x060C12}, TEXT{0xFFFFFF}, CYAN{0x22D3EE}, GREEN{0x34D399},
+            AMBER{0xFBBF24}, VIOLET{0xA78BFA}, PINK{0xF472B6};
 constexpr double kHopMs = 700; // one hop of the replay
 constexpr uint32_t kFrameMs = 70;
 std::string shortName(const std::string &s, size_t n) // by letters, not bytes
