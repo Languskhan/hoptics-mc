@@ -235,7 +235,8 @@ class Model
     // and the screen hides that row). Keys (MeshCore companion): hash_mode 0-2, multi_acks, rx_boost, cad,
     // add_mode 0 auto / 1 picked types / 2 manual, add_chat, add_rep, add_room, add_sensor, add_hops, add_full,
     // gps, gps_int (s), adv_loc, tel_base / tel_loc / tel_env 0 nobody / 1 favourites / 2 everyone, tz (hours),
-    // ble_pin (0 = new each start), reboot (action). Text: scope (region name, "" = none).
+    // ble_pin (0 = new each start), batt_cal (set 1: the battery is full now, 0: undo; reads how far off, in 0.1 %),
+    // reboot (action). Text: scope (region name, "" = none).
     virtual bool getSetting(const char *key, int32_t &value) const
     {
         (void)key, (void)value;

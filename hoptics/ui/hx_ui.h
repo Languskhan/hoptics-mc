@@ -439,6 +439,7 @@ class App : public Ui
     void askRadioChange(const Radio &rd);
     void askCancel(void);
     lv_obj_t *setScope = nullptr, *setPin = nullptr;
+    lv_obj_t *battNow = nullptr, *battReset = nullptr; // the battery's reading, and undoing its calibration
     // Wi-Fi and the street map (Settings)
     lv_obj_t *wfSwitch = nullptr, *wfStatus = nullptr, *wfList = nullptr, *wfSsid = nullptr, *wfPass = nullptr;
     lv_obj_t *mapTilesSw = nullptr, *mapSaved = nullptr;

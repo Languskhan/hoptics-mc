@@ -90,7 +90,7 @@ class Fake : public hx::Model
     std::map<std::string, int32_t> settings = {{"hash_mode", 1}, {"multi_acks", 1}, {"rx_boost", 1}, {"cad", 0}, {"add_mode", 1},
                                                {"add_chat", 1}, {"add_rep", 1}, {"add_room", 0}, {"add_sensor", 0}, {"add_hops", 0},
                                                {"add_full", 1}, {"gps", 1}, {"gps_int", 60}, {"adv_loc", 1}, {"tel_base", 1},
-                                               {"tel_loc", 0}, {"tel_env", 1}, {"tz", -8}, {"ble_pin", 0}, {"reboot", 0}, {"agc_int", 0}};
+                                               {"tel_loc", 0}, {"tel_env", 1}, {"tz", -8}, {"ble_pin", 0}, {"reboot", 0}, {"agc_int", 0}, {"batt_cal", 0}};
     std::string scope;
     // the site check, as on a hilltop near a cell site: a high floor, an overloaded front end, cellular just below the band
     int noiseHistory(int16_t *out, int max) const override

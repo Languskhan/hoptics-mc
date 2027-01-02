@@ -3985,6 +3985,32 @@ void App::buildMore(lv_obj_t *p)
         },
         LV_EVENT_CLICKED, nullptr);
 
+    lv_obj_t *cbt = card(moreSec[M_SYSTEM], "BATTERY");
+    battNow = label(cbt, F12, C_TEXT, "");
+    wrap(battNow);
+    wrap(label(cbt, F10, C_DIM, "Stuck below 100% on a full battery? Charge until the charge light says it is done, then press this."));
+    lv_obj_add_event_cb(
+        button(cbt, LV_SYMBOL_BATTERY_FULL " The battery is full now", C_CYAN, LV_PCT(100), 30),
+        [](lv_event_t *) {
+            self->toast(self->m.setSetting("batt_cal", 1) ? LV_SYMBOL_OK " Battery reading set to full"
+                                                          : "That reading is too far from full. Charge it all the way first");
+            self->refreshSettings();
+        },
+        LV_EVENT_CLICKED, nullptr);
+    battReset = button(cbt, LV_SYMBOL_REFRESH " Undo the calibration", C_AMBER, LV_PCT(100), 30);
+    lv_obj_add_event_cb(
+        battReset,
+        [](lv_event_t *) {
+            self->toast(self->m.setSetting("batt_cal", 0) ? LV_SYMBOL_OK " Back to the board's own reading" : "Couldn't change it");
+            self->refreshSettings();
+        },
+        LV_EVENT_CLICKED, nullptr);
+    {
+        int32_t v;
+        if (!m.getSetting("batt_cal", v))
+            lv_obj_add_flag(cbt, LV_OBJ_FLAG_HIDDEN); // this board can't measure a battery
+    }
+
     lv_obj_t *cdv = card(moreSec[M_SYSTEM], "DEVICE");
     lv_obj_t *rb = button(cdv, LV_SYMBOL_REFRESH " Restart the radio", C_AMBER, LV_PCT(100), 30);
     lv_obj_add_event_cb(
@@ -4681,6 +4707,16 @@ void App::refreshWifi(void)
 
 void App::refreshSettings(void)
 {
+    if (int32_t off; battNow && m.getSetting("batt_cal", off)) {
+        const int pct = m.batteryPercent();
+        char b[64] = "No battery found";
+        if (pct >= 0 && pct <= 100)
+            snprintf(b, sizeof(b), off ? "%d%%, %.2f V (calibrated %+.1f%%)" : "%d%%, %.2f V", pct, m.batteryMv() / 1000.0, off / 10.0);
+        else if (pct > 100)
+            snprintf(b, sizeof(b), "On USB power");
+        setText(battNow, b);
+        off ? lv_obj_remove_flag(battReset, LV_OBJ_FLAG_HIDDEN) : lv_obj_add_flag(battReset, LV_OBJ_FLAG_HIDDEN);
+    }
     busy = "settings";
     loadingSettings = true;
     if (bandInfo) {
@@ -7404,7 +7440,11 @@ void App::webJson(std::string &o, uint32_t contactsHave, uint32_t packetsHave, u
             jsStr(o, ci);
         }
     }
-    jsf(o, ",\"batt\":{\"mv\":%u,\"pct\":%d}}", (unsigned)m.batteryMv(), m.batteryPercent());
+    jsf(o, ",\"batt\":{\"mv\":%u,\"pct\":%d", (unsigned)m.batteryMv(), m.batteryPercent());
+    int32_t battCal;
+    if (m.getSetting("batt_cal", battCal)) // in 0.1 %; not there on a board that can't be calibrated
+        jsf(o, ",\"cal\":%d", (int)battCal);
+    o += "}}";
     int32_t hashMode = -1;
     if (!m.getSetting("hash_mode", hashMode))
         hashMode = -1;

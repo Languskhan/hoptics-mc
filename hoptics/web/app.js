@@ -501,11 +501,12 @@ const UI = {
   chips() {
     const n = me(), c = $("chips"); if (!c) return;
     c.replaceChildren();
-    const chip = (cls, text, opt) => { const e = el("span", "chip " + cls + (opt ? " opt" : "")); e.append(el("i"), text); c.append(e); };
-    if (n.batt) chip(n.batt.pct >= 101 ? "ok" : n.batt.pct > 30 ? "ok" : n.batt.pct > 15 ? "warn" : "bad", n.batt.pct >= 101 ? "USB power" : (n.batt.pct >= 0 ? n.batt.pct + "% " : "") + (n.batt.mv / 1000).toFixed(2) + " V");
+    const chip = (cls, text, opt) => { const e = el("span", "chip " + cls + (opt ? " opt" : "")); e.append(el("i"), ...[].concat(text)); c.append(e); };
+    const more = (t) => el("span", "hide-s", t); // left out on a phone, where the top bar has no room for it
+    if (n.batt) chip(n.batt.pct >= 101 ? "ok" : n.batt.pct > 30 ? "ok" : n.batt.pct > 15 ? "warn" : "bad", n.batt.pct >= 101 ? ["USB", more("power")] : n.batt.pct >= 0 ? [n.batt.pct + "%", more((n.batt.mv / 1000).toFixed(2) + " V")] : (n.batt.mv / 1000).toFixed(2) + " V");
     if (S.feedState !== "refused") // a server that turns browsers away is a lasting fact (Settings says so), not an alarm
       chip(S.feedState === "live" ? "ok" : S.feedState === "off" ? "" : S.feedState === "connecting" ? "warn" : "bad", S.feedState === "live" ? "Internet live" : S.feedState === "off" ? "Internet off" : S.feedState === "connecting" ? "Connecting" : "Internet down", true);
-    if (Poll.fails > 3) chip("bad", "Node not answering, retrying");
+    if (Poll.fails > 3) chip("bad", [more("Node not answering,"), "retrying"]);
     if (n.rssi) chip(n.rssi > -67 ? "ok" : n.rssi > -78 ? "warn" : "bad", "Wi-Fi " + n.rssi + " dBm", true);
     $("hdrName").textContent = n.name || "Hoptics-MC";
     const r = S.snap.radio || {};
@@ -1684,6 +1685,16 @@ V.device = {
       this.gpsBtn.disabled = true; const a = await API.settings({ gps: on }); this.gpsBtn.disabled = false;
       toast(a.ok ? "GPS module turned " + (on ? "on" : "off") : a.error); Poll.tick();
     };
+    // a battery that reads wrong: calibrated on a full cell
+    this.batt = id.appendChild(el("div")); this.batt.style.marginTop = "10px"; this.batt.hidden = true;
+    const calibrate = (full) => async (e) => {
+      if (DEMO) { toast("Not in the demo"); return; }
+      const b = e.currentTarget; b.disabled = true; const a = await API.settings({ battFull: full }); b.disabled = false;
+      toast(a.ok ? (full ? "Battery reading set to full" : "Back to the board's own reading") : a.error); Poll.tick();
+    };
+    const fullBtn = el("button", "btn sm", "The battery is full now"); fullBtn.onclick = calibrate(true);
+    this.battUndo = el("button", "btn sm", "Undo"); this.battUndo.style.marginLeft = "8px"; this.battUndo.onclick = calibrate(false);
+    this.battMsg = el("p", "dim"); this.battMsg.style.margin = "6px 0 0"; this.batt.append(fullBtn, this.battUndo, this.battMsg);
     const radio = card("Radio", "c4"); this.radio = radio.appendChild(el("div", "kvlist"));
     const sys = card("System", "c4"); this.sys = sys.appendChild(el("div"));
     const bat = card("Battery, 24 h", "c6"); this.bat = new Chart(bat.appendChild(el("div")), { height: 190, type: "area", unit: " V", yFmt: (v) => v.toFixed(2) });
@@ -1896,6 +1907,9 @@ V.device = {
       ["Position", myPos() ? myPos().lat.toFixed(4) + ", " + myPos().lon.toFixed(4) + (n.posSrc ? " (" + n.posSrc + ")" : "") : "not set"],
       ["Place", typeof n.cityInfo === "string" ? n.cityInfo : ""],
       ["GPS", n.gps ? (n.gps.on ? (n.gps.fix ? "fix, " : "searching, ") + n.gps.sats + " satellites" : "off") : "none"], ["Wi-Fi", n.rssi ? n.rssi + " dBm" : ""]]);
+    const cal = (n.batt || {}).cal;
+    this.batt.hidden = typeof cal !== "number"; this.battUndo.hidden = !cal;
+    this.battMsg.textContent = "Stuck below 100% on a full battery? Charge until the charge light says it is done, then press this." + (cal ? " Calibrated by " + (cal / 10).toFixed(1) + "%." : "");
     this.gps.hidden = !n.gps || n.gps.module === undefined;
     if (!this.gps.hidden) {
       this.gpsBtn.style.display = n.gps.module ? "" : "none"; this.gpsBtn.textContent = n.gps.on ? "Turn the GPS module off" : "Turn the GPS module on";
