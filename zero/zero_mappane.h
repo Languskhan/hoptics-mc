@@ -72,6 +72,7 @@ class MapPane
     static void onEvent(lv_event_t *e);
     int off() const { return (look.top - look.foot) / 2; } // from the pane's middle to that of what can be seen
     void draw(lv_layer_t *layer, const lv_area_t &a);
+    bool topo(void) const; // the topographic map is picked
     void request(int dx, int dy);
     void furniture(lv_layer_t *l, const lv_area_t &a, bool streets) const; // the scale, and the map's makers
     int z = 13;

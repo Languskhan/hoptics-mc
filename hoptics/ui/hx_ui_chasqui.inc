@@ -1043,6 +1043,7 @@ void App::chqTick(uint32_t t)
 // teammates and markers on the map (the full version)
 void App::chqMapDraw(lv_layer_t *layer, int32_t ox, int32_t oy)
 {
+    const bool topo = mapTiles() && mapTopo();
     if (chqLevel < 2 || !chq || !chq->on())
         return;
     int32_t x, y;
@@ -1061,7 +1062,7 @@ void App::chqMapDraw(lv_layer_t *layer, int32_t ox, int32_t oy)
         lv_draw_rect(layer, &d, &a);
         char t[32];
         snprintf(t, sizeof(t), "%s%s%s", CHQ_MK[k.kind < MK_N ? k.kind : MK_NOTE], k.label[0] ? " " : "", k.label);
-        text(layer, t, ox + x + 7, oy + y - 6, F10, C_VIOLET, LV_OPA_COVER);
+        mapText(layer, topo, t, ox + x + 7, oy + y - 6, F10, C_VIOLET, LV_OPA_COVER);
     }
     for (int i = chq->runnerCount() - 1; i >= 0; i--) { // HELP last, so on top
         const Chasqui::Runner &u = chq->runner(i);
@@ -1082,7 +1083,7 @@ void App::chqMapDraw(lv_layer_t *layer, int32_t ox, int32_t oy)
             const size_t k = strlen(nm);
             snprintf(nm + k, sizeof(nm) - k, " %s", pa);
         }
-        text(layer, nm, ox + x + 8, oy + y - 6, F10, u.help ? C_RED : old ? C_MUTED : C_TEXT, LV_OPA_COVER);
+        mapText(layer, topo, nm, ox + x + 8, oy + y - 6, F10, u.help ? C_RED : old ? C_MUTED : C_TEXT, LV_OPA_COVER);
     }
     // the cross: where "Drop a marker" can put one
     const int32_t cx = ox + lv_obj_get_width(mapObj) / 2, cy = oy + lv_obj_get_height(mapObj) / 2;

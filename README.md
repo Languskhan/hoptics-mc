@@ -33,7 +33,8 @@ build by channel (Stable, Beta, Testing) and checks each file before it installs
   its status and telemetry, the nodes it hears, every setting its command line has (name, position, radio, a
   10-minute radio trial, TX power, repeating and hop limits, loop detection, advert intervals, timing,
   passwords, who has access), the actions (adverts, clock sync, reset counters, restart) and its command line.
-- **Wi-Fi** (optional): a street map under the live map (OpenStreetMap, saved for offline use) and the clock.
+- **Wi-Fi** (optional): a street map under the live map (OpenStreetMap), or a topographic one
+  with hills and trails (OpenTopoMap) once you pick it, saved for offline use; and the clock.
 - **Live feed** (optional, off by default): over Wi-Fi, what your region's observers hear, from a CoreScope
   server's public live feed. The radio decodes those packets with its own channel keys, so your channels keep
   coming in when the radio can't hear the mesh, the map draws routes across the whole region, and a channel
@@ -99,7 +100,7 @@ build by channel (Stable, Beta, Testing) and checks each file before it installs
   their page), then six categories, each showing what it's set to: **Radio** (presets or a custom radio, asked
   before they change anything; path hash size; region), **Messages** (auto-add rules, telemetry privacy),
   **Connect** (Bluetooth PIN, Wi-Fi, web page, live feed), **Display** (themes, wallpapers, a lock screen, large
-  chat text, message sounds with a volume setting), **Location** (GPS, the street map) and **System** (time zone,
+  chat text, message sounds with a volume setting), **Location** (GPS, the map and its rings) and **System** (time zone,
   restart, device log, about). Back, Left, or More again returns to the six.
 
 ## Themes and chart styles

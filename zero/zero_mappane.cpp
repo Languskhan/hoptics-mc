@@ -164,6 +164,8 @@ void MapPane::centre(double la, double lo, int minZoom)
     redraw();
 }
 
+bool MapPane::topo(void) const { return model.uiPref("maptopo", 0) == 1; } // More > Location > Map type, the TV's too
+
 void MapPane::request(int dx, int dy)
 {
     hoptics::MapView v;
@@ -175,6 +177,7 @@ void MapPane::request(int dx, int dy)
               : paletteTheme() == hx::TH_AMBER    ? hoptics::MapStyle::Amber
                                                   : hoptics::MapStyle::Dark;
     v.bg = lv_color_to_u16(ground());
+    v.topo = topo();
     if (dx || dy)
         tiles.shiftAndRequest(dx, dy, v);
     else
@@ -337,9 +340,21 @@ void MapPane::furniture(lv_layer_t *l, const lv_area_t &a, bool streets) const
         words(l, a, look.small, look.hint, w - s.x - 6, look.top + 3, HINT);
     }
     if (streets) { // the map's makers, as their licence asks
-        const std::string t = "(c) OpenStreetMap";
-        const lv_point_t s = sizeOf(look.small, t);
-        words(l, a, look.small, t, w - s.x - 5, h - look.foot - s.y - 2, faint());
+        int y = h - look.foot - 2;
+        for (const char *t : {topo() ? "(c) OpenTopoMap (CC-BY-SA)" : "(c) OpenStreetMap", topo() ? "(c) OpenStreetMap, SRTM" : ""}) { // from the bottom up
+            if (!*t)
+                continue;
+            const lv_point_t s = sizeOf(look.small, t);
+            y -= s.y;
+            if (topo()) { // busy everywhere: the page's colour behind the words
+                lv_draw_rect_dsc_t d;
+                lv_draw_rect_dsc_init(&d);
+                d.bg_color = ground(), d.bg_opa = LV_OPA_70, d.radius = 3;
+                const lv_area_t b = {a.x2 - s.x - 7, a.y1 + y, a.x2 - 2, a.y1 + y + s.y};
+                lv_draw_rect(l, &d, &b);
+            }
+            words(l, a, look.small, t, w - s.x - 5, y, faint());
+        }
     }
 }
 
@@ -354,7 +369,7 @@ void MapPane::draw(lv_layer_t *layer, const lv_area_t &a)
         const lv_point_t s = sizeOf(look.name, t);
         return words(layer, a, look.name, t, (w - s.x) / 2, (h - s.y) / 2, faint());
     }
-    // the street map, when it's on (More > Display). The Zero's setting is the TV's too
+    // the street or topo map, when it's on (More > Location). The Zero's setting is the TV's too
     bool drawn = false;
     if (model.uiPref("maptiles", 1) != 0) {
         if (uint16_t *buf = tiles.buffer((int16_t)w, (int16_t)h)) {

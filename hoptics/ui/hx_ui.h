@@ -415,7 +415,8 @@ class App : public Ui
     double mapCX = 0, mapCY = 0; // the view's centre, in world pixels
     float mapKmPx = 0.1f;        // km per pixel at the centre (follows mapZ and mapCY)
     void mapScaleChanged(void);
-    bool mapTiles(void) const;   // the street map is on (Settings > Map)
+    bool mapTiles(void) const;   // the map background is on (Settings > Map)
+    bool mapTopo(void) const;    // ...and it is the topographic one
     bool mapFitted = false;
     std::string mapLast;            // the last packet's route, for the strip
     // settings
