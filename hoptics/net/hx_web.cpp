@@ -589,7 +589,7 @@ esp_err_t onSettings(httpd_req_t *r)
     static_assert(sizeof(st.region) == sizeof(q.region), "the regions must fit the query");
     memcpy(q.region, st.region, sizeof(q.region));
     q.hasRadio = st.hasRadio;
-    q.freq = st.freq, q.bw = st.bw, q.sf = st.sf, q.cr = st.cr, q.tx = st.tx, q.hash = st.hash, q.feed = st.feed, q.gps = st.gps;
+    q.freq = st.freq, q.bw = st.bw, q.sf = st.sf, q.cr = st.cr, q.tx = st.tx, q.hash = st.hash, q.feed = st.feed, q.gps = st.gps, q.battFull = st.battFull;
     std::string out;
     if (!ask(q, out))
         return sendJson(r, "503 Service Unavailable", "{\"error\":\"The node is busy, try again\"}");

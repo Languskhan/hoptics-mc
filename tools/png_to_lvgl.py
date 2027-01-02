@@ -4,8 +4,9 @@
 usage: png_to_lvgl.py HopticsBootBg.h a.png [b.png ...]
 
 All images must share one size. The boot screen shows them in rotation, one per boot.
-Floyd-Steinberg dithering spreads the 8-bit -> 5/6/5-bit rounding error, so dark gradients stay smooth
-instead of banding. Output is little-endian RGB565 (LVGL's native layout), stored as const data in flash.
+Floyd-Steinberg dithering spreads the 8-bit -> 5/6/5-bit rounding error, so dark gradients don't band. The three
+channels are rounded together to keep each pixel's brightness right: rounded one by one, their errors add up and a
+dark picture looks grainy. Output is little-endian RGB565 (LVGL's native layout), stored as const data in flash.
 Needs only Pillow.
 """
 import sys
@@ -13,28 +14,39 @@ import sys
 from PIL import Image
 
 
+LEVELS = (31, 63, 31)
+LUMA = (0.299, 0.587, 0.114)
+
+
 def rgb565_dithered(path):
     im = Image.open(path).convert("RGB")
     w, h = im.size
-    px = [list(im.getpixel((x, y))) for y in range(h) for x in range(w)]
-    err = [[0.0, 0.0, 0.0] for _ in range(w * h)]
-    out = bytearray()
-    levels = (31, 63, 31)
+    px = im.load()
+    err = [[[0.0, 0.0, 0.0] for _ in range(w + 2)] for _ in range(h + 1)]  # one spare column each side, one row below
+    out = bytearray(w * h * 2)
     for y in range(h):
-        for x in range(w):
-            i = y * w + x
-            q = []
+        step = 1 if y % 2 == 0 else -1  # alternate rows run backwards, so the error leaves no diagonal streaks
+        for x in range(w)[::step]:
+            v = [min(255.0, max(0.0, px[x, y][c] + err[y][x + 1][c])) for c in range(3)]
+            # the two nearest levels of each channel; of the 8 mixes take the one closest in brightness, then in colour
+            near = []
             for c in range(3):
-                v = min(255.0, max(0.0, px[i][c] + err[i][c]))
-                n = round(v / 255 * levels[c])
-                e = v - n * 255 / levels[c]
-                q.append(n)
-                for dx, dy, f in ((1, 0, 7 / 16), (-1, 1, 3 / 16), (0, 1, 5 / 16), (1, 1, 1 / 16)):
-                    xx, yy = x + dx, y + dy
-                    if 0 <= xx < w and yy < h:
-                        err[yy * w + xx][c] += e * f
-            v565 = (q[0] << 11) | (q[1] << 5) | q[2]
-            out += bytes((v565 & 0xFF, v565 >> 8))
+                n = min(int(v[c] / 255 * LEVELS[c]), LEVELS[c] - 1)
+                near.append([(m, m * 255 / LEVELS[c] - v[c]) for m in (n, n + 1)])
+            best = None
+            for r in near[0]:
+                for g in near[1]:
+                    for b in near[2]:
+                        e = (LUMA[0] * r[1], LUMA[1] * g[1], LUMA[2] * b[1])
+                        cost = 3 * abs(sum(e)) + 0.25 * sum(map(abs, e))
+                        if best is None or cost < best[0]:
+                            best = (cost, r, g, b)
+            _, r, g, b = best
+            v565 = (r[0] << 11) | (g[0] << 5) | b[0]
+            out[(y * w + x) * 2:(y * w + x) * 2 + 2] = bytes((v565 & 0xFF, v565 >> 8))
+            for c, q in enumerate((r, g, b)):
+                for dx, dy, f in ((step, 0, 7 / 16), (-step, 1, 3 / 16), (0, 1, 5 / 16), (step, 1, 1 / 16)):
+                    err[y + dy][x + 1 + dx][c] -= q[1] * f
     return w, h, out
 
 

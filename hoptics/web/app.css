@@ -233,7 +233,7 @@ footer a{color:var(--amber);text-decoration:none}
 @media (max-width:720px){
   main{padding:10px}.grid{gap:10px}.tiles{grid-template-columns:repeat(2,1fr);gap:10px}header{margin:8px}nav{margin:0}
   .c3,.c4,.c5,.c6,.c7,.c8{grid-column:span 12}
-  header{padding:9px 12px}.chips .chip.opt{display:none}header .brand h1{font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:46vw}header .mark{display:none}
+  header{padding:9px 10px;gap:6px}header .brand{gap:8px}header .btn,.chips{flex-shrink:0}.chips .chip.opt{display:none}header .brand,header .brand>div{min-width:0}header .brand h1{font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}header .mark{display:none}
   nav{position:fixed;z-index:30;top:auto;bottom:calc(8px + env(safe-area-inset-bottom));left:8px;right:8px;justify-content:space-around;padding:5px 4px;background:var(--bar);backdrop-filter:var(--glass);-webkit-backdrop-filter:var(--glass);border-radius:var(--r)}
   nav button{flex-direction:column;gap:2px;font-size:10.5px;padding:5px 6px}
   nav button.on{box-shadow:none;color:var(--cyan);background:none}
@@ -261,4 +261,5 @@ body{text-rendering:optimizeLegibility}canvas{image-rendering:auto}
 .chqrow i{width:10px;height:10px;border-radius:50%}.chqrow.help{outline:1px solid var(--red)}.btn.danger{background:var(--red);color:#fff;border-color:var(--red)}
 @media(max-width:700px){.chqrow{grid-template-columns:12px minmax(0,1fr) minmax(0,1fr)}.chqrow>*:nth-child(n+4){grid-column:2/4}}
 
+@media (max-width:410px){header .logo{display:none}} /* room for the name */
 @media (max-width:720px){.mapstats{bottom:34px}} /* clear of the map credit */

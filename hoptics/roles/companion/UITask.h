@@ -17,6 +17,7 @@
 #include <helpers/CompanionNodePrefs.h>
 #include <esp_random.h>
 #include "hx_hal.h"
+#include "hx_gpsspeed.h"
 #include "hx_ui.h"
 #include "hx_reachnet.h"
 #ifdef HOPTICS_CITY
@@ -201,13 +202,17 @@ class UITask : public AbstractUITask, public hx::Model
     bool wifiWasUp = false;
     uint32_t wifiDownSince = 0;
     uint32_t wifiRetryMs = 60000; // the slow retry: 1 min, longer while the network isn't in range (up to 5)
-    // GPS: some boards come with either of two GPS chips that talk at different speeds (T-Deck Plus: u-blox at 38400 or
-    // Quectel L76K at 9600). When everything the GPS sends fails its checksum, the next speed is tried and the one that
-    // works is kept ("gps_baud")
+    // GPS: when nothing it sends can be read, the other speeds are tried (hx_gpsspeed.h) and the one that works is kept
+    // ("gps_baud")
     uint32_t gpsCheckAt = 0, gpsOk = 0, gpsBytes = 0, gpsBaud = 0; // gpsBaud: the speed we set (0 = the board's own)
-    uint8_t gpsBaudTry = 0;
+#ifdef GPS_BAUD_RATE
+    HxGpsSpeed gpsSpeed{GPS_BAUD_RATE};
+#else
+    HxGpsSpeed gpsSpeed{9600};
+#endif
     bool gpsFresh = false; // the speed just changed: the next reading is only a starting point
     void gpsTick(void);
+    void gpsOpened(void);
     bool gpsAsleep = false; // the power schedule has it off
     uint32_t gpsSince = 0, gpsFixAt = 0;
     void gpsSchedule(LocationProvider *lp, uint32_t ms);

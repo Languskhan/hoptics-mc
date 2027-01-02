@@ -468,6 +468,12 @@ bool settingsBody(const char *p, const char *end, Settings &out)
                 return;
             }
             out.gps = *v.p == 't' ? 1 : 0;
+        } else if (is(k, "battFull")) {
+            if (out.battFull >= 0 || v.kind != 'b') {
+                bad = true;
+                return;
+            }
+            out.battFull = *v.p == 't' ? 1 : 0;
         } else if (is(k, "feedServer")) {
             // an empty string is a real value here (text() may refuse it), so it is told apart first
             if (out.hasServer || v.kind != 's' || (v.n && !text(v, out.server, sizeof(out.server)))) {
@@ -490,7 +496,7 @@ bool settingsBody(const char *p, const char *end, Settings &out)
     if ((out.hasServer || out.hasRegion) && (out.hasName || out.hasRadio || out.hash >= 0))
         bad = true;
     const bool others = out.hasName || out.hasRadio || out.hasServer || out.hasRegion || out.hash >= 0 || out.feed >= 0;
-    if (!parsed || bad || others == (out.gps >= 0)) { // nothing at all, or the GPS together with something else
+    if (!parsed || bad || others + (out.gps >= 0) + (out.battFull >= 0) != 1) { // nothing at all, or the GPS or the battery together with something else
         out = Settings();
         return false;
     }

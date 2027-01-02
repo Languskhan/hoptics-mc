@@ -33,6 +33,17 @@ static std::string clean(const char *in, size_t cap = 256)
 
 int main()
 {
+    { // the calibration: a full cell reads full afterwards, and a cell that isn't full is refused
+        using hxbatt::calibrated;
+        const float m = calibrated(2, 2, 3850); // full, but shown as 65 %
+        OK(m > 2.1f && m < 2.2f && lroundf(3850 * m / 2) == hxbatt::FULL_MV);
+        OK(fabsf(calibrated(2, m, hxbatt::FULL_MV) - m) < .0001f); // pressed again: no drift
+        OK(calibrated(5.42f, 5.42f, 4400) < 5.42f);               // reads too high: down
+        OK(calibrated(2, 2, 3600) == 0 && calibrated(2, 2, 5000) == 0); // too far off to be a full cell
+        OK(calibrated(2, m, 3850) == 0);                           // calibrated, then pressed on a cell that ran down
+        OK(calibrated(2.11f, 2.11f, 4700) == 0);                  // the T-Deck on USB: not the cell at all
+        OK(calibrated(2, 2, 0) == 0 && calibrated(0, 0, 4100) == 0);    // no cell, or nothing to change
+    }
     { // the battery watcher (hx_battery.h): warn, then power down, but never on a board that has no cell to protect
         using namespace hxbatt;
         const uint16_t EMPTY = 3400, LOW = 3650;
@@ -416,6 +427,9 @@ int main()
         OK(sb("{\"gps\":true}") && st.gps == 1 && st.feed < 0 && st.hash < 0 && !st.hasName);
         OK(sb("{\"gps\":false}") && st.gps == 0);
         OK(sb("{\"feed\":true}") && st.gps < 0);
+        OK(sb("{\"battFull\":true}") && st.battFull == 1 && st.gps < 0);
+        OK(sb("{\"battFull\":false}") && st.battFull == 0);
+        OK(!sb("{\"battFull\":1}") && !sb("{\"battFull\":true,\"battFull\":true}") && !sb("{\"battFull\":true,\"gps\":true}") && !sb("{\"hash\":1,\"battFull\":true}"));
         OK(!sb("{\"gps\":1}") && !sb("{\"gps\":\"true\"}") && !sb("{\"gps\":null}") && !sb("{\"gps\":true,\"gps\":false}") && !sb("{\"gps\":tru}"));
         OK(!sb("{\"gps\":true,\"feed\":true}") && !sb("{\"hash\":1,\"gps\":true}") && !sb("{\"name\":\"x\",\"gps\":false}") && st.gps < 0 && !st.hasName);
         OK(!sb("{}") && !sb("{\"other\":1}"));

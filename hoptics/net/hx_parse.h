@@ -137,6 +137,7 @@ struct Settings {
     int8_t hash = -1; // -1: not given
     int8_t feed = -1; // -1: not given, 0 off, 1 on
     int8_t gps = -1;  // the same, for the attached GPS module; only ever on its own
+    int8_t battFull = -1; // the battery is full now (1), or undo that calibration (0); only ever on its own
 };
 bool settingsBody(const char *p, const char *end, Settings &out);
 // POST /api/reach: {"k":"<lookup>","a":"<its hash, key, codes or name>","d":<days 0-7>} (d may be left out). Only the
