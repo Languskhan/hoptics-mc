@@ -101,7 +101,7 @@ void TileMap::renderView(uint32_t)
                 continue;
             need++;
             const uint32_t x = (uint32_t)(((tx % n) + n) % n);
-            if (!hx_page_tile(v.z, (int)x, ty))
+            if (v.topo || !hx_page_tile(v.z, (int)x, ty)) // the demo has no topo pictures: the plain map, as without Wi-Fi
                 continue;
             shown++;
             const int32_t dx = tx * 256 - v.ox, dy = ty * 256 - v.oy;
@@ -132,7 +132,7 @@ MapStatus TileMap::status(void)
 {
     MapStatus s = stat;
     s.enabled = enabled;
-    s.online = true;
+    s.online = !req.topo;
     s.problem = MapStatus::NONE;
     return s;
 }
