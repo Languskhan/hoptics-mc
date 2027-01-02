@@ -1607,6 +1607,30 @@ int main(int argc, char **argv)
         pump(10); // the tiles for this view
     pump(50);
     shot("18_map");
+    { // More > Location > Distance rings: off takes them away, on brings them back (the map's own pulse moves a little)
+        auto view = [&](int on) {
+            model.setUiPref("maprings", on);
+            for (int i = 0; i < 400 && (i < 20 || !hoptics::TileMap::get().idle() || hoptics::TileMap::get().status().pending); i++) {
+                pump(10);
+                std::this_thread::sleep_for(std::chrono::milliseconds(5)); // the tiles load in real time
+            }
+            shot(on ? "18_map" : "18_map_no_rings");
+            return std::vector<uint16_t>(fb, fb + WD * HT);
+        };
+        auto differ = [](const std::vector<uint16_t> &a, const std::vector<uint16_t> &b) {
+            int n = 0;
+            for (size_t i = 0; i < a.size(); i++)
+                n += a[i] != b[i];
+            return n;
+        };
+        const auto on = view(1), off = view(0), again = view(1);
+        const int gone = differ(on, off), back = differ(on, again);
+        printf("distance rings: %d pixels change when off, %d once back on\n", gone, back);
+        if (gone < 500 || back > gone / 2) {
+            printf("FAIL distance rings: the switch didn't change the map, or didn't bring it back\n");
+            return 1;
+        }
+    }
     for (int r = 0; r < 6; r++) { // some history, so the links show
         fly(hx::PktType::Advert, "Auburn W6EK", {"Rocklin Hill", "Citrus Ridge Rptr"}, -104, -12);
         fly(hx::PktType::GroupText, "Trail Tracker", {"Folsom Ridge Rptr"}, -92, 22);
