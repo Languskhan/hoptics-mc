@@ -1,0 +1,3 @@
+714faf3ba909b22eb4b1aaadb7621f9d006b1ef93b7ad9f2934653eb53fe92d3  hoptics-mc-lilygo-t-deck-plus-companion-0.3.22-beta.factory.bin
+fa423752c7fe15a5fa31b0a50c648c11e97c2a19c4228f5fee4db07990032533  hoptics-mc-lilygo-t-deck-plus-companion-0.3.22-beta.launcher.bin
+bb54a180133a1e8b770285298643242c1e04abc490f4839fa99ea3d2473268bb  hoptics-mc-lilygo-t-deck-plus-companion-0.3.22-beta.update.bin
