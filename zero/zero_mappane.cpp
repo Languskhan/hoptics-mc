@@ -249,7 +249,7 @@ void MapPane::words(lv_layer_t *l, const lv_area_t &a, const lv_font_t *f, const
 void MapPane::rings(lv_layer_t *l, const lv_area_t &a, double la, double lo) const // 1, 2 or 5 of the unit apart
 {
     int mx, my;
-    if (!xy(la, lo, mx, my))
+    if (model.uiPref("maprings", 1) == 0 || !xy(la, lo, mx, my)) // off: More > Location > Distance rings, the TV's too
         return;
     const double kmPx = 40075.017 * cos(la * M_PI / 180.0) / (256.0 * (double)(1u << z));
     double step = 0.1;

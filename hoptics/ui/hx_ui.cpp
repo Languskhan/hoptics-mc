@@ -792,7 +792,7 @@ void App::build(void)
 
     setRows.clear(); // the settings rows belong to the screens being built now
     setScope = setPin = nullptr;
-    appInfo = mapTilesSw = mapSaved = statFrom = nullptr;
+    appInfo = mapRingsSw = mapTilesSw = mapSaved = statFrom = nullptr;
     // pages
     content = plain(scr);
     lv_obj_set_size(content, W() - RAIL_W, H() - STATUS_H - NAV_H);
@@ -3723,8 +3723,16 @@ void App::buildMore(lv_obj_t *p)
         for (lv_obj_t *o : {lv_obj_get_parent(setBt), setBtPin, bh, lv_obj_get_parent(setPin), ps})
             lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
 
+    lv_obj_t *cmp = card(moreSec[M_LOCATION], "MAP");
+    toggle(cmp, LV_SYMBOL_GPS " Distance rings", &mapRingsSw);
+    lv_obj_add_event_cb(
+        mapRingsSw,
+        [](lv_event_t *) {
+            if (!self->loadingSettings)
+                self->m.setUiPref("maprings", lv_obj_has_state(self->mapRingsSw, LV_STATE_CHECKED) ? 1 : 0);
+        },
+        LV_EVENT_VALUE_CHANGED, nullptr);
     if (m.tilesSupported()) {
-        lv_obj_t *cmp = card(moreSec[M_LOCATION], "MAP");
         toggle(cmp, LV_SYMBOL_IMAGE " Street map", &mapTilesSw);
         lv_obj_add_event_cb(
             mapTilesSw,
@@ -4828,6 +4836,8 @@ void App::refreshSettings(void)
         lv_textarea_set_text(wfSsid, m.wifi().ssid);
         wfListSeen = -3; // the list is drawn afresh
     }
+    if (mapRingsSw)
+        lv_obj_set_state(mapRingsSw, LV_STATE_CHECKED, m.uiPref("maprings", 1) != 0);
     if (mapTilesSw)
         lv_obj_set_state(mapTilesSw, LV_STATE_CHECKED, mapTiles());
     if (feedUrl)
@@ -5881,10 +5891,10 @@ void App::mapDraw(lv_event_t *e)
         }
     }
 
-    // range rings around this radio (or the middle), every "nice" distance
+    // range rings around this radio (or the middle), every "nice" distance, unless they are off (More > Location)
     const float step = niceDist(mapKmPx * std::min(w, h) / 2 / 3);
     const int32_t rpx = (int32_t)(step / mapKmPx);
-    if (rpx >= 12)
+    if (rpx >= 12 && m.uiPref("maprings", 1) != 0)
         for (int i = 1; i <= 8; i++) {
             int32_t r = rpx * i;
             if (r > w + h)
